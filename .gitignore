@@ -1,0 +1,5 @@
+stories/**/session_logs/*
+stories/**/npcs/*
+uv.lock
+__pycache__
+.vscode
