@@ -1,5 +1,4 @@
-stories/**/session_logs/*
-stories/**/npcs/*
+stories/**/202*
 uv.lock
 __pycache__
 .vscode

@@ -20,6 +20,7 @@ import os
 import textwrap
 import time
 import uuid
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -74,8 +75,29 @@ class NPCProfile:
     roleplay_notes: str
     daily_routine: str
     source: str  # seed_npc / seed_primary / seed_supporting / generated
+    dm_instruction: str = ""
     key_information: List[str] = field(default_factory=list)
-    key_information: list[str] = field(default_factory=list)
+
+
+@dataclass
+class LocationState:
+    location_id: str
+    name: str
+    description: str
+    connections: List[str]
+    npcs: List[str] = field(default_factory=list)
+    players: List[str] = field(default_factory=list)
+
+
+@dataclass
+class WorldState:
+    time: str
+    weather: str
+    locations: Dict[str, LocationState]
+    npc_profiles: Dict[str, NPCProfile] = field(default_factory=dict)
+    players: List[Dict[str, Any]] = field(default_factory=list)
+    active_npcs: List[Dict[str, Any]] = field(default_factory=list)
+    recent_events: List[Dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -148,6 +170,7 @@ class DMEngine:
         self.active_contexts: Dict[str, NPCContext] = {}
         self.world_log: List[Dict[str, Any]] = []
         self.current_location = self._resolve_start_location()
+        self.world_state = self._build_initial_world_state()
         self.turn_counter = 0
 
         campaign_id = self.story_seed["world_meta"].get("campaign_id", self.story_dir.name)
@@ -181,6 +204,72 @@ class DMEngine:
             cards.append(json.loads(path.read_text(encoding="utf-8")))
         return cards
 
+    def _build_initial_world_state(self) -> Dict[str, Any]:
+        """
+        从 story_seed 构造初始的世界状态：
+        - time / weather：基于 world_meta.opening.time_and_weather 做一个简单拆分；
+        - locations：与 story_seed.locations 保持字段同步，并为每个地点预留 npcs 列表。
+        """
+        world_meta = self.story_seed.get("world_meta", {})
+        opening = world_meta.get("opening", {})
+        time_and_weather = opening.get("time_and_weather", "")
+
+        time_text = time_and_weather
+        weather_text = ""
+        if "，" in time_and_weather:
+            first, rest = time_and_weather.split("，", 1)
+            time_text = first
+            weather_text = rest
+
+        locations_seed = self.story_seed.get("locations", {})
+        locations_state: Dict[str, Dict[str, Any]] = {}
+        for loc_id, payload in locations_seed.items():
+            locations_state[loc_id] = {
+                "name": payload.get("name", loc_id),
+                "description": payload.get("description", ""),
+                "connections": list(payload.get("connections", [])),
+                "npcs": [],
+                "players": [],
+            }
+
+        npc_profiles_state: Dict[str, Dict[str, Any]] = {}
+        for npc_id, profile in self.npc_catalog.items():
+            npc_profiles_state[npc_id] = {
+                "name": profile.name,
+                "first_impression": profile.first_impression,
+                "roleplay_notes": profile.roleplay_notes,
+                "daily_routine": profile.daily_routine,
+                "dm_instruction": getattr(profile, "dm_instruction", ""),
+                "key_information": list(profile.key_information),
+            }
+
+        players_state: List[Dict[str, Any]] = []
+        for card in self.players:
+            player_id = card.get("character_id") or card.get("id") or card.get("name", "")
+            players_state.append(
+                {
+                    "player_id": player_id,
+                    "name": card.get("name", ""),
+                    "class": card.get("class", ""),
+                    "alignment": card.get("alignment", ""),
+                    "concept_summary": card.get("concept_summary", ""),
+                }
+            )
+
+        starting_location = getattr(self, "current_location", None) or opening.get("location")
+        if starting_location and starting_location in locations_state:
+            locations_state[starting_location]["players"] = [p["player_id"] for p in players_state]
+
+        return {
+            "time": time_text,
+            "weather": weather_text,
+            "locations": locations_state,
+            "npc_profiles": npc_profiles_state,
+            "players": players_state,
+            "active_npcs": [],
+            "recent_events": [],
+        }
+
     def _resolve_start_location(self) -> str:
         meta = self.story_seed["world_meta"]
         return meta.get("starting_location") or meta.get("starting_scene_id") or "village_square"
@@ -196,6 +285,7 @@ class DMEngine:
                     roleplay_notes=payload.get("roleplay_notes", ""),
                     daily_routine=payload.get("daily_routine", ""),
                     source="seed_npc",
+                    dm_instruction=payload.get("dm_instruction", "") or "",
                     key_information=payload.get("key_information", []) or []
                 )
         else:
@@ -259,7 +349,13 @@ class DMEngine:
             for card in self.players
         ]
         catalog_preview = [
-            {"npc_id": npc_id, "name": profile.name, "first_impression": profile.first_impression}
+            {
+                "npc_id": npc_id,
+                "name": profile.name,
+                "first_impression": profile.first_impression,
+                "daily_routine": profile.daily_routine,
+                "dm_instruction": profile.dm_instruction,
+            }
             for npc_id, profile in list(self.npc_catalog.items())[:6]
         ]
 
@@ -354,7 +450,7 @@ class DMEngine:
             - 控制发言数量：避免同回合内过多 NPC 轮流说话，尽量让“最有信息或动机的人”发言。
 
             3.3 action = "exit"
-            - 仅在 NPC 真正离开玩家所在场景时使用，例如：
+            - 当玩家与 NPC 不在同一地点时，让 NPC 退场。例如：
                 - 玩家离开当前地点，而该 NPC 并未同行；
                 - NPC 明确表示要去别处，不再参与当前场景。
             - 如果 NPC 只是暂时没说话，但会继续陪同玩家（如一起前往下一地点），不要 exit，应保持 active 状态。
@@ -392,7 +488,7 @@ class DMEngine:
                 - use_reasoning = true，并在 reason 简要说明原因，例如：
                 - "需要整合多条线索推断幕后真凶"
                 - "需要设计复杂阴谋的后续布局"
-            - 一般场景下 use_reasoning = false，reason 可为 null 或简短说明。
+            - 一般场景下 use_reasoning = false，reason 可为 null 或空字符串。
             """
         ).strip()
 
@@ -798,7 +894,7 @@ class DMEngine:
                     }
                 )
             elif kind in {"dm", "dm_intro"} and text:
-                entries.append({"kind": "dm", "speaker": "旁白", "text": text, "timestamp": timestamp})
+                entries.append({"kind": "dm", "speaker": "DM", "text": text, "timestamp": timestamp})
             elif kind == "npc" and text:
                 npc_id = event.get("who")
                 name = self._resolve_npc_display_name(npc_id)
@@ -825,6 +921,40 @@ class DMEngine:
                     print(line)
         except KeyboardInterrupt:
             pass
+
+
+WORLD_STATE_STORY_DIR = os.environ.get("DM_WORLD_STATE_STORY_DIR", "stories/emberlight_demo_v1")
+
+
+def _initialize_global_world_state() -> Dict[str, Any]:
+    """
+    初始化一个共享 world_state，用于在不同 AI 模块之间传递全局事实。
+    默认从 DM_WORLD_STATE_STORY_DIR 指定的剧本目录加载（若未设置则使用 demo）。
+    """
+    engine = DMEngine(WORLD_STATE_STORY_DIR)
+    return engine.world_state
+
+
+GLOBAL_WORLD_STATE = _initialize_global_world_state()
+
+
+def build_dm_world_state_payload() -> Dict[str, Any]:
+    """
+    提供给 DM AI 的 world_state 视图：
+    npc_profiles 会移除 roleplay_notes 和 key_information，只保留基础字段。
+    """
+    snapshot = deepcopy(GLOBAL_WORLD_STATE)
+    simplified_profiles: Dict[str, Dict[str, Any]] = {}
+    for npc_id, profile in snapshot.get("npc_profiles", {}).items():
+        if not isinstance(profile, dict):
+            continue
+        simplified_profiles[npc_id] = {
+            key: value
+            for key, value in profile.items()
+            if key not in {"roleplay_notes", "key_information"}
+        }
+    snapshot["npc_profiles"] = simplified_profiles
+    return snapshot
 
 
 def _resolve_story_dir(arg_story: Optional[str], explicit_path: Optional[str]) -> Path:
