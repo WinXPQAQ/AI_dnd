@@ -1,7 +1,6 @@
 $ bash -lc 'SOPHNET_API_KEY=dummy python - <<'"'"'PY'"'"'
-from pprint import pprint
-from dm_engine import DMEngine
-engine = DMEngine('"'"'stories/emberlight_demo_v1'"'"')
+from game_engine import GameEngine
+engine = GameEngine('"'"'stories/emberlight_demo_v1'"'"')
 import json
 print(json.dumps(engine.world_state, ensure_ascii=False, indent=2))
 PY'

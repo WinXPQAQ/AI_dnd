@@ -481,4 +481,9 @@ def process_turn(player_text, world_state, memories, dm_state):
 让 DM 管理场景移动 NO 让专门的 AI 处理world_state，包括场景切换
 优化旁白输出
 优化NPC结构，NPC创造，加载逻辑
-增加对话机制，每次对话初始化状态，每次对话结束整理状态，增加状态管理AI
+增加对话机制，每次对话初始化状态，每次对话结束整理状态，增加状态管理AI(会话机制)
+输出时把重要信息加重
+
+_build_npc_catalog
+改变NPC的存储方式
+_handle_npc_requests 分给平台操作

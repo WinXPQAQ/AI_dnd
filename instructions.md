@@ -1,213 +1,71 @@
-# AI DnD 项目说明文档
+# 项目阅读说明
 
-## 项目概述
+## 核心模块
+- `game_engine.GameEngine` 是主协调器，构造时会读取 `stories/<story_id>/story_seed.json`、`pc_*.json` 玩家卡牌，并基于 `WorldState.from_seed` 初始化所有地点、NPC 档案与玩家列表。
+- `WorldState` 负责维护可序列化的世界真相：时间/天气、地点及连接、NPC 档案、玩家列表、最近事件与当前场景。`DialoguePlatform` 基于它管理活跃 NPC 列表、台词记录、记忆同步与 NPC 状态的延迟加载。
+- `LLMClient` 对 Sopnhet API 做最薄封装，所有 Agent（DM/Narrator/NPC）都通过它请求推断，并且必须在环境变量 `SOPHNET_API_KEY` 设置后才能正常运行。
 
-这是一个基于大语言模型的 AI 跑团引擎 Demo，旨在创建一个沙盒式的 DnD (Dungeons & Dragons) 游戏体验。项目的核心理念是让 AI 扮演 DM (Dungeon Master) 和 NPC (Non-Player Character)，与人类玩家进行互动，自然演化出故事情节。
+## 回合处理流程（`GameEngine.process_turn`）
+1. 记录玩家输入到 `WorldState.recent_events` 与 `DialoguePlatform`，抽取最近 6 条事件、活跃 NPC 摘要、世界元信息等，拼出 DM Agent 的 user payload。
+2. `DMAgent` 只输出 JSON 指令（旁白需求、NPC 控制、推理模式建议、world_notes）。响应会被记录至 `logs/dm/main/<timestamp>.json`。
+3. 若 `narration_request.need_narration == true`，`NarratorAgent` 会读取世界元信息、当前地点块、recent_events 与玩家输入生成一段旁白，同时写入 DM 日志目录。
+4. `npc_control.actions` 会依序驱动 `_handle_npc_requests`：
+   - `create`：必要时通过 `NPCBuilderAgent` 生成描述并放入 `WorldState`。
+   - `enter/exit`：更新 `DialoguePlatform.active_npcs` 并在退出时持久化 NPC 状态到 `conversation/<session>/npcs/<npc_id>.json`。
+   - `speak`：`NPCSpeakAgent` 在角色专属系统提示下输出 `{"utterance","memory_updates","stage_directive"}`，对白会写回世界日志与 NPC 记忆。
+5. `world_notes` 逐条写入 `WorldState.recent_events`，`turn_counter` 自增，返回旁白文本、NPC 发言数组、world_notes、debug_events 与最新 `world_view`（含当前地点详情和活跃 NPC 快照）。
 
-### 核心特性
+## 旁白与日志
+- `play_opening_scene` 优先使用内置 `FIXED_OPENING_TEXT`；否则切分 `world_meta.opening_text`，逐段调用 `NarratorAgent.narrate_opening`，把生成的文本合并为开场旁白。
+- 所有 Agent 的系统提示、用户 payload 与原始响应都会写入 `logs/dm/...` 或 `logs/npc/<npc_id>/...`，方便离线排查。
+- `_log_world_event` 会把事件同时推入 `WorldState.recent_events` 与 `_transcript_cache`，`get_transcript_entries` 负责把它们整理成 Web 前端消费的结构。
 
-1. **沙盒式游戏体验**：没有固定主线，故事由玩家行为、NPC 动机和 DM 合理化共同演化
-2. **多智能体架构**：DM、NPC 各自独立运行，拥有不同的视角和记忆
-3. **严格视角隔离**：每个角色只能看到自己应该知道的信息
-4. **发言调度机制**：控制谁在什么时候发言，避免 AI 角色同时出声造成混乱
+## Web 入口（`web_server.py`）
+- 轻量级 Flask 应用，静态目录是 `web_client`。通过 `_engine_lock` 序列化对全局 `_engine` 的访问。
+- `/api/session/start` & `/api/reset` 会重建 `GameEngine`（可选 `dialogue_id`），立即播放开场并返回 `world_view`、`session_id`、`turn_counter` 和玩家名。
+- `/api/turn` 校验 `player_text` 后调用 `_engine.process_turn` 并回传结果；异常会被捕捉并返回 500。
+- `/api/session`、`/api/session/history` 分别提供当前状态与转录历史；所有 API 统一在 `after_request` 中追加 CORS 头。
 
-## 项目架构
+## agents 包
+- `DMAgent`: 构造系统提示 `DM_SYSTEM_PROMPT`，约束输出必须是单个 JSON 对象，字段包含 `narration_request`、`npc_control.actions`、`reasoning_recommendation` 和 `world_notes`。
+- `NarratorAgent`: 提供 `narrate_opening` 与 `narrate_scene`，都会 JSON 化 user payload，且负责剥离模型可能返回的 ``` 包裹。
+- `NPCBuilderAgent`: 根据 DM 需求生成 NPC 描述 JSON，字段包括 `name/first_impression/roleplay_notes/daily_routine/dm_instruction`。
+- `NPCSpeakAgent`: 依据 NPC 档案渲染系统提示模板，输入包括共享场景、玩家输入、DM 指示、最近对话与私密记忆；要求输出 JSON，并允许用 `stage_directive` 提醒引擎退场。
 
-```mermaid
-flowchart LR
-    UI[Player UI<br/>人类玩家输入输出]
-    DM[DM AI<br/>世界叙事控制]
-    DIS[发言调度器<br/>Turn & Speech Dispatcher]
-    WORLD[世界状态存储<br/>真相视角]
-    MEMS[角色记忆视角<br/>私有视角]
-    AGENTS[NPC控制器<br/>多角色控制]
-    LLM[(LLM 后端<br/>DeepSeek API)]
+## game_engine.py 主要类与方法
+- `NPCProfile`: 存储单个 NPC 的全部档案信息，字段涵盖记忆、对话历史与当前对话；`to_dict()` 负责序列化。
+- `DialogueLine`: 仅封装一次台词的角色名与文本。
+- `LocationState`: 记录地点描述、连接、在场 NPC/玩家 id 列表。
+- `WorldState`：
+  - `from_seed(...)`：根据 story seed、NPC catalog、玩家卡牌推导出起始地点并生成初始世界状态。
+  - `to_dict()` / `get_dm_data()`：深拷贝当前世界数据，`get_dm_data` 会去掉 NPC 档案里的 `roleplay_notes`、`key_information` 以提供精简视图。
+  - `load_seed(path)`：负责读取并解析 JSON 种子；实例会长期保存 `world_meta`、地点模板等原始信息。
+  - `get_npc_profile(...)`：按 id 获取 NPC；必要时依据 descriptor 新建并注册；缺失参数将触发 `ValueError`。
+  - `get_catalog_preview()`：方便 DM prompt 使用的 NPC 摘要，默认取前 6 个。
+  - `get_active_npcs_snapshot()`：基于 `active_npcs`（现也保存在 WorldState）返回最近记忆与对话片段。
+  - `finalize_npc_dialogue()` / `append_memory()`：在退场时把临时对话写入历史，并向记忆数组追加信息。
+  - `restore_profile_state()`：把磁盘上保存的 NPC JSON 读回实体（兼容旧格式 list/tuple）。
+  - `get_current_location_id()` / `set_current_location()` / `get_location_detail()` / `get_time_and_weather()`：追踪场景、地点设定与时间天气描述。
+- `DialoguePlatform`：基于 WorldState 提供高层操作。
+  - 构造时接收可选的 `npc_loader`，按需延迟载入 NPC 保存状态。
+  - `create_npc` / `enter_npc` / `exit_npc` / `ensure_profile`：管理 NPC 生命周期，并直接维护 `WorldState.active_npcs`。
+  - `record_player_line` / `record_npc_line`: 记录台词并把文本写入活跃 NPC 的记忆。
+  - `append_npc_memory` / `finalize_npc_dialogue`：向 WorldState 透传记忆与收尾逻辑。
+  - `get_active_npcs_snapshot` / `get_catalog_preview` / `get_location_detail`: 直接复用 WorldState 的查询能力。
+- `LLMClient`: 读取 `SOPHNET_API_KEY`，封装 POST 请求 `call(messages, model)`，若响应结构异常则抛 runtime error。
+- `GameEngine`：
+  - `__init__`: 验证剧本目录、载入剧本/玩家/NPC、创建 `WorldState` 与 `DialoguePlatform`，同时准备日志目录、LLM 客户端与各类 Agent。
+  - 数据加载辅助：`_load_players()`、`_build_npc_catalog()`（WorldState 负责 seed 解析与起始场景判定）。
+  - 状态视图：`player_display_name`、`current_location`、`active_npc_ids`、`get_world_view()`（调用 `WorldState.get_dm_data()` 并追加当前场景/活跃 NPC 信息）。
+  - 日志相关：`_write_agent_log()` 将任意 Agent 调用的系统提示/输入/响应落盘；`_log_world_event()` 将事件写入 `WorldState.recent_events` 并维护上限。
+  - 旁白流程：`play_opening_scene()`（可走固定文本或 NarratorAgent）、`_handle_narration_request()`（根据 DM 指示生成运行时旁白并记录日志）。
+  - NPC 状态持久化：`_load_persisted_npc_state()` / `_persist_npc_profile()`。
+  - 回合主逻辑：`process_turn(player_text)` 负责压入玩家事件、调用 `DMAgent`、按需触发旁白、分发 NPC 指令、记录 world notes、最终返回 `narration`/`npc_lines`/`world_view`。
+  - NPC 生成与指令执行：`_generate_npc_descriptor()` 通过 `NPCBuilderAgent` 填补 descriptor；`_handle_npc_requests()` 逐条解释 DM 的 `npc_control.actions`（create/enter/exit/speak），并调用 `NPCSpeakAgent` 获取台词。
+  - 工具方法：`_safe_parse_json()`（去除 ``` 包裹并解析 JSON）、`_apply_reasoning_recommendation()`（根据 DM 建议切换 `dm_model`）、`_resolve_npc_display_name()`、`get_transcript_entries()`（把 world_events 转成 Web 客户端消费的结构）、`run_cli()`（本地调试入口）。
 
-    UI --> DIS
-    UI --> DM
-    DM <--> WORLD
-    DM --> DIS
-    DM --> MEMS
-    DIS --> AGENTS
-    AGENTS --> DIS
-    AGENTS <--> MEMS
-    MEMS <--> LLM
-    DIS --> UI
-```
-
-## 文件结构说明
-
-### 核心代码文件
-
-- **`dm_engine.py`** - 主要的 DM 引擎，包含游戏核心逻辑
-  - 基于 DeepSeek API 的 DM 引擎实现
-  - 处理玩家输入，生成世界响应
-  - 管理 NPC 和世界状态
-  - 所有文本（旁白、NPC 发言）都由 AI 模型产出
-
-- **`web_server.py`** - Flask Web 服务器
-  - 提供 Web 界面入口
-  - 包装 DMEngine，提供 HTTP API
-  - 支持 JSON 格式的请求响应
-
-- **`world_state_show`** - 世界状态展示文件
-  - 包含当前游戏世界的完整状态
-  - NPC 档案、位置信息、玩家信息
-  - 以 JSON 格式存储世界真相
-
-### 配置文件
-
-- **`pyproject.toml`** - Python 项目配置
-  - 项目依赖：Flask、requests
-  - 要求 Python 3.9+
-
-- **`requirements.txt`** - 依赖包列表
-- **`uv.lock`** - 依赖锁定文件
-- **`todo`** - 项目待办事项和架构设计文档
-
-### 故事数据
-
-- **`stories/`** - 故事数据目录
-  - `emberlight_demo_v1/` - 灰烬灯节演示故事
-    - `story_seed.json` - 故事设定和初始状态
-    - `pc_seren_arclight.json` - 玩家角色设定
-    - `20251120_080251/` 等 - 对话会话记录
-      - `logs/` - 详细的 AI 调用日志
-        - `dm/main/` - DM 日志
-        - `npc/` - NPC 日志
-      - `npcs/` - NPC 状态存档
-
-### Web 客户端
-
-- **`web_client/`** - 前端文件
-  - `index.html` - Web 界面
-
-### 其他文件
-
-- **`model_test.sh`** - 模型测试脚本
-- **`README.md`** - 项目自述文件（当前为空）
-- **`__pycache__/`** - Python 字节码缓存
-- **`old_data/`** - 历史数据存档
-
-## 核心模块功能
-
-### 1. 世界状态存储 (World State)
-
-- **功能**：维护游戏世界的"上帝视角"真相
-- **内容**：
-  - 时间、地点、天气
-  - 所有角色的真实位置和状态
-  - 重要事件记录
-  - NPC 档案和关键信息
-
-### 2. DM AI (Dungeon Master)
-
-- **职责**：
-  - 解析玩家输入的意图
-  - 更新世界状态
-  - 生成环境描述和旁白
-  - 决定哪些 NPC 应该发言
-  - 维护故事的因果逻辑
-
-### 3. NPC 控制器 (Agent Controller)
-
-- **功能**：
-  - 为每个 NPC 生成符合人设的对话
-  - 基于角色的私有记忆和动机
-  - 执行 DM 分配的任务指令
-
-### 4. 发言调度器 (Speech Dispatcher)
-
-- **目标**：控制对话节奏，避免 AI 角色混乱发言
-- **机制**：
-  - 计算每个角色的发言分数
-  - 决定必须发言和可选发言的角色
-  - 控制每轮发言的数量
-
-### 5. 视角隔离机制
-
-- **原理**：每个 AI 角色只能访问自己应该知道的信息
-- **实现**：
-  - 私有记忆系统
-  - 信息过滤机制
-  - 独立的 prompt 构建
-
-## 当前演示故事：灰烬灯节
-
-### 背景设定
-
-- **地点**：余烬村（北境山麓的偏远山村）
-- **事件**：灰烬灯节前夜，准备重要的传统仪式
-- **玩家角色**：赛伦·弧光，星辉学院派出的奥术师
-
-### 主要 NPC
-
-1. **奥尔德·灰杉** - 村长，知道古老传说的秘密
-2. **米拉·哈特** - 矮人铁匠，负责锻造仪式用的日耀钢灯芯
-3. **阿拉里克·温德** - 牧师，主导仪式的精神层面
-4. **奈娅·迅枝** - 斥候，发现了可疑痕迹
-5. **哈兰·罗谢** - 商人，实际的幕后黑手（盗取日耀钢）
-
-### 核心冲突
-
-- 仪式关键材料"日耀钢"被盗
-- 村民担心仪式失败会导致古老邪恶苏醒
-- 玩家需要调查真相，确保仪式顺利进行
-
-## 技术栈
-
-- **后端**：Python + Flask
-- **AI 模型**：DeepSeek API (V3.1 和 R1)
-- **前端**：原生 HTML/JavaScript
-- **数据存储**：JSON 文件
-- **日志系统**：结构化的 JSON 日志文件
-
-## 运行方式
-
-1. **安装依赖**：
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. **启动 Web 服务器**：
-   ```bash
-   python web_server.py
-   ```
-
-3. **访问游戏界面**：浏览器打开对应端口的 Web 界面
-
-## 开发状态与待优化项
-
-### 当前问题
-
-1. 前端体验需要优化（支持语音输入、TTS、流式输出）
-2. 旁白输出体验不佳
-3. 返回文字过多，影响体验
-4. 世界状态管理需要重构为类实例
-5. NPC 创造和加载逻辑需要优化
-
-### 计划改进
-
-1. 优化 prompt 设计
-2. 实现专门的世界状态管理 AI
-3. 改进对话机制和状态管理
-4. 增加语音交互功能
-5. 优化前端交互体验
-
-## 设计理念
-
-### 核心原则
-
-1. **叙事优先**：重点在于故事体验，战斗系统是后续考虑
-2. **自然演化**：不预设固定结局，让故事自然发展
-3. **智能体独立**：每个 AI 角色都有独立的认知和记忆
-4. **合理性维护**：DM 确保世界的逻辑一致性
-
-### 创新点
-
-- 严格的视角隔离实现真正的"信息不对称"
-- 发言调度机制避免 AI 角色混乱对话
-- 沙盒式设计允许玩家行为完全改变故事走向
-- 多层次的记忆和状态管理
-
-这个项目展示了 AI 在互动叙事和角色扮演游戏中的潜力，为未来的 AI 驱动游戏提供了有价值的探索方向。
+## 近期结构调整要点
+- story seed 读取下沉至 `WorldState.load_seed`，`GameEngine` 只在初始化时获取一次 JSON，随后所有世界数据都通过 `world_state` 间接访问。
+- `WorldState` 新增 `world_meta`、`location_templates`、`active_npcs` 与 `get_time_and_weather()`，并对外提供 `get_location_detail()`、`get_active_npcs_snapshot()` 等方法，成为唯一的“事实档案”。
+- `DialoguePlatform` 不再维护本地 `active_npcs`，而是直接操作 `WorldState.active_npcs`；地点查询同样透传到 `WorldState`，确保日志、旁白、Web 端共用一份数据。
+- `_log_world_event` 的事件只写入 `WorldState.recent_events`（带上限），`get_world_view`/DM Agent prompt 与 `/api/session/history` 可获得一致的事件列表。

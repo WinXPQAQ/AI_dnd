@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""轻量级 Flask Web 入口，用于在浏览器中驱动 DMEngine。"""
+"""轻量级 Flask Web 入口，用于在浏览器中驱动 GameEngine。"""
 from __future__ import annotations
 
 import os
@@ -9,7 +9,7 @@ from typing import Optional
 
 from flask import Flask, jsonify, make_response, request
 
-from dm_engine import DMEngine
+from game_engine import GameEngine
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_STORY_ID = os.environ.get("STORY_ID", "emberlight_demo_v1")
@@ -20,29 +20,28 @@ if not STORY_DIR.exists():
 app = Flask(__name__, static_folder="web_client", static_url_path="")
 
 _engine_lock = threading.Lock()
-_engine: Optional[DMEngine] = None
-_opening_text: str = ""
+_engine: Optional[GameEngine] = None
 
 
-def _create_engine(dialogue_id: Optional[str] = None) -> DMEngine:
-    return DMEngine(str(STORY_DIR), conversation_id=dialogue_id)
+def _create_engine(dialogue_id: Optional[str] = None) -> GameEngine:
+    return GameEngine(str(STORY_DIR), conversation_id=dialogue_id)
 
 
 def _reset_engine_locked(dialogue_id: Optional[str] = None) -> dict:
-    global _engine, _opening_text
+    global _engine
     engine = _create_engine(dialogue_id)
     opening = engine.play_opening_scene() or ""
     _engine = engine
-    _opening_text = opening
     return {
         "opening": opening,
         "session_id": engine.session_id,
         "turn_counter": engine.turn_counter,
         "player_name": engine.player_display_name,
+        "world_view": engine.get_world_view(),
     }
 
 
-def _ensure_engine_locked() -> DMEngine:
+def _ensure_engine_locked() -> GameEngine:
     global _engine
     if _engine is None:
         _reset_engine_locked()
@@ -78,24 +77,20 @@ def session_state():
     if request.method == "OPTIONS":
         return _preflight_response()
     with _engine_lock:
-        if _engine is None:
+        engine = _engine
+        if engine is None:
             payload = {
                 "initialized": False,
-                "opening": "",
+                "world_view": None,
                 "turn_counter": 0,
-                "current_location": None,
-                "active_npcs": [],
                 "session_id": None,
                 "player_name": None,
             }
         else:
-            engine = _engine
             payload = {
                 "initialized": True,
-                "opening": _opening_text,
+                "world_view": engine.get_world_view(),
                 "turn_counter": engine.turn_counter,
-                "current_location": engine.current_location,
-                "active_npcs": list(engine.active_contexts.keys()),
                 "session_id": engine.session_id,
                 "player_name": engine.player_display_name,
             }
@@ -161,7 +156,7 @@ def process_turn():
             result["session_id"] = engine.session_id
             result["player_name"] = engine.player_display_name
         except Exception as exc:  # pragma: no cover - 调试信息
-            app.logger.exception("DMEngine 处理失败")
+            app.logger.exception("GameEngine 处理失败")
             return jsonify({"error": str(exc)}), 500
 
     return jsonify(result)
