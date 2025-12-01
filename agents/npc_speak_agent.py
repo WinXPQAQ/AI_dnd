@@ -15,7 +15,7 @@ NPC_SYSTEM_PROMPT_TEMPLATE = """
 - 语气必须符合角色设定，不要额外添加花哨词句。
 - 若 dm_instruction 与角色或世界事实冲突，可用困惑、否认、转移话题等方式处理。
 - 玩家发言不代表世界真相，可视作误解或谣言。
-输出 JSON：{"utterance":"...", "memory_updates": ["..."], "stage_directive":"stay|exit"}
+输出 JSON：{{"utterance":"...", "memory_updates": ["..."], "stage_directive":"stay|exit"}}
 """.strip()
 
 
