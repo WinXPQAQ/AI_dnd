@@ -9,7 +9,8 @@ export function useGameEngine() {
     const [isConnected, setIsConnected] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // Polling ref to avoid closure staleness if needed, though simple useEffect is fine
+    // Track if we've ever streamed - once we have, don't let polling overwrite
+    const hasStreamedRef = useRef(false);
     const sessionRef = useRef(sessionId);
     sessionRef.current = sessionId;
 
@@ -21,54 +22,46 @@ export function useGameEngine() {
                 setSessionId(data.session_id);
                 setWorld(data.world_view);
                 setIsConnected(true);
-                if (data.opening && messages.length === 0) {
-                    // If just loaded and has opening, we might want to ensure it's in history
-                    // But usually history sync covers it.
-                }
             }
         } catch (e) {
             console.error("Failed to connect", e);
-            // Don't set global error for background polling of session check
             setIsConnected(false);
         }
-    }, [messages.length]);
+    }, []);
 
     const syncHistory = useCallback(async () => {
-        if (!sessionRef.current) return;
+        // NEVER sync if we've already received streaming data
+        if (!sessionRef.current || hasStreamedRef.current) return;
         try {
             const res = await fetch('/api/session/history', { credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: HistoryResponse = await res.json();
-            // Simple diff or replace. For a demo, replace is safer to ensure consistency.
-            // We map backend 'kind' to our types.
             setMessages(data.entries);
-
-            // Also update world view if available (usually returned in turn response, but good to keep fresh)
-            // Actually /session/history returns turn_counter but not full world view.
-            // World view is updated on turn or initial load.
         } catch (e: any) {
             console.error("Sync failed", e);
-            setError(e.message || "Failed to sync history");
         }
     }, []);
 
     const startSession = async () => {
         setIsBusy(true);
         setError(null);
+        hasStreamedRef.current = false; // Reset on new session
         try {
             const res = await fetch('/api/session/start', { method: 'POST', credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data: SessionState = await res.json();
+            const data = await res.json();
             setSessionId(data.session_id);
             setWorld(data.world_view);
+
+            // Display opening text immediately if available
             if (data.opening) {
-                // The backend adds opening to recent events? Maybe not formatted as dialogue line in history api immediately?
-                // In old client: "addEntry('dm', data.opening ...)"
-                // We should rely on history sync, but if backend doesn't persist opening in history list, we add local.
-                // Looking at backend code: it logs "dm_intro".
-                // Backend get_transcript_entries reads from logs. So it should be there.
+                setMessages([{
+                    kind: 'dm',
+                    text: data.opening,
+                    timestamp: Date.now() / 1000
+                }]);
+                hasStreamedRef.current = true; // Mark as streamed to prevent polling from overwriting
             }
-            await syncHistory();
         } catch (e: any) {
             console.error("Start session failed", e);
             setError(e.message || "Failed to start session");
@@ -81,24 +74,75 @@ export function useGameEngine() {
         if (!text.trim()) return;
         setIsBusy(true);
         setError(null);
-        // Optimistic update
+
+        // Optimistic update for player message
         const tempUserMsg: DialogueLine = { kind: 'player', text, timestamp: Date.now() / 1000 };
         setMessages(prev => [...prev, tempUserMsg]);
 
         try {
-            const res = await fetch('/api/turn', {
+            const res = await fetch('/api/turn/stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ player_text: text }),
                 credentials: 'include'
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            if (data.world_view) {
-                setWorld(data.world_view);
+
+            if (!res.ok) {
+                const errorData = await res.json().catch(() => ({}));
+                throw new Error(errorData.error || `HTTP ${res.status}`);
             }
-            // After turn, sync full history including DM response
-            await syncHistory();
+            if (!res.body) throw new Error('No response body');
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        try {
+                            const event = JSON.parse(line.slice(6));
+
+                            switch (event.type) {
+                                case 'narration':
+                                    hasStreamedRef.current = true;
+                                    setMessages(prev => [...prev, {
+                                        kind: 'dm',
+                                        text: event.text,
+                                        timestamp: Date.now() / 1000
+                                    }]);
+                                    break;
+                                case 'npc_line':
+                                    hasStreamedRef.current = true;
+                                    setMessages(prev => [...prev, {
+                                        kind: 'npc',
+                                        speaker: event.name || event.npc_id,
+                                        text: event.text,
+                                        timestamp: Date.now() / 1000
+                                    }]);
+                                    break;
+                                case 'complete':
+                                    if (event.world_view) {
+                                        setWorld(event.world_view);
+                                    }
+                                    break;
+                                case 'error':
+                                    setError(event.message);
+                                    break;
+                            }
+                        } catch (parseError) {
+                            console.warn('Failed to parse SSE event:', line);
+                        }
+                    }
+                }
+            }
         } catch (e: any) {
             console.error("Turn failed", e);
             setError(e.message || "Failed to send turn");
@@ -112,12 +156,12 @@ export function useGameEngine() {
         fetchSession();
     }, [fetchSession]);
 
-    // Polling
+    // Polling - DISABLED once we've started streaming to prevent overwrites
     useEffect(() => {
-        if (!sessionId) return;
-        const timer = setInterval(syncHistory, 2000);
+        if (!sessionId || isBusy || hasStreamedRef.current) return;
+        const timer = setInterval(syncHistory, 6000);
         return () => clearInterval(timer);
-    }, [sessionId, syncHistory]);
+    }, [sessionId, syncHistory, isBusy]);
 
     return {
         messages,

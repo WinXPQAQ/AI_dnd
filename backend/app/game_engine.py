@@ -15,11 +15,14 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 
 from agents import DMAgent, NarratorAgent, NPCBuilderAgent, NPCSpeakAgent
+from config import get_llm_config
+from llm_client import LLMClient
 
-SOPHNET_ENDPOINT = "https://www.sophnet.com/api/open-apis/v1/chat/completions"
-DM_DEFAULT_MODEL = "DeepSeek-V3.2"
-DM_FAST_MODEL = "DeepSeek-V3.2-Fast"
-DM_REASONING_MODEL = "DeepSeek-R1"
+# 从配置获取模型名称
+_config = get_llm_config()
+DM_DEFAULT_MODEL = _config.model_default
+DM_FAST_MODEL = _config.model_fast
+DM_REASONING_MODEL = _config.model_reasoning
 DM_EVENT_TYPES = {"player", "npc_speak", "npc_enter", "npc_exit", "npc_create", "narration"}
 
 # 临时开场白配置
@@ -407,26 +410,7 @@ class DialoguePlatform:
 # API 客户端
 # ---------------------------------------------------------------------------
 
-class LLMClient:
-    def __init__(self, api_key_env: str = "SOPHNET_API_KEY"):
-        api_key = os.environ.get(api_key_env)
-        if not api_key:
-            raise RuntimeError("未找到 API_KEY，请在环境中配置。")
-        self.api_key = api_key
-
-    def call(self, messages: List[Dict[str, str]], model: str) -> str:
-        payload = {"messages": messages, "model": model}
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json"
-        }
-        resp = requests.post(SOPHNET_ENDPOINT, headers=headers, json=payload, timeout=60)
-        resp.raise_for_status()
-        data = resp.json()
-        try:
-            return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError) as exc:
-            raise RuntimeError(f"API 返回格式异常: {data}") from exc
+# LLMClient 已移至 llm_client.py 模块
 
 
 # ---------------------------------------------------------------------------
@@ -643,7 +627,13 @@ class GameEngine:
                 return text
 
         world_meta = self.world_state.world_meta or {}
+        # 兼容两种格式：直接字符串 "opening_text" 或 对象 "opening": {"text": ...}
         opening = world_meta.get("opening_text")
+        if not opening and "opening" in world_meta:
+            opening_obj = world_meta["opening"]
+            if isinstance(opening_obj, dict):
+                opening = opening_obj.get("text")
+        
         if not opening:
             return None
         if isinstance(opening, str):
@@ -990,6 +980,174 @@ class GameEngine:
                 name = self._resolve_npc_display_name(npc_id)
                 entries.append({"kind": "npc", "speaker": name, "text": text, "timestamp": timestamp})
         return entries
+
+    def process_turn_stream(self, player_text: str) -> Iterator[Dict[str, Any]]:
+        """
+        流式处理回合：保持原始多 Agent 架构，每完成一条指令就发送事件。
+        
+        流程与 process_turn 完全相同：
+        1. DMAgent 使用原始 JSON prompt 输出指令
+        2. 解析指令，逐条执行
+        3. narration 调用 NarratorAgent
+        4. speak 调用 NPCSpeakAgent
+        5. 每完成一条指令就 yield 事件
+        """
+        # 1. 记录玩家输入
+        self._log_world_event({"type": "player", "text": player_text, "timestamp": time.time()})
+        primary_player = self.world_state.players[0] if self.world_state.players else {"player_id": "player", "name": self.player_display_name}
+        self.dialogue_platform.record_player_line(
+            primary_player.get("player_id", "player"),
+            primary_player.get("name", self.player_display_name),
+            player_text
+        )
+        
+        # 2. 准备上下文
+        world_meta = self._get_dm_world_meta()
+        location_block = self.dialogue_platform.get_location_detail()
+        recent_events = self.world_state.recent_events
+        active_npcs_info = self._get_active_npc_brief()
+        npc_catalog = self.dialogue_platform.get_npc_catalog()
+        
+        # 3. 调用 DMAgent (同步，使用原始 JSON prompt)
+        dm_response, system_prompt, user_payload = self.dm_agent.decide(
+            model=self.dm_model,
+            turn_index=self.turn_counter,
+            world_meta=world_meta,
+            players=self.world_state.players,
+            current_location={"id": self.dialogue_platform.current_location, "detail": location_block},
+            npc_catalog=npc_catalog,
+            active_npcs=active_npcs_info,
+            recent_events=recent_events,
+            player_input=player_text
+        )
+        self._write_agent_log(
+            "dm", "main",
+            system_prompt=system_prompt,
+            user_payload=user_payload,
+            response=dm_response,
+            model=self.dm_model
+        )
+        
+        # 4. 解析 DM 指令
+        instructions = self._safe_parse_json(dm_response, scope="dm")
+
+        if not isinstance(instructions, list):
+            yield {"type": "error", "message": "DM 输出格式错误"}
+            return
+        
+        # 5. 准备共享场景信息
+        shared_scene = {
+            "location": self.dialogue_platform.get_location_detail(),
+            "time_and_weather": self.world_state.get_time_and_weather()
+        }
+        
+        # 6. 逐条执行指令，每完成一条就 yield 事件
+        for entry in instructions:
+            if not isinstance(entry, dict):
+                continue
+            
+            action = (entry.get("action") or "").strip().lower()
+            npc_id = entry.get("npc_id")
+            description = (entry.get("description") or "").strip()
+
+            
+            if action == "narration":
+                # 调用 NarratorAgent 生成旁白
+                text = self._render_narration(description, player_text)
+                if text:
+                    self._log_world_event({"type": "dm", "text": text, "timestamp": time.time()})
+                    yield {"type": "narration", "text": text}
+            
+            elif action == "create":
+                # 创建 NPC
+                try:
+                    self._handle_create_instruction(npc_id, description, player_text, [])
+                except Exception:
+                    pass
+            
+            elif action == "enter":
+                if not npc_id:
+                    continue
+                profile, added = self.dialogue_platform.enter_npc(npc_id=npc_id)
+                # 生成进场台词
+                event = self._generate_npc_line_event(profile, description, shared_scene, player_text, "npc_enter")
+                if event:
+                    yield event
+            
+            elif action == "speak":
+                if not npc_id:
+                    continue
+                profile = self.dialogue_platform.ensure_profile(npc_id, None)
+                if profile.npc_id not in self.world_state.active_npcs:
+                    self.dialogue_platform.enter_npc(npc_id=profile.npc_id)
+                # 生成对话
+                event = self._generate_npc_line_event(profile, description, shared_scene, player_text, "npc_speak")
+                if event:
+                    yield event
+            
+            elif action == "exit":
+                if not npc_id:
+                    continue
+                profile = self.dialogue_platform.ensure_profile(npc_id, None)
+                # 生成退场台词
+                event = self._generate_npc_line_event(profile, description, shared_scene, player_text, "npc_exit")
+                if event:
+                    yield event
+                self.dialogue_platform.exit_npc(npc_id)
+                self._persist_npc_profile(npc_id, summary=description or "DM 指示该角色暂时退场。")
+        
+        self.turn_counter += 1
+    
+    def _generate_npc_line_event(
+        self,
+        profile: NPCProfile,
+        instruction: str,
+        shared_scene: Dict[str, Any],
+        player_text: str,
+        event_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """调用 NPCSpeakAgent 生成 NPC 对话，返回事件字典"""
+        npc_agent = NPCSpeakAgent(self.llm, profile)
+        try:
+            # 获取最近对话和私人记忆
+            recent_dialogue = [{"name": line.name, "text": line.text} for line in profile.current_dialogue[-5:]]
+            private_memory = profile.memory[-10:] if profile.memory else []
+            
+            response, system_prompt, user_payload = npc_agent.speak(
+                shared_scene=shared_scene,
+                player_input=player_text,
+                instruction=instruction,
+                recent_dialogue=recent_dialogue,
+                private_memory=private_memory,
+                model=DM_FAST_MODEL if event_type != "npc_speak" else DM_DEFAULT_MODEL
+            )
+            self._write_agent_log(
+                "npc", profile.npc_id,
+                system_prompt=system_prompt,
+                user_payload=user_payload,
+                response=response,
+                model=DM_FAST_MODEL if event_type != "npc_speak" else DM_DEFAULT_MODEL
+            )
+            # 解析 JSON 响应
+            text = ""
+            try:
+                parsed = json.loads(response)
+                text = (parsed.get("utterance") or "").strip()
+            except json.JSONDecodeError:
+                text = response.strip()
+            
+            if text:
+                self.dialogue_platform.record_npc_line(profile.npc_id, text)
+                self._log_world_event({"type": event_type, "who": profile.npc_id, "text": text, "timestamp": time.time()})
+                return {
+                    "type": "npc_line",
+                    "name": profile.name,
+                    "text": text,
+                    "npc_id": profile.npc_id
+                }
+        except Exception as e:
+            self._log_world_event({"type": "npc_error", "who": profile.npc_id, "error": str(e), "timestamp": time.time()})
+        return None
 
     # ------------------------------------------------------------------
     # CLI 演示

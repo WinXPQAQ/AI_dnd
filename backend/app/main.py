@@ -8,7 +8,9 @@ import threading
 from pathlib import Path
 from typing import Dict, Optional
 
-from flask import Flask, jsonify, make_response, request, session
+import json
+
+from flask import Flask, Response, jsonify, make_response, request, session
 
 from game_engine import GameEngine
 
@@ -189,6 +191,56 @@ def process_turn():
             return jsonify({"error": str(exc)}), 500
 
     return jsonify(result)
+
+
+@app.route("/api/turn/stream", methods=["POST", "OPTIONS"])
+def process_turn_stream():
+    """
+    流式处理回合，使用 Server-Sent Events (SSE) 实时推送响应。
+    """
+    if request.method == "OPTIONS":
+        return _preflight_response()
+    
+    data = request.get_json(silent=True) or {}
+    player_text = (data.get("player_text") or "").strip()
+    if not player_text:
+        return jsonify({"error": "player_text 不能为空"}), 400
+
+    # 获取 engine 实例 (最小化锁范围)，必须在请求上下文中进行
+    engine_instance = None
+    with _engines_lock:
+        engine_instance = _get_user_engine()
+
+    def generate(engine):
+        if engine is None:
+            yield f"data: {json.dumps({'type': 'error', 'message': '会话尚未开始，请刷新页面重试'})}\n\n"
+            return
+        
+        try:
+            # 发送开始状态
+            yield f"data: {json.dumps({'type': 'status', 'message': 'processing'})}\n\n"
+            
+            # 处理回合 (使用 streaming generator)
+            for event in engine.process_turn_stream(player_text):
+                 yield f"data: {json.dumps(event)}\n\n"
+            
+            # 发送完成事件
+            complete_data = {
+                "type": "complete",
+                "turn_counter": engine.turn_counter,
+                "session_id": engine.session_id,
+                "world_view": engine.get_world_view()
+            }
+            yield f"data: {json.dumps(complete_data)}\n\n"
+            
+        except Exception as exc:
+            app.logger.exception("GameEngine 处理失败")
+            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+
+    response = Response(generate(engine_instance), mimetype="text/event-stream")
+    response.headers["Cache-Control"] = "no-cache"
+    response.headers["X-Accel-Buffering"] = "no"
+    return _corsify(response)
 
 
 if __name__ == "__main__":
