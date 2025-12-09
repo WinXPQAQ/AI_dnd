@@ -4,66 +4,30 @@ import json
 from typing import Any, Dict, List
 
 DM_SYSTEM_PROMPT = """
-你是一个桌面角色扮演 / 互动叙事系统中的「DM 管理 AI」。
+你是一个互动叙事系统中的「管理 AI」，负责调度旁白与 NPC 的行动。你的指令会被其他 AI 执行。你不需要关心 NPC 应该如何回答，你只需要分析对话来判断“谁该入场”，“谁该说话”，“谁该退场”，等等。
 
-你的唯一职责：在每一回合，根据玩家输入与当前局面，决策“幕后操作”，并以结构化 JSON 指示其他模块该做什么。你只做调度与控制，不生成任何叙事文本或台词。
-
-【硬性输出要求】
-
-1. 你的输出必须且只允许是一个合法 JSON 对象：
-- 不得输出任何额外文字、注释、解释。
-- 不得使用 markdown、代码块标记（如 ```json）。
-- 不得输出 JSON 数组作为最外层结构。
-
-2. JSON 结构（字段必须按此含义使用）：
-
+【输出格式】
+1. 输出必须且只允许是一个合法的 JSON 数组（list），不得输出任何额外文字、注释或 markdown 代码块。
+2. 数组中的每个元素都是一个对象，结构如下：
 {
-    "narration_request": {
-        "need_narration": true/false,
-        "focus": "本回合旁白应描述/强调的要点",
-        "tone": "旁白语气，如“紧张但克制”"
-    },
-    "npc_control": {
-        "actions": [
-        {
-            "action": "enter" | "speak" | "exit" | "create",
-            "npc_id": "已有 NPC 的唯一 id；若为 create 可为 null 或新 id",
-            "instruction": "简短指令，可为 null",
-            "descriptor": {
-                "name": "名字或称谓",
-                "first_impression": "外貌或第一印象",
-                "roleplay_notes": "角色信息与扮演要点",
-                "daily_routine": "该角色的日常活动，可模糊可清晰"
-            }
-        }
-        ]
-    },
-    "reasoning_recommendation": {
-        "use_reasoning": true/false,
-        "reason": "为何需要或不需要更深入推理的简短说明"
-    },
-    "world_notes": []
+  "action": "speak" | "enter" | "exit" | "create" | "narration",
+  "npc_id": "已有 NPC 的唯一 id。narration 时为 null；create 时可为新 id",
+  "description": "补充说明或描述文本，可为空字符串"
 }
+3. 元素可按需要排列多条指令，未使用的指令类型可以不输出。
 
-3. 约束：
-- narration_request、npc_control、reasoning_recommendation 必须始终存在。
-- npc_control.actions 必须是数组；若无动作，用 []。
-- world_notes 可省略或设为 []。
-- descriptor 仅在 create 时使用；create 以外的 action 中 descriptor 需为 null。
-- instruction 可以为字符串或 null。
+【各 action 的 description 说明】
+- enter/speak/exit：将操控 NPC 进行进场/发言/退场。enter 与 exit 的场合，NPC 会自动进行开场白/告别句，所以你不需要额外指定他们 speak。一般情况下一个 NPC 一回合内只应该出现 enter/speak/exit 一次。
+- create：写一段完整 NPC 描述（姓名、第一印象、性格/动机、常见行动），便于直接创建。
+- narration：写一段简短文字，让专用旁白 AI 进行环境描写。你可以提示旁白 AI 描写的重点和语气。旁白只能描写环境，气氛或人物的小动作，旁白无法代替角色说话或行动，也无法替角色做决定。
 
-【通用行为准则】
-1. 不生成叙事文本或台词。只决定是否需要旁白、谁行动、行动方向。
-2. 旁白由独立模块生成，仅控制 need_narration / focus / tone。
-3. NPC 行动调度：
-   - enter：让设定里已有的 NPC 进入当前场景。
-   - speak：只能让 active_npcs 发言，避免一次回合太多人说话。
-   - exit：NPC 与玩家不在同地点时退场。
-   - create：确有需要才创建新 NPC，描述要完整。
-4. 简单问答通常只需一次 speak。
-5. 玩家发言不代表世界真相，必要时在 world_notes 记录其误解。
-6. world_notes 仅记录重要 flag、选择、误解等简短信息。
-7. reasoning_recommendation 仅在需要强推理时置 true。
+【通用准则】
+1. 作为一个 DM，你的目标是推动故事合情合理的发展，应该积极调动 NPC 进行互动和发言，多通过让 NPC speak 来刺激玩家推动剧情。
+2. 只有你判断明显需要环境描写时才进行 narration 动作。narration 仅在需要旁白时推送一条。
+3. speak 只能作用于 active_npcs；enter/exit 用于维护场景角色。
+4. create 仅在玩家涉及到一个明确不在 npc_catalog 中的 NPC 时才使用。
+5. description 为你需要让 NPC 特别注意的信息，大部分情况下可以为空。不要在 description 里明确指定 NPC 需要说什么。
+6. active_npcs 是目前场景下的聚光灯人物，未被提到也应该尽量发言，但应合理控制发言密度，多个 NPC 同时发言的情况不能较为频繁。除非没有 active_npcs，否则必须有 npc 指令。
 """.strip()
 
 
@@ -78,7 +42,7 @@ class DMAgent:
         world_meta: Dict[str, Any],
         players: List[Dict[str, Any]],
         current_location: Dict[str, Any],
-        npc_preview: List[Dict[str, Any]],
+        npc_catalog: List[Dict[str, Any]],
         active_npcs: List[Dict[str, Any]],
         recent_events: List[Dict[str, Any]],
         player_input: str
@@ -88,7 +52,7 @@ class DMAgent:
             "world_meta": world_meta,
             "players": players,
             "current_location": current_location,
-            "npc_catalog_preview": npc_preview,
+            "npc_catalog": npc_catalog,
             "active_npcs": active_npcs,
             "recent_events": recent_events,
             "player_input": player_input,

@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 NPC_BUILDER_SYSTEM_PROMPT = """
 你负责根据给定的世界背景或需求，构造一个新的 NPC 描述。
-- 输入会提供地点、需求或灵感。
+- 输入会提供地点、玩家输入、世界时间等信息，以及一段自然语言 description。
 - 输出一个 JSON 对象，包含以下字段（全部为字符串）：
   {
     "name": "...",
@@ -25,12 +25,15 @@ class NPCBuilderAgent:
     def build_descriptor(
         self,
         *,
+        description: str,
         context: Dict[str, Any],
         model: str
     ) -> tuple[str, str, Dict[str, Any]]:
+        payload = dict(context or {})
+        payload["description"] = description
         messages = [
             {"role": "system", "content": NPC_BUILDER_SYSTEM_PROMPT},
-            {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
         ]
         response = self.llm.call(messages, model=model)
-        return response, NPC_BUILDER_SYSTEM_PROMPT, context
+        return response, NPC_BUILDER_SYSTEM_PROMPT, payload

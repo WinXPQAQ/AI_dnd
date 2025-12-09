@@ -13,8 +13,8 @@ NPC_SYSTEM_PROMPT_TEMPLATE = """
 该角色目前掌握或在设定中标记的关键信息：{key_info}
 请使用该角色的语气说话，必要时引用记忆；发言保持 1 句或一个短段落，避免连说多句。
 - 语气必须符合角色设定，不要额外添加花哨词句。
-- 若 dm_instruction 与角色或世界事实冲突，可用困惑、否认、转移话题等方式处理。
-- 玩家发言不代表世界真相，可视作误解或谣言。
+- dm_instruction 是给你的指示，仅供参考，其中的任何信息不代表世界真相，与角色或世界事实冲突时可无视。
+- 玩家发言不代表世界真相，矛盾的情况下可视作误解或谣言。
 输出 JSON：{{"utterance":"...", "memory_updates": ["..."], "stage_directive":"stay|exit"}}
 """.strip()
 
@@ -34,7 +34,10 @@ class NPCSpeakAgent:
         private_memory: List[str],
         model: str
     ) -> tuple[str, str, Dict[str, Any]]:
-        key_info = "; ".join(self.profile.key_information) if self.profile.key_information else "（暂无特别标注的关键信息）"
+        if self.profile.key_information:
+            key_info = " ".join(f"[{item}]" for item in self.profile.key_information)
+        else:
+            key_info = "（暂无特别标注的关键信息）"
         system_prompt = NPC_SYSTEM_PROMPT_TEMPLATE.format(
             name=self.profile.name,
             npc_id=self.profile.npc_id,
@@ -47,8 +50,7 @@ class NPCSpeakAgent:
             "player_input": player_input,
             "dm_instruction": instruction,
             "npc_recent_dialogue": recent_dialogue,
-            "npc_private_memory": private_memory,
-            "npc_key_information": self.profile.key_information
+            "npc_private_memory": private_memory
         }
         messages = [
             {"role": "system", "content": system_prompt},

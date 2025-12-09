@@ -14,7 +14,7 @@ NARRATOR_OPENING_PROMPT = """
 
 NARRATOR_RUNTIME_PROMPT = """
 你是一个只负责“旁白描述”的叙述者 AI。
-- 你不会决定剧情或角色行动，只根据调用方提供的事实与 focus，写一小段自然语言描述。
+- 你不会决定剧情或角色行动，只根据调用方提供的事实与 description，写一小段自然语言描述。
 - 不引入与现有信息矛盾的新设定或角色；可以细化环境、动作、感官细节。
 - 不写直接对白，不要出现“某某说……”或引号里的台词；若需表现反应，用表情、姿态、动作描摹。
 - 不做长篇内心独白或推理，只描写当下可见或合理感知的内容。
@@ -62,8 +62,7 @@ class NarratorAgent:
     def narrate_scene(
         self,
         *,
-        focus: str,
-        tone: str,
+        description: str,
         world_meta: Dict[str, Any],
         location_detail: Dict[str, Any],
         recent_events: List[Dict[str, Any]],
@@ -75,8 +74,7 @@ class NarratorAgent:
             "current_location": location_detail,
             "recent_events": recent_events,
             "player_input": player_input,
-            "focus": focus,
-            "tone": tone
+            "description": description
         }
         messages = [
             {"role": "system", "content": NARRATOR_RUNTIME_PROMPT},
