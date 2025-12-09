@@ -1,4 +1,7 @@
 backend/data/stories/**/202*
+backend/data/stories/**/logs/
 uv.lock
 __pycache__
 .vscode
+*.pyc
+.DS_Store
