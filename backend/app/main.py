@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+import secrets
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
-from flask import Flask, jsonify, make_response, request
+from flask import Flask, jsonify, make_response, request, session
 
 from game_engine import GameEngine
 
@@ -23,34 +24,53 @@ if not STORY_DIR.exists():
 static_dir = (BASE_DIR.parent.parent / "frontend" / "dist").resolve()
 app = Flask(__name__, static_folder=str(static_dir), static_url_path="")
 
-_engine_lock = threading.Lock()
-_engine: Optional[GameEngine] = None
+# Session configuration
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", secrets.token_hex(32))
+
+# Session-based engine storage: each user gets their own GameEngine
+_engines_lock = threading.Lock()
+_engines: Dict[str, GameEngine] = {}
+
+
+def _get_user_session_id() -> Optional[str]:
+    """Get the current user's game session ID from Flask session."""
+    return session.get("game_session_id")
+
+
+def _set_user_session_id(sid: str) -> None:
+    """Set the current user's game session ID in Flask session."""
+    session["game_session_id"] = sid
 
 
 def _create_engine(dialogue_id: Optional[str] = None) -> GameEngine:
     return GameEngine(str(STORY_DIR), conversation_id=dialogue_id)
 
 
-def _reset_engine_locked(dialogue_id: Optional[str] = None) -> dict:
-    global _engine
+def _get_user_engine() -> Optional[GameEngine]:
+    """Get the GameEngine for the current user, if it exists."""
+    sid = _get_user_session_id()
+    if sid and sid in _engines:
+        return _engines[sid]
+    return None
+
+
+def _create_user_engine(dialogue_id: Optional[str] = None) -> tuple[GameEngine, dict]:
+    """Create a new GameEngine for the current user and return engine + payload."""
     engine = _create_engine(dialogue_id)
     opening = engine.play_opening_scene() or ""
-    _engine = engine
-    return {
+    
+    # Store in session
+    _set_user_session_id(engine.session_id)
+    _engines[engine.session_id] = engine
+    
+    payload = {
         "opening": opening,
         "session_id": engine.session_id,
         "turn_counter": engine.turn_counter,
         "player_name": engine.player_display_name,
         "world_view": engine.get_world_view(),
     }
-
-
-def _ensure_engine_locked() -> GameEngine:
-    global _engine
-    if _engine is None:
-        _reset_engine_locked()
-    assert _engine is not None
-    return _engine
+    return engine, payload
 
 
 @app.route("/")
@@ -59,9 +79,10 @@ def index() -> str:
 
 
 def _corsify(response):
-    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Origin"] = request.headers.get("Origin", "*")
     response.headers["Access-Control-Allow-Headers"] = "Content-Type"
     response.headers["Access-Control-Allow-Methods"] = "GET,POST,OPTIONS"
+    response.headers["Access-Control-Allow-Credentials"] = "true"
     return response
 
 
@@ -80,8 +101,8 @@ def _apply_cors(response):
 def session_state():
     if request.method == "OPTIONS":
         return _preflight_response()
-    with _engine_lock:
-        engine = _engine
+    with _engines_lock:
+        engine = _get_user_engine()
         if engine is None:
             payload = {
                 "initialized": False,
@@ -107,8 +128,8 @@ def start_session():
         return _preflight_response()
     payload_json = request.get_json(silent=True) or {}
     dialogue_id = payload_json.get("dialogue_id")
-    with _engine_lock:
-        payload = _reset_engine_locked(dialogue_id)
+    with _engines_lock:
+        _, payload = _create_user_engine(dialogue_id)
     return jsonify({"message": "session started", **payload})
 
 
@@ -118,8 +139,12 @@ def reset_session():
         return _preflight_response()
     payload_json = request.get_json(silent=True) or {}
     dialogue_id = payload_json.get("dialogue_id")
-    with _engine_lock:
-        payload = _reset_engine_locked(dialogue_id)
+    with _engines_lock:
+        # Remove old engine if exists
+        old_sid = _get_user_session_id()
+        if old_sid and old_sid in _engines:
+            del _engines[old_sid]
+        _, payload = _create_user_engine(dialogue_id)
     return jsonify(payload)
 
 
@@ -127,10 +152,10 @@ def reset_session():
 def session_history():
     if request.method == "OPTIONS":
         return _preflight_response()
-    with _engine_lock:
-        if _engine is None:
+    with _engines_lock:
+        engine = _get_user_engine()
+        if engine is None:
             return jsonify({"session_id": None, "entries": [], "turn_counter": 0, "player_name": None})
-        engine = _engine
         entries = engine.get_transcript_entries()
         payload = {
             "session_id": engine.session_id,
@@ -150,10 +175,10 @@ def process_turn():
     if not player_text:
         return jsonify({"error": "player_text 不能为空"}), 400
 
-    with _engine_lock:
-        if _engine is None:
+    with _engines_lock:
+        engine = _get_user_engine()
+        if engine is None:
             return jsonify({"error": "会话尚未开始，请先启动剧本"}), 400
-        engine = _ensure_engine_locked()
         try:
             result = engine.process_turn(player_text)
             result["turn_counter"] = engine.turn_counter

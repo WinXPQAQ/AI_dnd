@@ -15,7 +15,7 @@ export function useGameEngine() {
 
     const fetchSession = useCallback(async () => {
         try {
-            const res = await fetch('/api/session');
+            const res = await fetch('/api/session', { credentials: 'include' });
             const data: SessionState = await res.json();
             if (data.session_id) {
                 setSessionId(data.session_id);
@@ -36,7 +36,7 @@ export function useGameEngine() {
     const syncHistory = useCallback(async () => {
         if (!sessionRef.current) return;
         try {
-            const res = await fetch('/api/session/history');
+            const res = await fetch('/api/session/history', { credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: HistoryResponse = await res.json();
             // Simple diff or replace. For a demo, replace is safer to ensure consistency.
@@ -56,7 +56,7 @@ export function useGameEngine() {
         setIsBusy(true);
         setError(null);
         try {
-            const res = await fetch('/api/session/start', { method: 'POST' });
+            const res = await fetch('/api/session/start', { method: 'POST', credentials: 'include' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: SessionState = await res.json();
             setSessionId(data.session_id);
@@ -89,7 +89,8 @@ export function useGameEngine() {
             const res = await fetch('/api/turn', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ player_text: text })
+                body: JSON.stringify({ player_text: text }),
+                credentials: 'include'
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
