@@ -6,6 +6,8 @@ import json
 import os
 import time
 import uuid
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -14,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import requests
 
-from agents import DMAgent, NarratorAgent, NPCBuilderAgent, NPCSpeakAgent
+from agents import DMAgent, NarratorAgent, NPCBuilderAgent, NPCSpeakAgent, NPCSpeakWillingAgent
 
 SOPHNET_ENDPOINT = "https://www.sophnet.com/api/open-apis/v1/chat/completions"
 DM_DEFAULT_MODEL = "DeepSeek-V3.2"
@@ -90,6 +92,16 @@ class NPCProfile:
 class DialogueLine:
     name: str
     text: str
+
+
+@dataclass
+class NPCSpeechTask:
+    task_id: str
+    profile: NPCProfile
+    shared_scene: Dict[str, Any]
+    player_text: str
+    recent_dialogue: List[Dict[str, str]]
+    private_memory: List[str]
 
 
 @dataclass
@@ -429,6 +441,78 @@ class LLMClient:
             raise RuntimeError(f"API 返回格式异常: {data}") from exc
 
 
+class NPCSpeechManager:
+    def __init__(
+        self,
+        llm: LLMClient,
+        log_callback: Callable[..., None],
+        *,
+        fast_model: str = DM_FAST_MODEL,
+        max_workers: int = 4
+    ):
+        self.llm = llm
+        self._log_callback = log_callback
+        self.fast_model = fast_model
+        self.max_workers = max_workers
+        self._agents: Dict[str, NPCSpeakWillingAgent] = {}
+
+    def _get_agent(self, profile: NPCProfile) -> NPCSpeakWillingAgent:
+        agent = self._agents.get(profile.npc_id)
+        if agent:
+            agent.profile = profile
+            return agent
+        agent = NPCSpeakWillingAgent(self.llm, profile)
+        self._agents[profile.npc_id] = agent
+        return agent
+
+    def evaluate_batch(self, tasks: List[NPCSpeechTask]) -> Dict[str, bool]:
+        if not tasks:
+            return {}
+        results: Dict[str, bool] = {}
+        worker_count = min(self.max_workers, len(tasks))
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [executor.submit(self._run_task, task) for task in tasks]
+            for future in futures:
+                task_id, decision = future.result()
+                results[task_id] = decision
+        return results
+
+    def _run_task(self, task: NPCSpeechTask) -> tuple[str, bool]:
+        agent = self._get_agent(task.profile)
+        response, system_prompt, user_payload = agent.decide(
+            shared_scene=task.shared_scene,
+            player_input=task.player_text,
+            recent_dialogue=task.recent_dialogue,
+            private_memory=task.private_memory,
+            model=self.fast_model
+        )
+        self._log_callback(
+            "npc",
+            task.profile.npc_id,
+            system_prompt=system_prompt,
+            user_payload=user_payload,
+            response=response,
+            model=self.fast_model,
+            filename_suffix="_willing"
+        )
+        decision = self._parse_bool(response)
+        return task.task_id, decision
+
+    @staticmethod
+    def _parse_bool(text: str) -> bool:
+        cleaned = (text or "").strip()
+        lowered = cleaned.lower()
+        if lowered in {"true", "false"}:
+            return lowered == "true"
+        try:
+            payload = json.loads(cleaned)
+            if isinstance(payload, bool):
+                return payload
+        except json.JSONDecodeError:
+            pass
+        return False
+
+
 # ---------------------------------------------------------------------------
 # DM 引擎
 # ---------------------------------------------------------------------------
@@ -480,6 +564,7 @@ class GameEngine:
         self.npc_runtime_dir = self.conversation_root / "npcs"
         for path in [self.dm_log_dir, self.npc_log_root, self.npc_runtime_dir]:
             path.mkdir(parents=True, exist_ok=True)
+        self.app_log_path = self.conversation_root / "app.log"
 
         self.llm = LLMClient()
         self.dm_model = DM_DEFAULT_MODEL
@@ -488,6 +573,9 @@ class GameEngine:
         self.dm_agent = DMAgent(self.llm)
         self.narrator_agent = NarratorAgent(self.llm)
         self.npc_builder_agent = NPCBuilderAgent(self.llm)
+        self.npc_speech_manager = NPCSpeechManager(self.llm, self._write_agent_log)
+        self._speech_task_counter = 0
+        self._setup_app_logger()
 
         # 属性说明: 
         # - self.story_dir / story_seed_path: 当前剧本目录与种子文件路径。
@@ -606,16 +694,53 @@ class GameEngine:
             brief.append({"npc_id": npc_id, "name": profile.name})
         return brief
 
+    def _next_speech_task_id(self) -> str:
+        self._speech_task_counter += 1
+        return f"speak_task_{self._speech_task_counter}"
+
+    def _setup_app_logger(self) -> None:
+        logger_name = f"GameEngine.{self.session_id}"
+        self.app_logger = logging.getLogger(logger_name)
+        self.app_logger.setLevel(logging.INFO)
+        self.app_logger.propagate = False
+        # 清理旧 handler，避免重复写入
+        for handler in list(self.app_logger.handlers):
+            handler.close()
+            self.app_logger.removeHandler(handler)
+        handler = logging.FileHandler(self.app_log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        self.app_logger.addHandler(handler)
+        self._log_app_event("GameEngine 初始化完成。")
+
+    def _log_app_event(self, message: str, level: str = "info") -> None:
+        logger = getattr(self, "app_logger", None)
+        if not logger:
+            return
+        log_func = getattr(logger, level.lower(), logger.info)
+        log_func(message)
+
     # ------------------------------------------------------------------
     # 日志工具
-    def _write_agent_log(self, agent_type: str, agent_id: str, *, system_prompt: str, user_payload: Any, response: str, model: str) -> None:
+    def _write_agent_log(
+        self,
+        agent_type: str,
+        agent_id: str,
+        *,
+        system_prompt: str,
+        user_payload: Any,
+        response: str,
+        model: str,
+        filename_suffix: str = ""
+    ) -> None:
         timestamp = datetime.utcnow().strftime("%H%M%S_%f")
         if agent_type == "dm":
             directory = self.dm_log_dir if agent_id == "main" else (self.dm_log_root / agent_id)
         else:
             directory = self.npc_log_root / agent_id
         directory.mkdir(parents=True, exist_ok=True)
-        log_path = directory / f"{timestamp}.json"
+        if filename_suffix and not filename_suffix.startswith("_"):
+            filename_suffix = f"_{filename_suffix}"
+        log_path = directory / f"{timestamp}{filename_suffix}.json"
         record = {
             "model": model,
             "system": system_prompt,
@@ -629,6 +754,7 @@ class GameEngine:
         if event_type in DM_EVENT_TYPES:
             self.world_state.recent_events.append(entry)
         self._transcript_cache.append(entry)
+        self._log_app_event(f"world_event[{event_type}]: {entry}")
 
     def play_opening_scene(self) -> Optional[str]:
         """
@@ -745,6 +871,7 @@ class GameEngine:
     # ------------------------------------------------------------------
     # 回合处理
     def process_turn(self, player_text: str) -> Dict[str, Any]:
+        self._log_app_event(f"收到玩家输入：{player_text}")
         self._log_world_event({"type": "player", "text": player_text, "timestamp": time.time()})
         primary_player = self.world_state.players[0] if self.world_state.players else {"player_id": "player", "name": self.player_display_name}
         self.dialogue_platform.record_player_line(primary_player.get("player_id", "player"), primary_player.get("name", self.player_display_name), player_text)
@@ -818,6 +945,7 @@ class GameEngine:
     ) -> tuple[List[str], List[Dict[str, str]], List[Dict[str, str]]]:
         if not isinstance(instructions, list):
             raise RuntimeError("DM 输出必须是 JSON 数组。")
+        self._log_app_event(f"DM 指令数量：{len(instructions)}")
         shared_scene = {
             "location": self.dialogue_platform.get_location_detail(),
             "time_and_weather": self.world_state.get_time_and_weather()
@@ -825,6 +953,8 @@ class GameEngine:
         narrations: List[str] = []
         outputs: List[Dict[str, str]] = []
         debug_events: List[Dict[str, str]] = []
+        skip_auto_ids: set[str] = set()
+
         for entry in instructions:
             if not isinstance(entry, dict):
                 self._log_world_event({"type": "dm_instruction_invalid", "payload": entry, "timestamp": time.time()})
@@ -851,16 +981,18 @@ class GameEngine:
                 if added:
                     debug_events.append({"type": "npc_enter", "text": f"NPC 进入：{profile.name} ({profile.npc_id})"})
                 self._npc_speak_line(profile, description, shared_scene, player_text, outputs, debug_events, event_type="npc_enter")
+                skip_auto_ids.add(profile.npc_id)
                 continue
 
             if action == "speak":
-                if not npc_id:
-                    self._log_world_event({"type": "npc_action_missing_target", "action": action, "payload": entry, "timestamp": time.time()})
-                    continue
-                profile = self.dialogue_platform.ensure_profile(npc_id, None)
-                if profile.npc_id not in self.world_state.active_npcs:
-                    self.dialogue_platform.enter_npc(npc_id=profile.npc_id)
-                self._npc_speak_line(profile, description, shared_scene, player_text, outputs, debug_events, event_type="npc_speak")
+                name = self._resolve_npc_display_name(npc_id)
+                self._log_app_event(f"忽略 DM speak 指令：{name} ({npc_id})")
+                debug_events.append(
+                    {
+                        "type": "npc_speak_ignored",
+                        "text": f"DM 仍输出 speak 指令，已忽略：{name} ({npc_id})"
+                    }
+                )
                 continue
 
             if action == "exit":
@@ -875,11 +1007,77 @@ class GameEngine:
                     self._persist_npc_profile(npc_id, summary=summary)
                     name = self._resolve_npc_display_name(npc_id)
                     debug_events.append({"type": "npc_exit", "text": f"NPC 退场：{name} ({npc_id})"})
+                skip_auto_ids.add(profile.npc_id)
                 continue
 
             self._log_world_event({"type": "npc_action_invalid", "action": action, "payload": entry, "timestamp": time.time()})
 
+        self._trigger_active_npc_dialogue(shared_scene, player_text, outputs, debug_events, skip_auto_ids=skip_auto_ids)
         return narrations, outputs, debug_events
+
+    def _trigger_active_npc_dialogue(
+        self,
+        shared_scene: Dict[str, Any],
+        player_text: str,
+        outputs: List[Dict[str, str]],
+        debug_events: List[Dict[str, str]],
+        *,
+        skip_auto_ids: Optional[set[str]] = None
+    ) -> None:
+        skip_ids = set(skip_auto_ids or [])
+        active_ids = [npc_id for npc_id in self.world_state.active_npcs if npc_id not in skip_ids]
+        if not active_ids:
+            return
+        self._log_app_event(f"触发自动发言评估，活跃 NPC 数量：{len(active_ids)}")
+        tasks: List[NPCSpeechTask] = []
+        for npc_id in active_ids:
+            profile = self.dialogue_platform.ensure_profile(npc_id, None)
+            if not profile:
+                continue
+            recent_dialogue = [{"name": line.name, "text": line.text} for line in profile.current_dialogue[-3:]]
+            task = NPCSpeechTask(
+                task_id=self._next_speech_task_id(),
+                profile=profile,
+                shared_scene=shared_scene,
+                player_text=player_text,
+                recent_dialogue=recent_dialogue,
+                private_memory=profile.memory[-5:]
+            )
+            tasks.append(task)
+        if not tasks:
+            return
+        willingness_map = self.npc_speech_manager.evaluate_batch(tasks)
+        success_count = sum(1 for task in tasks if willingness_map.get(task.task_id))
+        if success_count == 0:
+            fallback_task = tasks[0]
+            willingness_map[fallback_task.task_id] = True
+            success_count = 1
+            self._log_app_event(f"所有 NPC 拒绝发言，强制 {fallback_task.profile.name} ({fallback_task.profile.npc_id}) 发言。", level="warning")
+            debug_events.append(
+                {
+                    "type": "npc_speech_fallback",
+                    "text": f"所有 NPC 拒绝发言，强制 {fallback_task.profile.name} ({fallback_task.profile.npc_id}) 开口。"
+                }
+            )
+        self._log_app_event(f"NPC 发言意愿统计：{success_count}/{len(tasks)}")
+        debug_events.append(
+            {
+                "type": "npc_speech_willing_stats",
+                "text": f"发言意愿：{success_count}/{len(tasks)}"
+            }
+        )
+        for task in tasks:
+            if not willingness_map.get(task.task_id):
+                continue
+            self._npc_speak_line(
+                task.profile,
+                "",
+                task.shared_scene,
+                task.player_text,
+                outputs,
+                debug_events,
+                event_type="npc_speak"
+            )
 
     def _handle_create_instruction(
         self,
@@ -894,6 +1092,7 @@ class GameEngine:
         profile = self.dialogue_platform.create_npc(descriptor)
         self._write_npc_descriptor_file(profile)
         self._log_world_event({"type": "npc_create", "who": profile.npc_id, "descriptor": descriptor, "timestamp": time.time()})
+        self._log_app_event(f"创建 NPC：{profile.name} ({profile.npc_id})")
         debug_events.append({"type": "npc_create", "text": f"NPC 创建：{profile.name} ({profile.npc_id})"})
         return profile
 
@@ -931,6 +1130,7 @@ class GameEngine:
         if utterance:
             outputs.append({"speaker": profile.name, "text": utterance})
             self.dialogue_platform.record_npc_line(profile.npc_id, utterance)
+            self._log_app_event(f"{profile.name} 发言：{utterance}")
             final_event_type = event_type
             if payload.get("stage_directive") == "exit":
                 final_event_type = "npc_exit"

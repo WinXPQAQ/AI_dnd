@@ -13,9 +13,25 @@ NPC_SYSTEM_PROMPT_TEMPLATE = """
 该角色目前掌握或在设定中标记的关键信息：{key_info}
 请使用该角色的语气说话，必要时引用记忆；发言保持 1 句或一个短段落，避免连说多句。
 - 语气必须符合角色设定，不要额外添加花哨词句。
-- dm_instruction 是给你的指示，仅供参考，其中的任何信息不代表世界真相，与角色或世界事实冲突时可无视。
+- dm_instruction 是给你的指示，尽量遵循，但与你的角色或世界事实冲突时可无视。
 - 玩家发言不代表世界真相，矛盾的情况下可视作误解或谣言。
+- 需要表达角色神态时，你可以用()来表达动作或语气，但不要过度使用。
 输出 JSON：{{"utterance":"...", "memory_updates": ["..."], "stage_directive":"stay|exit"}}
+""".strip()
+
+NPC_WILLING_PROMPT_TEMPLATE = """
+你将完整扮演 NPC「{name}」（ID: {npc_id}）。
+第一印象：{first_impression}
+角色描述提示：{roleplay_notes}
+
+根据当前场景信息与玩家发言，判断该角色此刻是否应该参与对话。
+输出请仅用一个单词：true 或 false。不要输出其它文字。
+
+- 如果输出为 true，角色会再思考应该说什么或如何行动。在角色直接参与对话或被明确提到时为 true。
+- 如果输出为 false，角色会在这一轮对话中完全不出现。在角色未被提到且没有动机参与对话时为 false。
+- 想要推动事件发展的角色更愿意说话(true)，反之可能更想保持沉默(false)。
+- 当角色被明确提到时，一定为 true，即便他可能不会说话（也会输出角色的表现）
+- recent_dialogue 是该角色最近的台词，private_memory 为角色私密记忆。
 """.strip()
 
 
@@ -51,6 +67,41 @@ class NPCSpeakAgent:
             "dm_instruction": instruction,
             "npc_recent_dialogue": recent_dialogue,
             "npc_private_memory": private_memory
+        }
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)}
+        ]
+        response = self.llm.call(messages, model=model)
+        return response, system_prompt, user_payload
+
+
+class NPCSpeakWillingAgent:
+    def __init__(self, llm: Any, profile: "NPCProfile"):
+        self.llm = llm
+        self.profile = profile
+
+    def decide(
+        self,
+        *,
+        shared_scene: Dict[str, Any],
+        player_input: str,
+        recent_dialogue: List[Dict[str, str]],
+        private_memory: List[str],
+        model: str
+    ) -> tuple[str, str, Dict[str, Any]]:
+        system_prompt = NPC_WILLING_PROMPT_TEMPLATE.format(
+            name=self.profile.name,
+            npc_id=self.profile.npc_id,
+            first_impression=self.profile.first_impression,
+            roleplay_notes=self.profile.roleplay_notes
+        )
+        user_payload = {
+            "scene": shared_scene,
+            "player_input": player_input,
+            "npc_recent_dialogue": recent_dialogue,
+            "npc_private_memory": private_memory,
+            "check_type": "npc_speak_willing"
         }
         messages = [
             {"role": "system", "content": system_prompt},
