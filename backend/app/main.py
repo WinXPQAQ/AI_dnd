@@ -13,11 +13,15 @@ from game_engine import GameEngine
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_STORY_ID = os.environ.get("STORY_ID", "emberlight_demo_v1")
-STORY_DIR = Path(os.environ.get("STORY_PATH") or (BASE_DIR / "stories" / DEFAULT_STORY_ID)).resolve()
+# backend/app/../data/stories -> backend/data/stories
+STORY_DIR = Path(os.environ.get("STORY_PATH") or (BASE_DIR.parent / "data" / "stories" / DEFAULT_STORY_ID)).resolve()
 if not STORY_DIR.exists():
     raise FileNotFoundError(f"故事目录不存在：{STORY_DIR}")
 
-app = Flask(__name__, static_folder="web_client", static_url_path="")
+# Serve static files from React build output (frontend/dist)
+# In development, this might not be used if we run React separately.
+static_dir = (BASE_DIR.parent.parent / "frontend" / "dist").resolve()
+app = Flask(__name__, static_folder=str(static_dir), static_url_path="")
 
 _engine_lock = threading.Lock()
 _engine: Optional[GameEngine] = None
