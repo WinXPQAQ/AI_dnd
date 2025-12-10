@@ -4,7 +4,7 @@ import styles from './App.module.css';
 import { useGameEngine } from './hooks/useGameEngine';
 
 function App() {
-  const { messages, world, isBusy, isSessionActive, startSession, sendTurn, error } = useGameEngine();
+  const { messages, world, isBusy, isSessionActive, startSession, sendTurn } = useGameEngine();
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -98,7 +98,15 @@ function App() {
               </div>
             </div>
           ))}
-          {isBusy && <div className="text-center text-muted text-xs animate-pulse">Thinking...</div>}
+          {isBusy && (
+            <div className={styles.thinking}>
+              <div className={styles.thinkingDots}>
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Input */}
