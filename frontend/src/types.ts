@@ -3,6 +3,9 @@ export interface DialogueLine {
     text: string;
     speaker?: string;
     timestamp?: number;
+    // 流式输出状态
+    _streaming?: boolean;
+    _npcId?: string;
 }
 
 export interface WorldView {

@@ -693,6 +693,136 @@ class GameEngine:
             self._log_world_event({"type": "narration", "text": narrative, "timestamp": time.time()})
         return narrative
 
+    def _render_narration_stream(self, description: str, player_text: str) -> Iterator[Dict[str, Any]]:
+        """
+        流式生成旁白，逐 token 返回。
+        
+        Yields:
+            {"type": "narration_chunk", "text": str} - 每个 token
+            {"type": "narration_end", "full_text": str} - 结束时返回完整文本
+        """
+        if not description:
+            return
+        
+        world_meta = self._get_dm_world_meta()
+        location_block = self.world_state.get_location_detail()
+        recent_events = self.world_state.recent_events[-6:]
+        
+        full_text = ""
+        system_prompt = ""
+        user_payload = {}
+        
+        try:
+            gen = self.narrator_agent.narrate_scene_stream(
+                description=description,
+                world_meta=world_meta,
+                location_detail={"id": self.world_state.get_current_location_id(), "detail": location_block},
+                recent_events=recent_events,
+                player_input=player_text,
+                model=self.narrator_model
+            )
+            
+            for chunk in gen:
+                full_text += chunk
+                yield {"type": "narration_chunk", "text": chunk}
+            
+        except StopIteration as e:
+            # Generator 返回值
+            if e.value:
+                full_text, system_prompt, user_payload = e.value
+        except Exception:
+            pass
+        
+        # 记录日志
+        if full_text:
+            self._write_agent_log(
+                "dm", "narrator",
+                system_prompt=system_prompt or "NARRATOR_RUNTIME_PROMPT",
+                user_payload=user_payload or {"description": description},
+                response=full_text,
+                model=self.narrator_model
+            )
+            self._log_world_event({"type": "narration", "text": full_text, "timestamp": time.time()})
+        
+        yield {"type": "narration_end", "full_text": full_text}
+
+    def _generate_npc_line_stream(
+        self,
+        profile: NPCProfile,
+        instruction: str,
+        shared_scene: Dict[str, Any],
+        player_text: str,
+        event_type: str
+    ) -> Iterator[Dict[str, Any]]:
+        """
+        流式生成 NPC 对话。
+        
+        Yields:
+            {"type": "npc_chunk", "name": str, "npc_id": str, "text": str} - 每个 token
+            {"type": "npc_line_end", "name": str, "npc_id": str, "full_text": str} - 结束时
+        """
+        npc_agent = NPCSpeakAgent(self.llm, profile)
+        recent_dialogue = [{"name": line.name, "text": line.text} for line in profile.current_dialogue[-5:]]
+        private_memory = profile.memory[-10:] if profile.memory else []
+        model = DM_FAST_MODEL if event_type != "npc_speak" else DM_DEFAULT_MODEL
+        
+        full_utterance = ""
+        complete_data = None
+        
+        try:
+            for event in npc_agent.speak_stream(
+                shared_scene=shared_scene,
+                player_input=player_text,
+                instruction=instruction,
+                recent_dialogue=recent_dialogue,
+                private_memory=private_memory,
+                model=model
+            ):
+                if event["type"] == "chunk":
+                    full_utterance += event["text"]
+                    yield {
+                        "type": "npc_chunk",
+                        "name": profile.name,
+                        "npc_id": profile.npc_id,
+                        "text": event["text"]
+                    }
+                elif event["type"] == "complete":
+                    complete_data = event
+        except Exception as e:
+            self._log_world_event({"type": "npc_error", "who": profile.npc_id, "error": str(e), "timestamp": time.time()})
+            return
+        
+        # 处理完成后的数据
+        if complete_data:
+            utterance = complete_data.get("utterance", "")
+            memory_updates = complete_data.get("memory_updates", [])
+            stage_directive = complete_data.get("stage_directive", "stay")
+            
+            # 记录日志
+            self._write_agent_log(
+                "npc", profile.npc_id,
+                system_prompt=complete_data.get("system_prompt", ""),
+                user_payload=complete_data.get("user_payload", {}),
+                response=complete_data.get("raw_response", ""),
+                model=model
+            )
+            
+            # 更新 NPC 状态
+            if memory_updates:
+                self.dialogue_platform.append_npc_memory(profile.npc_id, memory_updates)
+            
+            if utterance:
+                self.dialogue_platform.record_npc_line(profile.npc_id, utterance)
+                self._log_world_event({"type": event_type, "who": profile.npc_id, "text": utterance, "timestamp": time.time()})
+            
+            yield {
+                "type": "npc_line_end",
+                "name": profile.name,
+                "npc_id": profile.npc_id,
+                "full_text": utterance,
+                "stage_directive": stage_directive
+            }
+
     # ------------------------------------------------------------------
     # NPC 管理
     def _load_persisted_npc_state(self, npc_id: str) -> Optional[Dict[str, Any]]:
@@ -1041,7 +1171,7 @@ class GameEngine:
             "time_and_weather": self.world_state.get_time_and_weather()
         }
         
-        # 6. 逐条执行指令，每完成一条就 yield 事件
+        # 6. 逐条执行指令，使用流式方法逐 token 输出
         for entry in instructions:
             if not isinstance(entry, dict):
                 continue
@@ -1052,11 +1182,9 @@ class GameEngine:
 
             
             if action == "narration":
-                # 调用 NarratorAgent 生成旁白
-                text = self._render_narration(description, player_text)
-                if text:
-                    self._log_world_event({"type": "dm", "text": text, "timestamp": time.time()})
-                    yield {"type": "narration", "text": text}
+                # 使用流式旁白生成
+                for event in self._render_narration_stream(description, player_text):
+                    yield event
             
             elif action == "create":
                 # 创建 NPC
@@ -1069,9 +1197,8 @@ class GameEngine:
                 if not npc_id:
                     continue
                 profile, added = self.dialogue_platform.enter_npc(npc_id=npc_id)
-                # 生成进场台词
-                event = self._generate_npc_line_event(profile, description, shared_scene, player_text, "npc_enter")
-                if event:
+                # 使用流式 NPC 对话生成
+                for event in self._generate_npc_line_stream(profile, description, shared_scene, player_text, "npc_enter"):
                     yield event
             
             elif action == "speak":
@@ -1080,23 +1207,24 @@ class GameEngine:
                 profile = self.dialogue_platform.ensure_profile(npc_id, None)
                 if profile.npc_id not in self.world_state.active_npcs:
                     self.dialogue_platform.enter_npc(npc_id=profile.npc_id)
-                # 生成对话
-                event = self._generate_npc_line_event(profile, description, shared_scene, player_text, "npc_speak")
-                if event:
+                # 使用流式 NPC 对话生成
+                for event in self._generate_npc_line_stream(profile, description, shared_scene, player_text, "npc_speak"):
                     yield event
             
             elif action == "exit":
                 if not npc_id:
                     continue
                 profile = self.dialogue_platform.ensure_profile(npc_id, None)
-                # 生成退场台词
-                event = self._generate_npc_line_event(profile, description, shared_scene, player_text, "npc_exit")
-                if event:
+                # 使用流式 NPC 对话生成
+                for event in self._generate_npc_line_stream(profile, description, shared_scene, player_text, "npc_exit"):
+                    # 检查是否是结束事件，如果是则处理退出逻辑
+                    if event.get("type") == "npc_line_end":
+                        self.dialogue_platform.exit_npc(npc_id)
+                        self._persist_npc_profile(npc_id, summary=description or "DM 指示该角色暂时退场。")
                     yield event
-                self.dialogue_platform.exit_npc(npc_id)
-                self._persist_npc_profile(npc_id, summary=description or "DM 指示该角色暂时退场。")
         
         self.turn_counter += 1
+
     
     def _generate_npc_line_event(
         self,

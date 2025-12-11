@@ -111,7 +111,43 @@ export function useGameEngine() {
                             const event = JSON.parse(line.slice(6));
 
                             switch (event.type) {
+                                case 'narration_chunk':
+                                    // 流式旁白 - 追加到最后一条 dm 消息，或创建新消息
+                                    hasStreamedRef.current = true;
+                                    setMessages(prev => {
+                                        const last = prev[prev.length - 1];
+                                        if (last && last.kind === 'dm' && last._streaming) {
+                                            // 追加到现有流式消息
+                                            return [
+                                                ...prev.slice(0, -1),
+                                                { ...last, text: last.text + event.text }
+                                            ];
+                                        } else {
+                                            // 创建新的流式消息
+                                            return [...prev, {
+                                                kind: 'dm' as const,
+                                                text: event.text,
+                                                timestamp: Date.now() / 1000,
+                                                _streaming: true
+                                            }];
+                                        }
+                                    });
+                                    break;
+                                case 'narration_end':
+                                    // 旁白结束 - 标记消息为完成
+                                    setMessages(prev => {
+                                        const last = prev[prev.length - 1];
+                                        if (last && last.kind === 'dm' && last._streaming) {
+                                            return [
+                                                ...prev.slice(0, -1),
+                                                { ...last, _streaming: false }
+                                            ];
+                                        }
+                                        return prev;
+                                    });
+                                    break;
                                 case 'narration':
+                                    // 兼容旧的完整旁白事件
                                     hasStreamedRef.current = true;
                                     setMessages(prev => [...prev, {
                                         kind: 'dm',
@@ -119,7 +155,43 @@ export function useGameEngine() {
                                         timestamp: Date.now() / 1000
                                     }]);
                                     break;
+                                case 'npc_chunk':
+                                    // 流式 NPC 对话 - 追加到最后一条匹配的 npc 消息
+                                    hasStreamedRef.current = true;
+                                    setMessages(prev => {
+                                        const last = prev[prev.length - 1];
+                                        if (last && last.kind === 'npc' && last._streaming && last._npcId === event.npc_id) {
+                                            return [
+                                                ...prev.slice(0, -1),
+                                                { ...last, text: last.text + event.text }
+                                            ];
+                                        } else {
+                                            return [...prev, {
+                                                kind: 'npc' as const,
+                                                speaker: event.name || event.npc_id,
+                                                text: event.text,
+                                                timestamp: Date.now() / 1000,
+                                                _streaming: true,
+                                                _npcId: event.npc_id
+                                            }];
+                                        }
+                                    });
+                                    break;
+                                case 'npc_line_end':
+                                    // NPC 对话结束
+                                    setMessages(prev => {
+                                        const last = prev[prev.length - 1];
+                                        if (last && last.kind === 'npc' && last._streaming && last._npcId === event.npc_id) {
+                                            return [
+                                                ...prev.slice(0, -1),
+                                                { ...last, _streaming: false }
+                                            ];
+                                        }
+                                        return prev;
+                                    });
+                                    break;
                                 case 'npc_line':
+                                    // 兼容旧的完整 NPC 对话事件
                                     hasStreamedRef.current = true;
                                     setMessages(prev => [...prev, {
                                         kind: 'npc',

@@ -83,3 +83,42 @@ class NarratorAgent:
         response = self.llm.call(messages, model=model)
         cleaned = self._strip_code_block(response)
         return cleaned, response, NARRATOR_RUNTIME_PROMPT, user_payload
+
+    def narrate_scene_stream(
+        self,
+        *,
+        description: str,
+        world_meta: Dict[str, Any],
+        location_detail: Dict[str, Any],
+        recent_events: List[Dict[str, Any]],
+        player_input: str,
+        model: str
+    ):
+        """
+        流式生成场景旁白，逐 token 返回。
+        
+        Yields:
+            str: 每个 token/chunk 的文本内容
+        
+        Returns (after iteration):
+            可以通过 generator.send() 或在最后获取完整响应用于日志
+        """
+        user_payload = {
+            "world_meta": world_meta,
+            "current_location": location_detail,
+            "recent_events": recent_events,
+            "player_input": player_input,
+            "description": description
+        }
+        messages = [
+            {"role": "system", "content": NARRATOR_RUNTIME_PROMPT},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)}
+        ]
+        
+        full_response = ""
+        for chunk in self.llm.call_stream(messages, model=model):
+            full_response += chunk
+            yield chunk
+        
+        # 返回用于日志的元数据（调用者可以通过 send() 获取，或者忽略）
+        return full_response, NARRATOR_RUNTIME_PROMPT, user_payload
