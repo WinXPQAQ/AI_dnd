@@ -5,412 +5,150 @@ from __future__ import annotations
 import json
 import os
 import time
-import uuid
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import requests
 
-from agents import DMAgent, NarratorAgent, NPCBuilderAgent, NPCSpeakAgent
-from config import get_llm_config
-from llm_client import LLMClient
+from agents import DMAgent, NPCBuilderAgent, NPCSpeakAgent, NPCSpeakWillingAgent
+from world_state import WorldState, NPCProfile
+from dialogue_platform import DialoguePlatform
 
-# 从配置获取模型名称
-_config = get_llm_config()
-DM_DEFAULT_MODEL = _config.model_default
-DM_FAST_MODEL = _config.model_fast
-DM_REASONING_MODEL = _config.model_reasoning
+SOPHNET_ENDPOINT = "https://www.sophnet.com/api/open-apis/v1/chat/completions"
+DM_DEFAULT_MODEL = "DeepSeek-V3.2"
+DM_FAST_MODEL = "DeepSeek-V3.2-Fast"
+DM_REASONING_MODEL = "DeepSeek-R1"
 DM_EVENT_TYPES = {"player", "npc_speak", "npc_enter", "npc_exit", "npc_create", "narration"}
 
 # 临时开场白配置
 USE_FIXED_OPENING = True
 FIXED_OPENING_TEXT = (
-    "黄昏时分，雨滴断断续续地敲打着余烬村的屋顶和石板路。北境山麓的寒风穿过黑松林，"
-    "带来潮湿的松脂和泥土的气息。村庄被深谷与密林环抱，只有几盏挂在屋檐下的油灯在雨中摇曳，"
-    "投下昏黄的光晕。矿脉早已沉寂，铁匠铺和木工坊也早早收了工，但村民们仍在为明天的灰烬灯节忙碌着。\n\n"
-    "村中央的广场上，那座古老的石台静静伫立，雨水顺着石缝流淌。石台顶端，那盏由日耀钢打造的灯芯尚未点燃，"
-    "却在雨幕中隐隐反射着灯笼的微光。按照传统，明天夜里，它将由牧师祝福，燃起如白昼般的光芒，"
-    "成为村民整个寒冬的希望之火——护佑炉灶不熄，驱散暗夜中潜行的野兽。\n\n"
-    "可此刻，乌云低垂，月光全无，只有雨声和偶尔从河谷传来的风声，衬得这座山村格外孤寂。\n\n"
-    "黄昏时分，雨丝时缓时急地敲打着村庄的屋檐。厚重的云层吞没了月光，只有零星悬挂的灯笼在湿漉漉的街道上投下摇曳的光晕。"
-    "就在这样的天气里，奥术师赛伦·弧光踏入了村庄。他是应老村长的请求而来——近两个月，村长寄往王都星辉学院的信件中，"
-    "屡次提到一些细微却令人不安的异常，担心它们会干扰即将到来的古老仪式。学院因此派出赛伦，任务明确: "
-    "观察仪式进程，记录当地的习俗，并在魔法相关的事务上提供必要的协助。雨声淅沥中，他的到来仿佛一束微光，"
-    "悄然没入这个被忧虑与期待笼罩的节日前夜。\n\n"
-    "雨丝斜织，暮色沉沉。赛伦站在余烬村饱经风霜的木牌坊下，雨水顺着斗篷的褶皱滑落，浸湿了脚下泥泞的土地。"
-    "他怀揣着学院那封盖有暗红封蜡的信件，行囊简朴，风尘仆仆。牌坊的阴影里，一点昏黄的光晕由远及近，摇曳着破开雨幕——"
-    "是老村长奥尔德·灰杉。他举着一盏旧油灯，微佝着背，灯玻璃上凝结的水汽让那光芒显得格外温暖。\n\n"
-    "“路上辛苦了，”村长将一枚冰凉的铜质徽记塞进赛伦手中，上面刻着的灰烬灯图案在灯下泛着微光。“我们先避避雨。”\n\n"
-    "老人转身引路，油灯的光圈在湿漉漉的石板路上跳动，照亮了坑洼处积聚的雨水。他们沿着村庄的主路缓缓前行，"
-    "鞋底踏在石板上发出沉闷的声响。奥尔德村长不时停下，用提着灯的手指向沿途的重要地点: 被雨水冲刷得发亮的广场石板、"
-    "铁匠铺里隐约传来炉火熄灭后的余温气息、礼拜堂尖顶沉默的轮廓，以及更远处，那片在暮霭与雨帘中显得愈发深邃、"
-    "仿佛吞噬光线的黑松林。他语速平缓，夹杂着雨声，简要交代着明日灰烬灯节的流程，言语间却透出一丝不易察觉的沉重，"
-    "暗示着村庄正面临的某种压力。\n\n"
-    "最终，他们停在村庄广场边缘一处简陋却结实的遮雨棚下。雨水从棚檐成串滴落，在脚边溅起细小的水花。棚内干燥，隔绝了外面的风雨声。"
-    "奥尔德村长收起油灯，指了指棚外被几盏灯笼朦胧照亮的广场和周围建筑的影子。\n\n"
-    "“就在这里歇歇脚吧，”他说道，“你可以先熟悉一下环境。想想接下来，最想先见见谁，或者去哪个地方看看。”"
+    "黄昏时分，细雨落在余烬村的屋顶与石板路上。被山谷与黑松林包围的村庄显得安静而昏暗，"
+    "只剩几盏油灯在风雨中摇曳。明天就是灰烬灯节，村民们正准备点亮象征冬季庇护的仪式之灯。\n\n"
+    "两个月来，村长多次向王都求援，提到一些可能影响仪式的异常情况。因此，星辉学院派来了奥术师赛伦·弧光，"
+    "他的任务是观察、记录并在必要时提供帮助。\n\n"
+    "赛伦抵达村口时，雨水顺着斗篷滑落。一盏灯光从雨幕中靠近，是老村长奥尔德·灰杉。"
+    "他把一枚刻有灰烬灯图案的铜徽记交给赛伦，引他前往避雨处。沿途，他简单介绍了村庄的主要地点："
+    "中央广场、铁匠铺、礼拜堂，以及外围阴沉的黑松林。语气平稳，却隐约带着担忧。\n\n"
+    "最终，两人来到广场边的遮雨棚下。雨声在外，棚内暂时安稳。\n\n"
+    "“先熟悉一下环境吧，”村长说道，“你可以先想想，接下来想见谁，或先去哪里看看。”"
 )
-
 
 # ---------------------------------------------------------------------------
 # 数据结构
 # ---------------------------------------------------------------------------
 
 @dataclass
-class NPCProfile:
-    npc_id: str
-    name: str
-    first_impression: str
-    roleplay_notes: str
-    daily_routine: str
-    source: str  # seed_npc / seed_primary / seed_supporting / generated
-    dm_instruction: str = ""
-    key_information: List[str] = field(default_factory=list)
-    memory: List[str] = field(default_factory=list)
-    dialogue_history: List["DialogueLine"] = field(default_factory=list)
-    current_dialogue: List["DialogueLine"] = field(default_factory=list)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "npc_id": self.npc_id,
-            "name": self.name,
-            "first_impression": self.first_impression,
-            "roleplay_notes": self.roleplay_notes,
-            "daily_routine": self.daily_routine,
-            "source": self.source,
-            "dm_instruction": self.dm_instruction,
-            "key_information": list(self.key_information),
-            "memory": list(self.memory),
-            "dialogue_history": [{"name": line.name, "text": line.text} for line in self.dialogue_history],
-            "current_dialogue": [{"name": line.name, "text": line.text} for line in self.current_dialogue],
-        }
+class NPCSpeechTask:
+    task_id: str
+    profile: NPCProfile
+    shared_scene: Dict[str, Any]
+    player_text: str
+    recent_dialogue: List[Dict[str, str]]
+    private_memory: List[str]
 
 
-@dataclass
-class DialogueLine:
-    name: str
-    text: str
-
-
-@dataclass
-class LocationState:
-    location_id: str
-    name: str
-    description: str
-    connections: List[str]
-    npcs: List[str] = field(default_factory=list)
-    players: List[str] = field(default_factory=list)
-
-
-@dataclass
-class WorldState:
-    time: str
-    weather: str
-    locations: Dict[str, Dict[str, Any]]
-    npc_profiles: Dict[str, NPCProfile] = field(default_factory=dict)
-    players: List[Dict[str, Any]] = field(default_factory=list)
-    recent_events: List[Dict[str, Any]] = field(default_factory=list)
-    current_location_id: str = "village_square"
-    world_meta: Dict[str, Any] = field(default_factory=dict)
-    location_templates: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    active_npcs: List[str] = field(default_factory=list)
-
-    @classmethod
-    def from_seed(
-        cls,
-        story_seed: Dict[str, Any],
-        npc_catalog: Dict[str, NPCProfile],
-        players: List[Dict[str, Any]],
-    ) -> "WorldState":
-        world_meta = deepcopy(story_seed.get("world_meta", {}))
-        opening = world_meta.get("opening", {})
-        time_and_weather = opening.get("time_and_weather") or world_meta.get("time_and_weather", "")
-        time_text = time_and_weather
-        weather_text = ""
-        if "，" in time_and_weather:
-            first, rest = time_and_weather.split("，", 1)
-            time_text = first
-            weather_text = rest
-
-        locations_seed = story_seed.get("locations", {})
-        locations_state: Dict[str, Dict[str, Any]] = {}
-        for loc_id, payload in locations_seed.items():
-            locations_state[loc_id] = {
-                "name": payload.get("name", loc_id),
-                "description": payload.get("description", ""),
-                "connections": list(payload.get("connections", [])),
-                "npcs": [],
-                "players": [],
-            }
-        location_templates = deepcopy(locations_seed)
-
-        npc_profiles_state: Dict[str, NPCProfile] = {}
-        for npc_id, profile in npc_catalog.items():
-            npc_profiles_state[npc_id] = NPCProfile(
-                npc_id=npc_id,
-                name=profile.name,
-                first_impression=profile.first_impression,
-                roleplay_notes=profile.roleplay_notes,
-                daily_routine=profile.daily_routine,
-                source=profile.source,
-                dm_instruction=profile.dm_instruction,
-                key_information=list(profile.key_information)
-            )
-
-        players_state: List[Dict[str, Any]] = []
-        player_ids: List[str] = []
-        for card in players:
-            player_id = card.get("character_id") or card.get("id") or card.get("name", "")
-            player_ids.append(player_id)
-            players_state.append(
-                {
-                    "player_id": player_id,
-                    "name": card.get("name", ""),
-                    "class": card.get("class", ""),
-                    "alignment": card.get("alignment", ""),
-                    "concept_summary": card.get("concept_summary", ""),
-                }
-            )
-
-        start_location = world_meta.get("starting_location") or world_meta.get("starting_scene_id") or "village_square"
-        if start_location and start_location in locations_state:
-            locations_state[start_location]["players"] = [pid for pid in player_ids if pid]
-
-        return cls(
-            time=time_text,
-            weather=weather_text,
-            locations=locations_state,
-            npc_profiles=npc_profiles_state,
-            players=players_state,
-            recent_events=[],
-            current_location_id=start_location or "village_square",
-            world_meta=world_meta,
-            location_templates=location_templates
-        )
-
-    @staticmethod
-    def load_seed(path: Path) -> Dict[str, Any]:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "time": self.time,
-            "weather": self.weather,
-            "locations": deepcopy(self.locations),
-            "npc_profiles": {npc_id: profile.to_dict() for npc_id, profile in self.npc_profiles.items()},
-            "players": deepcopy(self.players),
-            "current_location_id": self.current_location_id,
-            "recent_events": deepcopy(self.recent_events),
-            "world_meta": deepcopy(self.world_meta),
-            "active_npcs": list(self.active_npcs),
-        }
-
-    def get_dm_data(self) -> Dict[str, Any]:
-        snapshot = self.to_dict()
-        simplified_profiles: Dict[str, Dict[str, Any]] = {}
-        for npc_id, profile in snapshot.get("npc_profiles", {}).items():
-            simplified_profiles[npc_id] = {
-                key: value
-                for key, value in profile.items()
-                if key not in {"roleplay_notes", "key_information"}
-            }
-        snapshot["npc_profiles"] = simplified_profiles
-        return snapshot
-
-    def get_time_and_weather(self) -> str:
-        opening = (self.world_meta or {}).get("opening", {}) if self.world_meta else {}
-        text = opening.get("time_and_weather") if opening else None
-        if not text:
-            text = (self.world_meta or {}).get("time_and_weather", "")
-        return text or ""
-
-    def get_npc_profile(self, npc_id: Optional[str] = None, descriptor: Optional[Dict[str, Any]] = None) -> NPCProfile:
-        if npc_id and npc_id in self.npc_profiles:
-            return self.npc_profiles[npc_id]
-        if descriptor:
-            npc_id = descriptor.get("npc_id") or f"generated_{uuid.uuid4().hex[:6]}"
-            profile = NPCProfile(
-                npc_id=npc_id,
-                name=descriptor.get("name", npc_id),
-                first_impression=descriptor.get("first_impression", "暂时描述缺失"),
-                roleplay_notes=descriptor.get("roleplay_notes", "临时角色，需自行补充性格。"),
-                daily_routine=descriptor.get("daily_routine", "暂无行程。"),
-                source=descriptor.get("source", "generated"),
-                dm_instruction=descriptor.get("dm_instruction", ""),
-                key_information=descriptor.get("key_information", []) or []
-            )
-            self.npc_profiles[npc_id] = profile
-            return profile
-        raise ValueError("get_npc_profile 需要 npc_id 或 descriptor。")
-
-    def get_npc_catalog(self) -> List[Dict[str, Any]]:
-        catalog: List[Dict[str, Any]] = []
-        for npc_id, profile in self.npc_profiles.items():
-            catalog.append(
-                {
-                    "npc_id": npc_id,
-                    "name": profile.name,
-                    "first_impression": profile.first_impression,
-                    "daily_routine": profile.daily_routine,
-                    "dm_instruction": profile.dm_instruction,
-                }
-            )
-        return catalog
-
-    def get_active_npcs_snapshot(self, active_ids: Optional[List[str]] = None, dialogue_limit: int = 3, memory_tail: int = 6) -> List[Dict[str, Any]]:
-        ids = active_ids if active_ids is not None else self.active_npcs
-        snapshots: List[Dict[str, Any]] = []
-        for npc_id in ids:
-            profile = self.npc_profiles.get(npc_id)
-            if not profile:
-                continue
-            snapshots.append(
-                {
-                    "npc_id": npc_id,
-                    "name": profile.name,
-                    "memory": profile.memory[-memory_tail:],
-                    "recent_dialogue": [
-                        {"name": line.name, "text": line.text}
-                        for line in profile.current_dialogue[-dialogue_limit:]
-                    ]
-                }
-            )
-        return snapshots
-
-    def finalize_npc_dialogue(self, npc_id: str) -> None:
-        profile = self.npc_profiles.get(npc_id)
-        if profile and profile.current_dialogue:
-            profile.dialogue_history.extend(profile.current_dialogue)
-            profile.current_dialogue = []
-
-    def append_memory(self, npc_id: str, notes: List[str]) -> None:
-        if not notes:
-            return
-        profile = self.npc_profiles.get(npc_id)
-        if not profile:
-            return
-        profile.memory.extend([note for note in notes if note])
-
-    def restore_profile_state(self, profile: NPCProfile, saved_state: Dict[str, Any]) -> None:
-        profile.first_impression = saved_state.get("first_impression", profile.first_impression)
-        profile.roleplay_notes = saved_state.get("roleplay_notes", profile.roleplay_notes)
-        profile.daily_routine = saved_state.get("daily_routine", profile.daily_routine)
-        profile.memory = saved_state.get("memory", []) or []
-        profile.dialogue_history = [
-            DialogueLine(**entry) if isinstance(entry, dict) else DialogueLine(name=str(entry[0]), text=str(entry[1]))
-            for entry in saved_state.get("dialogue_history", [])
-        ]
-        profile.current_dialogue = [
-            DialogueLine(**entry) if isinstance(entry, dict) else DialogueLine(name=str(entry[0]), text=str(entry[1]))
-            for entry in saved_state.get("current_dialogue", [])
-        ]
-
-    def get_current_location_id(self) -> str:
-        return self.current_location_id
-
-    def set_current_location(self, location_id: str) -> None:
-        if location_id:
-            self.current_location_id = location_id
-
-    def get_location_detail(self, location_id: Optional[str] = None) -> Dict[str, Any]:
-        loc_id = location_id or self.current_location_id
-        return deepcopy(self.location_templates.get(loc_id, {}))
-
-
-class DialoguePlatform:
-    def __init__(
-        self,
-        world_state: WorldState,
-        *,
-        player_ids: List[str],
-        npc_loader: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None
-    ):
-        self.world_state = world_state
-        self.active_players = [pid for pid in player_ids if pid]
-        self.transcript: List[DialogueLine] = []
-        self._npc_loader = npc_loader
-        self._loaded_ids: set[str] = set()
-
-    @property
-    def current_location(self) -> str:
-        return self.world_state.current_location_id
-
-    def set_location(self, location_id: str) -> None:
-        self.world_state.set_current_location(location_id)
-
-    # internal helpers -------------------------------------------------
-    def _load_profile_if_needed(self, profile: NPCProfile) -> None:
-        if profile.npc_id in self._loaded_ids or not self._npc_loader:
-            return
-        saved_state = self._npc_loader(profile.npc_id)
-        if saved_state:
-            self.world_state.restore_profile_state(profile, saved_state)
-        self._loaded_ids.add(profile.npc_id)
-
-    def _ensure_profile(self, npc_id: Optional[str], descriptor: Optional[Dict[str, Any]]) -> NPCProfile:
-        profile = self.world_state.get_npc_profile(npc_id=npc_id, descriptor=descriptor)
-        self._load_profile_if_needed(profile)
-        return profile
-
-    # public API -------------------------------------------------------
-    def create_npc(self, descriptor: Dict[str, Any]) -> NPCProfile:
-        return self._ensure_profile(None, descriptor)
-
-    def enter_npc(self, npc_id: Optional[str] = None, descriptor: Optional[Dict[str, Any]] = None) -> tuple[NPCProfile, bool]:
-        profile = self._ensure_profile(npc_id, descriptor)
-        added = False
-        if profile.npc_id not in self.world_state.active_npcs:
-            self.world_state.active_npcs.append(profile.npc_id)
-            added = True
-        return profile, added
-
-    def exit_npc(self, npc_id: str) -> Optional[NPCProfile]:
-        if npc_id in self.world_state.active_npcs:
-            self.world_state.active_npcs.remove(npc_id)
-        self.world_state.finalize_npc_dialogue(npc_id)
-        return self.world_state.npc_profiles.get(npc_id)
-
-    def record_player_line(self, player_id: str, player_name: str, text: str) -> DialogueLine:
-        line = DialogueLine(name=player_name, text=text)
-        self.transcript.append(line)
-        for npc_id in self.world_state.active_npcs:
-            self.world_state.append_memory(npc_id, [f"{line.name}：{line.text}"])
-        return line
-
-    def record_npc_line(self, npc_id: str, text: str) -> DialogueLine:
-        profile = self._ensure_profile(npc_id, None)
-        line = DialogueLine(name=profile.name, text=text)
-        profile.current_dialogue.append(line)
-        self.transcript.append(line)
-        for target in self.world_state.active_npcs:
-            self.world_state.append_memory(target, [f"{line.name}：{line.text}"])
-        return line
-
-    def append_npc_memory(self, npc_id: str, notes: List[str]) -> None:
-        self.world_state.append_memory(npc_id, notes)
-
-    def finalize_npc_dialogue(self, npc_id: str) -> None:
-        self.world_state.finalize_npc_dialogue(npc_id)
-
-    def get_active_npcs_snapshot(self, dialogue_limit: int = 3, memory_tail: int = 6) -> List[Dict[str, Any]]:
-        return self.world_state.get_active_npcs_snapshot(dialogue_limit=dialogue_limit, memory_tail=memory_tail)
-
-    def get_npc_catalog(self) -> List[Dict[str, Any]]:
-        return self.world_state.get_npc_catalog()
-
-    def get_location_detail(self, location_id: Optional[str] = None) -> Dict[str, Any]:
-        return self.world_state.get_location_detail(location_id)
-
-    def ensure_profile(self, npc_id: Optional[str], descriptor: Optional[Dict[str, Any]] = None) -> NPCProfile:
-        return self._ensure_profile(npc_id, descriptor)
 # ---------------------------------------------------------------------------
 # API 客户端
 # ---------------------------------------------------------------------------
 
-# LLMClient 已移至 llm_client.py 模块
+class LLMClient:
+    def __init__(self, api_key_env: str = "SOPHNET_API_KEY"):
+        api_key = os.environ.get(api_key_env)
+        if not api_key:
+            raise RuntimeError("未找到 API_KEY，请在环境中配置。")
+        self.api_key = api_key
+
+    def call(self, messages: List[Dict[str, str]], model: str) -> str:
+        payload = {"messages": messages, "model": model}
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        resp = requests.post(SOPHNET_ENDPOINT, headers=headers, json=payload, timeout=60)
+        resp.raise_for_status()
+        data = resp.json()
+        try:
+            return data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError) as exc:
+            raise RuntimeError(f"API 返回格式异常: {data}") from exc
+
+
+class NPCSpeechManager:
+    def __init__(
+        self,
+        llm: LLMClient,
+        log_callback: Callable[..., None],
+        *,
+        fast_model: str = DM_FAST_MODEL,
+        max_workers: int = 4
+    ):
+        self.llm = llm
+        self._log_callback = log_callback
+        self.fast_model = fast_model
+        self.max_workers = max_workers
+        self._agents: Dict[str, NPCSpeakWillingAgent] = {}
+
+    def _get_agent(self, profile: NPCProfile) -> NPCSpeakWillingAgent:
+        agent = self._agents.get(profile.npc_id)
+        if agent:
+            agent.profile = profile
+            return agent
+        agent = NPCSpeakWillingAgent(self.llm, profile)
+        self._agents[profile.npc_id] = agent
+        return agent
+
+    def evaluate_batch(self, tasks: List[NPCSpeechTask]) -> Dict[str, bool]:
+        if not tasks:
+            return {}
+        results: Dict[str, bool] = {}
+        worker_count = min(self.max_workers, len(tasks))
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [executor.submit(self._run_task, task) for task in tasks]
+            for future in futures:
+                task_id, decision = future.result()
+                results[task_id] = decision
+        return results
+
+    def _run_task(self, task: NPCSpeechTask) -> tuple[str, bool]:
+        agent = self._get_agent(task.profile)
+        response, system_prompt, user_payload = agent.decide(
+            shared_scene=task.shared_scene,
+            player_input=task.player_text,
+            recent_dialogue=task.recent_dialogue,
+            private_memory=task.private_memory,
+            model=self.fast_model
+        )
+        self._log_callback(
+            "npc",
+            task.profile.npc_id,
+            system_prompt=system_prompt,
+            user_payload=user_payload,
+            response=response,
+            model=self.fast_model,
+            filename_suffix="_willing"
+        )
+        decision = self._parse_bool(response)
+        return task.task_id, decision
+
+    @staticmethod
+    def _parse_bool(text: str) -> bool:
+        cleaned = (text or "").strip()
+        lowered = cleaned.lower()
+        if lowered in {"true", "false"}:
+            return lowered == "true"
+        try:
+            payload = json.loads(cleaned)
+            if isinstance(payload, bool):
+                return payload
+        except json.JSONDecodeError:
+            pass
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -447,7 +185,6 @@ class GameEngine:
             player_ids=player_ids,
             npc_loader=self._load_persisted_npc_state
         )
-        self._bootstrap_initial_state()
         self.turn_counter = 0
 
         campaign_id = self.world_state.world_meta.get("campaign_id", self.story_dir.name)
@@ -464,14 +201,15 @@ class GameEngine:
         self.npc_runtime_dir = self.conversation_root / "npcs"
         for path in [self.dm_log_dir, self.npc_log_root, self.npc_runtime_dir]:
             path.mkdir(parents=True, exist_ok=True)
+        self.app_log_path = self.conversation_root / "app.log"
 
         self.llm = LLMClient()
         self.dm_model = DM_DEFAULT_MODEL
-        self.narrator_model = DM_DEFAULT_MODEL
-        self._transcript_cache: List[Dict[str, Any]] = []
         self.dm_agent = DMAgent(self.llm)
-        self.narrator_agent = NarratorAgent(self.llm)
         self.npc_builder_agent = NPCBuilderAgent(self.llm)
+        self.npc_speech_manager = NPCSpeechManager(self.llm, self._write_agent_log)
+        self._speech_task_counter = 0
+        self._setup_app_logger()
 
         # 属性说明: 
         # - self.story_dir / story_seed_path: 当前剧本目录与种子文件路径。
@@ -480,21 +218,68 @@ class GameEngine:
         # - self.turn_counter: 当前回合数。
         # - self.conversation_root/log_root/...: 日志与 NPC 运行时数据的目录。
         # - self.llm: 统一的 LLM 客户端。
-        # - self.dm_model / narrator_model: DM 与旁白所使用的模型名，可被 reasoning 建议切换。
-        # - self._transcript_cache: 缓存需要输出的事件，供外部拉取。
-        # - self.dm_agent / narrator_agent / npc_builder_agent: 对应 prompt 的调用封装。
+        # - self.dm_model: DM 所使用的模型名，可被 reasoning 建议切换。
+        # - self.dm_agent / npc_builder_agent: 对应 prompt 的调用封装。
 
-    def _bootstrap_initial_state(self) -> None:
-        npc_id = "village_head"
-        profile = self.world_state.npc_profiles.get(npc_id)
-        if not profile:
-            return
-        if npc_id not in self.world_state.active_npcs:
-            self.world_state.active_npcs.append(npc_id)
-        try:
-            self.dialogue_platform.ensure_profile(npc_id, None)
-        except Exception:
-            pass
+    def _initialize_scene(
+        self,
+        world_state: Optional[WorldState] = None,
+        *,
+        opening_text: Optional[str] = None,
+        time_text: Optional[str] = None,
+        location: Optional[str] = None,
+        active_npcs: Optional[List[Any]] = None,
+        note: Optional[str] = None
+    ) -> Optional[str]:
+        ws = world_state or self.world_state
+        if time_text:
+            ws.time = time_text
+        if location:
+            ws.set_current_location(location)
+            try:
+                self.dialogue_platform.set_location(location)
+            except Exception:
+                pass
+        normalized_active: List[tuple[str, Optional[str]]] = []
+        npc_bootstrap: Optional[List[Any]] = active_npcs
+        if npc_bootstrap is None:
+            opening_conf = (ws.world_meta or {}).get("opening", {})
+            if isinstance(opening_conf, dict):
+                npc_bootstrap = opening_conf.get("npcs")
+        if npc_bootstrap is None:
+            npc_bootstrap = list(ws.active_npcs)
+        if isinstance(npc_bootstrap, list):
+            for entry in npc_bootstrap:
+                npc_id: str = ""
+                stage_hint: Optional[str] = None
+                if isinstance(entry, dict):
+                    npc_id = (entry.get("npc_id") or entry.get("id") or "").strip()
+                    stage_hint = entry.get("note") or entry.get("description") or entry.get("text")
+                else:
+                    npc_id = str(entry or "").strip()
+                if npc_id:
+                    normalized_active.append((npc_id, stage_hint))
+        if normalized_active:
+            ws.active_npcs = []
+            for npc_id, stage_hint in normalized_active:
+                try:
+                    profile, _ = self.dialogue_platform.enter_npc(npc_id=npc_id)
+                except Exception as exc:
+                    self._log_app_event(f"初始化场景时激活 {npc_id} 失败：{exc}", level="warning")
+                    continue
+                stage_text = stage_hint if stage_hint is not None else (note or "")
+                self.dialogue_platform.record_stage_direction(profile.npc_id, stage_text, action="enter")
+                self._log_world_event({"type": "npc_enter", "who": profile.npc_id, "timestamp": time.time()})
+        intro_text = (opening_text or "").strip()
+        if intro_text:
+            self._log_world_event({"type": "dm_intro", "text": intro_text, "timestamp": time.time()})
+            self.dialogue_platform.record_narration_line(intro_text)
+            if note:
+                self._log_app_event(f"场景初始化备注：{note}")
+            return intro_text
+        if note:
+            self._log_app_event(f"场景初始化备注：{note}")
+        return None
 
     # ------------------------------------------------------------------
     # 数据加载
@@ -526,6 +311,15 @@ class GameEngine:
             "detail": self.dialogue_platform.get_location_detail()
         }
         view["active_npcs"] = self.dialogue_platform.get_active_npcs_snapshot()
+        view["recent_dialogue"] = [
+            {
+                "action": entry.get("action"),
+                "name": entry.get("name"),
+                "text": entry.get("text"),
+                "speaker_id": entry.get("speaker_id"),
+            }
+            for entry in self.world_state.dialogue_log[-20:]
+        ]
         return view
 
     def _build_npc_catalog(self, story_seed: Dict[str, Any]) -> Dict[str, NPCProfile]:
@@ -578,7 +372,6 @@ class GameEngine:
         meta = deepcopy(self.world_state.world_meta or {})
         meta.pop("opening", None)
         meta.pop("opening_text", None)
-        meta.pop("dm_background", None)
         return meta
 
     def _get_active_npc_brief(self) -> List[Dict[str, str]]:
@@ -590,16 +383,53 @@ class GameEngine:
             brief.append({"npc_id": npc_id, "name": profile.name})
         return brief
 
+    def _next_speech_task_id(self) -> str:
+        self._speech_task_counter += 1
+        return f"speak_task_{self._speech_task_counter}"
+
+    def _setup_app_logger(self) -> None:
+        logger_name = f"GameEngine.{self.session_id}"
+        self.app_logger = logging.getLogger(logger_name)
+        self.app_logger.setLevel(logging.INFO)
+        self.app_logger.propagate = False
+        # 清理旧 handler，避免重复写入
+        for handler in list(self.app_logger.handlers):
+            handler.close()
+            self.app_logger.removeHandler(handler)
+        handler = logging.FileHandler(self.app_log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        self.app_logger.addHandler(handler)
+        self._log_app_event("GameEngine 初始化完成。")
+
+    def _log_app_event(self, message: str, level: str = "info") -> None:
+        logger = getattr(self, "app_logger", None)
+        if not logger:
+            return
+        log_func = getattr(logger, level.lower(), logger.info)
+        log_func(message)
+
     # ------------------------------------------------------------------
     # 日志工具
-    def _write_agent_log(self, agent_type: str, agent_id: str, *, system_prompt: str, user_payload: Any, response: str, model: str) -> None:
+    def _write_agent_log(
+        self,
+        agent_type: str,
+        agent_id: str,
+        *,
+        system_prompt: str,
+        user_payload: Any,
+        response: str,
+        model: str,
+        filename_suffix: str = ""
+    ) -> None:
         timestamp = datetime.utcnow().strftime("%H%M%S_%f")
         if agent_type == "dm":
             directory = self.dm_log_dir if agent_id == "main" else (self.dm_log_root / agent_id)
         else:
             directory = self.npc_log_root / agent_id
         directory.mkdir(parents=True, exist_ok=True)
-        log_path = directory / f"{timestamp}.json"
+        if filename_suffix and not filename_suffix.startswith("_"):
+            filename_suffix = f"_{filename_suffix}"
+        log_path = directory / f"{timestamp}{filename_suffix}.json"
         record = {
             "model": model,
             "system": system_prompt,
@@ -610,218 +440,35 @@ class GameEngine:
 
     def _log_world_event(self, entry: Dict[str, Any]) -> None:
         event_type = entry.get("type")
-        if event_type in DM_EVENT_TYPES:
-            self.world_state.recent_events.append(entry)
-        self._transcript_cache.append(entry)
+        self._log_app_event(f"world_event[{event_type}]: {entry}")
 
     def play_opening_scene(self) -> Optional[str]:
         """
         启动时的开场旁白: 
-        - 直接调用旁白 AI，分别根据 opening_text 中的每一条生成一段描述，再拼接。
-        - 这一流程只依赖 world_meta.opening_text + time_and_weather，与具体剧本内容解耦。
+        - 优先使用固定文本。
+        - 否则直接拼接 world_meta.opening_text 中的段落，不再调用额外的旁白 AI。
+        - 将场景初始化（地点、时间、初始 active NPC）与旁白输出集中在 _initialize_scene。
         """
+        opening_text: Optional[str] = None
         if USE_FIXED_OPENING and FIXED_OPENING_TEXT:
-            text = FIXED_OPENING_TEXT.strip()
-            if text:
-                self._log_world_event({"type": "dm_intro", "text": text, "timestamp": time.time()})
-                return text
-
-        world_meta = self.world_state.world_meta or {}
-        # 兼容两种格式：直接字符串 "opening_text" 或 对象 "opening": {"text": ...}
-        opening = world_meta.get("opening_text")
-        if not opening and "opening" in world_meta:
-            opening_obj = world_meta["opening"]
-            if isinstance(opening_obj, dict):
-                opening = opening_obj.get("text")
-        
-        if not opening:
-            return None
-        if isinstance(opening, str):
-            segments = [opening]
+            opening_text = FIXED_OPENING_TEXT
         else:
-            segments = list(opening)
-
-        time_and_weather = self.world_state.get_time_and_weather()
-
-        paragraphs: list[str] = []
-        for idx, snippet in enumerate(segments, start=1):
-            text, raw_response, system_prompt, user_payload = self.narrator_agent.narrate_opening(
-                snippet=snippet,
-                snippet_index=idx,
-                time_and_weather=time_and_weather,
-                model=self.narrator_model
-            )
-            self._write_agent_log(
-                "dm",
-                f"intro_part_{idx}",
-                system_prompt=system_prompt,
-                user_payload=user_payload,
-                response=raw_response,
-                model=self.narrator_model
-            )
-            if text:
-                paragraphs.append(text)
-
-        full_intro = "\n\n".join(paragraphs)
-        if full_intro:
-            self._log_world_event({"type": "dm_intro", "text": full_intro, "timestamp": time.time()})
-        return full_intro or None
-
-    def _render_narration(self, description: str, player_text: str) -> str:
-        if not description:
-            return ""
-        world_meta = self._get_dm_world_meta()
-        location_block = self.world_state.get_location_detail()
-        recent_events = self.world_state.recent_events[-6:]
-        narrative, raw_response, system_prompt, user_payload = self.narrator_agent.narrate_scene(
-            description=description,
-            world_meta=world_meta,
-            location_detail={"id": self.world_state.get_current_location_id(), "detail": location_block},
-            recent_events=recent_events,
-            player_input=player_text,
-            model=self.narrator_model
+            world_meta = self.world_state.world_meta or {}
+            opening = world_meta.get("opening_text")
+            if opening:
+                if isinstance(opening, str):
+                    segments = [opening]
+                else:
+                    segments = [str(item) for item in opening if item]
+                paragraphs = [segment.strip() for segment in segments if isinstance(segment, str) and segment.strip()]
+                opening_text = "\n\n".join(paragraphs)
+        result = self._initialize_scene(
+            opening_text=opening_text,
+            time_text=self.world_state.time,
+            location=self.world_state.current_location_id,
+            note=None
         )
-        self._write_agent_log(
-            "dm",
-            "narrator",
-            system_prompt=system_prompt,
-            user_payload=user_payload,
-            response=raw_response,
-            model=self.narrator_model
-        )
-        if narrative:
-            self._log_world_event({"type": "narration", "text": narrative, "timestamp": time.time()})
-        return narrative
-
-    def _render_narration_stream(self, description: str, player_text: str) -> Iterator[Dict[str, Any]]:
-        """
-        流式生成旁白，逐 token 返回。
-        
-        Yields:
-            {"type": "narration_chunk", "text": str} - 每个 token
-            {"type": "narration_end", "full_text": str} - 结束时返回完整文本
-        """
-        if not description:
-            return
-        
-        world_meta = self._get_dm_world_meta()
-        location_block = self.world_state.get_location_detail()
-        recent_events = self.world_state.recent_events[-6:]
-        
-        full_text = ""
-        system_prompt = ""
-        user_payload = {}
-        
-        try:
-            gen = self.narrator_agent.narrate_scene_stream(
-                description=description,
-                world_meta=world_meta,
-                location_detail={"id": self.world_state.get_current_location_id(), "detail": location_block},
-                recent_events=recent_events,
-                player_input=player_text,
-                model=self.narrator_model
-            )
-            
-            for chunk in gen:
-                full_text += chunk
-                yield {"type": "narration_chunk", "text": chunk}
-            
-        except StopIteration as e:
-            # Generator 返回值
-            if e.value:
-                full_text, system_prompt, user_payload = e.value
-        except Exception:
-            pass
-        
-        # 记录日志
-        if full_text:
-            self._write_agent_log(
-                "dm", "narrator",
-                system_prompt=system_prompt or "NARRATOR_RUNTIME_PROMPT",
-                user_payload=user_payload or {"description": description},
-                response=full_text,
-                model=self.narrator_model
-            )
-            self._log_world_event({"type": "narration", "text": full_text, "timestamp": time.time()})
-        
-        yield {"type": "narration_end", "full_text": full_text}
-
-    def _generate_npc_line_stream(
-        self,
-        profile: NPCProfile,
-        instruction: str,
-        shared_scene: Dict[str, Any],
-        player_text: str,
-        event_type: str
-    ) -> Iterator[Dict[str, Any]]:
-        """
-        流式生成 NPC 对话。
-        
-        Yields:
-            {"type": "npc_chunk", "name": str, "npc_id": str, "text": str} - 每个 token
-            {"type": "npc_line_end", "name": str, "npc_id": str, "full_text": str} - 结束时
-        """
-        npc_agent = NPCSpeakAgent(self.llm, profile)
-        recent_dialogue = [{"name": line.name, "text": line.text} for line in profile.current_dialogue[-5:]]
-        private_memory = profile.memory[-10:] if profile.memory else []
-        model = DM_FAST_MODEL if event_type != "npc_speak" else DM_DEFAULT_MODEL
-        
-        full_utterance = ""
-        complete_data = None
-        
-        try:
-            for event in npc_agent.speak_stream(
-                shared_scene=shared_scene,
-                player_input=player_text,
-                instruction=instruction,
-                recent_dialogue=recent_dialogue,
-                private_memory=private_memory,
-                model=model
-            ):
-                if event["type"] == "chunk":
-                    full_utterance += event["text"]
-                    yield {
-                        "type": "npc_chunk",
-                        "name": profile.name,
-                        "npc_id": profile.npc_id,
-                        "text": event["text"]
-                    }
-                elif event["type"] == "complete":
-                    complete_data = event
-        except Exception as e:
-            self._log_world_event({"type": "npc_error", "who": profile.npc_id, "error": str(e), "timestamp": time.time()})
-            return
-        
-        # 处理完成后的数据
-        if complete_data:
-            utterance = complete_data.get("utterance", "")
-            memory_updates = complete_data.get("memory_updates", [])
-            stage_directive = complete_data.get("stage_directive", "stay")
-            
-            # 记录日志
-            self._write_agent_log(
-                "npc", profile.npc_id,
-                system_prompt=complete_data.get("system_prompt", ""),
-                user_payload=complete_data.get("user_payload", {}),
-                response=complete_data.get("raw_response", ""),
-                model=model
-            )
-            
-            # 更新 NPC 状态
-            if memory_updates:
-                self.dialogue_platform.append_npc_memory(profile.npc_id, memory_updates)
-            
-            if utterance:
-                self.dialogue_platform.record_npc_line(profile.npc_id, utterance)
-                self._log_world_event({"type": event_type, "who": profile.npc_id, "text": utterance, "timestamp": time.time()})
-            
-            yield {
-                "type": "npc_line_end",
-                "name": profile.name,
-                "npc_id": profile.npc_id,
-                "full_text": utterance,
-                "stage_directive": stage_directive
-            }
+        return result
 
     # ------------------------------------------------------------------
     # NPC 管理
@@ -855,8 +502,8 @@ class GameEngine:
             "roleplay_notes": profile.roleplay_notes,
             "daily_routine": profile.daily_routine,
             "memory": profile.memory,
-            "current_dialogue": [{"name": line.name, "text": line.text} for line in profile.current_dialogue],
-            "dialogue_history": [{"name": line.name, "text": line.text} for line in profile.dialogue_history],
+            "current_dialogue": [{"name": line.name, "text": line.text, "action": line.action} for line in profile.current_dialogue],
+            "dialogue_history": [{"name": line.name, "text": line.text, "action": line.action} for line in profile.dialogue_history],
             "last_summary": summary,
             "updated_at": datetime.utcnow().isoformat()
         }
@@ -865,45 +512,103 @@ class GameEngine:
     # ------------------------------------------------------------------
     # 回合处理
     def process_turn(self, player_text: str) -> Dict[str, Any]:
-        self._log_world_event({"type": "player", "text": player_text, "timestamp": time.time()})
+        self._log_app_event(f"收到玩家输入：{player_text}")
         primary_player = self.world_state.players[0] if self.world_state.players else {"player_id": "player", "name": self.player_display_name}
-        self.dialogue_platform.record_player_line(primary_player.get("player_id", "player"), primary_player.get("name", self.player_display_name), player_text)
+        player_id = primary_player.get("player_id", "player")
+        player_name = primary_player.get("name", self.player_display_name)
+        self.dialogue_platform.record_player_line(player_id, player_name, player_text)
+        self._log_world_event(
+            {
+                "type": "player",
+                "who": player_id,
+                "text": player_text,
+                "timestamp": time.time()
+            }
+        )
 
         world_meta = self._get_dm_world_meta()
         location_block = self.dialogue_platform.get_location_detail()
-        recent_events = self.world_state.recent_events
         active_npcs_info = self._get_active_npc_brief()
         npc_catalog = self.dialogue_platform.get_npc_catalog()
 
-        dm_response, system_prompt, user_payload = self.dm_agent.decide(
-            model=self.dm_model,
-            turn_index=self.turn_counter,
-            world_meta=world_meta,
-            players=self.world_state.players,
-            current_location={"id": self.dialogue_platform.current_location, "detail": location_block},
-            npc_catalog=npc_catalog,
-            active_npcs=active_npcs_info,
-            recent_events=recent_events,
-            player_input=player_text
-        )
-        self._write_agent_log(
-            "dm",
-            "main",
-            system_prompt=system_prompt,
-            user_payload=user_payload,
-            response=dm_response,
-            model=self.dm_model
-        )
+        shared_scene = {
+            "location": location_block,
+            "time_and_weather": self.world_state.get_time_and_weather()
+        }
+        dm_response: Optional[str] = None
+        system_prompt: str = ""
+        user_payload: Dict[str, Any] = {}
+        dm_succeeded = False
+        willing_map: Dict[str, bool] = {}
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            dm_future = executor.submit(
+                self.dm_agent.decide,
+                model=self.dm_model,
+                turn_index=self.turn_counter,
+                world_meta=world_meta,
+                players=self.world_state.players,
+                current_location={"id": self.dialogue_platform.current_location, "detail": location_block},
+                npc_catalog=npc_catalog,
+                active_npcs=active_npcs_info,
+                dialogue_log=[
+                    {
+                        "action": entry.get("action"),
+                        "name": entry.get("name"),
+                        "text": entry.get("text"),
+                        "speaker_id": entry.get("speaker_id")
+                    }
+                    for entry in self.world_state.dialogue_log[-20:]
+                ],
+                player_input=player_text
+            )
+            willing_future = executor.submit(self._evaluate_active_npc_willingness, shared_scene, player_text)
+            try:
+                dm_response, system_prompt, user_payload = dm_future.result()
+                dm_succeeded = True
+            except Exception as exc:
+                self._log_app_event(f"DM 调用失败：{exc}", level="error")
+            try:
+                willing_map = willing_future.result()
+            except Exception as exc:
+                self._log_app_event(f"NPC willing 调用失败：{exc}", level="error")
+                willing_map = {npc_id: False for npc_id in self.world_state.active_npcs}
+
+        if dm_succeeded:
+            self._write_agent_log(
+                "dm",
+                "main",
+                system_prompt=system_prompt,
+                user_payload=user_payload,
+                response=dm_response,
+                model=self.dm_model
+            )
+        else:
+            debug_events = [
+                {"type": "dm_error", "text": "DM 调用失败，本轮跳过。"}
+            ]
+            self.turn_counter += 1
+            return {
+                "narration": "",
+                "npc_lines": [],
+                "debug_events": debug_events,
+                "world_view": self.get_world_view()
+            }
 
         instructions = self._safe_parse_json(dm_response, scope="dm")
-        narration_segments, npc_outputs, debug_events = self._execute_dm_instructions(instructions, player_text)
+        narration_segments, npc_outputs, debug_events, remaining_willing = self._execute_dm_instructions(
+            instructions,
+            player_text,
+            shared_scene,
+            willing_map
+        )
+        self._run_willing_speeches(shared_scene, player_text, npc_outputs, debug_events, remaining_willing)
         narration = "\n\n".join([segment for segment in narration_segments if segment]).strip()
         self.turn_counter += 1
 
         return {
             "narration": narration,
             "npc_lines": npc_outputs,
-            "world_notes": [],
             "debug_events": debug_events,
             "world_view": self.get_world_view()
         }
@@ -934,17 +639,38 @@ class GameEngine:
     def _execute_dm_instructions(
         self,
         instructions: Any,
-        player_text: str
-    ) -> tuple[List[str], List[Dict[str, str]], List[Dict[str, str]]]:
+        player_text: str,
+        shared_scene: Dict[str, Any],
+        willing_flags: Dict[str, bool]
+    ) -> tuple[List[str], List[Dict[str, str]], List[Dict[str, str]], Dict[str, bool]]:
         if not isinstance(instructions, list):
             raise RuntimeError("DM 输出必须是 JSON 数组。")
-        shared_scene = {
-            "location": self.dialogue_platform.get_location_detail(),
-            "time_and_weather": self.world_state.get_time_and_weather()
-        }
+        self._log_app_event(f"DM 指令数量：{len(instructions)}")
+        active_willing = dict(willing_flags)
         narrations: List[str] = []
+        narration_buffer: List[str] = []
         outputs: List[Dict[str, str]] = []
         debug_events: List[Dict[str, str]] = []
+
+        def add_narration_piece(text: str) -> None:
+            if text:
+                narration_buffer.append(text.strip())
+
+        def log_narration_entry(text: str, app_log_msg: Optional[str] = None) -> None:
+            if not text:
+                return
+            self._log_world_event({"type": "narration", "text": text, "timestamp": time.time()})
+            self._log_app_event(app_log_msg or f"DM 旁白：{text}")
+            self.dialogue_platform.record_narration_line(text)
+
+        def flush_narration_buffer(app_log_msg: Optional[str] = None) -> None:
+            if not narration_buffer:
+                return
+            combined = "\n".join([segment for segment in narration_buffer if segment]).strip()
+            narrations.append(combined)
+            log_narration_entry(combined, app_log_msg)
+            narration_buffer.clear()
+
         for entry in instructions:
             if not isinstance(entry, dict):
                 self._log_world_event({"type": "dm_instruction_invalid", "payload": entry, "timestamp": time.time()})
@@ -952,11 +678,13 @@ class GameEngine:
             action = (entry.get("action") or "").strip().lower()
             npc_id = entry.get("npc_id")
             description = (entry.get("description") or "").strip()
+            roleplay_note = (entry.get("roleplay_note") or "").strip()
+            if action not in {"narration", "enter", "exit"}:
+                flush_narration_buffer()
 
             if action == "narration":
-                text = self._render_narration(description, player_text)
-                if text:
-                    narrations.append(text)
+                if description:
+                    add_narration_piece(description)
                 continue
 
             if action == "create":
@@ -970,17 +698,27 @@ class GameEngine:
                 profile, added = self.dialogue_platform.enter_npc(npc_id=npc_id)
                 if added:
                     debug_events.append({"type": "npc_enter", "text": f"NPC 进入：{profile.name} ({profile.npc_id})"})
-                self._npc_speak_line(profile, description, shared_scene, player_text, outputs, debug_events, event_type="npc_enter")
+                if description:
+                    add_narration_piece(description)
+                    flush_narration_buffer(f"DM 描述入场：{profile.name} -> {description}")
+                    self.dialogue_platform.record_stage_direction(profile.npc_id, description, action="enter")
+                else:
+                    flush_narration_buffer()
+                    self.dialogue_platform.record_stage_direction(profile.npc_id, "", action="enter")
+                self._log_world_event({"type": "npc_enter", "who": profile.npc_id, "timestamp": time.time()})
+                self._npc_speak_line(profile, description, roleplay_note, shared_scene, player_text, outputs, debug_events, event_type="npc_enter")
+                active_willing.pop(profile.npc_id, None)
                 continue
 
             if action == "speak":
-                if not npc_id:
-                    self._log_world_event({"type": "npc_action_missing_target", "action": action, "payload": entry, "timestamp": time.time()})
-                    continue
-                profile = self.dialogue_platform.ensure_profile(npc_id, None)
-                if profile.npc_id not in self.world_state.active_npcs:
-                    self.dialogue_platform.enter_npc(npc_id=profile.npc_id)
-                self._npc_speak_line(profile, description, shared_scene, player_text, outputs, debug_events, event_type="npc_speak")
+                name = self._resolve_npc_display_name(npc_id)
+                self._log_app_event(f"忽略 DM speak 指令：{name} ({npc_id})")
+                debug_events.append(
+                    {
+                        "type": "npc_speak_ignored",
+                        "text": f"DM 仍输出 speak 指令，已忽略：{name} ({npc_id})"
+                    }
+                )
                 continue
 
             if action == "exit":
@@ -988,18 +726,109 @@ class GameEngine:
                     self._log_world_event({"type": "npc_action_missing_target", "action": action, "payload": entry, "timestamp": time.time()})
                     continue
                 profile = self.dialogue_platform.ensure_profile(npc_id, None)
-                already_exited = self._npc_speak_line(profile, description, shared_scene, player_text, outputs, debug_events, event_type="npc_exit")
-                if not already_exited:
-                    summary = description or "DM 指示该角色暂时退场。"
-                    self.dialogue_platform.exit_npc(npc_id)
-                    self._persist_npc_profile(npc_id, summary=summary)
-                    name = self._resolve_npc_display_name(npc_id)
-                    debug_events.append({"type": "npc_exit", "text": f"NPC 退场：{name} ({npc_id})"})
+                if description:
+                    add_narration_piece(description)
+                    flush_narration_buffer(f"DM 描述退场：{profile.name} -> {description}")
+                    self.dialogue_platform.record_stage_direction(profile.npc_id, description, action="exit")
+                else:
+                    flush_narration_buffer()
+                    self.dialogue_platform.record_stage_direction(profile.npc_id, "", action="exit")
+                summary = description or "DM 指示该角色暂时退场。"
+                self._npc_speak_line(profile, description, roleplay_note, shared_scene, player_text, outputs, debug_events, event_type="npc_exit")
+                self.dialogue_platform.exit_npc(npc_id)
+                self._persist_npc_profile(npc_id, summary=summary)
+                name = self._resolve_npc_display_name(npc_id)
+                debug_events.append({"type": "npc_exit", "text": f"NPC 退场：{name} ({npc_id})"})
+                self._log_world_event({"type": "npc_exit", "who": profile.npc_id, "timestamp": time.time()})
+                active_willing.pop(profile.npc_id, None)
                 continue
 
             self._log_world_event({"type": "npc_action_invalid", "action": action, "payload": entry, "timestamp": time.time()})
 
-        return narrations, outputs, debug_events
+        flush_narration_buffer()
+        return narrations, outputs, debug_events, active_willing
+
+    def _evaluate_active_npc_willingness(
+        self,
+        shared_scene: Dict[str, Any],
+        player_text: str
+    ) -> Dict[str, bool]:
+        active_ids = list(self.world_state.active_npcs)
+        if not active_ids:
+            self._log_app_event("无活跃 NPC 需要评估发言。")
+            return {}
+        self._log_app_event(f"并行触发发言意愿评估，活跃 NPC 数量：{len(active_ids)}")
+        tasks: List[NPCSpeechTask] = []
+        for npc_id in active_ids:
+            profile = self.dialogue_platform.ensure_profile(npc_id, None)
+            if not profile:
+                continue
+            recent_dialogue = [{"name": line.name, "text": line.text, "action": line.action} for line in profile.current_dialogue]
+            task = NPCSpeechTask(
+                task_id=self._next_speech_task_id(),
+                profile=profile,
+                shared_scene=shared_scene,
+                player_text=player_text,
+                recent_dialogue=recent_dialogue,
+                private_memory=[]
+            )
+            tasks.append(task)
+        if not tasks:
+            return {}
+        results = self.npc_speech_manager.evaluate_batch(tasks)
+        return {task.profile.npc_id: bool(results.get(task.task_id)) for task in tasks}
+
+    def _run_willing_speeches(
+        self,
+        shared_scene: Dict[str, Any],
+        player_text: str,
+        outputs: List[Dict[str, str]],
+        debug_events: List[Dict[str, str]],
+        willing_flags: Dict[str, bool]
+    ) -> None:
+        if not willing_flags:
+            self._log_app_event("本轮无需自动发言。")
+            return
+        active_candidates = [npc_id for npc_id in self.world_state.active_npcs if npc_id in willing_flags]
+        if not active_candidates:
+            self._log_app_event("发言意愿结果与当前活跃角色不匹配，跳过自动发言。")
+            return
+        chosen_ids = [npc_id for npc_id in active_candidates if willing_flags.get(npc_id)]
+        success_count = len(chosen_ids)
+        total_candidates = len(active_candidates)
+        if not chosen_ids:
+            fallback_id = active_candidates[0]
+            chosen_ids = [fallback_id]
+            success_count = 1
+            name = self._resolve_npc_display_name(fallback_id)
+            self._log_app_event(f"所有 NPC 拒绝发言，强制 {name} ({fallback_id}) 发言。", level="warning")
+            debug_events.append(
+                {
+                    "type": "npc_speech_fallback",
+                    "text": f"所有 NPC 拒绝发言，强制 {name} ({fallback_id}) 开口。"
+                }
+            )
+        self._log_app_event(f"NPC 发言意愿统计：{success_count}/{total_candidates}")
+        debug_events.append(
+            {
+                "type": "npc_speech_willing_stats",
+                "text": f"发言意愿：{success_count}/{total_candidates}"
+            }
+        )
+        for npc_id in chosen_ids:
+            profile = self.dialogue_platform.ensure_profile(npc_id, None)
+            if not profile:
+                continue
+            self._npc_speak_line(
+                profile,
+                "",
+                "",
+                shared_scene,
+                player_text,
+                outputs,
+                debug_events,
+                event_type="npc_speak"
+            )
 
     def _handle_create_instruction(
         self,
@@ -1014,6 +843,7 @@ class GameEngine:
         profile = self.dialogue_platform.create_npc(descriptor)
         self._write_npc_descriptor_file(profile)
         self._log_world_event({"type": "npc_create", "who": profile.npc_id, "descriptor": descriptor, "timestamp": time.time()})
+        self._log_app_event(f"创建 NPC：{profile.name} ({profile.npc_id})")
         debug_events.append({"type": "npc_create", "text": f"NPC 创建：{profile.name} ({profile.npc_id})"})
         return profile
 
@@ -1021,6 +851,7 @@ class GameEngine:
         self,
         profile: NPCProfile,
         instruction: str,
+        roleplay_note: str,
         shared_scene: Dict[str, Any],
         player_text: str,
         outputs: List[Dict[str, str]],
@@ -1028,13 +859,14 @@ class GameEngine:
         event_type: str = "npc_speak"
     ) -> bool:
         npc_agent = NPCSpeakAgent(self.llm, profile)
-        recent_dialogue = [{"name": line.name, "text": line.text} for line in profile.current_dialogue[-3:]]
-        npc_response, system_prompt, user_payload = npc_agent.speak(
+        recent_dialogue = [{"name": line.name, "text": line.text, "action": line.action} for line in profile.current_dialogue]
+        utterance, system_prompt, user_payload = npc_agent.speak(
             shared_scene=shared_scene,
             player_input=player_text,
             instruction=instruction,
             recent_dialogue=recent_dialogue,
-            private_memory=profile.memory[-5:],
+            private_memory=[],
+            roleplay_note=roleplay_note,
             model=DM_DEFAULT_MODEL
         )
         self._write_agent_log(
@@ -1042,26 +874,16 @@ class GameEngine:
             profile.npc_id,
             system_prompt=system_prompt,
             user_payload=user_payload,
-            response=npc_response,
+            response=utterance,
             model=DM_DEFAULT_MODEL
         )
-        payload = self._safe_parse_json(npc_response, scope=f"npc:{profile.npc_id}")
-        utterance = (payload.get("utterance") or "").strip()
-        self.dialogue_platform.append_npc_memory(profile.npc_id, payload.get("memory_updates", []) or [])
+        utterance = utterance.strip()
         if utterance:
             outputs.append({"speaker": profile.name, "text": utterance})
             self.dialogue_platform.record_npc_line(profile.npc_id, utterance)
-            final_event_type = event_type
-            if payload.get("stage_directive") == "exit":
-                final_event_type = "npc_exit"
-            self._log_world_event({"type": final_event_type, "who": profile.npc_id, "text": utterance, "timestamp": time.time()})
-        exited = False
-        if payload.get("stage_directive") == "exit":
-            self.dialogue_platform.exit_npc(profile.npc_id)
-            self._persist_npc_profile(profile.npc_id, summary="NPC 主动退场。")
-            debug_events.append({"type": "npc_exit", "text": f"NPC 退场：{profile.name} ({profile.npc_id})"})
-            exited = True
-        return exited
+            self._log_app_event(f"{profile.name} 发言：{utterance}")
+            self._log_world_event({"type": event_type, "who": profile.npc_id, "text": utterance, "timestamp": time.time()})
+        return False
 
     # ------------------------------------------------------------------
     # 工具方法
@@ -1090,192 +912,21 @@ class GameEngine:
 
     def get_transcript_entries(self) -> List[Dict[str, Any]]:
         entries: List[Dict[str, Any]] = []
-        for event in self._transcript_cache:
-            kind = event.get("type")
-            timestamp = float(event.get("timestamp") or time.time())
-            text = (event.get("text") or "").strip()
-            if kind == "player" and text:
-                entries.append(
-                    {
-                        "kind": "player",
-                        "speaker": self.player_display_name,
-                        "text": text,
-                        "timestamp": timestamp
-                    }
-                )
-            elif kind in {"dm", "dm_intro", "narration"} and text:
+        for record in self.world_state.dialogue_log:
+            action = (record.get("action") or "").strip()
+            text = (record.get("text") or "").strip()
+            name = record.get("name") or ""
+            speaker_id = record.get("speaker_id")
+            timestamp = time.time()
+            if action == "player" and text:
+                speaker = name or self.player_display_name
+                entries.append({"kind": "player", "speaker": speaker, "text": text, "timestamp": timestamp})
+            elif action == "narration" and text:
                 entries.append({"kind": "dm", "speaker": "DM", "text": text, "timestamp": timestamp})
-            elif kind in {"npc", "npc_speak", "npc_enter", "npc_exit"} and text:
-                npc_id = event.get("who")
-                name = self._resolve_npc_display_name(npc_id)
-                entries.append({"kind": "npc", "speaker": name, "text": text, "timestamp": timestamp})
+            elif action == "line" and text:
+                speaker = name or self._resolve_npc_display_name(speaker_id)
+                entries.append({"kind": "npc", "speaker": speaker, "text": text, "timestamp": timestamp})
         return entries
-
-    def process_turn_stream(self, player_text: str) -> Iterator[Dict[str, Any]]:
-        """
-        流式处理回合：保持原始多 Agent 架构，每完成一条指令就发送事件。
-        
-        流程与 process_turn 完全相同：
-        1. DMAgent 使用原始 JSON prompt 输出指令
-        2. 解析指令，逐条执行
-        3. narration 调用 NarratorAgent
-        4. speak 调用 NPCSpeakAgent
-        5. 每完成一条指令就 yield 事件
-        """
-        # 1. 记录玩家输入
-        self._log_world_event({"type": "player", "text": player_text, "timestamp": time.time()})
-        primary_player = self.world_state.players[0] if self.world_state.players else {"player_id": "player", "name": self.player_display_name}
-        self.dialogue_platform.record_player_line(
-            primary_player.get("player_id", "player"),
-            primary_player.get("name", self.player_display_name),
-            player_text
-        )
-        
-        # 2. 准备上下文
-        world_meta = self._get_dm_world_meta()
-        location_block = self.dialogue_platform.get_location_detail()
-        recent_events = self.world_state.recent_events
-        active_npcs_info = self._get_active_npc_brief()
-        npc_catalog = self.dialogue_platform.get_npc_catalog()
-        
-        # 3. 调用 DMAgent (同步，使用原始 JSON prompt)
-        dm_response, system_prompt, user_payload = self.dm_agent.decide(
-            model=self.dm_model,
-            turn_index=self.turn_counter,
-            world_meta=world_meta,
-            players=self.world_state.players,
-            current_location={"id": self.dialogue_platform.current_location, "detail": location_block},
-            npc_catalog=npc_catalog,
-            active_npcs=active_npcs_info,
-            recent_events=recent_events,
-            player_input=player_text
-        )
-        self._write_agent_log(
-            "dm", "main",
-            system_prompt=system_prompt,
-            user_payload=user_payload,
-            response=dm_response,
-            model=self.dm_model
-        )
-        
-        # 4. 解析 DM 指令
-        instructions = self._safe_parse_json(dm_response, scope="dm")
-
-        if not isinstance(instructions, list):
-            yield {"type": "error", "message": "DM 输出格式错误"}
-            return
-        
-        # 5. 准备共享场景信息
-        shared_scene = {
-            "location": self.dialogue_platform.get_location_detail(),
-            "time_and_weather": self.world_state.get_time_and_weather()
-        }
-        
-        # 6. 逐条执行指令，使用流式方法逐 token 输出
-        for entry in instructions:
-            if not isinstance(entry, dict):
-                continue
-            
-            action = (entry.get("action") or "").strip().lower()
-            npc_id = entry.get("npc_id")
-            description = (entry.get("description") or "").strip()
-
-            
-            if action == "narration":
-                # 使用流式旁白生成
-                for event in self._render_narration_stream(description, player_text):
-                    yield event
-            
-            elif action == "create":
-                # 创建 NPC
-                try:
-                    self._handle_create_instruction(npc_id, description, player_text, [])
-                except Exception:
-                    pass
-            
-            elif action == "enter":
-                if not npc_id:
-                    continue
-                profile, added = self.dialogue_platform.enter_npc(npc_id=npc_id)
-                # 使用流式 NPC 对话生成
-                for event in self._generate_npc_line_stream(profile, description, shared_scene, player_text, "npc_enter"):
-                    yield event
-            
-            elif action == "speak":
-                if not npc_id:
-                    continue
-                profile = self.dialogue_platform.ensure_profile(npc_id, None)
-                if profile.npc_id not in self.world_state.active_npcs:
-                    self.dialogue_platform.enter_npc(npc_id=profile.npc_id)
-                # 使用流式 NPC 对话生成
-                for event in self._generate_npc_line_stream(profile, description, shared_scene, player_text, "npc_speak"):
-                    yield event
-            
-            elif action == "exit":
-                if not npc_id:
-                    continue
-                profile = self.dialogue_platform.ensure_profile(npc_id, None)
-                # 使用流式 NPC 对话生成
-                for event in self._generate_npc_line_stream(profile, description, shared_scene, player_text, "npc_exit"):
-                    # 检查是否是结束事件，如果是则处理退出逻辑
-                    if event.get("type") == "npc_line_end":
-                        self.dialogue_platform.exit_npc(npc_id)
-                        self._persist_npc_profile(npc_id, summary=description or "DM 指示该角色暂时退场。")
-                    yield event
-        
-        self.turn_counter += 1
-
-    
-    def _generate_npc_line_event(
-        self,
-        profile: NPCProfile,
-        instruction: str,
-        shared_scene: Dict[str, Any],
-        player_text: str,
-        event_type: str
-    ) -> Optional[Dict[str, Any]]:
-        """调用 NPCSpeakAgent 生成 NPC 对话，返回事件字典"""
-        npc_agent = NPCSpeakAgent(self.llm, profile)
-        try:
-            # 获取最近对话和私人记忆
-            recent_dialogue = [{"name": line.name, "text": line.text} for line in profile.current_dialogue[-5:]]
-            private_memory = profile.memory[-10:] if profile.memory else []
-            
-            response, system_prompt, user_payload = npc_agent.speak(
-                shared_scene=shared_scene,
-                player_input=player_text,
-                instruction=instruction,
-                recent_dialogue=recent_dialogue,
-                private_memory=private_memory,
-                model=DM_FAST_MODEL if event_type != "npc_speak" else DM_DEFAULT_MODEL
-            )
-            self._write_agent_log(
-                "npc", profile.npc_id,
-                system_prompt=system_prompt,
-                user_payload=user_payload,
-                response=response,
-                model=DM_FAST_MODEL if event_type != "npc_speak" else DM_DEFAULT_MODEL
-            )
-            # 解析 JSON 响应
-            text = ""
-            try:
-                parsed = json.loads(response)
-                text = (parsed.get("utterance") or "").strip()
-            except json.JSONDecodeError:
-                text = response.strip()
-            
-            if text:
-                self.dialogue_platform.record_npc_line(profile.npc_id, text)
-                self._log_world_event({"type": event_type, "who": profile.npc_id, "text": text, "timestamp": time.time()})
-                return {
-                    "type": "npc_line",
-                    "name": profile.name,
-                    "text": text,
-                    "npc_id": profile.npc_id
-                }
-        except Exception as e:
-            self._log_world_event({"type": "npc_error", "who": profile.npc_id, "error": str(e), "timestamp": time.time()})
-        return None
 
     # ------------------------------------------------------------------
     # CLI 演示
