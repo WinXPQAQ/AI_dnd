@@ -37,10 +37,15 @@ class LLMConfig:
     
     # API 端点和密钥
     base_url: str = os.getenv(
-        "LLM_BASE_URL", 
+        "LLM_BASE_URL",
         "https://www.sophnet.com/api/open-apis/v1"
     )
     api_key: Optional[str] = os.getenv("LLM_API_KEY") or os.getenv("SOPHNET_API_KEY")
+    volce_base_url: str = os.getenv(
+        "VOLCEENGINE_BASE_URL",
+        "https://ark.cn-beijing.volces.com/api/v3"
+    )
+    volce_api_key: Optional[str] = os.getenv("VOLCEENGINE_API_KEY")
     
     # 模型名称
     model_default: str = os.getenv("LLM_MODEL_DEFAULT", "DeepSeek-V3.2")
@@ -54,9 +59,9 @@ class LLMConfig:
     streaming_enabled: bool = os.getenv("LLM_STREAMING", "true").lower() == "true"
     
     def __post_init__(self):
-        if not self.api_key:
+        if not self.api_key and not self.volce_api_key:
             raise RuntimeError(
-                "未找到 API Key，请设置环境变量 LLM_API_KEY 或 SOPHNET_API_KEY"
+                "未找到 API Key，请设置环境变量 LLM_API_KEY/SOPHNET_API_KEY 或 VOLCEENGINE_API_KEY"
             )
 
 

@@ -219,11 +219,25 @@ def process_turn_stream():
         try:
             # 发送开始状态
             yield f"data: {json.dumps({'type': 'status', 'message': 'processing'})}\n\n"
-            
-            # 处理回合 (使用 streaming generator)
-            for event in engine.process_turn_stream(player_text):
-                 yield f"data: {json.dumps(event)}\n\n"
-            
+
+            # 执行完整回合
+            result = engine.process_turn(player_text)
+
+            narration_text = (result.get("narration") or "").strip()
+            if narration_text:
+                yield f"data: {json.dumps({'type': 'narration', 'text': narration_text})}\n\n"
+
+            for line in result.get("npc_lines", []):
+                if not line:
+                    continue
+                payload = {
+                    "type": "npc_line",
+                    "npc_id": line.get("npc_id"),
+                    "name": line.get("speaker"),
+                    "text": line.get("text"),
+                }
+                yield f"data: {json.dumps(payload)}\n\n"
+
             # 发送完成事件
             complete_data = {
                 "type": "complete",
@@ -232,7 +246,7 @@ def process_turn_stream():
                 "world_view": engine.get_world_view()
             }
             yield f"data: {json.dumps(complete_data)}\n\n"
-            
+
         except Exception as exc:
             app.logger.exception("GameEngine 处理失败")
             yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"

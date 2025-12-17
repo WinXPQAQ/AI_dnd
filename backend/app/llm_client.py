@@ -17,16 +17,27 @@ from config import get_llm_config
 
 class LLMClient:
     """统一的 LLM 客户端，支持同步和流式调用"""
-    
-    def __init__(self):
+
+    def __init__(
+        self,
+        *,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        timeout: Optional[int] = None,
+    ):
         config = get_llm_config()
+        resolved_api_key = api_key or config.api_key
+        if not resolved_api_key:
+            raise RuntimeError("LLMClient 初始化失败：缺少 API Key。")
+        self.base_url = base_url or config.base_url
+        self.timeout = timeout or config.timeout
         self.client = OpenAI(
-            base_url=config.base_url,
-            api_key=config.api_key,
-            timeout=config.timeout,
+            base_url=self.base_url,
+            api_key=resolved_api_key,
+            timeout=self.timeout,
         )
         self.config = config
-    
+
     def call(
         self,
         messages: List[Dict[str, str]],

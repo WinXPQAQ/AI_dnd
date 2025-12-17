@@ -3,7 +3,7 @@
 ## 核心模块
 - `game_engine.GameEngine` 是主协调器，构造时会读取 `stories/<story_id>/story_seed.json`、`pc_*.json` 玩家卡牌，并基于 `WorldState.from_seed` 初始化所有地点、NPC 档案与玩家列表。
 - `WorldState` 负责维护可序列化的世界真相：时间/天气、地点及连接、NPC 档案、玩家列表、全局 `dialogue_log` 与当前场景。`DialoguePlatform` 基于它管理活跃 NPC 列表、台词记录、记忆同步与 NPC 状态的延迟加载。
-- `LLMClient` 对 Sopnhet API 做最薄封装，所有 Agent（DM/Narrator/NPC）都通过它请求推断，并且必须在环境变量 `SOPHNET_API_KEY` 设置后才能正常运行。
+- `LLMClient` 统一封装 OpenAI 兼容接口，实际的模型/服务商/API Key 由 `agent_conf.AgentLLMRegistry` 负责分发，可针对 DM、NPC willing、NPC speak、NPC create 配置不同的模型与密钥。
 
 ## 回合处理流程（`GameEngine.process_turn`）
 1. 记录玩家输入到 `DialoguePlatform`（会自动写入 `WorldState.dialogue_log`），再收集活跃 NPC 摘要、世界元信息等，拼出 DM Agent 的 user payload。
@@ -33,7 +33,7 @@
 - `DialoguePlatform`：基于 `WorldState` 管理 NPC 生命周期与对话分发；`record_player_line` / `record_npc_line` / `record_narration_line` 会把台词写入所有活跃 NPC 的 `current_dialogue`，同时写入 `WorldState.dialogue_log`，从而保证 DM 与 NPC 共用一份对话流。
 
 ## game_engine.py 主要逻辑
-- `LLMClient`: 读取 `SOPHNET_API_KEY`，封装 POST 请求 `call(messages, model)`，若响应结构异常则抛 runtime error。
+- `LLMClient` & `AgentLLMRegistry`: `LLMClient` 负责与 OpenAI 兼容接口通信；`AgentLLMRegistry` 维护“模型组”配置，每个 agent（dm/npc_willing/npc_speak/npc_create）都可以绑定到不同的服务商、模型和 API Key 环境变量。
 - `GameEngine`：
   - `__init__`: 验证剧本目录、载入剧本/玩家/NPC、创建 `WorldState` 与 `DialoguePlatform`，同时准备日志目录、LLM 客户端与各类 Agent。
   - 数据加载辅助：`_load_players()`、`_build_npc_catalog()`（WorldState 负责 seed 解析与起始场景判定）。

@@ -13,17 +13,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-import requests
-
 from agents import DMAgent, NPCBuilderAgent, NPCSpeakAgent, NPCSpeakWillingAgent
 from world_state import WorldState, NPCProfile
 from dialogue_platform import DialoguePlatform
-
-SOPHNET_ENDPOINT = "https://www.sophnet.com/api/open-apis/v1/chat/completions"
-DM_DEFAULT_MODEL = "DeepSeek-V3.2"
-DM_FAST_MODEL = "DeepSeek-V3.2-Fast"
-DM_REASONING_MODEL = "DeepSeek-R1"
-DM_EVENT_TYPES = {"player", "npc_speak", "npc_enter", "npc_exit", "npc_create", "narration"}
+from llm_client import LLMClient
+from agent_conf import AgentLLMRegistry
 
 # 临时开场白配置
 USE_FIXED_OPENING = True
@@ -53,39 +47,13 @@ class NPCSpeechTask:
     private_memory: List[str]
 
 
-# ---------------------------------------------------------------------------
-# API 客户端
-# ---------------------------------------------------------------------------
-
-class LLMClient:
-    def __init__(self, api_key_env: str = "SOPHNET_API_KEY"):
-        api_key = os.environ.get(api_key_env)
-        if not api_key:
-            raise RuntimeError("未找到 API_KEY，请在环境中配置。")
-        self.api_key = api_key
-
-    def call(self, messages: List[Dict[str, str]], model: str) -> str:
-        payload = {"messages": messages, "model": model}
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json"
-        }
-        resp = requests.post(SOPHNET_ENDPOINT, headers=headers, json=payload, timeout=60)
-        resp.raise_for_status()
-        data = resp.json()
-        try:
-            return data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError) as exc:
-            raise RuntimeError(f"API 返回格式异常: {data}") from exc
-
-
 class NPCSpeechManager:
     def __init__(
         self,
         llm: LLMClient,
         log_callback: Callable[..., None],
         *,
-        fast_model: str = DM_FAST_MODEL,
+        fast_model: str,
         max_workers: int = 4
     ):
         self.llm = llm
@@ -203,11 +171,19 @@ class GameEngine:
             path.mkdir(parents=True, exist_ok=True)
         self.app_log_path = self.conversation_root / "app.log"
 
-        self.llm = LLMClient()
-        self.dm_model = DM_DEFAULT_MODEL
-        self.dm_agent = DMAgent(self.llm)
-        self.npc_builder_agent = NPCBuilderAgent(self.llm)
-        self.npc_speech_manager = NPCSpeechManager(self.llm, self._write_agent_log)
+        self.agent_llm_registry = AgentLLMRegistry()
+        self.dm_llm, self.dm_model = self.agent_llm_registry.get_agent_runtime("dm_agent")
+        self.npc_speak_llm, self.npc_speak_model = self.agent_llm_registry.get_agent_runtime("npc_speak")
+        self.npc_willing_llm, self.npc_willing_model = self.agent_llm_registry.get_agent_runtime("npc_willing")
+        self.npc_create_llm, self.npc_create_model = self.agent_llm_registry.get_agent_runtime("npc_create")
+
+        self.dm_agent = DMAgent(self.dm_llm)
+        self.npc_builder_agent = NPCBuilderAgent(self.npc_create_llm)
+        self.npc_speech_manager = NPCSpeechManager(
+            self.npc_willing_llm,
+            self._write_agent_log,
+            fast_model=self.npc_willing_model
+        )
         self._speech_task_counter = 0
         self._setup_app_logger()
 
@@ -217,8 +193,8 @@ class GameEngine:
         # - self.dialogue_platform: 对话平台，负责当前场景的活跃列表与台词记录。
         # - self.turn_counter: 当前回合数。
         # - self.conversation_root/log_root/...: 日志与 NPC 运行时数据的目录。
-        # - self.llm: 统一的 LLM 客户端。
-        # - self.dm_model: DM 所使用的模型名，可被 reasoning 建议切换。
+        # - self.agent_llm_registry: 统一管理不同 agent 使用的 LLM client。
+        # - self.dm_model / npc_*_model: 各 agent 当前使用的模型名。
         # - self.dm_agent / npc_builder_agent: 对应 prompt 的调用封装。
 
     def _initialize_scene(
@@ -535,7 +511,7 @@ class GameEngine:
             "location": location_block,
             "time_and_weather": self.world_state.get_time_and_weather()
         }
-        dm_response: Optional[str] = None
+        dm_response: str = "[]"
         system_prompt: str = ""
         user_payload: Dict[str, Any] = {}
         dm_succeeded = False
@@ -623,7 +599,7 @@ class GameEngine:
         response, system_prompt, user_payload = self.npc_builder_agent.build_descriptor(
             description=description,
             context=context,
-            model=DM_DEFAULT_MODEL
+            model=self.npc_create_model
         )
         self._write_agent_log(
             "dm",
@@ -631,7 +607,7 @@ class GameEngine:
             system_prompt=system_prompt,
             user_payload=user_payload,
             response=response,
-            model=DM_DEFAULT_MODEL
+            model=self.npc_create_model
         )
         descriptor = self._safe_parse_json(response, scope="npc_builder")
         return descriptor
@@ -858,24 +834,30 @@ class GameEngine:
         debug_events: List[Dict[str, str]],
         event_type: str = "npc_speak"
     ) -> bool:
-        npc_agent = NPCSpeakAgent(self.llm, profile)
+        npc_agent = NPCSpeakAgent(self.npc_speak_llm, profile)
         recent_dialogue = [{"name": line.name, "text": line.text, "action": line.action} for line in profile.current_dialogue]
-        utterance, system_prompt, user_payload = npc_agent.speak(
-            shared_scene=shared_scene,
-            player_input=player_text,
-            instruction=instruction,
-            recent_dialogue=recent_dialogue,
-            private_memory=[],
-            roleplay_note=roleplay_note,
-            model=DM_DEFAULT_MODEL
-        )
+        try:
+            utterance, system_prompt, user_payload = npc_agent.speak(
+                shared_scene=shared_scene,
+                player_input=player_text,
+                instruction=instruction,
+                recent_dialogue=recent_dialogue,
+                private_memory=[],
+                roleplay_note=roleplay_note,
+                model=self.npc_speak_model
+            )
+        except Exception as exc:
+            message = f"{profile.name} ({profile.npc_id}) 发言调用失败：{exc}"
+            self._log_app_event(message, level="error")
+            debug_events.append({"type": "npc_error", "text": message})
+            return False
         self._write_agent_log(
             "npc",
             profile.npc_id,
             system_prompt=system_prompt,
             user_payload=user_payload,
             response=utterance,
-            model=DM_DEFAULT_MODEL
+            model=self.npc_speak_model
         )
         utterance = utterance.strip()
         if utterance:
