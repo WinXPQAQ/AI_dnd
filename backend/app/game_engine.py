@@ -186,6 +186,7 @@ class GameEngine:
         )
         self._speech_task_counter = 0
         self._setup_app_logger()
+        self._dump_initial_world_state()
 
         # 属性说明: 
         # - self.story_dir / story_seed_path: 当前剧本目录与种子文件路径。
@@ -383,6 +384,18 @@ class GameEngine:
             return
         log_func = getattr(logger, level.lower(), logger.info)
         log_func(message)
+
+    def _dump_initial_world_state(self) -> None:
+        """把初始 world_state 快照写入日志目录，方便调试。"""
+        dump_path = self.log_root / "initial_world_state.json"
+        try:
+            snapshot = self.world_state.dump_full_state()
+        except AttributeError:
+            snapshot = self.world_state.to_dict()
+        try:
+            dump_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as exc:
+            self._log_app_event(f"写入初始 world_state 失败：{exc}", level="warning")
 
     # ------------------------------------------------------------------
     # 日志工具

@@ -70,7 +70,6 @@ class WorldState:
     players: List[Dict[str, Any]] = field(default_factory=list)
     current_location_id: str = "village_square"
     world_meta: Dict[str, Any] = field(default_factory=dict)
-    location_templates: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     active_npcs: List[str] = field(default_factory=list)
     dialogue_log: List[Dict[str, Any]] = field(default_factory=list)
 
@@ -98,10 +97,8 @@ class WorldState:
                 "name": payload.get("name", loc_id),
                 "description": payload.get("description", ""),
                 "connections": list(payload.get("connections", [])),
-                "npcs": [],
-                "players": [],
+                "npcs": list(payload.get("npcs", [])),
             }
-        location_templates = deepcopy(locations_seed)
 
         npc_profiles_state: Dict[str, NPCProfile] = {}
         for npc_id, profile in npc_catalog.items():
@@ -117,10 +114,8 @@ class WorldState:
             )
 
         players_state: List[Dict[str, Any]] = []
-        player_ids: List[str] = []
         for card in players:
             player_id = card.get("character_id") or card.get("id") or card.get("name", "")
-            player_ids.append(player_id)
             players_state.append(
                 {
                     "player_id": player_id,
@@ -132,9 +127,6 @@ class WorldState:
             )
 
         start_location = world_meta.get("starting_location") or world_meta.get("starting_scene_id") or "village_square"
-        if start_location and start_location in locations_state:
-            locations_state[start_location]["players"] = [pid for pid in player_ids if pid]
-
         return cls(
             time=time_text,
             weather=weather_text,
@@ -143,7 +135,6 @@ class WorldState:
             players=players_state,
             current_location_id=start_location or "village_square",
             world_meta=world_meta,
-            location_templates=location_templates
         )
 
     @staticmethod
@@ -161,6 +152,12 @@ class WorldState:
             "world_meta": deepcopy(self.world_meta),
             "active_npcs": list(self.active_npcs),
         }
+
+    def dump_full_state(self) -> Dict[str, Any]:
+        """返回包含调试所需全部字段的 world_state 快照。"""
+        snapshot = self.to_dict()
+        snapshot["dialogue_log"] = deepcopy(self.dialogue_log)
+        return snapshot
 
     def get_dm_data(self) -> Dict[str, Any]:
         snapshot = self.to_dict()
@@ -301,7 +298,7 @@ class WorldState:
 
     def get_location_detail(self, location_id: Optional[str] = None) -> Dict[str, Any]:
         loc_id = location_id or self.current_location_id
-        return deepcopy(self.location_templates.get(loc_id, {}))
+        return deepcopy(self.locations.get(loc_id, {}))
 
     def append_dialogue_entry(self, entry: Dict[str, Any]) -> None:
         if not entry:

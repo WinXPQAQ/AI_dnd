@@ -47,6 +47,6 @@
 
 ## 近期结构调整要点
 - story seed 读取下沉至 `WorldState.load_seed`，`GameEngine` 只在初始化时获取一次 JSON，随后所有世界数据都通过 `world_state` 间接访问。
-- `WorldState` 新增 `world_meta`、`location_templates`、`active_npcs` 与 `get_time_and_weather()`，并对外提供 `get_location_detail()`、`get_active_npcs_snapshot()` 等方法，成为唯一的“事实档案”。
+- `WorldState` 统一持有 `world_meta`、`locations`（含地点模板及默认 NPC）、`active_npcs` 与 `get_time_and_weather()`，并对外提供 `get_location_detail()`、`get_active_npcs_snapshot()` 等方法，成为唯一的“事实档案”。
 - `DialoguePlatform` 不再维护本地 `active_npcs`，而是直接操作 `WorldState.active_npcs`；地点查询同样透传到 `WorldState`，确保日志、旁白、Web 端共用一份数据。
 - `DialoguePlatform` 直接把所有对话事件写入 `WorldState.dialogue_log`，`get_world_view`/DM Agent prompt 与 `/api/session/history` 读取同一份对话流。

@@ -4,8 +4,20 @@ import styles from './App.module.css';
 import { useGameEngine } from './hooks/useGameEngine';
 
 function App() {
-  const { messages, world, isBusy, isSessionActive, startSession, sendTurn } = useGameEngine();
+  const {
+    messages,
+    world,
+    isBusy,
+    isSessionActive,
+    startSession,
+    sendTurn,
+    archives,
+    archivesLoading,
+    error,
+  } = useGameEngine();
   const [input, setInput] = useState('');
+  const [selectedArchive, setSelectedArchive] = useState<string | null>(null);
+  const [newSessionName, setNewSessionName] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -20,19 +32,77 @@ function App() {
     setInput('');
   };
 
+  const handleStartExisting = () => {
+    if (!selectedArchive || isBusy) return;
+    startSession({ archiveId: selectedArchive });
+  };
+
+  const handleCreateNew = () => {
+    const trimmed = newSessionName.trim();
+    if (!trimmed || isBusy) return;
+    startSession({ sessionName: trimmed });
+  };
+
   if (!isSessionActive) {
     return (
-      <div className={styles.container} style={{ justifyContent: 'center', alignItems: 'center' }}>
-        <div className={styles.inputCard} style={{ maxWidth: 400, textAlign: 'center', padding: 40 }}>
-          <h1 className="font-serif text-2xl mb-4 text-gold">AI DnD Engine</h1>
-          <p className="text-muted mb-8">Begin your journey into the unknown.</p>
-          {isBusy && <p className="text-sm text-arcane mb-4">Connecting to the ethereal plane...</p>}
-          <button className={styles.sendBtn} onClick={startSession} style={{ width: '100%', padding: '12px' }}>
-            {isBusy ? 'Loading...' : 'Start New Session'}
-          </button>
-          {/* @ts-ignore */}
-          {world?.error || (messages as any).error || (useGameEngine as any).error /* StartSession error is from hook */}
-          {/* Actually we need to pull error from hook */}
+      <div className={`${styles.container} ${styles.landing}`}>
+        <div className={styles.landingCard}>
+          <h1 className={styles.landingTitle}>AI DnD Engine</h1>
+          <p className={styles.landingSubtitle}>Load an existing chronicle or forge a fresh one.</p>
+
+          <div className={styles.selectionGrid}>
+            <div className={styles.selectionColumn}>
+              <div className={styles.sectionTitle}>Existing Archives</div>
+              <p className={styles.sectionHint}>Choose one of the saved runs below.</p>
+              <div className={styles.archiveList}>
+                {archivesLoading ? (
+                  <div className={styles.mutedText}>Loading archives...</div>
+                ) : archives.length ? (
+                  archives.map((archive) => (
+                    <button
+                      key={archive.id}
+                      className={`${styles.archiveItem} ${selectedArchive === archive.id ? styles.archiveItemActive : ''}`}
+                      onClick={() => setSelectedArchive(archive.id)}
+                    >
+                      <span className={styles.archiveName}>{archive.name}</span>
+                      <span className={styles.archiveTimestamp}>{archive.created_at_display}</span>
+                    </button>
+                  ))
+                ) : (
+                  <div className={styles.mutedText}>暂无历史档案</div>
+                )}
+              </div>
+              <button
+                className={styles.sendBtn}
+                onClick={handleStartExisting}
+                disabled={!selectedArchive || isBusy}
+              >
+                {isBusy ? 'Loading...' : 'Load Selected Archive'}
+              </button>
+            </div>
+
+            <div className={styles.selectionColumn}>
+              <div className={styles.sectionTitle}>Create New</div>
+              <p className={styles.sectionHint}>命名新的冒险档案，方便日后查阅。</p>
+              <input
+                className={styles.textInput}
+                type="text"
+                value={newSessionName}
+                placeholder="e.g. Twilight Vigil"
+                onChange={(e) => setNewSessionName(e.target.value)}
+                disabled={isBusy}
+              />
+              <button
+                className={styles.sendBtn}
+                onClick={handleCreateNew}
+                disabled={!newSessionName.trim() || isBusy}
+              >
+                {isBusy ? 'Creating...' : 'Create & Begin'}
+              </button>
+            </div>
+          </div>
+
+          {error && <div className={styles.errorMessage}>{error}</div>}
         </div>
       </div>
     );

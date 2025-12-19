@@ -36,3 +36,10 @@ export interface SessionState {
 export interface HistoryResponse {
     entries: DialogueLine[];
 }
+
+export interface ArchiveInfo {
+    id: string;
+    name: string;
+    created_at: string;
+    created_at_display: string;
+}

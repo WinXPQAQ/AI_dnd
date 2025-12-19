@@ -1,5 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { DialogueLine, SessionState, WorldView, HistoryResponse } from '../types';
+import type { DialogueLine, SessionState, WorldView, HistoryResponse, ArchiveInfo } from '../types';
+
+type StartSessionOptions = {
+    archiveId?: string;
+    sessionName?: string;
+};
 
 export function useGameEngine() {
     const [messages, setMessages] = useState<DialogueLine[]>([]);
@@ -8,6 +13,8 @@ export function useGameEngine() {
     const [sessionId, setSessionId] = useState<string | null>(null);
     const [isConnected, setIsConnected] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [archives, setArchives] = useState<ArchiveInfo[]>([]);
+    const [archivesLoading, setArchivesLoading] = useState(false);
 
     // Track if we've ever streamed - once we have, don't let polling overwrite
     const hasStreamedRef = useRef(false);
@@ -42,12 +49,38 @@ export function useGameEngine() {
         }
     }, []);
 
-    const startSession = async () => {
+    const fetchArchives = useCallback(async () => {
+        setArchivesLoading(true);
+        try {
+            const res = await fetch('/api/session/archives', { credentials: 'include' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            setArchives(Array.isArray(data.archives) ? data.archives : []);
+        } catch (e) {
+            console.error('Failed to load archives', e);
+        } finally {
+            setArchivesLoading(false);
+        }
+    }, []);
+
+    const startSession = async (options?: StartSessionOptions) => {
         setIsBusy(true);
         setError(null);
         hasStreamedRef.current = false; // Reset on new session
         try {
-            const res = await fetch('/api/session/start', { method: 'POST', credentials: 'include' });
+            const payload: Record<string, string> = {};
+            if (options?.archiveId) {
+                payload.dialogue_id = options.archiveId;
+            }
+            if (options?.sessionName) {
+                payload.session_name = options.sessionName;
+            }
+            const res = await fetch('/api/session/start', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             setSessionId(data.session_id);
@@ -226,7 +259,8 @@ export function useGameEngine() {
     // Initial load
     useEffect(() => {
         fetchSession();
-    }, [fetchSession]);
+        fetchArchives();
+    }, [fetchSession, fetchArchives]);
 
     // Polling - DISABLED once we've started streaming to prevent overwrites
     useEffect(() => {
@@ -243,6 +277,9 @@ export function useGameEngine() {
         isSessionActive: !!sessionId,
         error,
         startSession,
-        sendTurn
+        sendTurn,
+        archives,
+        archivesLoading,
+        refreshArchives: fetchArchives
     };
 }

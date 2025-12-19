@@ -2,13 +2,14 @@
 """轻量级 Flask Web 入口，用于在浏览器中驱动 GameEngine。"""
 from __future__ import annotations
 
+import json
 import os
+import re
 import secrets
 import threading
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, Optional
-
-import json
+from typing import Any, Dict, List, Optional
 
 from flask import Flask, Response, jsonify, make_response, request, session
 
@@ -21,6 +22,11 @@ STORY_DIR = Path(os.environ.get("STORY_PATH") or (BASE_DIR.parent / "data" / "st
 if not STORY_DIR.exists():
     raise FileNotFoundError(f"故事目录不存在：{STORY_DIR}")
 
+ARCHIVE_PATTERN = re.compile(r"^\d{8}_\d{6}(?:_.+)?$")
+TIME_FORMAT = "%Y%m%d_%H%M%S"
+TIME_PREFIX_LEN = len("YYYYMMDD_HHMMSS")
+SESSION_META_FILENAME = "session_meta.json"
+
 # Serve static files from React build output (frontend/dist)
 # In development, this might not be used if we run React separately.
 static_dir = (BASE_DIR.parent.parent / "frontend" / "dist").resolve()
@@ -32,6 +38,114 @@ app.secret_key = os.environ.get("FLASK_SECRET_KEY", secrets.token_hex(32))
 # Session-based engine storage: each user gets their own GameEngine
 _engines_lock = threading.Lock()
 _engines: Dict[str, GameEngine] = {}
+
+
+def _sanitize_session_name(name: str) -> str:
+    slug = re.sub(r"[^0-9a-zA-Z_-]+", "_", name.strip())
+    slug = slug.strip("_")
+    return slug or "session"
+
+
+def _generate_new_conversation_id(custom_name: str) -> str:
+    slug = _sanitize_session_name(custom_name)[:48]
+    time_id = datetime.utcnow().strftime(TIME_FORMAT)
+    candidate = f"{time_id}_{slug}"
+    counter = 1
+    while (STORY_DIR / candidate).exists():
+        candidate = f"{time_id}_{slug}_{counter}"
+        counter += 1
+    return candidate
+
+
+def _parse_created_at(identifier: str) -> Optional[datetime]:
+    prefix = identifier[:TIME_PREFIX_LEN]
+    try:
+        return datetime.strptime(prefix, TIME_FORMAT)
+    except ValueError:
+        return None
+
+
+def _read_session_meta(archive_dir: Path) -> Optional[Dict[str, Any]]:
+    meta_path = archive_dir / SESSION_META_FILENAME
+    if not meta_path.exists():
+        return None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_session_meta(archive_dir: Path, display_name: str, created_at: Optional[datetime] = None) -> None:
+    meta_path = archive_dir / SESSION_META_FILENAME
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "name": display_name,
+        "created_at": (created_at or datetime.utcnow()).isoformat()
+    }
+    try:
+        meta_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _derive_display_name(identifier: str, meta: Optional[Dict[str, Any]]) -> str:
+    if meta and isinstance(meta.get("name"), str) and meta["name"].strip():
+        return meta["name"].strip()
+    remainder = identifier[TIME_PREFIX_LEN:]
+    remainder = remainder.lstrip("_")
+    return remainder or identifier
+
+
+def _derive_created_at(meta: Optional[Dict[str, Any]], identifier: str, archive_dir: Path) -> datetime:
+    if meta and isinstance(meta.get("created_at"), str):
+        try:
+            return datetime.fromisoformat(meta["created_at"])
+        except ValueError:
+            pass
+    parsed = _parse_created_at(identifier)
+    if parsed:
+        return parsed
+    stat = archive_dir.stat()
+    return datetime.fromtimestamp(stat.st_mtime)
+
+
+def _list_archives() -> List[Dict[str, Any]]:
+    archives: List[Dict[str, Any]] = []
+    if not STORY_DIR.exists():
+        return archives
+    for entry in STORY_DIR.iterdir():
+        if not entry.is_dir():
+            continue
+        identifier = entry.name
+        if not ARCHIVE_PATTERN.match(identifier):
+            continue
+        meta = _read_session_meta(entry)
+        created_at = _derive_created_at(meta, identifier, entry)
+        archives.append(
+            {
+                "id": identifier,
+                "name": _derive_display_name(identifier, meta),
+                "created_at": created_at.isoformat(),
+                "created_at_display": created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        )
+    archives.sort(key=lambda item: item["created_at"], reverse=True)
+    return archives
+
+
+def _validate_dialogue_id(dialogue_id: str) -> str:
+    candidate = (dialogue_id or "").strip()
+    if not candidate:
+        raise ValueError("dialogue_id 不能为空")
+    if not ARCHIVE_PATTERN.match(candidate):
+        raise ValueError("非法的 dialogue_id")
+    target = (STORY_DIR / candidate).resolve()
+    if not target.exists() or not target.is_dir():
+        raise ValueError("指定的档案不存在")
+    if STORY_DIR not in target.parents and target != STORY_DIR:
+        raise ValueError("访问越界")
+    return candidate
 
 
 def _get_user_session_id() -> Optional[str]:
@@ -56,9 +170,11 @@ def _get_user_engine() -> Optional[GameEngine]:
     return None
 
 
-def _create_user_engine(dialogue_id: Optional[str] = None) -> tuple[GameEngine, dict]:
+def _create_user_engine(dialogue_id: Optional[str] = None, *, session_label: Optional[str] = None) -> tuple[GameEngine, dict]:
     """Create a new GameEngine for the current user and return engine + payload."""
     engine = _create_engine(dialogue_id)
+    if session_label:
+        _write_session_meta(engine.conversation_root, session_label)
     opening = engine.play_opening_scene() or ""
     
     # Store in session
@@ -129,9 +245,20 @@ def start_session():
     if request.method == "OPTIONS":
         return _preflight_response()
     payload_json = request.get_json(silent=True) or {}
-    dialogue_id = payload_json.get("dialogue_id")
+    requested_dialogue = (payload_json.get("dialogue_id") or "").strip()
+    session_name = (payload_json.get("session_name") or "").strip()
+    dialogue_id: Optional[str] = None
+    session_label: Optional[str] = None
+    if session_name:
+        dialogue_id = _generate_new_conversation_id(session_name)
+        session_label = session_name
+    elif requested_dialogue:
+        try:
+            dialogue_id = _validate_dialogue_id(requested_dialogue)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
     with _engines_lock:
-        _, payload = _create_user_engine(dialogue_id)
+        _, payload = _create_user_engine(dialogue_id, session_label=session_label)
     return jsonify({"message": "session started", **payload})
 
 
@@ -140,13 +267,24 @@ def reset_session():
     if request.method == "OPTIONS":
         return _preflight_response()
     payload_json = request.get_json(silent=True) or {}
-    dialogue_id = payload_json.get("dialogue_id")
+    requested_dialogue = (payload_json.get("dialogue_id") or "").strip()
+    session_name = (payload_json.get("session_name") or "").strip()
+    dialogue_id: Optional[str] = None
+    session_label: Optional[str] = None
+    if session_name:
+        dialogue_id = _generate_new_conversation_id(session_name)
+        session_label = session_name
+    elif requested_dialogue:
+        try:
+            dialogue_id = _validate_dialogue_id(requested_dialogue)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
     with _engines_lock:
         # Remove old engine if exists
         old_sid = _get_user_session_id()
         if old_sid and old_sid in _engines:
             del _engines[old_sid]
-        _, payload = _create_user_engine(dialogue_id)
+        _, payload = _create_user_engine(dialogue_id, session_label=session_label)
     return jsonify(payload)
 
 
@@ -166,6 +304,14 @@ def session_history():
             "player_name": engine.player_display_name,
         }
     return jsonify(payload)
+
+
+@app.route("/api/session/archives", methods=["GET", "OPTIONS"])
+def session_archives():
+    if request.method == "OPTIONS":
+        return _preflight_response()
+    archives = _list_archives()
+    return jsonify({"archives": archives})
 
 
 @app.route("/api/turn", methods=["POST", "OPTIONS"])
