@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Scroll, Zap, Send, MapPin, Clock, User } from 'lucide-react';
 import styles from './App.module.css';
 import { useGameEngine } from './hooks/useGameEngine';
+import type { NPCProfileView } from './types';
 
 function App() {
   const {
@@ -42,6 +43,15 @@ function App() {
     if (!trimmed || isBusy) return;
     startSession({ sessionName: trimmed });
   };
+
+  const currentScene = world?.current_scene;
+  const locationNpcEntries = currentScene?.location_npcs ?? [];
+  const locationNpcMap = new Map<string, NPCProfileView>(
+    locationNpcEntries.map((npc) => [npc.npc_id, npc])
+  );
+  const activeNpcDetails = (currentScene?.active_npcs ?? [])
+    .map((id) => locationNpcMap.get(id))
+    .filter((npc): npc is NPCProfileView => Boolean(npc));
 
   if (!isSessionActive) {
     return (
@@ -124,11 +134,11 @@ function App() {
             <div className={styles.infoCard}>
               <div className={styles.infoRow}>
                 <span className={styles.label}><Clock size={14} style={{ display: 'inline', marginRight: 6 }} />Time</span>
-                <span className={`${styles.value} ${styles.gold}`}>{world?.time || '--'}</span>
+                <span className={`${styles.value} ${styles.gold}`}>{currentScene?.time || '--'}</span>
               </div>
               <div className={styles.infoRow}>
                 <span className={styles.label}><MapPin size={14} style={{ display: 'inline', marginRight: 6 }} />Location</span>
-                <span className={styles.value}>{world?.current_location?.detail?.name || 'Unknown'}</span>
+                <span className={styles.value}>{currentScene?.location?.name || 'Unknown'}</span>
               </div>
             </div>
           </div>
@@ -136,9 +146,9 @@ function App() {
           {/* Characters */}
           <div>
             <div className={styles.sectionTitle}>Present Characters</div>
-            {world?.active_npcs && world.active_npcs.length > 0 ? (
+            {activeNpcDetails.length > 0 ? (
               <div className="flex flex-col gap-2">
-                {world.active_npcs.map(npc => (
+                {activeNpcDetails.map(npc => (
                   <div key={npc.npc_id} className={styles.infoCard} style={{ padding: 10, flexDirection: 'row', alignItems: 'center' }}>
                     <User size={16} className="text-muted" />
                     <span className="text-sm font-medium">{npc.name}</span>

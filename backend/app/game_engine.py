@@ -140,6 +140,8 @@ class GameEngine:
         if not self.story_seed_path.exists():
             raise ValueError(f"未找到剧本种子: {self.story_seed_path}")
         story_seed = WorldState.load_seed(self.story_seed_path)
+        opening_block = deepcopy((story_seed.get("world_meta") or {}).get("opening") or {})
+        self._opening_seed_text = opening_block.get("text")
         player_cards = self._load_players()
         npc_catalog = self._build_npc_catalog(story_seed)
         self.world_state = WorldState.from_seed(
@@ -155,7 +157,7 @@ class GameEngine:
         )
         self.turn_counter = 0
 
-        campaign_id = self.world_state.world_meta.get("campaign_id", self.story_dir.name)
+        campaign_id = self.world_state.world_profile.get("campaign_id", self.story_dir.name)
         self.campaign_id = campaign_id
         self.conversation_id = conversation_id or datetime.utcnow().strftime("%Y%m%d_%H%M%S")
         # session_id 沿用旧字段名，便于外部引用
@@ -206,7 +208,8 @@ class GameEngine:
         time_text: Optional[str] = None,
         location: Optional[str] = None,
         active_npcs: Optional[List[Any]] = None,
-        note: Optional[str] = None
+        note: Optional[str] = None,
+        scene_intro: bool = False
     ) -> Optional[str]:
         ws = world_state or self.world_state
         if time_text:
@@ -219,10 +222,6 @@ class GameEngine:
                 pass
         normalized_active: List[tuple[str, Optional[str]]] = []
         npc_bootstrap: Optional[List[Any]] = active_npcs
-        if npc_bootstrap is None:
-            opening_conf = (ws.world_meta or {}).get("opening", {})
-            if isinstance(opening_conf, dict):
-                npc_bootstrap = opening_conf.get("npcs")
         if npc_bootstrap is None:
             npc_bootstrap = list(ws.active_npcs)
         if isinstance(npc_bootstrap, list):
@@ -250,7 +249,8 @@ class GameEngine:
         intro_text = (opening_text or "").strip()
         if intro_text:
             self._log_world_event({"type": "dm_intro", "text": intro_text, "timestamp": time.time()})
-            self.dialogue_platform.record_narration_line(intro_text)
+            if not scene_intro:
+                self.dialogue_platform.record_narration_line(intro_text)
             if note:
                 self._log_app_event(f"场景初始化备注：{note}")
             return intro_text
@@ -282,22 +282,7 @@ class GameEngine:
         return list(self.world_state.active_npcs)
 
     def get_world_view(self) -> Dict[str, Any]:
-        view = self.world_state.get_dm_data()
-        view["current_location"] = {
-            "id": self.dialogue_platform.current_location,
-            "detail": self.dialogue_platform.get_location_detail()
-        }
-        view["active_npcs"] = self.dialogue_platform.get_active_npcs_snapshot()
-        view["recent_dialogue"] = [
-            {
-                "action": entry.get("action"),
-                "name": entry.get("name"),
-                "text": entry.get("text"),
-                "speaker_id": entry.get("speaker_id"),
-            }
-            for entry in self.world_state.dialogue_log[-20:]
-        ]
-        return view
+        return self.world_state.to_dict()
 
     def _build_npc_catalog(self, story_seed: Dict[str, Any]) -> Dict[str, NPCProfile]:
         catalog: Dict[str, NPCProfile] = {}
@@ -345,11 +330,24 @@ class GameEngine:
         path = self._get_npc_descriptor_path(profile.npc_id)
         path.write_text(json.dumps(descriptor, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    def _get_dm_world_meta(self) -> Dict[str, Any]:
-        meta = deepcopy(self.world_state.world_meta or {})
-        meta.pop("opening", None)
-        meta.pop("opening_text", None)
-        return meta
+    def _get_dm_world_profile(self) -> Dict[str, Any]:
+        profile = deepcopy(self.world_state.world_profile or {})
+        return profile
+
+    def _make_scene_intro_text(
+        self,
+        opening_text_seed: Any,
+        description: Optional[str],
+        world_state: WorldState
+    ) -> str:
+        if FIXED_OPENING_TEXT:
+            return FIXED_OPENING_TEXT
+        if isinstance(opening_text_seed, str):
+            return opening_text_seed.strip()
+        if isinstance(opening_text_seed, list):
+            segments = [str(item).strip() for item in opening_text_seed if isinstance(item, str) and item.strip()]
+            return "\n\n".join(segments)
+        return ""
 
     def _get_active_npc_brief(self) -> List[Dict[str, str]]:
         brief: List[Dict[str, str]] = []
@@ -435,28 +433,28 @@ class GameEngine:
         """
         启动时的开场旁白: 
         - 优先使用固定文本。
-        - 否则直接拼接 world_meta.opening_text 中的段落，不再调用额外的旁白 AI。
+        - 否则直接拼接剧本 opening 中的段落，不再调用额外的旁白 AI。
         - 将场景初始化（地点、时间、初始 active NPC）与旁白输出集中在 _initialize_scene。
         """
-        opening_text: Optional[str] = None
-        if USE_FIXED_OPENING and FIXED_OPENING_TEXT:
-            opening_text = FIXED_OPENING_TEXT
-        else:
-            world_meta = self.world_state.world_meta or {}
-            opening = world_meta.get("opening_text")
-            if opening:
-                if isinstance(opening, str):
-                    segments = [opening]
-                else:
-                    segments = [str(item) for item in opening if item]
-                paragraphs = [segment.strip() for segment in segments if isinstance(segment, str) and segment.strip()]
-                opening_text = "\n\n".join(paragraphs)
+        opening_text = self._make_scene_intro_text(self._opening_seed_text, None, self.world_state)
         result = self._initialize_scene(
             opening_text=opening_text,
             time_text=self.world_state.time,
             location=self.world_state.current_location_id,
-            note=None
+            active_npcs=list(self.world_state.active_npcs),
+            note=None,
+            scene_intro=True
         )
+        final_text = (opening_text or "").strip()
+        if final_text:
+            self.world_state.append_dialogue_entry(
+                {
+                    "name": "DM",
+                    "text": final_text,
+                    "action": "scene_intro",
+                    "speaker_id": "dm",
+                }
+            )
         return result
 
     # ------------------------------------------------------------------
@@ -515,7 +513,7 @@ class GameEngine:
             }
         )
 
-        world_meta = self._get_dm_world_meta()
+        world_meta = self._get_dm_world_profile()
         location_block = self.dialogue_platform.get_location_detail()
         active_npcs_info = self._get_active_npc_brief()
         npc_catalog = self.dialogue_platform.get_npc_catalog()
@@ -916,7 +914,7 @@ class GameEngine:
             if action == "player" and text:
                 speaker = name or self.player_display_name
                 entries.append({"kind": "player", "speaker": speaker, "text": text, "timestamp": timestamp})
-            elif action == "narration" and text:
+            elif action in {"narration", "scene_intro"} and text:
                 entries.append({"kind": "dm", "speaker": "DM", "text": text, "timestamp": timestamp})
             elif action == "line" and text:
                 speaker = name or self._resolve_npc_display_name(speaker_id)

@@ -8,19 +8,57 @@ export interface DialogueLine {
     _npcId?: string;
 }
 
-export interface WorldView {
+export interface LocationProfile {
+    name: string;
+    description: string;
+    connections: string[];
+    npcs?: string[];
+}
+
+export interface NPCProfileView {
+    npc_id: string;
+    name: string;
+    first_impression?: string;
+    roleplay_notes?: string;
+    daily_routine?: string;
+    dm_instruction?: string;
+    source?: string;
+}
+
+export interface SceneLocation {
+    id: string;
+    name: string;
+    description: string;
+    connections: Array<{ id: string; name: string }>;
+}
+
+export interface SceneState {
     time: string;
     weather: string;
-    current_location: {
-        id: string;
-        detail: {
-            name: string;
-            description: string;
-        }
-    };
-    active_npcs: Array<{
-        npc_id: string;
+    location: SceneLocation;
+    location_npcs: NPCProfileView[];
+    active_npcs: string[];
+    dialogue_log: DialogueLine[];
+}
+
+export interface WorldProfile {
+    title: string;
+    campaign_id: string;
+    player_party_context: string;
+    dm_background: string[];
+    locations_profiles: Record<string, LocationProfile>;
+    npc_profiles: Record<string, NPCProfileView>;
+}
+
+export interface WorldView {
+    world_profile: WorldProfile;
+    current_scene: SceneState;
+    players: Array<{
+        player_id: string;
         name: string;
+        class?: string;
+        alignment?: string;
+        concept_summary?: string;
     }>;
 }
 

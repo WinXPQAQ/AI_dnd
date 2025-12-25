@@ -13,7 +13,7 @@
 5. 执行完全部动作后，把旁白片段合并、`npc_lines` 列表返回给前端，`world_notes` 暂时恒为 `[]`，`turn_counter` 自增并附带当前 `world_view`。
 
 ## 旁白与日志
-- `play_opening_scene` 优先使用内置 `FIXED_OPENING_TEXT`；否则直接拼接 `world_meta.opening_text`，随后调用 `_initialize_scene` 将旁白落地并初始化 active_npcs。
+- `play_opening_scene` 优先使用内置 `FIXED_OPENING_TEXT`；否则使用剧本 seed 中的 opening 文本拼接开场白，随后调用 `_initialize_scene` 将旁白落地并初始化 active_npcs。
 - 所有 Agent 的系统提示、用户 payload 与原始响应都会写入 `logs/dm/...` 或 `logs/npc/<npc_id>/...`，方便离线排查。
 - `_log_world_event` 仅用于写入 app.log 的诊断记录；真正的对话流由 `DialoguePlatform` 写入 `WorldState.dialogue_log`，供前端、DM prompt 与历史记录共用。
 
@@ -37,7 +37,7 @@
 - `GameEngine`：
   - `__init__`: 验证剧本目录、载入剧本/玩家/NPC、创建 `WorldState` 与 `DialoguePlatform`，同时准备日志目录、LLM 客户端与各类 Agent。
   - 数据加载辅助：`_load_players()`、`_build_npc_catalog()`（WorldState 负责 seed 解析与起始场景判定）。
-  - 状态视图：`player_display_name`、`current_location`、`active_npc_ids`、`get_world_view()`（调用 `WorldState.get_dm_data()` 并追加当前场景/活跃 NPC 信息）。
+  - 状态视图：`player_display_name`、`current_location`、`active_npc_ids`、`get_world_view()`（直接返回 `world_profile` 与 `current_scene` 的结构化快照）。
   - 日志相关：`_write_agent_log()` 将任意 Agent 调用的系统提示/输入/响应落盘；`DialoguePlatform` 统一写入 `WorldState.dialogue_log`，`_log_world_event()` 只负责写 app.log 诊断。
   - 旁白流程：`_initialize_scene(...)` 将开场旁白/active_npcs 初始化；回合内的 `narration`/`enter`/`exit` 直接把 description 写给玩家并记入日志。
   - NPC 状态持久化：`_load_persisted_npc_state()` / `_persist_npc_profile()`。
@@ -47,6 +47,6 @@
 
 ## 近期结构调整要点
 - story seed 读取下沉至 `WorldState.load_seed`，`GameEngine` 只在初始化时获取一次 JSON，随后所有世界数据都通过 `world_state` 间接访问。
-- `WorldState` 统一持有 `world_meta`、`locations`（含地点模板及默认 NPC）、`active_npcs` 与 `get_time_and_weather()`，并对外提供 `get_location_detail()`、`get_active_npcs_snapshot()` 等方法，成为唯一的“事实档案”。
+- `WorldState` 拆成 `world_profile`（世界档案：玩家背景、地点模板、NPC 档案等）、`current_scene`（time/weather/location/location_npcs/active_npcs/dialogue_log）与 `players` 三块数据，通过 `build_world_profile`/`build_current_scene`/`build_players` 重建，运行期所有状态更新都集中在 `current_scene`。
 - `DialoguePlatform` 不再维护本地 `active_npcs`，而是直接操作 `WorldState.active_npcs`；地点查询同样透传到 `WorldState`，确保日志、旁白、Web 端共用一份数据。
 - `DialoguePlatform` 直接把所有对话事件写入 `WorldState.dialogue_log`，`get_world_view`/DM Agent prompt 与 `/api/session/history` 读取同一份对话流。

@@ -52,27 +52,53 @@ class NPCProfile:
 
 
 @dataclass
-class LocationState:
-    location_id: str
-    name: str
-    description: str
-    connections: List[str]
-    npcs: List[str] = field(default_factory=list)
-    players: List[str] = field(default_factory=list)
-
-
-@dataclass
 class WorldState:
-    time: str
-    weather: str
-    locations: Dict[str, Dict[str, Any]]
-    npc_profiles: Dict[str, NPCProfile] = field(default_factory=dict)
+    world_profile: Dict[str, Any] = field(default_factory=dict)
+    current_scene: Dict[str, Any] = field(default_factory=dict)
     players: List[Dict[str, Any]] = field(default_factory=list)
-    current_location_id: str = "village_square"
-    world_meta: Dict[str, Any] = field(default_factory=dict)
-    active_npcs: List[str] = field(default_factory=list)
-    dialogue_log: List[Dict[str, Any]] = field(default_factory=list)
+    npc_profiles: Dict[str, NPCProfile] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.set_world_profile(self.world_profile or {})
+        self.set_players(self.players or [])
+        self._assign_scene(self.current_scene or {})
+
+    # ------------------------------------------------------------------
+    # Properties
+    @property
+    def time(self) -> str:
+        return self.current_scene.get("time", "")
+
+    @time.setter
+    def time(self, value: str) -> None:
+        self.current_scene["time"] = value or ""
+
+    @property
+    def weather(self) -> str:
+        return self.current_scene.get("weather", "")
+
+    @weather.setter
+    def weather(self, value: str) -> None:
+        self.current_scene["weather"] = value or ""
+
+    @property
+    def active_npcs(self) -> List[str]:
+        return self.current_scene.setdefault("active_npcs", [])
+
+    @active_npcs.setter
+    def active_npcs(self, value: List[str]) -> None:
+        self.current_scene["active_npcs"] = list(value or [])
+
+    @property
+    def dialogue_log(self) -> List[Dict[str, Any]]:
+        return self.current_scene.setdefault("dialogue_log", [])
+
+    @dialogue_log.setter
+    def dialogue_log(self, entries: List[Dict[str, Any]]) -> None:
+        self.current_scene["dialogue_log"] = list(entries or [])
+
+    # ------------------------------------------------------------------
+    # Factory
     @classmethod
     def from_seed(
         cls,
@@ -80,43 +106,60 @@ class WorldState:
         npc_catalog: Dict[str, NPCProfile],
         players: List[Dict[str, Any]],
     ) -> "WorldState":
-        world_meta = deepcopy(story_seed.get("world_meta", {}))
-        opening = world_meta.get("opening", {})
-        time_and_weather = opening.get("time_and_weather") or world_meta.get("time_and_weather", "")
-        time_text = time_and_weather
-        weather_text = ""
-        if "，" in time_and_weather:
-            first, rest = time_and_weather.split("，", 1)
-            time_text = first
-            weather_text = rest
+        world_meta = deepcopy(story_seed.get("world_meta", {}) or {})
+        opening = deepcopy((world_meta.get("opening") or {}))
+        locations_seed = deepcopy(story_seed.get("locations", {}) or {})
 
-        locations_seed = story_seed.get("locations", {})
-        locations_state: Dict[str, Dict[str, Any]] = {}
-        for loc_id, payload in locations_seed.items():
-            locations_state[loc_id] = {
-                "name": payload.get("name", loc_id),
-                "description": payload.get("description", ""),
-                "connections": list(payload.get("connections", [])),
-                "npcs": list(payload.get("npcs", [])),
+        npc_profiles_snapshot: Dict[str, Dict[str, Any]] = {}
+        for npc_id, profile in npc_catalog.items():
+            npc_profiles_snapshot[npc_id] = {
+                "npc_id": npc_id,
+                "name": profile.name,
+                "first_impression": profile.first_impression,
+                "roleplay_notes": profile.roleplay_notes,
+                "daily_routine": profile.daily_routine,
+                "source": profile.source,
+                "dm_instruction": profile.dm_instruction,
+                "key_information": list(profile.key_information),
             }
 
-        npc_profiles_state: Dict[str, NPCProfile] = {}
-        for npc_id, profile in npc_catalog.items():
-            npc_profiles_state[npc_id] = NPCProfile(
-                npc_id=npc_id,
-                name=profile.name,
-                first_impression=profile.first_impression,
-                roleplay_notes=profile.roleplay_notes,
-                daily_routine=profile.daily_routine,
-                source=profile.source,
-                dm_instruction=profile.dm_instruction,
-                key_information=list(profile.key_information)
-            )
+        world_profile = {
+            "title": world_meta.get("title", ""),
+            "campaign_id": world_meta.get("campaign_id", ""),
+            "player_party_context": world_meta.get("player_party_context", ""),
+            "dm_background": world_meta.get("dm_background", []),
+            "locations_profiles": locations_seed,
+            "npc_profiles": npc_profiles_snapshot,
+        }
 
-        players_state: List[Dict[str, Any]] = []
-        for card in players:
+        npc_profiles_state = cls._clone_npc_catalog(npc_catalog)
+        instance = cls(world_profile=world_profile, npc_profiles=npc_profiles_state)
+        instance.set_players(players)
+        instance.set_current_scene(
+            time=opening.get("time"),
+            weather=opening.get("weather"),
+            location_id=opening.get("location"),
+            npc_ids=opening.get("npcs"),
+        )
+        return instance
+
+    # ------------------------------------------------------------------
+    # Setters
+    def set_world_profile(self, profile: Dict[str, Any]) -> None:
+        payload = deepcopy(profile or {})
+        payload.setdefault("title", "")
+        payload.setdefault("campaign_id", "")
+        payload.setdefault("player_party_context", "")
+        payload.setdefault("dm_background", [])
+        payload.setdefault("locations_profiles", {})
+        payload.setdefault("npc_profiles", payload.get("npc_profiles", {}))
+        self.world_profile = payload
+
+    def set_players(self, players: List[Dict[str, Any]]) -> None:
+        sanitized: List[Dict[str, Any]] = []
+        for card in players or []:
             player_id = card.get("character_id") or card.get("id") or card.get("name", "")
-            players_state.append(
+            sanitized.append(
                 {
                     "player_id": player_id,
                     "name": card.get("name", ""),
@@ -125,59 +168,115 @@ class WorldState:
                     "concept_summary": card.get("concept_summary", ""),
                 }
             )
+        self.players = sanitized
 
-        start_location = world_meta.get("starting_location") or world_meta.get("starting_scene_id") or "village_square"
-        return cls(
-            time=time_text,
-            weather=weather_text,
-            locations=locations_state,
-            npc_profiles=npc_profiles_state,
-            players=players_state,
-            current_location_id=start_location or "village_square",
-            world_meta=world_meta,
+    def set_current_scene(
+        self,
+        *,
+        time: Optional[str] = None,
+        weather: Optional[str] = None,
+        location_id: Optional[str] = None,
+        npc_ids: Optional[List[str]] = None,
+        dialogue_log: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
+        previous = self.current_scene or {}
+        resolved_time = time if time is not None else previous.get("time", "")
+        resolved_weather = weather if weather is not None else previous.get("weather", "")
+        resolved_location = location_id or previous.get("location", {}).get("id")
+        if not resolved_location:
+            locations_profiles = self.world_profile.get("locations_profiles", {}) or {}
+            resolved_location = next(iter(locations_profiles.keys()), "village_square")
+
+        location_detail = self._compose_location_detail_static(self.world_profile, resolved_location)
+        default_npc_ids = list(
+            self.world_profile.get("locations_profiles", {}).get(resolved_location, {}).get("npcs", [])
         )
+        fallback_npcs = previous.get("active_npcs") or default_npc_ids
+        resolved_active = list(dict.fromkeys(npc_ids if npc_ids is not None else fallback_npcs))
 
+        location_npc_ids = list(dict.fromkeys(default_npc_ids + resolved_active))
+        location_npcs: List[Dict[str, Any]] = []
+        for npc_id in location_npc_ids:
+            profile = self.npc_profiles.get(npc_id)
+            if not profile:
+                continue
+            location_npcs.append(self._serialize_npc_view(profile))
+
+        log_entries = [deepcopy(entry) for entry in (dialogue_log if dialogue_log is not None else previous.get("dialogue_log", []))]
+
+        new_scene = {
+            "time": resolved_time or "",
+            "weather": resolved_weather or "",
+            "location": location_detail,
+            "location_npcs": location_npcs,
+            "active_npcs": resolved_active,
+            "dialogue_log": log_entries,
+        }
+        self._assign_scene(new_scene)
+
+    def set_current_location(self, location_id: str) -> None:
+        location_id = location_id or self.current_location_id
+        location_detail = self._compose_location_detail_static(self.world_profile, location_id)
+        self.current_scene["location"] = location_detail
+
+    # ------------------------------------------------------------------
+    # Serialization helpers
     @staticmethod
     def load_seed(path: Path) -> Dict[str, Any]:
         return json.loads(Path(path).read_text(encoding="utf-8"))
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            "time": self.time,
-            "weather": self.weather,
-            "locations": deepcopy(self.locations),
-            "npc_profiles": {npc_id: profile.to_dict() for npc_id, profile in self.npc_profiles.items()},
+            "world_profile": deepcopy(self.world_profile),
+            "current_scene": deepcopy(self.current_scene),
             "players": deepcopy(self.players),
-            "current_location_id": self.current_location_id,
-            "world_meta": deepcopy(self.world_meta),
-            "active_npcs": list(self.active_npcs),
         }
 
     def dump_full_state(self) -> Dict[str, Any]:
-        """返回包含调试所需全部字段的 world_state 快照。"""
-        snapshot = self.to_dict()
-        snapshot["dialogue_log"] = deepcopy(self.dialogue_log)
-        return snapshot
+        return self.to_dict()
 
     def get_dm_data(self) -> Dict[str, Any]:
         snapshot = self.to_dict()
-        simplified_profiles: Dict[str, Dict[str, Any]] = {}
-        for npc_id, profile in snapshot.get("npc_profiles", {}).items():
-            simplified_profiles[npc_id] = {
-                key: value
-                for key, value in profile.items()
-                if key not in {"roleplay_notes", "key_information"}
-            }
-        snapshot["npc_profiles"] = simplified_profiles
+        npc_profiles = snapshot["world_profile"].get("npc_profiles", {})
+        for payload in npc_profiles.values():
+            payload.pop("roleplay_notes", None)
+            payload.pop("key_information", None)
         return snapshot
 
-    def get_time_and_weather(self) -> str:
-        opening = (self.world_meta or {}).get("opening", {}) if self.world_meta else {}
-        text = opening.get("time_and_weather") if opening else None
-        if not text:
-            text = (self.world_meta or {}).get("time_and_weather", "")
-        return text or ""
+    # ------------------------------------------------------------------
+    # Access helpers
+    @property
+    def current_location_id(self) -> str:
+        return self.current_scene.get("location", {}).get("id", "") or ""
 
+    def get_current_location_id(self) -> str:
+        return self.current_location_id
+
+    def get_location_detail(self, location_id: Optional[str] = None) -> Dict[str, Any]:
+        loc_id = location_id or self.current_location_id
+        location = self.current_scene.get("location")
+        if location and (not loc_id or location.get("id") == loc_id):
+            return deepcopy(location)
+        detail = self._compose_location_detail_static(self.world_profile, loc_id)
+        return deepcopy(detail)
+
+    def get_time_and_weather(self) -> str:
+        segments = [segment.strip() for segment in [self.time, self.weather] if segment and segment.strip()]
+        return "，".join(segments)
+
+    def append_dialogue_entry(self, entry: Dict[str, Any]) -> None:
+        if not entry:
+            return
+        name = str(entry.get("name") or "").strip()
+        text = str(entry.get("text") or "")
+        action = (entry.get("action") or "line").strip() or "line"
+        record: Dict[str, Any] = {"name": name, "text": text, "action": action}
+        speaker_id = entry.get("speaker_id") or entry.get("npc_id") or entry.get("who")
+        if speaker_id:
+            record["speaker_id"] = str(speaker_id)
+        self.dialogue_log.append(record)
+
+    # NPC helpers (unchanged)
     def get_npc_profile(self, npc_id: Optional[str] = None, descriptor: Optional[Dict[str, Any]] = None) -> NPCProfile:
         if npc_id:
             profile = self.npc_profiles.get(npc_id)
@@ -289,25 +388,58 @@ class WorldState:
             for entry in saved_state.get("current_dialogue", [])
         ]
 
-    def get_current_location_id(self) -> str:
-        return self.current_location_id
+    # ------------------------------------------------------------------
+    # Internal helpers
+    @staticmethod
+    @staticmethod
+    def _clone_npc_catalog(npc_catalog: Dict[str, NPCProfile]) -> Dict[str, NPCProfile]:
+        clone: Dict[str, NPCProfile] = {}
+        for npc_id, profile in npc_catalog.items():
+            clone[npc_id] = NPCProfile(
+                npc_id=npc_id,
+                name=profile.name,
+                first_impression=profile.first_impression,
+                roleplay_notes=profile.roleplay_notes,
+                daily_routine=profile.daily_routine,
+                source=profile.source,
+                dm_instruction=profile.dm_instruction,
+                key_information=list(profile.key_information)
+            )
+        return clone
 
-    def set_current_location(self, location_id: str) -> None:
-        if location_id:
-            self.current_location_id = location_id
+    def _assign_scene(self, scene: Dict[str, Any]) -> None:
+        payload = deepcopy(scene or {})
+        payload.setdefault("time", "")
+        payload.setdefault("weather", "")
+        payload.setdefault("location", {"id": "", "name": "", "description": "", "connections": []})
+        payload.setdefault("location_npcs", [])
+        payload.setdefault("active_npcs", [])
+        payload.setdefault("dialogue_log", [])
+        self.current_scene = payload
 
-    def get_location_detail(self, location_id: Optional[str] = None) -> Dict[str, Any]:
-        loc_id = location_id or self.current_location_id
-        return deepcopy(self.locations.get(loc_id, {}))
+    @staticmethod
+    def _compose_location_detail_static(world_profile: Dict[str, Any], location_id: str) -> Dict[str, Any]:
+        locations = world_profile.get("locations_profiles", {}) or {}
+        payload = locations.get(location_id, {}) or {}
+        connections: List[Dict[str, Any]] = []
+        for conn_id in payload.get("connections", []):
+            target = locations.get(conn_id, {})
+            connections.append({"id": conn_id, "name": target.get("name", conn_id)})
+        return {
+            "id": location_id,
+            "name": payload.get("name", location_id),
+            "description": payload.get("description", ""),
+            "connections": connections,
+        }
 
-    def append_dialogue_entry(self, entry: Dict[str, Any]) -> None:
-        if not entry:
-            return
-        name = str(entry.get("name") or "").strip()
-        text = str(entry.get("text") or "")
-        action = (entry.get("action") or "line").strip() or "line"
-        record: Dict[str, Any] = {"name": name, "text": text, "action": action}
-        speaker_id = entry.get("speaker_id") or entry.get("npc_id") or entry.get("who")
-        if speaker_id:
-            record["speaker_id"] = str(speaker_id)
-        self.dialogue_log.append(record)
+    @staticmethod
+    def _serialize_npc_view(profile: NPCProfile) -> Dict[str, Any]:
+        return {
+            "npc_id": profile.npc_id,
+            "name": profile.name,
+            "first_impression": profile.first_impression,
+            "roleplay_notes": profile.roleplay_notes,
+            "daily_routine": profile.daily_routine,
+            "source": profile.source,
+            "dm_instruction": profile.dm_instruction,
+        }
