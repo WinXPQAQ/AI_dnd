@@ -3,6 +3,7 @@ import {
   consumeTurnStream,
   fetchArchives,
   fetchSession,
+  normalizeBackendTrace,
   readableError,
 } from '../api/client';
 import type { SavedSession, StartOptions } from '../api/client';
@@ -11,6 +12,7 @@ import type {
   DialogueLine,
   TurnActionInput,
   TurnDiffSummary,
+  TurnTraceV1,
 } from '../types';
 import { computeTurnDiff } from '../utils/worldDiff';
 
@@ -37,6 +39,7 @@ export function useGameEngine() {
   const [archivesLoading, setArchivesLoading] = useState(false);
 
   const [turnDiffs, setTurnDiffs] = useState<Record<number, TurnDiffSummary>>({});
+  const [sseTraces, setSseTraces] = useState<Record<number, TurnTraceV1>>({});
 
   const locked = useRef(false);
   const retry = useRef<{
@@ -94,6 +97,7 @@ export function useGameEngine() {
       setSession(saved);
       setPreview(null);
       setTurnDiffs({});
+      setSseTraces({});
       void refreshArchives();
       return true;
     } catch (e) {
@@ -231,6 +235,15 @@ export function useGameEngine() {
             setTurnDiffs((prev) => ({ ...prev, [event.turn_counter!]: diff }));
           }
 
+          if (event.trace) {
+            const normalized = normalizeBackendTrace(
+              event.session_id || sessionId,
+              event.trace,
+              'sse_complete',
+            );
+            setSseTraces((prev) => ({ ...prev, [event.turn_counter!]: normalized }));
+          }
+
           setSession({
             ...current,
             player_name: event.player_name ?? current.player_name,
@@ -325,6 +338,7 @@ export function useGameEngine() {
     archivesLoading,
     refreshArchives,
     turnDiffs,
+    sseTraces,
     startSession,
     sendTurn,
   };

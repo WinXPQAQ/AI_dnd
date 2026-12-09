@@ -57,6 +57,7 @@ function App() {
     archivesLoading,
     refreshArchives,
     turnDiffs,
+    sseTraces,
     startSession,
     sendTurn,
   } = useGameEngine();
@@ -102,18 +103,36 @@ function App() {
     });
   }, []);
 
+  const effectiveObservedModels = useMemo<ObservedModelsMap>(() => {
+    const merged: ObservedModelsMap = { ...observedModels };
+    for (const trace of Object.values(sseTraces)) {
+      for (const call of trace.model_calls) {
+        if (
+          (call.role === 'dm' || call.role === 'npc' || call.role === 'narrator') &&
+          call.model
+        ) {
+          merged[call.role as ModelRoleKey] = call.model;
+        }
+      }
+    }
+    return merged;
+  }, [observedModels, sseTraces]);
+
   const mastheadModelLabel = useMemo(() => {
     const primaryModel =
-      observedModels.npc ||
-      observedModels.dm ||
-      resolveRoleModelName(modelConfig.data, 'npc') ||
-      resolveRoleModelName(modelConfig.data, 'dm');
+      effectiveObservedModels.npc ||
+      effectiveObservedModels.dm ||
+      resolveRoleModelName(modelConfig.data, 'npc', modelConfig.sessionConfig) ||
+      resolveRoleModelName(modelConfig.data, 'dm', modelConfig.sessionConfig);
     const base = primaryModel || '服务端托管路由';
     if (modelConfig.data?.narrator_mode === 'template') {
       return `${base} · 模板旁白`;
     }
+    if (modelConfig.data?.narrator_mode === 'llm') {
+      return `${base} · LLM 旁白`;
+    }
     return base;
-  }, [observedModels, modelConfig.data]);
+  }, [effectiveObservedModels, modelConfig.data, modelConfig.sessionConfig]);
 
   useEffect(() => {
     if (reader) document.title = `${reader.title} · 交互式中文叙事工作台`;
@@ -246,17 +265,22 @@ function App() {
   const modelsDialog = modal === 'models' && (
     <ModelConfigModal
       data={modelConfig.data}
+      sessionConfig={modelConfig.sessionConfig}
       status={modelConfig.status}
       loading={modelConfig.loading}
       saving={modelConfig.saving}
+      probingRole={modelConfig.probingRole}
+      probeResults={modelConfig.probeResults}
       statusMessage={modelConfig.statusMessage}
       errorMessage={modelConfig.errorMessage}
-      observedModels={observedModels}
+      observedModels={effectiveObservedModels}
       debugToken={debugToken}
       onSaveDebugToken={setDebugToken}
       onClearDebugToken={clearDebugToken}
       onRefresh={modelConfig.refresh}
       onSave={modelConfig.save}
+      onSaveSessionRuntime={modelConfig.saveSessionRuntime}
+      onProbe={modelConfig.probe}
       onClose={() => setModal(null)}
     />
   );
@@ -413,6 +437,7 @@ function App() {
               onSelectTurn={setSelectedInspectTurn}
               world={world}
               turnCounter={session.turn_counter}
+              sseTraces={sseTraces}
               debugToken={debugToken}
               onSaveDebugToken={setDebugToken}
               onClearDebugToken={clearDebugToken}

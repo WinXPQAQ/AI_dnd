@@ -1,9 +1,17 @@
 import type {
   ArchiveInfo,
+  BackendTurnTrace,
   DevModelsResponse,
   DevModelsUpdatePayload,
   DialogueLine,
+  ModelProbeResponse,
+  SessionModelsConfigResponse,
+  SessionModelsUpdatePayload,
   SessionState,
+  StoryInfo,
+  TraceCueItem,
+  TraceEventItem,
+  TraceModelCallItem,
   TurnChange,
   TurnTraceV1,
   WorldView,
@@ -29,6 +37,7 @@ export interface TurnStreamEvent {
   turn_entries?: DialogueLine[];
   entries?: DialogueLine[];
   changes?: TurnChange[];
+  trace?: BackendTurnTrace;
   turn_counter?: number;
 }
 
@@ -108,11 +117,178 @@ export async function fetchArchives(): Promise<ArchiveInfo[]> {
   return result.archives;
 }
 
+export async function fetchStories(): Promise<{
+  current_story_id: string;
+  stories: StoryInfo[];
+}> {
+  return apiJson<{ current_story_id: string; stories: StoryInfo[] }>('/api/stories');
+}
+
+export function normalizeBackendTrace(
+  sessionId: string,
+  raw: BackendTurnTrace,
+  sourceEndpoint: TurnTraceV1['source_endpoint'] = '/api/session/traces',
+): TurnTraceV1 {
+  const events: TraceEventItem[] = [];
+  const diff = raw.world_diff;
+
+  if (raw.dm?.proposed_steps?.length) {
+    events.push({
+      kind: 'dm_steps',
+      steps: raw.dm.proposed_steps.join(' → '),
+      intent_source: raw.dm.intent_source || 'unknown',
+    });
+  }
+
+  if (diff) {
+    if (diff.time_delta_min > 0 || diff.time_from !== diff.time_to) {
+      events.push({
+        kind: 'world_clock_advanced',
+        from: diff.time_from,
+        to: diff.time_to,
+        delta_min: diff.time_delta_min,
+      });
+    }
+    if (diff.location_from && diff.location_to && diff.location_from !== diff.location_to) {
+      events.push({
+        kind: 'location_changed',
+        from: diff.location_from,
+        to: diff.location_to,
+      });
+    }
+    for (const item of diff.items_added ?? []) {
+      events.push({ kind: 'item_transferred', op: 'add', item });
+    }
+    for (const item of diff.items_removed ?? []) {
+      events.push({ kind: 'item_transferred', op: 'remove', item });
+    }
+    for (const clue of diff.clues_added ?? []) {
+      events.push({ kind: 'fact_witnessed', clue });
+    }
+    for (const npc of diff.npcs_entered ?? []) {
+      events.push({ kind: 'npc_entered', actor_id: npc });
+    }
+    for (const npc of diff.npcs_left ?? []) {
+      events.push({ kind: 'npc_left', actor_id: npc });
+    }
+    for (const fact of diff.committed_facts ?? []) {
+      events.push({ kind: 'fact_committed', text: fact });
+    }
+    for (const rej of diff.rejected_actions ?? []) {
+      events.push({ kind: 'action_rejected', detail: rej });
+    }
+  }
+
+  const cues: TraceCueItem[] = (raw.dm?.director_cues ?? [])
+    .filter((cue): cue is NonNullable<typeof cue> => Boolean(cue))
+    .map((cue) => ({
+      npc_id: cue.npc_id || 'unknown',
+      npc_name: cue.npc_name,
+      decision: cue.gate_status === 'accepted' ? 'accepted' : 'rejected',
+      reason: cue.gate_reason || (cue.gate_status !== 'accepted' ? cue.gate_status : undefined),
+      pacing: cue.pacing,
+      focus_fact_ids: cue.focus_fact_ids,
+      blocked_fact_ids: cue.blocked_fact_ids,
+    }));
+
+  const modelCalls: TraceModelCallItem[] = [];
+  if (raw.dm) {
+    modelCalls.push({
+      role: 'dm',
+      model: raw.dm.model || 'rule-engine',
+      duration_ms: Math.round(raw.dm.latency_ms ?? 0),
+      first_text_ms: null,
+      allowed_fact_ids: [],
+      intent_source: raw.dm.intent_source,
+    });
+  }
+
+  for (const npc of raw.npcs ?? []) {
+    modelCalls.push({
+      role: 'npc',
+      actor_id: npc.npc_id,
+      actor_name: npc.npc_name,
+      model: npc.model || 'unknown',
+      duration_ms: Math.round(npc.latency_ms ?? 0),
+      first_text_ms: null,
+      allowed_fact_ids: Array.isArray(npc.context_summary?.allowed_facts)
+        ? npc.context_summary.allowed_facts
+        : [],
+      memory_count: npc.context_summary?.memory_count,
+      guardrail_status: npc.guardrail?.status,
+      guardrail_reason: npc.guardrail?.reason,
+    });
+  }
+
+  if (raw.narrator) {
+    modelCalls.push({
+      role: 'narrator',
+      model: raw.narrator.model || raw.narrator.mode || 'template',
+      duration_ms: Math.round(raw.narrator.latency_ms ?? 0),
+      first_text_ms: null,
+      allowed_fact_ids: Array.isArray(raw.narrator.input_facts)
+        ? raw.narrator.input_facts.map((_, i) => `committed_fact_${i + 1}`)
+        : [],
+    });
+  }
+
+  return {
+    session_id: sessionId,
+    turn_counter: raw.turn,
+    request_id: raw.request_id,
+    player_text: raw.player_text,
+    source_endpoint: sourceEndpoint,
+    events,
+    cues,
+    model_calls: modelCalls,
+  };
+}
+
+export async function fetchSessionTraces(
+  debugToken = '',
+): Promise<{ session_id: string | null; traces: TurnTraceV1[] }> {
+  const data = await apiJson<{ session_id: string | null; traces: BackendTurnTrace[] }>(
+    '/api/session/traces',
+    {
+      method: 'GET',
+      headers: debugHeaders(debugToken),
+    },
+  );
+  const sid = data.session_id || '';
+  const list = Array.isArray(data.traces)
+    ? data.traces.map((t) => normalizeBackendTrace(sid, t, '/api/session/traces'))
+    : [];
+  return { session_id: data.session_id, traces: list };
+}
+
 export async function fetchTurnTrace(
   sessionId: string,
   turnCounter: number,
   debugToken: string,
 ): Promise<TurnTraceV1> {
+  // Prefer the real M1 /api/session/traces endpoint (avoids 404 console noise when deployed).
+  try {
+    const res = await fetchSessionTraces(debugToken);
+    if (!res.session_id || res.session_id === sessionId) {
+      const match = res.traces.find((t) => t.turn_counter === turnCounter);
+      if (match) return match;
+      // Endpoint is available, just no trace recorded for this turn yet.
+      return {
+        session_id: sessionId,
+        turn_counter: turnCounter,
+        source_endpoint: '/api/session/traces',
+        events: [],
+        cues: [],
+        model_calls: [],
+      };
+    }
+  } catch (err) {
+    if (!(err instanceof ApiNotAvailableError)) {
+      throw err;
+    }
+  }
+
+  // Fallback to turn-contract-v1 /api/dev/sessions/:id/turns/:n/trace
   const url = `/api/dev/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(String(turnCounter))}/trace`;
   const data = await apiJson<TurnTraceV1>(url, {
     method: 'GET',
@@ -122,10 +298,38 @@ export async function fetchTurnTrace(
     session_id: data.session_id || sessionId,
     turn_counter: typeof data.turn_counter === 'number' ? data.turn_counter : turnCounter,
     request_id: data.request_id,
+    source_endpoint: '/api/dev/trace',
     events: Array.isArray(data.events) ? data.events : [],
     cues: Array.isArray(data.cues) ? data.cues : [],
     model_calls: Array.isArray(data.model_calls) ? data.model_calls : [],
   };
+}
+
+export async function fetchSessionModelsConfig(): Promise<SessionModelsConfigResponse> {
+  return apiJson<SessionModelsConfigResponse>('/api/models/config', {
+    method: 'GET',
+  });
+}
+
+export async function updateSessionModelsConfig(
+  payload: SessionModelsUpdatePayload,
+): Promise<SessionModelsConfigResponse> {
+  return apiJson<SessionModelsConfigResponse>('/api/models/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function probeModelEndpoint(payload: {
+  base_url: string;
+  model: string;
+}): Promise<ModelProbeResponse> {
+  return apiJson<ModelProbeResponse>('/api/models/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchDevModels(debugToken: string): Promise<DevModelsResponse> {

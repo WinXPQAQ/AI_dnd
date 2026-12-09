@@ -42,6 +42,7 @@ interface InspectorDrawerProps {
   onSelectTurn: (turn: number) => void;
   world: WorldView;
   turnCounter: number;
+  sseTraces: Record<number, TurnTraceV1>;
   debugToken: string;
   onSaveDebugToken: (token: string) => void;
   onClearDebugToken: () => void;
@@ -49,13 +50,18 @@ interface InspectorDrawerProps {
 }
 
 const KNOWN_EVENT_LABELS: Record<string, string> = {
+  dm_steps: 'DM 裁定步骤',
   speaker_authorized: '授权发言者',
+  fact_committed: '已落账事实',
   fact_witnessed: '目击事实落账',
   fact_relayed: '转述事实记录',
   fact_verified: '核验事实确认',
   world_clock_advanced: '世界时钟推进',
   location_changed: '位置变更',
   item_transferred: '物品流转',
+  npc_entered: '人物入场',
+  npc_left: '人物离场',
+  action_rejected: '动作被规则驳回',
 };
 
 const KNOWN_CUE_REASONS: Record<string, string> = {
@@ -103,6 +109,7 @@ export function InspectorDrawer({
   onSelectTurn,
   world,
   turnCounter,
+  sseTraces,
   debugToken,
   onSaveDebugToken,
   onClearDebugToken,
@@ -132,7 +139,9 @@ export function InspectorDrawer({
   }, [selectedTurn, availableTurns]);
 
   const cacheKey = sessionId && effectiveTurn ? `${sessionId}:${effectiveTurn}` : '';
-  const liveTrace = cacheKey ? traceCache[cacheKey] ?? null : null;
+  const liveTrace =
+    (cacheKey ? traceCache[cacheKey] ?? null : null) ||
+    (effectiveTurn ? sseTraces[effectiveTurn] ?? null : null);
 
   const loadTrace = useCallback(
     async (sid: string, turn: number, token: string, force = false) => {
@@ -165,7 +174,7 @@ export function InspectorDrawer({
         } else if (err instanceof ApiNotAvailableError) {
           setFetchStatus('unavailable');
           setFetchMessage(
-            '当前后端尚未开启受控 Trace 接口（GET /api/dev/sessions/{session_id}/turns/{turn_counter}/trace）。',
+            '当前后端尚未开启 Trace 接口（/api/session/traces 或 /api/dev/sessions/{session_id}/turns/{turn_counter}/trace）。',
           );
         } else {
           setFetchStatus('error');
@@ -183,15 +192,8 @@ export function InspectorDrawer({
       setFetchMessage('');
       return;
     }
-    if (!debugToken) {
-      if (!liveTrace) {
-        setFetchStatus('idle');
-        setFetchMessage('');
-      }
-      return;
-    }
     void loadTrace(sessionId, effectiveTurn, debugToken);
-  }, [open, sessionId, effectiveTurn, debugToken, liveTrace, loadTrace]);
+  }, [open, sessionId, effectiveTurn, debugToken, loadTrace]);
 
   if (!open) return null;
 
@@ -366,7 +368,13 @@ export function InspectorDrawer({
             <div className={styles.metaCell}>
               <span>来源</span>
               <strong className={showingSample ? styles.metaSample : styles.metaLive}>
-                {showingSample ? 'v1 契约样例' : '受控实时 Trace'}
+                {showingSample
+                  ? 'v1 契约样例'
+                  : displayedTrace.source_endpoint === '/api/session/traces'
+                    ? '实时 Trace · /api/session/traces'
+                    : displayedTrace.source_endpoint === 'sse_complete'
+                      ? '实时 Trace · SSE complete'
+                      : '受控实时 Trace'}
               </strong>
             </div>
             <div className={styles.metaCell}>
@@ -510,7 +518,9 @@ export function InspectorDrawer({
                           <div className={styles.cueTop}>
                             <div className={styles.cueNpc}>
                               <Bot size={14} />
-                              <code className={styles.npcIdCode}>{cue.npc_id}</code>
+                              <code className={styles.npcIdCode}>
+                                {cue.npc_name ? `${cue.npc_name} (${cue.npc_id})` : cue.npc_id}
+                              </code>
                               {cue.pacing && (
                                 <span className={styles.pacingPill}>pacing: {cue.pacing}</span>
                               )}
@@ -558,6 +568,19 @@ export function InspectorDrawer({
                             </div>
                           )}
 
+                          {!!cue.blocked_fact_ids?.length && (
+                            <div className={styles.factSection}>
+                              <span className={styles.subLabel}>blocked_fact_ids</span>
+                              <div className={styles.tagWrap}>
+                                {cue.blocked_fact_ids.map((fid) => (
+                                  <code key={fid} className={styles.factChipReject}>
+                                    {fid}
+                                  </code>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
                           {isRejected && (
                             <div className={styles.rejectReasonBox}>
                               <div className={styles.rejectReasonHead}>
@@ -565,7 +588,9 @@ export function InspectorDrawer({
                                 <span>已拒绝下发 · reason:</span>
                                 <code>{cue.reason || 'unknown'}</code>
                               </div>
-                              <p>{cueReasonText(cue.reason)}</p>
+                              {cue.reason && KNOWN_CUE_REASONS[cue.reason] && (
+                                <p>{KNOWN_CUE_REASONS[cue.reason]}</p>
+                              )}
                             </div>
                           )}
 
@@ -604,7 +629,20 @@ export function InspectorDrawer({
                                 {roleInfo.label}
                               </span>
                               {call.actor_id && (
-                                <code className={styles.actorPill}>{call.actor_id}</code>
+                                <code className={styles.actorPill}>
+                                  {call.actor_name ? `${call.actor_name} (${call.actor_id})` : call.actor_id}
+                                </code>
+                              )}
+                              {call.intent_source && (
+                                <span className={styles.pacingPill}>source: {call.intent_source}</span>
+                              )}
+                              {call.guardrail_status && (
+                                <span className={styles.pacingPill}>
+                                  guardrail: {call.guardrail_status}
+                                </span>
+                              )}
+                              {typeof call.memory_count === 'number' && (
+                                <span className={styles.pacingPill}>mem: {call.memory_count}</span>
                               )}
                             </div>
                             <code className={styles.modelTag}>{call.model}</code>
