@@ -1,0 +1,18 @@
+[project]
+name = "ai-dnd"
+version = "0.1.0"
+description = "灰烬灯节前夜 · 单人中文文字冒险"
+requires-python = ">=3.9"
+dependencies = [
+    "python-dotenv>=1.0",
+    "flask>=3.1.2",
+    "openai>=2.13.0",
+    "requests>=2.32.5",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["app"]
+testpaths = ["tests"]
