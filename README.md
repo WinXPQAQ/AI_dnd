@@ -40,6 +40,14 @@ uv run --project backend python backend/app/main.py
 
 也可以用 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL_DEFAULT` 和可选的 `LLM_PROVIDER` 设置共用模型端点。使用这组共用配置时，请使用未设置 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_MODEL` 的启动环境。
 
+## M1 联调
+
+`STORY_ID=tidepost` 启动时默认选择《潮门末班邮》。`GET /api/stories` 列出可用剧本，开档时可以在 `POST /api/session/start` 指定 `story_id`。
+
+模型面板通过 `/api/models/config` 和 `/api/models/probe` 调整当前浏览器会话的角色路由，服务重启后读取环境变量里的默认配置。面板里填的 `127.0.0.1` 指 AIDND 后端所在机器。远端 4090 推理服务可在后端设置 `AIDND_MODEL_ALLOWED_URLS`，填入含 `/v1` 的完整地址。多项用逗号分隔。
+
+SSE 的 `complete.trace` 和 `GET /api/session/traces` 传送回合透视。默认省略原始 NPC 回复和私有记忆。单人调试实例可以设置 `AIDND_TRACE_DETAILS=1` 查看当前存档的完整上下文。`POST /api/turn/replay` 从目标回合的前置快照重跑，返回临时条目和透视。旧存档可继续游玩，开始记录快照后的回合可重放。
+
 ## 验证
 
 ```sh

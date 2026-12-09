@@ -26,3 +26,8 @@ class AgentLLMRegistry:
         if route not in self.clients:
             self.clients[route] = LLMClient(config=route, direct_transport=agent_name in self.routes)
         return self.clients[route], route.model_default
+
+    def close(self):
+        for client in self.clients.values():
+            client.close()
+        self.clients.clear()

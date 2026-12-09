@@ -219,10 +219,14 @@ class GameEngine:
         records = self._snapshot().get("turn_records", {})
         return [visible_trace(records[key]["trace"], include_details) for key in sorted(records, key=int)]
 
+    @contextmanager
     def _turn_runtime(self, runtime):
-        if runtime is None:
-            return self.registry, "template"
-        return runtime.registry(self.registry), runtime.narrator_mode
+        registry = runtime.registry(self.registry) if runtime is not None else self.registry
+        try:
+            yield registry, runtime.narrator_mode if runtime is not None else "template"
+        finally:
+            if registry is not self.registry:
+                registry.close()
 
     def stream_turn(self, player_text: str, *, request_id: Optional[str] = None,
                     expected_turn: Optional[int] = None, runtime=None,
@@ -254,24 +258,15 @@ class GameEngine:
                 turn += 1
                 # The legacy audit log is never consulted by rules when adjudicating a new turn.
                 before = deepcopy({name: value for name, value in state.state.items() if name != "turn_log"})
-                registry, mode = self._turn_runtime(runtime)
-                entries, trace = yield from self._run_turn(state, history, text, turn, request_id, registry)
-                records[str(turn)] = {"world_before": before, "entry_count": len(history), "trace": trace}
-                self._store(state, history + entries, turn, records)
-                if mode == "llm":
-                    template = trace["narrator"]
-                    narration = self._narrate(state, trace, entries, registry)
-                    try:
-                        self._store(state, history + entries, turn, records)
-                    except OSError:
-                        logger.warning("The committed turn could not save optional narration", exc_info=True)
-                        trace["narrator"] = template
+                with self._turn_runtime(runtime) as (registry, mode):
+                    entries, trace = yield from self._run_turn(state, history, text, turn, request_id, registry)
+                    records[str(turn)] = {"world_before": before, "entry_count": len(history), "trace": trace}
+                    self._store(state, history + entries, turn, records)
+                    if mode == "llm":
+                        narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
-                            entries.pop()
-                        narration = None
-                    if narration:
-                        yield {"type": "narration", "text": narration}
-                complete = self._complete(state, entries, turn, trace, include_details)
+                            yield {"type": "narration", "text": narration}
+                    complete = self._complete(state, entries, turn, trace, include_details)
         yield complete
 
     def replay_turn(self, turn, *, player_text=None, runtime=None, include_details=False):
@@ -287,11 +282,11 @@ class GameEngine:
             raise ValueError("请先写下你的行动。")
         state = self.world_type.from_dict(record["world_before"], self.seed, self.pc)
         history = snapshot["entries"][:record["entry_count"]]
-        registry, mode = self._turn_runtime(runtime)
-        runner = self._run_turn(state, history, player_text.strip(), turn, None, registry)
-        entries, trace = _consume_turn(runner)
-        if mode == "llm":
-            self._narrate(state, trace, entries, registry)
+        with self._turn_runtime(runtime) as (registry, mode):
+            runner = self._run_turn(state, history, player_text.strip(), turn, None, registry)
+            entries, trace = _consume_turn(runner)
+            if mode == "llm":
+                self._narrate(state, trace, entries, registry)
         return {"dry_run": True, "turn": turn, "entries": entries,
                 "trace": visible_trace(trace, include_details)}
 
@@ -321,6 +316,19 @@ class GameEngine:
         if output:
             entries.append(_entry("dm", "旁白", output))
         return output
+
+    def _save_narration(self, state, trace, history, entries, turn, records, registry):
+        template = trace["narrator"]
+        narration = self._narrate(state, trace, entries, registry)
+        try:
+            self._store(state, history + entries, turn, records)
+        except OSError:
+            logger.warning("The committed turn could not save optional narration", exc_info=True)
+            trace["narrator"] = template
+            if narration:
+                entries.pop()
+            return None
+        return narration
 
     def _resolve(self, state, history, text, entries, turn, registry, trace):
         client, model = registry.get_agent_runtime("dm_agent")
