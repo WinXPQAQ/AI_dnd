@@ -104,6 +104,19 @@ class WorldLedger:
         if fact in self.state["facts"] and (who == "player" or who in self.seed["npcs"]):
             self.state["facts"][fact]["sources"].setdefault(who, {"source": source, "at": self.clock})
 
+    def disclosable_speech_facts(self, npc_id, listeners, candidates):
+        """Facts available to the speaker in the form known by every listener."""
+        audience = {"player", npc_id, *listeners}
+        available = set()
+        for candidate in candidates:
+            key = candidate["id"]
+            fact = self.state["facts"].get(key)
+            if fact and audience.issubset(fact["sources"]):
+                versions = {self.observed_fact(who, key, fact["text"]) for who in audience}
+                if len(versions) == 1:
+                    available.add(key)
+        return available
+
     def gate_director_cue(self, raw, ruling, listeners):
         """An acting direction never expands either knowledge or permission to tell."""
         cue = cue_candidate(raw)
@@ -119,13 +132,8 @@ class WorldLedger:
                 or ruling["outcome"] in ("blocked", "unconfirmed", "missed", "setback")):
             trace["gate_reason"] = "该角色不在本轮获准发言的范围内。"
             return None, trace
-        visible_facts = {fact["id"] for fact in self.npc_view(npc_id)["allowed_facts"]}
-        recipients = {"player", *listeners} - {npc_id}
-        blocked = [
-            fact for fact in cue.get("focus_fact_ids", ())
-            if fact not in visible_facts or not self.knows(npc_id, fact)
-            or any(not self.knows(who, fact) for who in recipients)
-        ]
+        visible_facts = self.disclosable_speech_facts(npc_id, listeners, self.npc_view(npc_id)["allowed_facts"])
+        blocked = [fact for fact in cue.get("focus_fact_ids", ()) if fact not in visible_facts]
         if blocked:
             trace.update(blocked_fact_ids=blocked, gate_reason="角色未知该事实，或本轮听者无权获知。")
             return None, trace
@@ -136,13 +144,15 @@ class WorldLedger:
         packet = {key: value for key, value in cue.items() if key != "npc_id"}
         return packet, trace
 
-    def protected_speech(self, npc_id, listeners):
+    @staticmethod
+    def is_private_memory(line):
+        return bool(line.get("private") or line.get("note"))
+
+    def protected_speech(self, npc_id, listeners, allowed_facts):
         """Return authored text which may not be quoted to the current listeners."""
-        recipients = {"player", *listeners} - {npc_id}
-        allowed = {fact["id"] for fact in self.npc_view(npc_id)["allowed_facts"]}
         terms = set()
         for fact, value in self.state["facts"].items():
-            if fact not in allowed or any(not self.knows(who, fact) for who in recipients):
+            if fact not in allowed_facts:
                 authored = self.seed.get("facts", {}).get(fact, {})
                 source = self.observed_fact(npc_id, fact, value["text"])
                 terms.update((value["text"], source))
@@ -151,8 +161,8 @@ class WorldLedger:
                         terms.update(line[key] for key in ("says", "excerpt") if isinstance(line.get(key), str))
                     elif isinstance(line, str):
                         terms.add(line)
-        if recipients - {"player"}:
-            terms.update(line["text"] for line in self.state["memories"][npc_id] if line.get("private"))
+        if set(listeners) - {"player", npc_id}:
+            terms.update(line["text"] for line in self.state["memories"][npc_id] if self.is_private_memory(line))
         return terms
 
     def unrevealed_narration_facts(self):
@@ -848,7 +858,7 @@ class WorldLedger:
         reply = self.seed.get("confidences",{}).get(who,{}).get(fact)
         if reply and who in self.present and self.knows("player",fact):
             self.learn(fact,who,"玩家私下告知")
-            self.state["memories"][who].append({"speaker":"亲历","at":self.clock,"text":reply})
+            self.state["memories"][who].append({"speaker":"亲历","at":self.clock,"text":reply,"private":True})
             return reply
         return None
 

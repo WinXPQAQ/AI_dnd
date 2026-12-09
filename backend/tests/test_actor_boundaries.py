@@ -101,6 +101,63 @@ def test_public_cue_and_split_reply_cannot_disclose_a_private_fact():
     assert not world.knows("tong", "sealed_mark")
 
 
+def test_public_reply_projection_withholds_private_context_before_paraphrasing():
+    world = new_world("tidepost")
+    world.state["relocations"] = {"tong": "office"}
+    world.testimony_fact("sealed_mark", SECRET, "yu", "亲眼见到")
+    world.learn("sealed_mark", "player", "当面证词")
+    confidence = "我昨夜独自从北岸乘船过河"
+    world.record_dialogue("player", confidence, ["yu"], private=True)
+    world.record_dialogue("player", "今早有阵雾。", ["yu", "tong"])
+
+    class ParaphrasingModel(SceneModel):
+        def call_stream(self, messages, model, **options):
+            self.requests.append(messages)
+            payload = messages[-1]["content"]
+            if confidence in payload:
+                yield "你昨晚原是一个人从河对面来的呀。"
+            elif SECRET in payload:
+                yield "第三格里那枚印是紫色的。"
+            else:
+                yield "今早起过雾。"
+
+    model = ParaphrasingModel()
+    proposal = {"action": "talk", "target": "yu"}
+    lines, _, windows = answer(world, model, proposal, "小余，你在做什么？")
+
+    assert lines == ["今早起过雾。"]
+    payload = json.loads(model.requests[0][-1]["content"])["角色视角"]
+    assert SECRET not in str(payload) and confidence not in str(payload)
+    assert windows[0]["context_summary"]["memory_tail"] == [row["text"] for row in payload["memory"]]
+    assert "今早有阵雾。" in windows[0]["context_summary"]["memory_tail"]
+
+    world.learn("sealed_mark", "tong", "当面证词")
+    lines, _, windows = answer(world, model, proposal, "小余，这件事怎么说？")
+
+    assert lines == ["第三格里那枚印是紫色的。"]
+    assert "sealed_mark" in windows[0]["context_summary"]["allowed_facts"]
+    assert confidence not in str(windows[0]["context_summary"])
+    assert any(row.get("private") and row["text"] == confidence for row in world.npc_view("yu")["memory"])
+
+
+def test_shared_fact_id_does_not_disclose_a_witness_specific_annotation():
+    world = new_world("tidepost")
+    world.state["relocations"] = {"tong": "office"}
+    world.testimony_fact("sealed_mark", "有一枚备用邮戳。", "yu", "亲见")
+    world.learn("sealed_mark", "player", "听说")
+    world.learn("sealed_mark", "tong", "听说")
+    world.state["annotations"] = {"yu": {"sealed_mark": {"text": SECRET}}}
+    model = SceneModel(voices=[["我在记账。"]])
+
+    _, cues, windows = answer(world, model, {"action": "talk", "target": "yu", "director_cues": [
+        {"npc_id": "yu", "focus_fact_ids": ["sealed_mark"]},
+    ]}, "小余，你在做什么？")
+
+    assert cues[0]["blocked_fact_ids"] == ["sealed_mark"]
+    assert "sealed_mark" not in windows[0]["context_summary"]["allowed_facts"]
+    assert SECRET not in model.requests[0][-1]["content"]
+
+
 def test_npc_offer_commits_authored_terms_and_other_action_cannot_transfer_item():
     world = new_world("tidepost")
     world.apply({"action": "move", "destination": "shed"}, "去帆布棚")
