@@ -1,55 +1,74 @@
-import type { TurnDiffBadge, TurnDiffSummary, TurnTrace, WorldView } from '../types';
+import type { TurnChange, TurnDiffBadge, TurnDiffSummary, WorldView } from '../types';
 
-export function computeTurnDiff(
+function mapChangeKind(kind: string): TurnDiffBadge['kind'] {
+  switch (kind) {
+    case 'time':
+      return 'time';
+    case 'location':
+      return 'location';
+    case 'inventory':
+    case 'item':
+      return 'item';
+    case 'clue':
+      return 'clue';
+    case 'npc':
+      return 'npc';
+    case 'agreement':
+      return 'agreement';
+    default:
+      return 'clue';
+  }
+}
+
+function formatChangeText(change: TurnChange): string {
+  const label = change.label.trim();
+  if (!label) return '';
+  if (change.op === 'add') {
+    if (
+      (change.kind === 'inventory' || change.kind === 'clue' || change.kind === 'agreement') &&
+      !/^[+＋得新]/.test(label)
+    ) {
+      return `+ ${label}`;
+    }
+    return label;
+  }
+  if (change.op === 'remove') {
+    if (
+      change.kind !== 'time' &&
+      change.kind !== 'location' &&
+      !/^[-−交离失]/.test(label)
+    ) {
+      return `− ${label}`;
+    }
+    return label;
+  }
+  return label;
+}
+
+export function computeDiffFromChanges(
+  turn: number,
+  changes: TurnChange[] | null | undefined,
+): TurnDiffSummary | null {
+  if (!Array.isArray(changes) || changes.length === 0) return null;
+  const badges: TurnDiffBadge[] = [];
+  for (const item of changes) {
+    const text = formatChangeText(item);
+    if (!text) continue;
+    badges.push({
+      kind: mapChangeKind(item.kind),
+      text,
+    });
+  }
+  return badges.length > 0 ? { turn, badges } : null;
+}
+
+export function computeWorldDiff(
   turn: number,
   prev: WorldView | null | undefined,
   next: WorldView,
-  trace?: TurnTrace | null,
 ): TurnDiffSummary | null {
-  const badges: TurnDiffBadge[] = [];
-
-  if (trace?.world_diff) {
-    const wd = trace.world_diff;
-    if (wd.time_to && wd.time_to !== wd.time_from) {
-      const delta = typeof wd.time_delta_min === 'number' && wd.time_delta_min > 0
-        ? ` (+${wd.time_delta_min}分)`
-        : '';
-      badges.push({ kind: 'time', text: `${wd.time_to}${delta}` });
-    } else if (prev && prev.time !== next.time) {
-      badges.push({ kind: 'time', text: next.time });
-    }
-
-    if (wd.location_to && wd.location_to !== wd.location_from) {
-      badges.push({ kind: 'location', text: `移步至${wd.location_to}` });
-    } else if (prev && prev.location.id !== next.location.id) {
-      badges.push({ kind: 'location', text: `移步至${next.location.name}` });
-    }
-
-    if (wd.items_added?.length) {
-      badges.push({
-        kind: 'item',
-        text: wd.items_added.length === 1 ? `得「${wd.items_added[0]}」` : `新物品 +${wd.items_added.length}`,
-      });
-    }
-    if (wd.items_removed?.length) {
-      badges.push({
-        kind: 'item',
-        text: wd.items_removed.length === 1 ? `交出「${wd.items_removed[0]}」` : `交出物品 ${wd.items_removed.length}`,
-      });
-    }
-    if (wd.clues_added?.length) {
-      badges.push({ kind: 'clue', text: `新线索 +${wd.clues_added.length}` });
-    }
-    if (wd.npcs_entered?.length) {
-      badges.push({ kind: 'npc', text: `${wd.npcs_entered.join('、')}到场` });
-    }
-    if (wd.npcs_left?.length) {
-      badges.push({ kind: 'npc', text: `${wd.npcs_left.join('、')}离开` });
-    }
-    if (badges.length > 0) return { turn, badges };
-  }
-
   if (!prev) return null;
+  const badges: TurnDiffBadge[] = [];
 
   if (prev.time !== next.time || prev.minute !== next.minute || prev.day !== next.day) {
     const deltaMin = prev.day === next.day ? next.minute - prev.minute : 0;
@@ -68,13 +87,17 @@ export function computeTurnDiff(
   if (addedItems.length) {
     badges.push({
       kind: 'item',
-      text: addedItems.length === 1 ? `得「${addedItems[0].name}」` : `新物品 +${addedItems.length}`,
+      text:
+        addedItems.length === 1 ? `得「${addedItems[0].name}」` : `新物品 +${addedItems.length}`,
     });
   }
   if (removedItems.length) {
     badges.push({
       kind: 'item',
-      text: removedItems.length === 1 ? `交出「${removedItems[0].name}」` : `交出物品 ${removedItems.length}`,
+      text:
+        removedItems.length === 1
+          ? `交出「${removedItems[0].name}」`
+          : `交出物品 ${removedItems.length}`,
     });
   }
 
@@ -82,6 +105,20 @@ export function computeTurnDiff(
   const addedClues = next.clues.filter((c) => !prevClues.has(c.id));
   if (addedClues.length) {
     badges.push({ kind: 'clue', text: `新线索 +${addedClues.length}` });
+  }
+
+  const prevAgreements = new Set((prev.agreements ?? []).map((a) => `${a.id}:${a.status}`));
+  const changedAgreements = (next.agreements ?? []).filter(
+    (a) => !prevAgreements.has(`${a.id}:${a.status}`),
+  );
+  if (changedAgreements.length) {
+    badges.push({
+      kind: 'agreement',
+      text:
+        changedAgreements.length === 1
+          ? `约定：${changedAgreements[0].status}`
+          : `约定更新 ${changedAgreements.length}`,
+    });
   }
 
   if (prev.location.id === next.location.id) {
@@ -100,39 +137,13 @@ export function computeTurnDiff(
   return badges.length > 0 ? { turn, badges } : null;
 }
 
-export function deriveDiffFromTrace(trace: TurnTrace): TurnDiffSummary | null {
-  const wd = trace.world_diff;
-  if (!wd) return null;
-  const badges: TurnDiffBadge[] = [];
-  if (wd.time_to && wd.time_to !== wd.time_from) {
-    const delta = typeof wd.time_delta_min === 'number' && wd.time_delta_min > 0
-      ? ` (+${wd.time_delta_min}分)`
-      : '';
-    badges.push({ kind: 'time', text: `${wd.time_to}${delta}` });
-  }
-  if (wd.location_to && wd.location_to !== wd.location_from) {
-    badges.push({ kind: 'location', text: `移步至${wd.location_to}` });
-  }
-  if (wd.items_added?.length) {
-    badges.push({
-      kind: 'item',
-      text: wd.items_added.length === 1 ? `得「${wd.items_added[0]}」` : `新物品 +${wd.items_added.length}`,
-    });
-  }
-  if (wd.items_removed?.length) {
-    badges.push({
-      kind: 'item',
-      text: wd.items_removed.length === 1 ? `交出「${wd.items_removed[0]}」` : `交出物品 ${wd.items_removed.length}`,
-    });
-  }
-  if (wd.clues_added?.length) {
-    badges.push({ kind: 'clue', text: `新线索 +${wd.clues_added.length}` });
-  }
-  if (wd.npcs_entered?.length) {
-    badges.push({ kind: 'npc', text: `${wd.npcs_entered.join('、')}到场` });
-  }
-  if (wd.npcs_left?.length) {
-    badges.push({ kind: 'npc', text: `${wd.npcs_left.join('、')}离开` });
-  }
-  return badges.length > 0 ? { turn: trace.turn, badges } : null;
+export function computeTurnDiff(
+  turn: number,
+  prev: WorldView | null | undefined,
+  next: WorldView,
+  serverChanges?: TurnChange[] | null,
+): TurnDiffSummary | null {
+  const fromServer = computeDiffFromChanges(turn, serverChanges);
+  if (fromServer) return fromServer;
+  return computeWorldDiff(turn, prev, next);
 }

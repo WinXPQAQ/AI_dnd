@@ -11,10 +11,23 @@ export interface NamedThing {
   name: string;
 }
 
+export interface ActionOption {
+  id: string;
+  label: string;
+  kind: 'move' | 'talk' | 'show' | string;
+  target_id?: string;
+}
+
+export type TurnActionInput =
+  | { action_id: string; display_text: string }
+  | { player_text: string };
+
 export interface SuggestedAction {
   label: string;
   text: string;
-  kind?: 'move' | 'talk' | 'inspect' | 'item' | 'appointment';
+  kind?: 'move' | 'talk' | 'show' | 'inspect' | 'item' | 'appointment' | string;
+  actionId?: string;
+  targetId?: string;
 }
 
 export interface WorldView {
@@ -35,6 +48,7 @@ export interface WorldView {
   clues: { id: string; text: string }[];
   ending: { title: string; text: string; scene?: string; afterword?: { label: string; text: string } } | null;
   finished: boolean;
+  action_options?: ActionOption[];
   suggested_actions?: SuggestedAction[];
 }
 
@@ -55,7 +69,7 @@ export interface SessionState {
   session_id: string | null;
   story_id?: string;
   turn_counter: number;
-  player_name: string;
+  player_name: string | null;
   world_view: WorldView | null;
   entries?: DialogueLine[];
   opening?: string;
@@ -76,157 +90,87 @@ export interface StoryInfo {
   summary: string;
 }
 
-export interface StoriesResponse {
-  current_story_id: string;
-  stories: StoryInfo[];
-}
+/* ---------- SSE Complete Incremental Changes (v1) ---------- */
 
-/* ---------- Model Routing Config (M1) ---------- */
-
-export type ModelRoleKey = 'dm' | 'narrator' | 'npc';
-export type NarratorMode = 'template' | 'llm';
-
-export interface RoleModelConfig {
-  provider?: string;
-  base_url: string;
-  model: string;
-  temperature: number;
-  max_tokens?: number;
-  has_api_key?: boolean;
-  api_key?: string;
-}
-
-export interface ModelPreset {
-  id: string;
+export interface TurnChange {
+  kind: 'time' | 'location' | 'npc' | 'inventory' | 'clue' | 'agreement' | string;
+  op: 'add' | 'remove' | 'update' | string;
   label: string;
-  base_url: string;
-  model: string;
-  note?: string;
+  id?: string;
 }
-
-export interface ModelConfigResponse {
-  narrator_mode: NarratorMode;
-  roles: Record<ModelRoleKey, RoleModelConfig>;
-  presets: ModelPreset[];
-}
-
-export interface ModelConfigPatch {
-  narrator_mode?: NarratorMode;
-  roles?: Partial<Record<ModelRoleKey, Partial<RoleModelConfig>>>;
-}
-
-export interface ModelProbeRequest {
-  base_url: string;
-  model: string;
-  api_key?: string;
-}
-
-export interface ModelProbeResponse {
-  ok: boolean;
-  latency_ms?: number;
-  available_models?: string[];
-  reply_preview?: string;
-  error?: string;
-}
-
-/* ---------- TurnTrace & Director Inspector (M1) ---------- */
-
-export interface DirectorCueTrace {
-  npc_id: string;
-  npc_name?: string;
-  pacing?: 'brief' | 'probe' | 'evasive' | 'leave' | 'normal' | string;
-  mood_nudge?: string;
-  focus_fact_ids?: string[];
-  agenda_hint?: string;
-  gate_status: 'accepted' | 'filtered' | 'blocked';
-  blocked_fact_ids?: string[];
-  gate_reason?: string;
-}
-
-export interface NpcWindowTrace {
-  npc_id: string;
-  npc_name: string;
-  model: string;
-  latency_ms: number;
-  received_cue?: DirectorCueTrace | null;
-  context_summary: {
-    memory_count: number;
-    memory_tail: string[];
-    allowed_facts: string[];
-    agreements?: string[];
-    relationship?: string;
-  };
-  raw_output: string;
-  proposed_action?: string | null;
-  guardrail: {
-    status: 'passed' | 'retried' | 'fallback';
-    reason?: string;
-  };
-}
-
-export interface WorldDiffTrace {
-  time_from?: string;
-  time_to?: string;
-  time_delta_min?: number;
-  location_from?: string;
-  location_to?: string;
-  committed_facts: string[];
-  rejected_actions: string[];
-  items_added?: string[];
-  items_removed?: string[];
-  clues_added?: string[];
-  npcs_entered?: string[];
-  npcs_left?: string[];
-}
-
-export interface TurnTrace {
-  turn: number;
-  request_id?: string;
-  player_text: string;
-  dm: {
-    model: string;
-    latency_ms: number;
-    intent_source: 'rule' | 'llm' | 'hybrid';
-    proposed_steps: string[];
-    director_cues: DirectorCueTrace[];
-  };
-  world_diff: WorldDiffTrace;
-  narrator: {
-    mode: NarratorMode;
-    model?: string;
-    latency_ms?: number;
-    input_facts: string[];
-    output_text: string;
-  };
-  npcs: NpcWindowTrace[];
-}
-
-export interface TracesResponse {
-  session_id: string;
-  traces: TurnTrace[];
-}
-
-export interface ReplayRequest {
-  turn: number;
-  player_text?: string;
-  override_config: ModelConfigPatch;
-}
-
-export interface ReplayResponse {
-  dry_run: boolean;
-  turn: number;
-  entries: DialogueLine[];
-  trace: TurnTrace;
-}
-
-/* ---------- Client-side Turn Diff Banner ---------- */
 
 export interface TurnDiffBadge {
-  kind: 'time' | 'location' | 'item' | 'clue' | 'npc';
+  kind: 'time' | 'location' | 'item' | 'clue' | 'npc' | 'agreement';
   text: string;
 }
 
 export interface TurnDiffSummary {
   turn: number;
   badges: TurnDiffBadge[];
+}
+
+/* ---------- Safe Managed Model Presets (/api/dev/models) ---------- */
+
+export type ModelRoleKey = 'dm' | 'npc' | 'narrator';
+export type NarratorMode = 'template' | 'llm';
+
+export interface SafeModelPreset {
+  preset_id: string;
+  label: string;
+  model?: string;
+  provider?: string;
+  note?: string;
+}
+
+export interface SafeRoleRouting {
+  preset_id: string;
+  model?: string;
+  label?: string;
+}
+
+export interface DevModelsResponse {
+  narrator_mode: NarratorMode;
+  roles: Partial<Record<ModelRoleKey, SafeRoleRouting | string>>;
+  presets: SafeModelPreset[];
+}
+
+export interface DevModelsUpdatePayload {
+  narrator_mode?: NarratorMode;
+  roles?: Partial<Record<ModelRoleKey, { preset_id: string }>>;
+}
+
+export type ObservedModelsMap = Partial<Record<ModelRoleKey, string>>;
+
+/* ---------- Controlled Turn Trace v1 (/api/dev/sessions/:id/turns/:n/trace) ---------- */
+
+export interface TraceEventItem {
+  kind: string;
+  actor_id?: string;
+  [key: string]: unknown;
+}
+
+export interface TraceCueItem {
+  npc_id: string;
+  decision: 'accepted' | 'rejected' | string;
+  reason?: 'actor_unavailable' | 'fact_unavailable' | 'unsupported_cue' | string;
+  pacing?: 'direct' | 'pause' | 'ask_first' | string;
+  focus_fact_ids?: string[];
+}
+
+export interface TraceModelCallItem {
+  role: 'dm' | 'npc' | 'narrator' | string;
+  actor_id?: string;
+  model: string;
+  duration_ms: number;
+  first_text_ms: number | null;
+  allowed_fact_ids: string[];
+}
+
+export interface TurnTraceV1 {
+  session_id: string;
+  turn_counter: number;
+  request_id?: string;
+  events: TraceEventItem[];
+  cues: TraceCueItem[];
+  model_calls: TraceModelCallItem[];
 }

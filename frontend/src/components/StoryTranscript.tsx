@@ -6,6 +6,7 @@ import {
   Clock,
   Feather,
   FlameKindling,
+  Handshake,
   MapPin,
   Package,
   ScanEye,
@@ -31,6 +32,7 @@ interface StoryTranscriptProps {
   world: WorldView;
   messages: DialogueLine[];
   busy: boolean;
+  statusText?: string;
   turnDiffs: Record<number, TurnDiffSummary>;
   selectedInspectTurn: number | null;
   inspectorOpen: boolean;
@@ -49,6 +51,8 @@ function badgeIcon(kind: TurnDiffBadge['kind']) {
       return <Sparkles size={11} />;
     case 'npc':
       return <Users size={11} />;
+    case 'agreement':
+      return <Handshake size={11} />;
   }
 }
 
@@ -82,12 +86,12 @@ export function StoryTranscript({
   world,
   messages,
   busy,
+  statusText,
   turnDiffs,
   selectedInspectTurn,
   inspectorOpen,
   onInspectTurn,
 }: StoryTranscriptProps) {
-  // Precompute turn index for each message line and mark the last line of each turn for TurnDiffBanner.
   const lineMeta: { turnForPlayer: number | null; endOfTurn: number | null }[] = [];
   let runningTurn = 0;
   for (let i = 0; i < messages.length; i++) {
@@ -99,7 +103,6 @@ export function StoryTranscript({
       lineMeta.push({ turnForPlayer: null, endOfTurn: null });
     }
   }
-  // Attach endOfTurn to the final non-player line before the next player line (or end of list).
   let currentTurn = 0;
   for (let i = 0; i < messages.length; i++) {
     if (lineMeta[i].turnForPlayer !== null) {
@@ -170,7 +173,7 @@ export function StoryTranscript({
                         <button
                           type="button"
                           className={`${styles.inspectBtn} ${isInspected ? styles.inspectBtnActive : ''}`}
-                          title={`透视第 ${turnNum} 回合的 WorldState / DM / NPC 窗口`}
+                          title={`透视第 ${turnNum} 回合的受控 Trace（events / cues / model_calls）`}
                           aria-label={`透视第 ${turnNum} 回合`}
                           onClick={() => onInspectTurn(turnNum)}
                         >
@@ -189,7 +192,8 @@ export function StoryTranscript({
 
           {busy && (
             <span role="status" className={styles.waiting}>
-              等候回应<span>…</span>
+              {statusText || '等候回应'}
+              <span>…</span>
             </span>
           )}
 

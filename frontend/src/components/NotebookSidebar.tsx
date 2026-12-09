@@ -8,15 +8,16 @@ import {
   MapPin,
   MessageSquare,
   Users,
+  Zap,
 } from 'lucide-react';
-import type { WorldView } from '../types';
+import type { ActionOption, TurnActionInput, WorldView } from '../types';
 import styles from './NotebookSidebar.module.css';
 
 interface NotebookSidebarProps {
   world: WorldView;
   busy: boolean;
   onPrefillAction: (text: string) => void;
-  onExecuteAction: (text: string) => void;
+  onExecuteAction: (input: TurnActionInput) => void;
 }
 
 export function NotebookSidebar({
@@ -26,6 +27,15 @@ export function NotebookSidebar({
   onExecuteAction,
 }: NotebookSidebarProps) {
   const interactive = !world.finished && !busy;
+  const actionOptions = world.action_options ?? [];
+
+  const findOption = (kind: string, targetId: string): ActionOption | undefined =>
+    actionOptions.find((opt) => opt.kind === kind && opt.target_id === targetId);
+
+  const hasMoveOptions = world.location.connections.some((place) =>
+    Boolean(findOption('move', place.id)),
+  );
+  const hasTalkOptions = world.npcs.some((npc) => Boolean(findOption('talk', npc.id)));
 
   return (
     <div className={styles.notebook}>
@@ -81,36 +91,64 @@ export function NotebookSidebar({
             相连的路
           </h3>
           {interactive && world.location.connections.length > 0 && (
-            <span className={styles.hint}>点选填入 / 箭头直行</span>
+            <span className={styles.hint}>
+              {hasMoveOptions ? '点击直达' : '点选填入 / 箭头直行'}
+            </span>
           )}
         </div>
         {world.location.connections.length > 0 ? (
           <div className={styles.chipGroup}>
-            {world.location.connections.map((place) => (
-              <div key={place.id} className={styles.splitChip}>
-                <button
-                  type="button"
-                  className={styles.chipMain}
-                  disabled={!interactive}
-                  title={`填入：前往${place.name}`}
-                  onClick={() => onPrefillAction(`前往${place.name}`)}
-                >
-                  <span>{place.name}</span>
-                </button>
-                {!world.finished && (
+            {world.location.connections.map((place) => {
+              const moveOpt = findOption('move', place.id);
+              if (moveOpt) {
+                return (
+                  <button
+                    key={place.id}
+                    type="button"
+                    className={styles.boundPlaceChip}
+                    disabled={!interactive}
+                    title={`快捷直达：${moveOpt.label}`}
+                    onClick={() =>
+                      onExecuteAction({
+                        action_id: moveOpt.id,
+                        display_text: moveOpt.label,
+                      })
+                    }
+                  >
+                    <span>{place.name}</span>
+                    <span className={styles.directTag}>
+                      <Zap size={10} />
+                      直达
+                    </span>
+                  </button>
+                );
+              }
+              return (
+                <div key={place.id} className={styles.splitChip}>
                   <button
                     type="button"
-                    className={styles.chipGo}
+                    className={styles.chipMain}
                     disabled={!interactive}
-                    aria-label={`直接前往${place.name}`}
-                    title={`直接前往${place.name}`}
-                    onClick={() => onExecuteAction(`前往${place.name}`)}
+                    title={`填入：前往${place.name}`}
+                    onClick={() => onPrefillAction(`前往${place.name}`)}
                   >
-                    <ArrowRight size={12} />
+                    <span>{place.name}</span>
                   </button>
-                )}
-              </div>
-            ))}
+                  {!world.finished && (
+                    <button
+                      type="button"
+                      className={styles.chipGo}
+                      disabled={!interactive}
+                      aria-label={`直接前往${place.name}`}
+                      title={`直接前往${place.name}`}
+                      onClick={() => onExecuteAction({ player_text: `前往${place.name}` })}
+                    >
+                      <ArrowRight size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <p className={styles.quiet}>此处没有岔路。</p>
@@ -124,24 +162,51 @@ export function NotebookSidebar({
             {world.finished ? '收场时在场' : '眼前的人'}
           </h3>
           {interactive && world.npcs.length > 0 && (
-            <span className={styles.hint}>点击搭话</span>
+            <span className={styles.hint}>{hasTalkOptions ? '点击直聊' : '点击搭话'}</span>
           )}
         </div>
         {world.npcs.length > 0 ? (
           <div className={styles.chipGroup}>
-            {world.npcs.map((npc) => (
-              <button
-                key={npc.id}
-                type="button"
-                className={styles.npcChip}
-                disabled={!interactive}
-                title={`向${npc.name}询问…`}
-                onClick={() => onPrefillAction(`向${npc.name}询问：`)}
-              >
-                <MessageSquare size={12} />
-                <span>{npc.name}</span>
-              </button>
-            ))}
+            {world.npcs.map((npc) => {
+              const talkOpt = findOption('talk', npc.id);
+              if (talkOpt) {
+                return (
+                  <button
+                    key={npc.id}
+                    type="button"
+                    className={`${styles.npcChip} ${styles.npcBoundChip}`}
+                    disabled={!interactive}
+                    title={`快捷直聊：${talkOpt.label}`}
+                    onClick={() =>
+                      onExecuteAction({
+                        action_id: talkOpt.id,
+                        display_text: talkOpt.label,
+                      })
+                    }
+                  >
+                    <MessageSquare size={12} />
+                    <span>{npc.name}</span>
+                    <span className={styles.directTag}>
+                      <Zap size={10} />
+                      直发
+                    </span>
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={npc.id}
+                  type="button"
+                  className={styles.npcChip}
+                  disabled={!interactive}
+                  title={`向${npc.name}询问…`}
+                  onClick={() => onPrefillAction(`向${npc.name}询问：`)}
+                >
+                  <MessageSquare size={12} />
+                  <span>{npc.name}</span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <p className={styles.quiet}>此刻只有你自己。</p>
@@ -157,35 +222,57 @@ export function NotebookSidebar({
         </div>
         {world.inventory.length > 0 ? (
           <ul className={styles.inventoryList}>
-            {world.inventory.map((item) => (
-              <li key={item.id} className={styles.inventoryItem}>
-                <span className={styles.inventoryName}>{item.name}</span>
-                {!world.finished && (
-                  <span className={styles.itemActions}>
-                    <button
-                      type="button"
-                      className={styles.microBtn}
-                      disabled={!interactive}
-                      title={`查看${item.name}`}
-                      onClick={() => onPrefillAction(`仔细查看${item.name}`)}
-                    >
-                      <Eye size={11} />
-                      查看
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.microBtn}
-                      disabled={!interactive}
-                      title={`出示${item.name}`}
-                      onClick={() => onPrefillAction(`出示${item.name}给眼前的人看`)}
-                    >
-                      <Hand size={11} />
-                      出示
-                    </button>
-                  </span>
-                )}
-              </li>
-            ))}
+            {world.inventory.map((item) => {
+              const showOpt = findOption('show', item.id);
+              return (
+                <li key={item.id} className={styles.inventoryItem}>
+                  <span className={styles.inventoryName}>{item.name}</span>
+                  {!world.finished && (
+                    <span className={styles.itemActions}>
+                      <button
+                        type="button"
+                        className={styles.microBtn}
+                        disabled={!interactive}
+                        title={`查看${item.name}`}
+                        onClick={() => onPrefillAction(`仔细查看${item.name}`)}
+                      >
+                        <Eye size={11} />
+                        查看
+                      </button>
+                      {showOpt ? (
+                        <button
+                          type="button"
+                          className={`${styles.microBtn} ${styles.microBtnDirect}`}
+                          disabled={!interactive}
+                          title={`快捷出示：${showOpt.label}`}
+                          onClick={() =>
+                            onExecuteAction({
+                              action_id: showOpt.id,
+                              display_text: showOpt.label,
+                            })
+                          }
+                        >
+                          <Hand size={11} />
+                          出示
+                          <Zap size={9} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.microBtn}
+                          disabled={!interactive}
+                          title={`出示${item.name}`}
+                          onClick={() => onPrefillAction(`出示${item.name}给眼前的人看`)}
+                        >
+                          <Hand size={11} />
+                          出示
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className={styles.quiet}>空着手。</p>

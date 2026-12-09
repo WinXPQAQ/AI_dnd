@@ -203,6 +203,12 @@
   color: #534c3a;
 }
 
+.diff_agreement {
+  border-color: #b8c6b8;
+  background: #eaf1ea;
+  color: #2f543f;
+}
+
 .waiting {
   font-size: 13px;
   color: var(--muted);

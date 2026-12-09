@@ -1,221 +1,288 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Bot,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Cpu,
-  GitCompare,
+  Eye,
+  KeyRound,
   Layers,
   Loader2,
   MapPin,
-  Play,
+  RefreshCw,
   ScanEye,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  UserCheck,
+  Trash2,
   X,
 } from 'lucide-react';
-import { ApiNotAvailableError, readableError, replayTurn } from '../api/client';
+import { ApiAuthError, ApiNotAvailableError, fetchTurnTrace, readableError } from '../api/client';
 import type {
-  DialogueLine,
-  DirectorCueTrace,
-  ModelPreset,
-  NarratorMode,
-  NpcWindowTrace,
-  ReplayResponse,
-  TurnTrace,
+  TraceCueItem,
+  TraceEventItem,
+  TraceModelCallItem,
+  TurnTraceV1,
   WorldView,
 } from '../types';
+import { createSampleV1Trace } from '../utils/defaultPresets';
 import styles from './InspectorDrawer.module.css';
 
-type InspectorTab = 'world' | 'dm' | 'npc';
+type SectionFilter = 'all' | 'events' | 'cues' | 'model_calls';
+type FetchStatus = 'idle' | 'loading' | 'live' | 'auth_error' | 'unavailable' | 'error';
 
 interface InspectorDrawerProps {
   open: boolean;
   onClose: () => void;
-  traces: TurnTrace[];
-  tracesSupported: boolean;
+  sessionId: string | null;
   selectedTurn: number | null;
   onSelectTurn: (turn: number) => void;
   world: WorldView;
-  messages: DialogueLine[];
   turnCounter: number;
-  presets: ModelPreset[];
+  debugToken: string;
+  onSaveDebugToken: (token: string) => void;
+  onClearDebugToken: () => void;
+  onObservedModelCalls: (calls: TraceModelCallItem[]) => void;
 }
 
-function extractTurnEntries(messages: DialogueLine[], targetTurn: number): DialogueLine[] {
-  let current = 0;
-  const collected: DialogueLine[] = [];
-  for (const line of messages) {
-    if (line.kind === 'player') {
-      current += 1;
-      if (current > targetTurn) break;
-      continue;
-    }
-    if (current === targetTurn) {
-      collected.push(line);
-    }
-  }
-  return collected;
-}
+const KNOWN_EVENT_LABELS: Record<string, string> = {
+  speaker_authorized: '授权发言者',
+  fact_witnessed: '目击事实落账',
+  fact_relayed: '转述事实记录',
+  fact_verified: '核验事实确认',
+  world_clock_advanced: '世界时钟推进',
+  location_changed: '位置变更',
+  item_transferred: '物品流转',
+};
 
-function gateMeta(status: DirectorCueTrace['gate_status']) {
-  switch (status) {
-    case 'accepted':
-      return { label: '门禁放行 · accepted', className: styles.badgePass };
-    case 'filtered':
-      return { label: '部分过滤 · filtered', className: styles.badgeWarn };
-    case 'blocked':
-      return { label: '拦截拒发 · blocked', className: styles.badgeBlock };
-  }
-}
+const KNOWN_CUE_REASONS: Record<string, string> = {
+  actor_unavailable: '角色不在场或不在本轮裁定许可的听众/发言者范围内',
+  fact_unavailable: '引用了该 NPC 无权知晓或禁止向当前听众披露的事实',
+  unsupported_cue: '不受支持的导演提示类型或结构',
+};
 
-function guardrailMeta(status: NpcWindowTrace['guardrail']['status']) {
-  switch (status) {
-    case 'passed':
-      return { label: '合规通过 · passed', className: styles.badgePass };
-    case 'retried':
-      return { label: '纠错重试 · retried', className: styles.badgeWarn };
-    case 'fallback':
-      return { label: '安全回退 · fallback', className: styles.badgeBlock };
+function roleBadgeInfo(role: string) {
+  switch (role) {
+    case 'dm':
+      return { label: 'DM 导演', className: styles.roleDm };
+    case 'npc':
+      return { label: 'NPC 独立窗口', className: styles.roleNpc };
+    case 'narrator':
+      return { label: 'NARRATOR 旁白', className: styles.roleNarrator };
+    default:
+      return { label: role.toUpperCase(), className: styles.roleOther };
   }
 }
 
-function intentSourceLabel(source: TurnTrace['dm']['intent_source']) {
-  switch (source) {
-    case 'rule':
-      return '规则直判 · rule';
-    case 'llm':
-      return 'LLM 推理 · llm';
-    case 'hybrid':
-      return '混合决策 · hybrid';
+function extraEventFields(item: TraceEventItem): [string, string][] {
+  const result: [string, string][] = [];
+  for (const [key, value] of Object.entries(item)) {
+    if (key === 'kind' || key === 'actor_id' || value === undefined) continue;
+    const formatted =
+      typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+        ? String(value)
+        : JSON.stringify(value);
+    result.push([key, formatted]);
   }
+  return result;
+}
+
+function cueReasonText(reason?: string): string {
+  if (!reason) return '未提供具体拒绝原因';
+  return KNOWN_CUE_REASONS[reason] || reason;
 }
 
 export function InspectorDrawer({
   open,
   onClose,
-  traces,
-  tracesSupported,
+  sessionId,
   selectedTurn,
   onSelectTurn,
   world,
-  messages,
   turnCounter,
-  presets,
+  debugToken,
+  onSaveDebugToken,
+  onClearDebugToken,
+  onObservedModelCalls,
 }: InspectorDrawerProps) {
-  const [tab, setTab] = useState<InspectorTab>('world');
-  const [replayExpanded, setReplayExpanded] = useState(false);
-  const [presetId, setPresetId] = useState(presets[0]?.id || 'ollama_gemma3_27b');
-  const [customModel, setCustomModel] = useState(presets[0]?.model || 'gemma3:27b');
-  const [customBaseUrl, setCustomBaseUrl] = useState(
-    presets[0]?.base_url || 'http://127.0.0.1:11434/v1',
-  );
-  const [replayNarratorMode, setReplayNarratorMode] = useState<NarratorMode>('llm');
-  const [replayText, setReplayText] = useState('');
-  const [replaying, setReplaying] = useState(false);
-  const [replayError, setReplayError] = useState('');
-  const [replayResult, setReplayResult] = useState<ReplayResponse | null>(null);
+  const [tokenInput, setTokenInput] = useState(debugToken);
+  const [filter, setFilter] = useState<SectionFilter>('all');
+  const [sampleMode, setSampleMode] = useState(false);
+
+  const [traceCache, setTraceCache] = useState<Record<string, TurnTraceV1>>({});
+  const [fetchStatus, setFetchStatus] = useState<FetchStatus>('idle');
+  const [fetchMessage, setFetchMessage] = useState('');
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    setTokenInput(debugToken);
+  }, [debugToken]);
 
   const availableTurns = useMemo(() => {
-    if (traces.length > 0) return traces.map((t) => t.turn);
     if (turnCounter > 0) return Array.from({ length: turnCounter }, (_, i) => i + 1);
     return [];
-  }, [traces, turnCounter]);
+  }, [turnCounter]);
 
   const effectiveTurn = useMemo(() => {
     if (selectedTurn && availableTurns.includes(selectedTurn)) return selectedTurn;
     return availableTurns.at(-1) ?? null;
   }, [selectedTurn, availableTurns]);
 
-  const activeTrace = useMemo(
-    () => traces.find((t) => t.turn === effectiveTurn) ?? null,
-    [traces, effectiveTurn],
-  );
+  const cacheKey = sessionId && effectiveTurn ? `${sessionId}:${effectiveTurn}` : '';
+  const liveTrace = cacheKey ? traceCache[cacheKey] ?? null : null;
 
-  const originalEntries = useMemo(
-    () => (effectiveTurn ? extractTurnEntries(messages, effectiveTurn) : []),
-    [messages, effectiveTurn],
+  const loadTrace = useCallback(
+    async (sid: string, turn: number, token: string, force = false) => {
+      const key = `${sid}:${turn}`;
+      if (!force && traceCache[key]) {
+        setFetchStatus('live');
+        setFetchMessage('');
+        setSampleMode(false);
+        return;
+      }
+
+      const seq = ++requestSeq.current;
+      setFetchStatus('loading');
+      setFetchMessage('');
+      try {
+        const result = await fetchTurnTrace(sid, turn, token);
+        if (seq !== requestSeq.current) return;
+        setTraceCache((prev) => ({ ...prev, [key]: result }));
+        setFetchStatus('live');
+        setFetchMessage('');
+        setSampleMode(false);
+        if (result.model_calls.length > 0) {
+          onObservedModelCalls(result.model_calls);
+        }
+      } catch (err) {
+        if (seq !== requestSeq.current) return;
+        if (err instanceof ApiAuthError) {
+          setFetchStatus('auth_error');
+          setFetchMessage(err.message);
+        } else if (err instanceof ApiNotAvailableError) {
+          setFetchStatus('unavailable');
+          setFetchMessage(
+            '当前后端尚未开启受控 Trace 接口（GET /api/dev/sessions/{session_id}/turns/{turn_counter}/trace）。',
+          );
+        } else {
+          setFetchStatus('error');
+          setFetchMessage(readableError(err));
+        }
+      }
+    },
+    [onObservedModelCalls, traceCache],
   );
 
   useEffect(() => {
-    setReplayResult(null);
-    setReplayError('');
-    setReplayText(activeTrace?.player_text || '');
-  }, [effectiveTurn, activeTrace?.player_text]);
+    if (!open) return;
+    if (!sessionId || !effectiveTurn) {
+      setFetchStatus('idle');
+      setFetchMessage('');
+      return;
+    }
+    if (!debugToken) {
+      if (!liveTrace) {
+        setFetchStatus('idle');
+        setFetchMessage('');
+      }
+      return;
+    }
+    void loadTrace(sessionId, effectiveTurn, debugToken);
+  }, [open, sessionId, effectiveTurn, debugToken, liveTrace, loadTrace]);
 
   if (!open) return null;
 
-  const handlePresetChange = (id: string) => {
-    setPresetId(id);
-    const found = presets.find((p) => p.id === id);
-    if (found) {
-      setCustomBaseUrl(found.base_url);
-      setCustomModel(found.model);
+  const canShowSampleToggle = !liveTrace;
+  const showingSample = canShowSampleToggle && sampleMode;
+  const displayedTrace: TurnTraceV1 | null = liveTrace
+    ? liveTrace
+    : showingSample
+      ? createSampleV1Trace(sessionId, effectiveTurn ?? turnCounter)
+      : null;
+
+  const handleTokenSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = tokenInput.trim();
+    onSaveDebugToken(cleaned);
+    if (cleaned && sessionId && effectiveTurn) {
+      void loadTrace(sessionId, effectiveTurn, cleaned, true);
     }
   };
 
-  const handleRunReplay = async () => {
-    if (!effectiveTurn) return;
-    setReplaying(true);
-    setReplayError('');
-    try {
-      const response = await replayTurn({
-        turn: effectiveTurn,
-        ...(replayText.trim() && replayText.trim() !== activeTrace?.player_text
-          ? { player_text: replayText.trim() }
-          : {}),
-        override_config: {
-          narrator_mode: replayNarratorMode,
-          roles: {
-            dm: { base_url: customBaseUrl.trim(), model: customModel.trim() },
-            narrator: { base_url: customBaseUrl.trim(), model: customModel.trim() },
-            npc: { base_url: customBaseUrl.trim(), model: customModel.trim() },
-          },
-        },
-      });
-      setReplayResult(response);
-    } catch (err) {
-      if (err instanceof ApiNotAvailableError) {
-        setReplayError('等待后端单回合重放接口上线（POST /api/turn/replay）。');
-      } else {
-        setReplayError(readableError(err));
-      }
-    } finally {
-      setReplaying(false);
-    }
+  const handleClearToken = () => {
+    setTokenInput('');
+    onClearDebugToken();
+    setTraceCache({});
+    setFetchStatus('idle');
+    setFetchMessage('');
   };
 
-  const totalOrigLatency = activeTrace
-    ? activeTrace.dm.latency_ms +
-      (activeTrace.narrator.latency_ms ?? 0) +
-      activeTrace.npcs.reduce((sum, n) => sum + n.latency_ms, 0)
-    : null;
+  const totalDurationMs = displayedTrace
+    ? displayedTrace.model_calls.reduce((sum, item) => sum + (item.duration_ms || 0), 0)
+    : 0;
 
-  const totalReplayLatency = replayResult?.trace
-    ? replayResult.trace.dm.latency_ms +
-      (replayResult.trace.narrator.latency_ms ?? 0) +
-      replayResult.trace.npcs.reduce((sum, n) => sum + n.latency_ms, 0)
-    : null;
+  const rejectedCount = displayedTrace
+    ? displayedTrace.cues.filter((c) => c.decision === 'rejected').length
+    : 0;
 
   return (
-    <aside className={styles.drawer} aria-label="导演调试抽屉">
+    <aside className={styles.drawer} aria-label="导演透视抽屉">
       <header className={styles.header}>
         <div className={styles.titleBlock}>
           <span className={styles.eyebrow}>
             <ScanEye size={14} />
-            导演透视 · Inspector
+            导演透视 · Trace v1
           </span>
-          <h2>多 Agent 账本与上下文审查</h2>
+          <h2>受控回合账本与请求投影</h2>
         </div>
-        <button type="button" className={styles.closeBtn} aria-label="关闭导演透视" onClick={onClose}>
+        <button
+          type="button"
+          className={styles.closeBtn}
+          aria-label="关闭导演透视"
+          onClick={onClose}
+        >
           <X size={18} />
         </button>
       </header>
+
+      {/* Debug Token Bar (sessionStorage only, never hardcoded) */}
+      <form className={styles.tokenBar} onSubmit={handleTokenSubmit}>
+        <label className={styles.tokenLabel} htmlFor="inspector-debug-token">
+          <KeyRound size={12} />
+          <span>调试凭证</span>
+        </label>
+        <input
+          id="inspector-debug-token"
+          type="password"
+          className={styles.tokenInput}
+          value={tokenInput}
+          onChange={(e) => setTokenInput(e.target.value)}
+          placeholder="输入 X-Debug-Token（仅存当前会话）"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <button
+          type="submit"
+          className={styles.tokenApplyBtn}
+          disabled={!tokenInput.trim() || fetchStatus === 'loading'}
+        >
+          {fetchStatus === 'loading' ? <Loader2 size={12} className={styles.spin} /> : '拉取'}
+        </button>
+        {(debugToken || tokenInput) && (
+          <button
+            type="button"
+            className={styles.tokenClearBtn}
+            title="一键清除浏览器 sessionStorage 中的调试凭证"
+            aria-label="清除调试凭证"
+            onClick={handleClearToken}
+          >
+            <Trash2 size={12} />
+          </button>
+        )}
+      </form>
 
       {/* Turn Selector Bar */}
       <div className={styles.turnBar}>
@@ -236,657 +303,446 @@ export function InspectorDrawer({
         ) : (
           <span className={styles.turnEmpty}>尚未发生行动回合</span>
         )}
+        <div className={styles.turnBarRight}>
+          {liveTrace && sessionId && effectiveTurn && (
+            <button
+              type="button"
+              className={styles.iconMiniBtn}
+              title="重新拉取该回合 Trace"
+              disabled={fetchStatus === 'loading'}
+              onClick={() => void loadTrace(sessionId, effectiveTurn, debugToken, true)}
+            >
+              <RefreshCw size={12} className={fetchStatus === 'loading' ? styles.spin : ''} />
+            </button>
+          )}
+          {canShowSampleToggle && (
+            <button
+              type="button"
+              className={`${styles.sampleToggleBtn} ${showingSample ? styles.sampleToggleActive : ''}`}
+              aria-pressed={showingSample}
+              onClick={() => setSampleMode((v) => !v)}
+            >
+              <Eye size={12} />
+              {showingSample ? '关闭 v1 样例' : '查看 v1 样例'}
+            </button>
+          )}
+        </div>
       </div>
 
-      {activeTrace && (
-        <div className={styles.playerStrip}>
-          <span>玩家输入</span>
-          <p>{activeTrace.player_text}</p>
+      {/* Status / Sample Banner */}
+      {showingSample && (
+        <div className={styles.sampleBanner} role="status">
+          <AlertTriangle size={13} />
+          <span>
+            <strong>契约样例（非真实数据）</strong>：仅用于评审 v1 Trace 结构，填入有效调试凭证后自动切为服务端实时数据。
+          </span>
         </div>
       )}
 
-      {/* 3 Core Tabs */}
-      <nav className={styles.tabs} role="tablist" aria-label="透视维度">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'world'}
-          className={`${styles.tabBtn} ${tab === 'world' ? styles.tabActive : ''}`}
-          onClick={() => setTab('world')}
-        >
-          <Layers size={14} />
-          WorldState 账本
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'dm'}
-          className={`${styles.tabBtn} ${tab === 'dm' ? styles.tabActive : ''}`}
-          onClick={() => setTab('dm')}
-        >
-          <Cpu size={14} />
-          DM 导演决策
-          {activeTrace && (
-            <em className={styles.countDot}>{activeTrace.dm.director_cues.length}</em>
-          )}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'npc'}
-          className={`${styles.tabBtn} ${tab === 'npc' ? styles.tabActive : ''}`}
-          onClick={() => setTab('npc')}
-        >
-          <UserCheck size={14} />
-          NPC 独立窗口
-          {activeTrace && <em className={styles.countDot}>{activeTrace.npcs.length}</em>}
-        </button>
-      </nav>
+      {!showingSample && fetchStatus === 'auth_error' && (
+        <div className={styles.authBanner} role="alert">
+          <ShieldAlert size={14} />
+          <div>
+            <strong>凭证校验未通过</strong>
+            <span>{fetchMessage}</span>
+          </div>
+        </div>
+      )}
 
-      {/* Main Scrollable Inspection Area */}
-      <div className={styles.body}>
-        {!activeTrace && (
-          <div className={styles.fallbackNotice}>
-            <AlertTriangle size={15} />
-            <div>
-              <strong>
-                {tracesSupported ? '该回合暂无 Trace 数据' : '等待后端 TurnTrace 上线'}
+      {!showingSample && (fetchStatus === 'unavailable' || fetchStatus === 'error') && (
+        <div className={styles.noticeBanner} role="status">
+          <AlertTriangle size={14} />
+          <div>
+            <strong>{fetchStatus === 'unavailable' ? '受控调试接口未开启' : '拉取失败'}</strong>
+            <span>{fetchMessage}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Trace Metadata Strip + Section Filter */}
+      {displayedTrace && (
+        <>
+          <div className={styles.metaStrip}>
+            <div className={styles.metaCell}>
+              <span>来源</span>
+              <strong className={showingSample ? styles.metaSample : styles.metaLive}>
+                {showingSample ? 'v1 契约样例' : '受控实时 Trace'}
               </strong>
-              <p>
-                {tracesSupported
-                  ? '发送新行动后，将实时记录 WorldState 账本、DM Cue 门禁与 NPC 独立上下文快照。'
-                  : '当前后端尚未返回结构化 TurnTrace，下方展示基于 WorldView 推导的基础账本状态。'}
-              </p>
             </div>
-          </div>
-        )}
-
-        {/* TAB 1: WorldState Ledger */}
-        {tab === 'world' && (
-          <div className={styles.panel}>
-            {activeTrace ? (
-              <>
-                <div className={styles.metricRow}>
-                  <div className={styles.metricCard}>
-                    <span>
-                      <Clock size={12} /> 时间推进
-                    </span>
-                    <strong>
-                      {activeTrace.world_diff.time_from && activeTrace.world_diff.time_to
-                        ? `${activeTrace.world_diff.time_from} → ${activeTrace.world_diff.time_to}`
-                        : world.time}
-                    </strong>
-                    {typeof activeTrace.world_diff.time_delta_min === 'number' && (
-                      <small>+{activeTrace.world_diff.time_delta_min} 分钟</small>
-                    )}
-                  </div>
-                  <div className={styles.metricCard}>
-                    <span>
-                      <MapPin size={12} /> 地点变动
-                    </span>
-                    <strong>
-                      {activeTrace.world_diff.location_from &&
-                      activeTrace.world_diff.location_to &&
-                      activeTrace.world_diff.location_from !== activeTrace.world_diff.location_to
-                        ? `${activeTrace.world_diff.location_from} → ${activeTrace.world_diff.location_to}`
-                        : activeTrace.world_diff.location_to || world.location.name}
-                    </strong>
-                    <small>
-                      {activeTrace.world_diff.location_from === activeTrace.world_diff.location_to
-                        ? '原地停留'
-                        : '位置已落账'}
-                    </small>
-                  </div>
-                </div>
-
-                {/* Delta chips if any */}
-                {!!(
-                  activeTrace.world_diff.items_added?.length ||
-                  activeTrace.world_diff.items_removed?.length ||
-                  activeTrace.world_diff.clues_added?.length ||
-                  activeTrace.world_diff.npcs_entered?.length ||
-                  activeTrace.world_diff.npcs_left?.length
-                ) && (
-                  <section className={styles.card}>
-                    <h3>要素变更</h3>
-                    <div className={styles.tagWrap}>
-                      {activeTrace.world_diff.items_added?.map((item) => (
-                        <span key={`ia-${item}`} className={styles.tagItem}>
-                          + 物品：{item}
-                        </span>
-                      ))}
-                      {activeTrace.world_diff.items_removed?.map((item) => (
-                        <span key={`ir-${item}`} className={styles.tagMuted}>
-                          − 物品：{item}
-                        </span>
-                      ))}
-                      {activeTrace.world_diff.clues_added?.map((clue) => (
-                        <span key={`ca-${clue}`} className={styles.tagClue}>
-                          + 线索：{clue}
-                        </span>
-                      ))}
-                      {activeTrace.world_diff.npcs_entered?.map((npc) => (
-                        <span key={`ne-${npc}`} className={styles.tagSage}>
-                          → {npc}到场
-                        </span>
-                      ))}
-                      {activeTrace.world_diff.npcs_left?.map((npc) => (
-                        <span key={`nl-${npc}`} className={styles.tagMuted}>
-                          ← {npc}离开
-                        </span>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h3>
-                      <CheckCircle2 size={14} className={styles.iconSage} />
-                      已落账事实（committed_facts）
-                    </h3>
-                    <span className={styles.monoCount}>
-                      {activeTrace.world_diff.committed_facts.length} 条
-                    </span>
-                  </div>
-                  {activeTrace.world_diff.committed_facts.length > 0 ? (
-                    <ul className={styles.factList}>
-                      {activeTrace.world_diff.committed_facts.map((fact, idx) => (
-                        <li key={idx}>{fact}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className={styles.quiet}>本回合无新增状态事实。</p>
-                  )}
-                </section>
-
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h3>
-                      <ShieldAlert size={14} className={styles.iconRust} />
-                      拦截的非法动作（rejected_actions）
-                    </h3>
-                    <span className={styles.monoCount}>
-                      {activeTrace.world_diff.rejected_actions.length} 条
-                    </span>
-                  </div>
-                  {activeTrace.world_diff.rejected_actions.length > 0 ? (
-                    <ul className={styles.rejectedList}>
-                      {activeTrace.world_diff.rejected_actions.map((item, idx) => (
-                        <li key={idx}>{item}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className={styles.quiet}>本回合所有提案均符合世界物理与规则约束。</p>
-                  )}
-                </section>
-
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h3>
-                      <Sparkles size={14} className={styles.iconAmber} />
-                      Narrator 说书人输入/输出
-                    </h3>
-                    <span className={styles.monoMeta}>
-                      {activeTrace.narrator.mode === 'llm'
-                        ? `${activeTrace.narrator.model || 'LLM'} · ${activeTrace.narrator.latency_ms ?? 0}ms`
-                        : 'template 零延迟'}
-                    </span>
-                  </div>
-                  <p className={styles.subLabel}>
-                    仅读 {activeTrace.narrator.input_facts.length} 条公开落账事实（天然隔离剧透）
-                  </p>
-                  <blockquote className={styles.quote}>{activeTrace.narrator.output_text}</blockquote>
-                </section>
-              </>
-            ) : (
-              /* Fallback Derived Ledger from WorldView */
-              <>
-                <div className={styles.metricRow}>
-                  <div className={styles.metricCard}>
-                    <span>
-                      <Clock size={12} /> 当前时刻
-                    </span>
-                    <strong>{world.time}</strong>
-                    <small>
-                      第 {world.day} 日 · 阶段 {world.phase}
-                    </small>
-                  </div>
-                  <div className={styles.metricCard}>
-                    <span>
-                      <MapPin size={12} /> 当前所在
-                    </span>
-                    <strong>{world.location.name}</strong>
-                    <small>连通 {world.location.connections.length} 处</small>
-                  </div>
-                </div>
-                <section className={styles.card}>
-                  <h3>当前持有物品 ({world.inventory.length})</h3>
-                  <div className={styles.tagWrap}>
-                    {world.inventory.length > 0 ? (
-                      world.inventory.map((i) => (
-                        <span key={i.id} className={styles.tagItem}>
-                          {i.name}
-                        </span>
-                      ))
-                    ) : (
-                      <span className={styles.quiet}>无</span>
-                    )}
-                  </div>
-                </section>
-                <section className={styles.card}>
-                  <h3>在场人物 ({world.npcs.length})</h3>
-                  <div className={styles.tagWrap}>
-                    {world.npcs.length > 0 ? (
-                      world.npcs.map((n) => (
-                        <span key={n.id} className={styles.tagSage}>
-                          {n.name}
-                        </span>
-                      ))
-                    ) : (
-                      <span className={styles.quiet}>此刻无人</span>
-                    )}
-                  </div>
-                </section>
-                <section className={styles.card}>
-                  <h3>已记线索 ({world.clues.length})</h3>
-                  {world.clues.length > 0 ? (
-                    <ul className={styles.factList}>
-                      {world.clues.map((c) => (
-                        <li key={c.id}>{c.text}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className={styles.quiet}>暂无线索</p>
-                  )}
-                </section>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* TAB 2: DM Director Decision & Cue Gate */}
-        {tab === 'dm' && (
-          <div className={styles.panel}>
-            {activeTrace ? (
-              <>
-                <div className={styles.dmHeaderCard}>
-                  <div>
-                    <span className={styles.subLabel}>DM 路由模型</span>
-                    <strong className={styles.monoStrong}>{activeTrace.dm.model}</strong>
-                  </div>
-                  <div className={styles.dmMetaBadges}>
-                    <span className={styles.sourceBadge}>
-                      {intentSourceLabel(activeTrace.dm.intent_source)}
-                    </span>
-                    <span className={styles.latencyBadge}>{activeTrace.dm.latency_ms} ms</span>
-                  </div>
-                </div>
-
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h3>动作提案步骤（proposed_steps）</h3>
-                    <span className={styles.monoCount}>
-                      {activeTrace.dm.proposed_steps.length} 步
-                    </span>
-                  </div>
-                  {activeTrace.dm.proposed_steps.length > 0 ? (
-                    <ol className={styles.stepList}>
-                      {activeTrace.dm.proposed_steps.map((step, idx) => (
-                        <li key={idx}>{step}</li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p className={styles.quiet}>无结构化提案步骤。</p>
-                  )}
-                </section>
-
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h3>
-                      <ShieldCheck size={14} className={styles.iconSage} />
-                      DirectorCue 下发与知情门禁审查
-                    </h3>
-                    <span className={styles.monoCount}>
-                      {activeTrace.dm.director_cues.length} 份
-                    </span>
-                  </div>
-                  {activeTrace.dm.director_cues.length > 0 ? (
-                    <div className={styles.cueStack}>
-                      {activeTrace.dm.director_cues.map((cue, idx) => {
-                        const gate = gateMeta(cue.gate_status);
-                        return (
-                          <div
-                            key={`${cue.npc_id}-${idx}`}
-                            className={`${styles.cueCard} ${
-                              cue.gate_status === 'blocked'
-                                ? styles.cueBlocked
-                                : cue.gate_status === 'filtered'
-                                  ? styles.cueFiltered
-                                  : ''
-                            }`}
-                          >
-                            <div className={styles.cueTop}>
-                              <strong>
-                                {cue.npc_name || cue.npc_id}
-                                <code className={styles.inlineCode}>{cue.npc_id}</code>
-                              </strong>
-                              <span className={`${styles.statusStamp} ${gate.className}`}>
-                                {gate.label}
-                              </span>
-                            </div>
-
-                            <div className={styles.cueDetails}>
-                              {cue.pacing && (
-                                <div>
-                                  <span>节奏 pacing</span>
-                                  <code>{cue.pacing}</code>
-                                </div>
-                              )}
-                              {cue.mood_nudge && (
-                                <div>
-                                  <span>情绪 mood</span>
-                                  <p>{cue.mood_nudge}</p>
-                                </div>
-                              )}
-                              {cue.agenda_hint && (
-                                <div>
-                                  <span>动机 agenda</span>
-                                  <code>{cue.agenda_hint}</code>
-                                </div>
-                              )}
-                            </div>
-
-                            {!!cue.focus_fact_ids?.length && (
-                              <div className={styles.cueFacts}>
-                                <span>允许聚焦事实 focus_fact_ids</span>
-                                <div className={styles.tagWrap}>
-                                  {cue.focus_fact_ids.map((fid) => (
-                                    <code key={fid} className={styles.factChipPass}>
-                                      {fid}
-                                    </code>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {!!cue.blocked_fact_ids?.length && (
-                              <div className={styles.blockedBox}>
-                                <div className={styles.blockedTitle}>
-                                  <ShieldAlert size={13} />
-                                  已拦截越权事实（该 NPC 尚不知情）
-                                </div>
-                                <div className={styles.tagWrap}>
-                                  {cue.blocked_fact_ids.map((fid) => (
-                                    <code key={fid} className={styles.factChipBlock}>
-                                      {fid}
-                                    </code>
-                                  ))}
-                                </div>
-                                {cue.gate_reason && <p>{cue.gate_reason}</p>}
-                              </div>
-                            )}
-
-                            {!cue.blocked_fact_ids?.length && cue.gate_reason && (
-                              <p className={styles.gateNote}>{cue.gate_reason}</p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className={styles.quiet}>本回合未向 NPC 下发 DirectorCue。</p>
-                  )}
-                </section>
-              </>
-            ) : (
-              <p className={styles.quiet}>等待后端返回 TurnTrace 中的 DM 决策与 DirectorCue 门禁日志。</p>
-            )}
-          </div>
-        )}
-
-        {/* TAB 3: NPC Isolated Context Windows */}
-        {tab === 'npc' && (
-          <div className={styles.panel}>
-            {activeTrace ? (
-              activeTrace.npcs.length > 0 ? (
-                <>
-                  <p className={styles.isolationHint}>
-                    每位 NPC 均在独立上下文窗口中推理，仅接收各自合法知情事实与私有记忆，物理杜绝角色串台。
-                  </p>
-                  {activeTrace.npcs.map((npc) => {
-                    const guard = guardrailMeta(npc.guardrail.status);
-                    return (
-                      <section key={npc.npc_id} className={styles.npcCard}>
-                        <div className={styles.npcCardHead}>
-                          <div>
-                            <h3>
-                              <Bot size={15} />
-                              {npc.npc_name}
-                              <code className={styles.inlineCode}>{npc.npc_id}</code>
-                            </h3>
-                            <span className={styles.monoMeta}>
-                              {npc.model} · {npc.latency_ms} ms
-                            </span>
-                          </div>
-                          <span className={`${styles.statusStamp} ${guard.className}`}>
-                            {guard.label}
-                          </span>
-                        </div>
-
-                        {npc.guardrail.reason && (
-                          <p className={styles.guardNote}>门禁说明：{npc.guardrail.reason}</p>
-                        )}
-
-                        {npc.received_cue && (
-                          <div className={styles.npcSubBox}>
-                            <span className={styles.subLabel}>实收 DirectorCue（临时提示，不入长期记忆）</span>
-                            <p className={styles.cueInline}>
-                              pacing: <code>{npc.received_cue.pacing || 'normal'}</code>
-                              {npc.received_cue.mood_nudge ? ` · ${npc.received_cue.mood_nudge}` : ''}
-                              {npc.received_cue.agenda_hint ? ` · agenda=${npc.received_cue.agenda_hint}` : ''}
-                            </p>
-                          </div>
-                        )}
-
-                        <div className={styles.npcSubBox}>
-                          <div className={styles.subRow}>
-                            <span className={styles.subLabel}>
-                              合法知晓事实（allowed_facts · {npc.context_summary.allowed_facts.length}）
-                            </span>
-                            {npc.context_summary.relationship && (
-                              <span className={styles.relBadge}>
-                                关系：{npc.context_summary.relationship}
-                              </span>
-                            )}
-                          </div>
-                          {npc.context_summary.allowed_facts.length > 0 ? (
-                            <ul className={styles.compactList}>
-                              {npc.context_summary.allowed_facts.map((f, i) => (
-                                <li key={i}>{f}</li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className={styles.quiet}>仅掌握初始公开背景。</p>
-                          )}
-                        </div>
-
-                        <div className={styles.npcSubBox}>
-                          <span className={styles.subLabel}>
-                            近期私有记忆（memory_tail · 共 {npc.context_summary.memory_count} 条）
-                          </span>
-                          {npc.context_summary.memory_tail.length > 0 ? (
-                            <ul className={styles.memoryList}>
-                              {npc.context_summary.memory_tail.map((m, i) => (
-                                <li key={i}>{m}</li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className={styles.quiet}>暂无私有记忆。</p>
-                          )}
-                        </div>
-
-                        <div className={styles.npcSubBox}>
-                          <span className={styles.subLabel}>独立窗口原始输出（raw_output）</span>
-                          <blockquote className={styles.quote}>{npc.raw_output}</blockquote>
-                          {npc.proposed_action && (
-                            <p className={styles.proposedAction}>
-                              动作意向 proposed_action：<code>{npc.proposed_action}</code>
-                            </p>
-                          )}
-                        </div>
-                      </section>
-                    );
-                  })}
-                </>
-              ) : (
-                <p className={styles.quiet}>本回合没有 NPC 发言。</p>
-              )
-            ) : (
-              <p className={styles.quiet}>等待后端返回 NPC 独立上下文窗口追踪数据。</p>
-            )}
-          </div>
-        )}
-
-        {/* Single-Turn Dry-Run Model Replay Panel */}
-        <section className={styles.replaySection}>
-          <button
-            type="button"
-            className={styles.replayToggle}
-            aria-expanded={replayExpanded}
-            onClick={() => setReplayExpanded((v) => !v)}
-          >
-            <span className={styles.replayToggleTitle}>
-              <GitCompare size={15} />
-              单回合模型对比重放（干跑 A/B 盲测）
-            </span>
-            {replayExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
-
-          {replayExpanded && (
-            <div className={styles.replayBody}>
-              <p className={styles.replayHint}>
-                基于第 {effectiveTurn ?? '—'} 回合前的世界快照干跑重算，不污染当前正式存档。
-              </p>
-
-              <div className={styles.replayControls}>
-                <label className={styles.replayField}>
-                  <span>对比模型预设</span>
-                  <select
-                    value={presetId}
-                    onChange={(e) => handlePresetChange(e.target.value)}
-                  >
-                    {presets.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className={styles.replayRow2}>
-                  <label className={styles.replayField}>
-                    <span>临时模型名</span>
-                    <input
-                      type="text"
-                      value={customModel}
-                      onChange={(e) => setCustomModel(e.target.value)}
-                    />
-                  </label>
-                  <label className={styles.replayField}>
-                    <span>旁白模式</span>
-                    <select
-                      value={replayNarratorMode}
-                      onChange={(e) => setReplayNarratorMode(e.target.value as NarratorMode)}
-                    >
-                      <option value="llm">LLM 动态润色</option>
-                      <option value="template">模板零延迟</option>
-                    </select>
-                  </label>
-                </div>
-
-                <label className={styles.replayField}>
-                  <span>重放输入（留空或保持原句）</span>
-                  <input
-                    type="text"
-                    value={replayText}
-                    placeholder="复用该回合原始玩家行动…"
-                    onChange={(e) => setReplayText(e.target.value)}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  className={styles.replayBtn}
-                  disabled={!effectiveTurn || replaying}
-                  onClick={() => void handleRunReplay()}
-                >
-                  {replaying ? (
-                    <>
-                      <Loader2 size={14} className={styles.spin} />
-                      正在干跑重放…
-                    </>
-                  ) : (
-                    <>
-                      <Play size={14} />
-                      干跑重放第 {effectiveTurn ?? '—'} 回合
-                    </>
-                  )}
-                </button>
+            <div className={styles.metaCell}>
+              <span>回合 / 总耗时</span>
+              <strong className={styles.monoStrong}>
+                #{displayedTrace.turn_counter} · {totalDurationMs} ms
+              </strong>
+            </div>
+            {displayedTrace.request_id && (
+              <div className={styles.metaCellWide}>
+                <span>request_id</span>
+                <code className={styles.reqCode}>{displayedTrace.request_id}</code>
               </div>
+            )}
+          </div>
 
-              {replayError && (
-                <p className={styles.replayError} role="alert">
-                  {replayError}
-                </p>
-              )}
+          <nav className={styles.filterTabs} role="tablist" aria-label="Trace 契约分段">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'all'}
+              className={`${styles.filterBtn} ${filter === 'all' ? styles.filterActive : ''}`}
+              onClick={() => setFilter('all')}
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'events'}
+              className={`${styles.filterBtn} ${filter === 'events' ? styles.filterActive : ''}`}
+              onClick={() => setFilter('events')}
+            >
+              events
+              <em className={styles.countDot}>{displayedTrace.events.length}</em>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'cues'}
+              className={`${styles.filterBtn} ${filter === 'cues' ? styles.filterActive : ''}`}
+              onClick={() => setFilter('cues')}
+            >
+              cues
+              <em
+                className={`${styles.countDot} ${rejectedCount > 0 ? styles.countDotAlert : ''}`}
+              >
+                {displayedTrace.cues.length}
+              </em>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === 'model_calls'}
+              className={`${styles.filterBtn} ${filter === 'model_calls' ? styles.filterActive : ''}`}
+              onClick={() => setFilter('model_calls')}
+            >
+              model_calls
+              <em className={styles.countDot}>{displayedTrace.model_calls.length}</em>
+            </button>
+          </nav>
+        </>
+      )}
 
-              {replayResult && (
-                <div className={styles.compareGrid}>
-                  <div className={styles.compareCol}>
-                    <div className={styles.compareHead}>
-                      <strong>原回合输出</strong>
-                      <span>
-                        {activeTrace?.dm.model || '原配置'}
-                        {totalOrigLatency !== null ? ` · ${totalOrigLatency}ms` : ''}
-                      </span>
-                    </div>
-                    <div className={styles.compareLines}>
-                      {originalEntries.length > 0 ? (
-                        originalEntries.map((line, i) => (
-                          <div key={i} className={styles.compareLine}>
-                            {line.speaker && <em>{line.speaker}</em>}
-                            <p>{line.text}</p>
-                          </div>
-                        ))
-                      ) : (
-                        <p className={styles.quiet}>未找到原回合段落</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className={`${styles.compareCol} ${styles.compareColNew}`}>
-                    <div className={styles.compareHead}>
-                      <strong>重放输出（Dry-Run）</strong>
-                      <span>
-                        {customModel}
-                        {totalReplayLatency !== null ? ` · ${totalReplayLatency}ms` : ''}
-                      </span>
-                    </div>
-                    <div className={styles.compareLines}>
-                      {replayResult.entries.map((line, i) => (
-                        <div key={i} className={styles.compareLine}>
-                          {line.speaker && <em>{line.speaker}</em>}
-                          <p>{line.text}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+      {/* Main Scrollable Body */}
+      <div className={styles.body}>
+        {displayedTrace ? (
+          <>
+            {/* 1. EVENTS */}
+            {(filter === 'all' || filter === 'events') && (
+              <section className={styles.sectionCard} aria-label="引擎事件 events">
+                <div className={styles.cardHead}>
+                  <h3>
+                    <Layers size={14} className={styles.iconSage} />
+                    引擎事件（events）
+                  </h3>
+                  <span className={styles.monoCount}>{displayedTrace.events.length} 条</span>
                 </div>
-              )}
+                {displayedTrace.events.length > 0 ? (
+                  <ul className={styles.eventList}>
+                    {displayedTrace.events.map((ev, idx) => {
+                      const friendly = KNOWN_EVENT_LABELS[ev.kind];
+                      const extras = extraEventFields(ev);
+                      return (
+                        <li key={`${ev.kind}-${idx}`} className={styles.eventRow}>
+                          <div className={styles.eventTop}>
+                            <span className={styles.eventKindBadge}>{ev.kind}</span>
+                            {friendly && <span className={styles.eventFriendly}>{friendly}</span>}
+                            {ev.actor_id && (
+                              <code className={styles.actorPill}>actor: {ev.actor_id}</code>
+                            )}
+                          </div>
+                          {extras.length > 0 && (
+                            <div className={styles.extraFieldRow}>
+                              {extras.map(([k, v]) => (
+                                <span key={k} className={styles.kvChip}>
+                                  <em>{k}</em>={v}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className={styles.quiet}>本回合无记录的引擎事件。</p>
+                )}
+              </section>
+            )}
+
+            {/* 2. CUES */}
+            {(filter === 'all' || filter === 'cues') && (
+              <section className={styles.sectionCard} aria-label="导演提示与门禁 cues">
+                <div className={styles.cardHead}>
+                  <h3>
+                    <ShieldCheck size={14} className={styles.iconRust} />
+                    导演提示门禁（cues）
+                  </h3>
+                  <span className={styles.monoCount}>
+                    {displayedTrace.cues.length} 条
+                    {rejectedCount > 0 ? ` · ${rejectedCount} 拦截` : ''}
+                  </span>
+                </div>
+                {displayedTrace.cues.length > 0 ? (
+                  <div className={styles.cueStack}>
+                    {displayedTrace.cues.map((cue: TraceCueItem, idx: number) => {
+                      const isRejected = cue.decision === 'rejected';
+                      const isAccepted = cue.decision === 'accepted';
+                      return (
+                        <div
+                          key={`${cue.npc_id}-${idx}`}
+                          className={`${styles.cueCard} ${
+                            isRejected
+                              ? styles.cueRejected
+                              : isAccepted
+                                ? styles.cueAccepted
+                                : ''
+                          }`}
+                        >
+                          <div className={styles.cueTop}>
+                            <div className={styles.cueNpc}>
+                              <Bot size={14} />
+                              <code className={styles.npcIdCode}>{cue.npc_id}</code>
+                              {cue.pacing && (
+                                <span className={styles.pacingPill}>pacing: {cue.pacing}</span>
+                              )}
+                            </div>
+                            <span
+                              className={`${styles.decisionBadge} ${
+                                isRejected
+                                  ? styles.badgeRejected
+                                  : isAccepted
+                                    ? styles.badgeAccepted
+                                    : styles.badgeNeutral
+                              }`}
+                            >
+                              {isRejected ? (
+                                <>
+                                  <ShieldAlert size={11} />
+                                  rejected
+                                </>
+                              ) : isAccepted ? (
+                                <>
+                                  <CheckCircle2 size={11} />
+                                  accepted
+                                </>
+                              ) : (
+                                cue.decision
+                              )}
+                            </span>
+                          </div>
+
+                          {!!cue.focus_fact_ids?.length && (
+                            <div className={styles.factSection}>
+                              <span className={styles.subLabel}>focus_fact_ids</span>
+                              <div className={styles.tagWrap}>
+                                {cue.focus_fact_ids.map((fid) => (
+                                  <code
+                                    key={fid}
+                                    className={
+                                      isRejected ? styles.factChipReject : styles.factChipPass
+                                    }
+                                  >
+                                    {fid}
+                                  </code>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {isRejected && (
+                            <div className={styles.rejectReasonBox}>
+                              <div className={styles.rejectReasonHead}>
+                                <ShieldAlert size={13} />
+                                <span>已拒绝下发 · reason:</span>
+                                <code>{cue.reason || 'unknown'}</code>
+                              </div>
+                              <p>{cueReasonText(cue.reason)}</p>
+                            </div>
+                          )}
+
+                          {!isRejected && cue.reason && (
+                            <p className={styles.cueMetaNote}>说明：{cueReasonText(cue.reason)}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className={styles.quiet}>本回合无导演提示记录。</p>
+                )}
+              </section>
+            )}
+
+            {/* 3. MODEL CALLS */}
+            {(filter === 'all' || filter === 'model_calls') && (
+              <section className={styles.sectionCard} aria-label="模型调用与投影 model_calls">
+                <div className={styles.cardHead}>
+                  <h3>
+                    <Cpu size={14} className={styles.iconAmber} />
+                    模型调用与请求投影（model_calls）
+                  </h3>
+                  <span className={styles.monoCount}>{displayedTrace.model_calls.length} 次</span>
+                </div>
+                {displayedTrace.model_calls.length > 0 ? (
+                  <div className={styles.callStack}>
+                    {displayedTrace.model_calls.map((call, idx) => {
+                      const roleInfo = roleBadgeInfo(call.role);
+                      return (
+                        <div key={`${call.role}-${call.actor_id || idx}-${idx}`} className={styles.callCard}>
+                          <div className={styles.callHead}>
+                            <div className={styles.callIdentity}>
+                              <span className={`${styles.rolePill} ${roleInfo.className}`}>
+                                {roleInfo.label}
+                              </span>
+                              {call.actor_id && (
+                                <code className={styles.actorPill}>{call.actor_id}</code>
+                              )}
+                            </div>
+                            <code className={styles.modelTag}>{call.model}</code>
+                          </div>
+
+                          <div className={styles.callMetrics}>
+                            <div className={styles.callMetricItem}>
+                              <span>
+                                <Clock size={11} /> 总耗时 duration_ms
+                              </span>
+                              <strong>{call.duration_ms} ms</strong>
+                            </div>
+                            <div className={styles.callMetricItem}>
+                              <span>
+                                <Activity size={11} /> 首字耗时 first_text_ms
+                              </span>
+                              <strong
+                                className={
+                                  call.first_text_ms === null ? styles.nullMetric : undefined
+                                }
+                              >
+                                {call.first_text_ms === null ? 'null' : `${call.first_text_ms} ms`}
+                              </strong>
+                            </div>
+                          </div>
+
+                          <div className={styles.projectionBox}>
+                            <div className={styles.projectionHead}>
+                              <span>
+                                <Sparkles size={11} />
+                                请求投影 allowed_fact_ids
+                              </span>
+                              <span className={styles.monoCount}>
+                                {call.allowed_fact_ids.length} 项
+                              </span>
+                            </div>
+                            {call.allowed_fact_ids.length > 0 ? (
+                              <div className={styles.tagWrap}>
+                                {call.allowed_fact_ids.map((fid) => (
+                                  <code key={fid} className={styles.factChipPass}>
+                                    {fid}
+                                  </code>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className={styles.emptyProjection}>
+                                <code>[]</code>
+                                <span>空投影 · 该请求未注入额外私密事实（零串台校验）</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className={styles.quiet}>本回合未记录模型调用。</p>
+                )}
+              </section>
+            )}
+          </>
+        ) : (
+          /* Fallback when no live trace yet and sample mode is OFF */
+          <div className={styles.panel}>
+            <div className={styles.emptyTraceBox}>
+              <KeyRound size={16} />
+              <div>
+                <strong>受控 Trace 默认隐藏</strong>
+                <p>
+                  普通玩家响应仅包含玩家可见信息。在顶部输入服务端配置的 <code>X-Debug-Token</code>{' '}
+                  即可拉取 <code>/api/dev/sessions/…/turns/…/trace</code>；若当前为 M0 后端，可点击右上角「查看 v1 样例」预览契约界面。
+                </p>
+              </div>
             </div>
-          )}
-        </section>
+
+            <div className={styles.metricRow}>
+              <div className={styles.metricCard}>
+                <span>
+                  <Clock size={12} /> 当前时刻
+                </span>
+                <strong>{world.time}</strong>
+                <small>
+                  第 {world.day} 日 · {world.phase}
+                </small>
+              </div>
+              <div className={styles.metricCard}>
+                <span>
+                  <MapPin size={12} /> 当前所在
+                </span>
+                <strong>{world.location.name}</strong>
+                <small>连通 {world.location.connections.length} 处</small>
+              </div>
+            </div>
+
+            <section className={styles.sectionCard}>
+              <h3>当前在场人物 ({world.npcs.length})</h3>
+              <div className={styles.tagWrap}>
+                {world.npcs.length > 0 ? (
+                  world.npcs.map((n) => (
+                    <span key={n.id} className={styles.tagSage}>
+                      {n.name}
+                    </span>
+                  ))
+                ) : (
+                  <span className={styles.quiet}>此刻无人</span>
+                )}
+              </div>
+            </section>
+
+            <section className={styles.sectionCard}>
+              <h3>当前持有物品 ({world.inventory.length})</h3>
+              <div className={styles.tagWrap}>
+                {world.inventory.length > 0 ? (
+                  world.inventory.map((i) => (
+                    <span key={i.id} className={styles.tagItem}>
+                      {i.name}
+                    </span>
+                  ))
+                ) : (
+                  <span className={styles.quiet}>无</span>
+                )}
+              </div>
+            </section>
+
+            <section className={styles.sectionCard}>
+              <h3>玩家可见线索 ({world.clues.length})</h3>
+              {world.clues.length > 0 ? (
+                <ul className={styles.factList}>
+                  {world.clues.map((c) => (
+                    <li key={c.id}>{c.text}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className={styles.quiet}>暂无线索</p>
+              )}
+            </section>
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -1,391 +1,431 @@
 import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
-  Activity,
   AlertCircle,
   CheckCircle2,
   Cpu,
   KeyRound,
   Loader2,
+  Lock,
+  RefreshCw,
   Save,
+  ShieldCheck,
   Sparkles,
+  Trash2,
   Zap,
 } from 'lucide-react';
 import type {
-  ModelConfigPatch,
-  ModelConfigResponse,
-  ModelPreset,
-  ModelProbeRequest,
+  DevModelsResponse,
+  DevModelsUpdatePayload,
   ModelRoleKey,
   NarratorMode,
-  RoleModelConfig,
+  ObservedModelsMap,
 } from '../types';
-import type { ProbeState } from '../hooks/useModelConfig';
+import type { DevModelsStatus } from '../hooks/useModelConfig';
+import { resolveRoleModelName, resolveRolePresetId } from '../hooks/useModelConfig';
 import { ROLE_META } from '../utils/defaultPresets';
 import { Modal } from './Modal';
 import styles from './ModelConfigModal.module.css';
 
 interface ModelConfigModalProps {
-  config: ModelConfigResponse;
+  data: DevModelsResponse | null;
+  status: DevModelsStatus;
   loading: boolean;
   saving: boolean;
-  backendAvailable: boolean;
   statusMessage: string;
   errorMessage: string;
-  probes: Partial<Record<ModelRoleKey, ProbeState>>;
-  onRefresh: () => Promise<ModelConfigResponse | null>;
-  onSave: (patch: ModelConfigPatch) => Promise<boolean>;
-  onProbe: (role: ModelRoleKey, req: ModelProbeRequest) => Promise<void>;
+  observedModels: ObservedModelsMap;
+  debugToken: string;
+  onSaveDebugToken: (token: string) => void;
+  onClearDebugToken: () => void;
+  onRefresh: (token: string) => Promise<DevModelsResponse | null>;
+  onSave: (payload: DevModelsUpdatePayload, token: string) => Promise<boolean>;
   onClose: () => void;
 }
 
-const ROLE_ORDER: ModelRoleKey[] = ['dm', 'narrator', 'npc'];
+const ROLE_ORDER: ModelRoleKey[] = ['dm', 'npc', 'narrator'];
 
 export function ModelConfigModal({
-  config,
+  data,
+  status,
   loading,
   saving,
-  backendAvailable,
   statusMessage,
   errorMessage,
-  probes,
+  observedModels,
+  debugToken,
+  onSaveDebugToken,
+  onClearDebugToken,
   onRefresh,
   onSave,
-  onProbe,
   onClose,
 }: ModelConfigModalProps) {
-  const [narratorMode, setNarratorMode] = useState<NarratorMode>(config.narrator_mode);
-  const [roles, setRoles] = useState<Record<ModelRoleKey, RoleModelConfig>>(() => ({
-    dm: { ...config.roles.dm, api_key: '' },
-    narrator: { ...config.roles.narrator, api_key: '' },
-    npc: { ...config.roles.npc, api_key: '' },
+  const [tokenInput, setTokenInput] = useState(debugToken);
+  const [narratorMode, setNarratorMode] = useState<NarratorMode>(data?.narrator_mode ?? 'template');
+  const [rolePresets, setRolePresets] = useState<Record<ModelRoleKey, string>>(() => ({
+    dm: resolveRolePresetId(data, 'dm'),
+    npc: resolveRolePresetId(data, 'npc'),
+    narrator: resolveRolePresetId(data, 'narrator'),
   }));
-  const [activePresetId, setActivePresetId] = useState<string>('');
+
+  useEffect(() => {
+    setTokenInput(debugToken);
+  }, [debugToken]);
 
   useEffect(() => {
     let active = true;
-    void onRefresh().then((fresh) => {
+    void onRefresh(debugToken).then((fresh) => {
       if (!active || !fresh) return;
       setNarratorMode(fresh.narrator_mode);
-      setRoles({
-        dm: { ...fresh.roles.dm, api_key: '' },
-        narrator: { ...fresh.roles.narrator, api_key: '' },
-        npc: { ...fresh.roles.npc, api_key: '' },
+      setRolePresets({
+        dm: resolveRolePresetId(fresh, 'dm'),
+        npc: resolveRolePresetId(fresh, 'npc'),
+        narrator: resolveRolePresetId(fresh, 'narrator'),
       });
     });
     return () => {
       active = false;
     };
-  }, [onRefresh]);
+  }, [onRefresh, debugToken]);
 
-  const applyPresetToAll = (preset: ModelPreset) => {
-    setActivePresetId(preset.id);
-    setRoles((prev) => ({
-      dm: {
-        ...prev.dm,
-        base_url: preset.base_url,
-        model: preset.model,
-        temperature: ROLE_META.dm.defaultTemp,
-      },
-      narrator: {
-        ...prev.narrator,
-        base_url: preset.base_url,
-        model: preset.model,
-        temperature: ROLE_META.narrator.defaultTemp,
-      },
-      npc: {
-        ...prev.npc,
-        base_url: preset.base_url,
-        model: preset.model,
-        temperature: ROLE_META.npc.defaultTemp,
-      },
-    }));
-  };
-
-  const updateRoleField = <K extends keyof RoleModelConfig>(
-    role: ModelRoleKey,
-    field: K,
-    value: RoleModelConfig[K],
-  ) => {
-    setActivePresetId('');
-    setRoles((prev) => ({
-      ...prev,
-      [role]: { ...prev[role], [field]: value },
-    }));
-  };
-
-  const handleSave = async () => {
-    const patchRoles: Partial<Record<ModelRoleKey, Partial<RoleModelConfig>>> = {};
-    for (const key of ROLE_ORDER) {
-      const r = roles[key];
-      patchRoles[key] = {
-        base_url: r.base_url.trim(),
-        model: r.model.trim(),
-        temperature: Number(r.temperature),
-        ...(r.api_key && r.api_key.trim() ? { api_key: r.api_key.trim() } : {}),
-      };
-    }
-    await onSave({
-      narrator_mode: narratorMode,
-      roles: patchRoles,
+  const handleTokenSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = tokenInput.trim();
+    onSaveDebugToken(cleaned);
+    void onRefresh(cleaned).then((fresh) => {
+      if (!fresh) return;
+      setNarratorMode(fresh.narrator_mode);
+      setRolePresets({
+        dm: resolveRolePresetId(fresh, 'dm'),
+        npc: resolveRolePresetId(fresh, 'npc'),
+        narrator: resolveRolePresetId(fresh, 'narrator'),
+      });
     });
   };
 
+  const handleClearToken = () => {
+    setTokenInput('');
+    onClearDebugToken();
+  };
+
+  const applyPresetToAll = (presetId: string) => {
+    setRolePresets({
+      dm: presetId,
+      npc: presetId,
+      narrator: presetId,
+    });
+  };
+
+  const handleSave = async () => {
+    const rolesPayload: Partial<Record<ModelRoleKey, { preset_id: string }>> = {};
+    for (const roleKey of ROLE_ORDER) {
+      if (rolePresets[roleKey]) {
+        rolesPayload[roleKey] = { preset_id: rolePresets[roleKey] };
+      }
+    }
+    await onSave(
+      {
+        narrator_mode: narratorMode,
+        roles: rolesPayload,
+      },
+      debugToken,
+    );
+  };
+
+  const isReady = status === 'ready' && data !== null;
+  const presets = data?.presets ?? [];
+
   return (
     <Modal
-      title="模型路由设置"
-      subtitle="按角色独立配置本地 Gemma（Ollama / vLLM）或云端 OpenAI 兼容端点，实时生效。"
+      title="模型状态与安全预设"
+      subtitle="遵循服务端托管安全边界：前端不采集、不提交任何模型地址（base_url）或明文密钥（api_key）。"
       size="wide"
       close={onClose}
     >
       <div className={styles.wrap}>
-        {!backendAvailable && (
-          <div className={styles.noticeBanner} role="status">
-            <AlertCircle size={16} />
+        {/* Security Boundary Banner */}
+        <div className={styles.securityBanner}>
+          <ShieldCheck size={16} />
+          <div>
+            <strong>服务端统一托管安全边界</strong>
+            <p>
+              模型端点、凭据与白名单预设均由服务端统一配置管理；受控调试接口{' '}
+              <code>GET/POST /api/dev/models</code> 仅允许携带 <code>X-Debug-Token</code>{' '}
+              按白名单 <code>preset_id</code> 切换角色模型预设与旁白模式。
+            </p>
+          </div>
+        </div>
+
+        {/* Debug Token Input Bar */}
+        <form className={styles.tokenBar} onSubmit={handleTokenSubmit}>
+          <label className={styles.tokenLabel} htmlFor="models-debug-token">
+            <KeyRound size={13} />
+            <span>调试凭证（X-Debug-Token）</span>
+          </label>
+          <div className={styles.tokenControls}>
+            <input
+              id="models-debug-token"
+              type="password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="输入服务端调试凭证（仅保存在当前会话 sessionStorage）"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className={styles.syncBtn} disabled={loading}>
+              {loading ? <Loader2 size={13} className={styles.spin} /> : <RefreshCw size={13} />}
+              验证并读取
+            </button>
+            {(debugToken || tokenInput) && (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                title="清除浏览器会话中的调试凭证"
+                aria-label="清除调试凭证"
+                onClick={handleClearToken}
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
+          </div>
+        </form>
+
+        {/* Status Banners */}
+        {status === 'managed_m0' && (
+          <div className={styles.managedBanner} role="status">
+            <Lock size={16} />
             <div>
-              <strong>等待后端模型路由接口上线</strong>
+              <strong>当前为服务端托管路由模式（M0）</strong>
               <p>
-                当前后端尚未暴露 <code>/api/models/*</code>，你仍可先预览本地 Gemma 预设与分角色参数。
+                当前后端尚未开放受控预设端点 <code>/api/dev/models</code>。角色路由模型由服务端配置文件直接托管，端点地址与密钥均隔离在后端。
               </p>
             </div>
           </div>
         )}
 
-        {statusMessage && backendAvailable && (
+        {status === 'auth_required' && (
+          <div className={styles.errorBanner} role="alert">
+            <AlertCircle size={16} />
+            <div>
+              <strong>需要有效调试凭证</strong>
+              <p>{errorMessage || '请输入正确的 X-Debug-Token 后重新读取白名单预设。'}</p>
+            </div>
+          </div>
+        )}
+
+        {statusMessage && isReady && (
           <div className={styles.successBanner} role="status">
             <CheckCircle2 size={16} />
             <span>{statusMessage}</span>
           </div>
         )}
 
-        {errorMessage && (
+        {errorMessage && status !== 'auth_required' && (
           <div className={styles.errorBanner} role="alert">
             <AlertCircle size={16} />
             <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Quick Presets */}
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <h3>
-              <Cpu size={15} />
-              一键应用模型预设
-            </h3>
-            <span className={styles.sectionHint}>点选后同步填充三角色端点与推荐温度</span>
-          </div>
-          <div className={styles.presetGrid}>
-            {config.presets.map((preset) => {
-              const matched =
-                activePresetId === preset.id ||
-                (roles.dm.base_url === preset.base_url &&
-                  roles.dm.model === preset.model &&
-                  roles.npc.model === preset.model);
-              return (
+        {/* Managed M0 Read-only Observation View */}
+        {!isReady && (
+          <section className={styles.section}>
+            <div className={styles.sectionHead}>
+              <h3>
+                <Cpu size={15} />
+                角色模型观测状态
+              </h3>
+              <span className={styles.sectionHint}>
+                若导演透视已观测到 model_calls，下方将自动回显实际运行的模型名
+              </span>
+            </div>
+
+            <div className={styles.roleStack}>
+              {ROLE_ORDER.map((roleKey) => {
+                const meta = ROLE_META[roleKey];
+                const observed = observedModels[roleKey];
+                return (
+                  <div key={roleKey} className={styles.roleCard}>
+                    <div className={styles.roleHeader}>
+                      <div>
+                        <h4>
+                          {meta.title}
+                          <span className={styles.roleTag}>{meta.badge}</span>
+                        </h4>
+                        <p>{meta.subtitle}</p>
+                      </div>
+                      <div className={styles.modelStatusCell}>
+                        {observed ? (
+                          <>
+                            <span className={styles.observedBadge}>实测观测</span>
+                            <code className={styles.modelCode}>{observed}</code>
+                          </>
+                        ) : (
+                          <span className={styles.managedPill}>服务端托管配置</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Ready State: Whitelist Preset Switching */}
+        {isReady && (
+          <>
+            {presets.length > 0 && (
+              <section className={styles.section}>
+                <div className={styles.sectionHead}>
+                  <h3>
+                    <Cpu size={15} />
+                    服务端白名单预设（preset_id）
+                  </h3>
+                  <span className={styles.sectionHint}>点选可一键将全部角色切至同一安全预设</span>
+                </div>
+                <div className={styles.presetGrid}>
+                  {presets.map((preset) => {
+                    const allMatched =
+                      rolePresets.dm === preset.preset_id &&
+                      rolePresets.npc === preset.preset_id &&
+                      rolePresets.narrator === preset.preset_id;
+                    return (
+                      <button
+                        key={preset.preset_id}
+                        type="button"
+                        className={`${styles.presetCard} ${allMatched ? styles.presetActive : ''}`}
+                        onClick={() => applyPresetToAll(preset.preset_id)}
+                      >
+                        <div className={styles.presetTitle}>{preset.label}</div>
+                        <div className={styles.presetMeta}>
+                          <code>{preset.preset_id}</code>
+                          {preset.model && <span>模型：{preset.model}</span>}
+                          {preset.note && <span>{preset.note}</span>}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            <section className={styles.section}>
+              <div className={styles.sectionHead}>
+                <h3>
+                  <Sparkles size={15} />
+                  旁白生成模式（narrator_mode）
+                </h3>
+                <span className={styles.sectionHint}>模板零延迟与 LLM 润色双轨切换</span>
+              </div>
+              <div className={styles.modeToggle} role="radiogroup" aria-label="旁白生成模式">
                 <button
-                  key={preset.id}
                   type="button"
-                  className={`${styles.presetCard} ${matched ? styles.presetActive : ''}`}
-                  onClick={() => applyPresetToAll(preset)}
+                  role="radio"
+                  aria-checked={narratorMode === 'template'}
+                  className={`${styles.modeOption} ${narratorMode === 'template' ? styles.modeActive : ''}`}
+                  onClick={() => setNarratorMode('template')}
                 >
-                  <div className={styles.presetTitle}>{preset.label}</div>
-                  <div className={styles.presetMeta}>
-                    <code>{preset.model}</code>
-                    <span>{preset.base_url}</span>
+                  <Zap size={15} />
+                  <div>
+                    <strong>template · 确定性模板</strong>
+                    <span>证词、交付、时钟与正式叙事零延迟直出</span>
                   </div>
                 </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Narrator Mode */}
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <h3>
-              <Sparkles size={15} />
-              旁白生成模式
-            </h3>
-            <span className={styles.sectionHint}>快慢双轨一键切换，便于盲测手感</span>
-          </div>
-          <div className={styles.modeToggle} role="radiogroup" aria-label="旁白生成模式">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={narratorMode === 'template'}
-              className={`${styles.modeOption} ${narratorMode === 'template' ? styles.modeActive : ''}`}
-              onClick={() => setNarratorMode('template')}
-            >
-              <Zap size={15} />
-              <div>
-                <strong>模板旁白（零延迟）</strong>
-                <span>纯确定性中文模板直出，最省算力与等待时间</span>
-              </div>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={narratorMode === 'llm'}
-              className={`${styles.modeOption} ${narratorMode === 'llm' ? styles.modeActive : ''}`}
-              onClick={() => setNarratorMode('llm')}
-            >
-              <Sparkles size={15} />
-              <div>
-                <strong>LLM 动态润色</strong>
-                <span>说书人只读已落账事实，用本地/云端模型润色舞台描写</span>
-              </div>
-            </button>
-          </div>
-        </section>
-
-        {/* Per-role cards */}
-        <section className={styles.section}>
-          <div className={styles.sectionHead}>
-            <h3>分角色独立路由（DM / 旁白 / NPC）</h3>
-            <span className={styles.sectionHint}>可自由混搭，例如强模型跑 DM + 本地 Gemma 跑 NPC</span>
-          </div>
-
-          <div className={styles.roleStack}>
-            {ROLE_ORDER.map((roleKey) => {
-              const meta = ROLE_META[roleKey];
-              const roleCfg = roles[roleKey];
-              const probeState = probes[roleKey];
-              const isNarratorMuted = roleKey === 'narrator' && narratorMode === 'template';
-
-              return (
-                <div
-                  key={roleKey}
-                  className={`${styles.roleCard} ${isNarratorMuted ? styles.roleCardMuted : ''}`}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={narratorMode === 'llm'}
+                  className={`${styles.modeOption} ${narratorMode === 'llm' ? styles.modeActive : ''}`}
+                  onClick={() => setNarratorMode('llm')}
                 >
-                  <div className={styles.roleHeader}>
-                    <div>
-                      <h4>
-                        {meta.title}
-                        <span className={styles.roleTag}>{roleKey.toUpperCase()}</span>
-                        {isNarratorMuted && <span className={styles.mutedTag}>模板模式已接管</span>}
-                      </h4>
-                      <p>{meta.subtitle}</p>
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.probeBtn}
-                      disabled={probeState?.loading || !roleCfg.base_url.trim() || !roleCfg.model.trim()}
-                      onClick={() =>
-                        void onProbe(roleKey, {
-                          base_url: roleCfg.base_url.trim(),
-                          model: roleCfg.model.trim(),
-                          api_key: roleCfg.api_key?.trim() || '',
-                        })
-                      }
-                    >
-                      {probeState?.loading ? (
-                        <>
-                          <Loader2 size={13} className={styles.spin} />
-                          探测中…
-                        </>
-                      ) : (
-                        <>
-                          <Activity size={13} />
-                          测试连接
-                        </>
-                      )}
-                    </button>
+                  <Sparkles size={15} />
+                  <div>
+                    <strong>llm · 附加润色描写</strong>
+                    <span>仅接收已落账公开事件，失败时自动保留模板输出</span>
                   </div>
+                </button>
+              </div>
+            </section>
 
-                  <div className={styles.fieldGrid}>
-                    <label className={styles.field}>
-                      <span>Base URL</span>
-                      <input
-                        type="url"
-                        value={roleCfg.base_url}
-                        placeholder="http://127.0.0.1:11434/v1"
-                        onChange={(e) => updateRoleField(roleKey, 'base_url', e.target.value)}
-                      />
-                    </label>
-                    <label className={styles.field}>
-                      <span>Model 名称</span>
-                      <input
-                        type="text"
-                        value={roleCfg.model}
-                        placeholder="gemma3:27b"
-                        onChange={(e) => updateRoleField(roleKey, 'model', e.target.value)}
-                      />
-                    </label>
-                    <label className={styles.fieldSmall}>
-                      <span>Temperature ({roleCfg.temperature.toFixed(2)})</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1.2}
-                        step={0.05}
-                        value={roleCfg.temperature}
-                        onChange={(e) =>
-                          updateRoleField(roleKey, 'temperature', parseFloat(e.target.value))
-                        }
-                      />
-                    </label>
-                    <label className={styles.field}>
-                      <span className={styles.keyLabel}>
-                        <KeyRound size={11} />
-                        API Key（本地模型留空即可）
-                        {roleCfg.has_api_key && <em>已配置</em>}
-                      </span>
-                      <input
-                        type="password"
-                        value={roleCfg.api_key || ''}
-                        placeholder={roleCfg.has_api_key ? '留空沿用已保存密钥' : '本地 Ollama / vLLM 无需填写'}
-                        autoComplete="off"
-                        onChange={(e) => updateRoleField(roleKey, 'api_key', e.target.value)}
-                      />
-                    </label>
-                  </div>
+            <section className={styles.section}>
+              <div className={styles.sectionHead}>
+                <h3>按角色绑定白名单预设</h3>
+                <span className={styles.sectionHint}>仅提交 preset_id，不暴露底层地址与凭据</span>
+              </div>
+              <div className={styles.roleStack}>
+                {ROLE_ORDER.map((roleKey) => {
+                  const meta = ROLE_META[roleKey];
+                  const isNarratorTemplate = roleKey === 'narrator' && narratorMode === 'template';
+                  const currentModel = observedModels[roleKey] || resolveRoleModelName(data, roleKey);
 
-                  {probeState?.result && (
+                  return (
                     <div
-                      className={`${styles.probeResult} ${
-                        probeState.result.ok ? styles.probeOk : styles.probeFail
-                      }`}
+                      key={roleKey}
+                      className={`${styles.roleCard} ${isNarratorTemplate ? styles.roleCardMuted : ''}`}
                     >
-                      {probeState.result.ok ? (
-                        <>
-                          <CheckCircle2 size={14} />
-                          <span>
-                            连通成功 · 延迟 <strong>{probeState.result.latency_ms ?? 0} ms</strong>
-                            {probeState.result.reply_preview
-                              ? ` · 返回「${probeState.result.reply_preview}」`
-                              : ''}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertCircle size={14} />
-                          <span>{probeState.result.error || '连接失败'}</span>
-                        </>
-                      )}
+                      <div className={styles.roleHeader}>
+                        <div>
+                          <h4>
+                            {meta.title}
+                            <span className={styles.roleTag}>{meta.badge}</span>
+                            {isNarratorTemplate && (
+                              <span className={styles.mutedTag}>模板模式已接管</span>
+                            )}
+                          </h4>
+                          <p>{meta.subtitle}</p>
+                        </div>
+                        {currentModel && <code className={styles.modelCode}>{currentModel}</code>}
+                      </div>
+
+                      <label className={styles.selectField}>
+                        <span>白名单预设 preset_id</span>
+                        <select
+                          value={rolePresets[roleKey]}
+                          disabled={isNarratorTemplate}
+                          onChange={(e) =>
+                            setRolePresets((prev) => ({ ...prev, [roleKey]: e.target.value }))
+                          }
+                        >
+                          {!rolePresets[roleKey] && <option value="">沿用服务端默认预设</option>}
+                          {presets.map((preset) => (
+                            <option key={preset.preset_id} value={preset.preset_id}>
+                              {preset.label} ({preset.preset_id})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
 
         <div className={styles.footerBar}>
           <span className={styles.footerNote}>
-            {loading ? '正在同步服务端配置…' : '保存后仅热更新运行时路由，不会写入明文密钥到剧本存档。'}
+            {loading
+              ? '正在检测服务端受控预设端点…'
+              : isReady
+                ? '提交后仅更新服务端白名单预设索引，绝不传递密钥或外部 URL。'
+                : '服务端托管模式：可在后端开启 /api/dev/models 后无缝解锁预设切换。'}
           </span>
           <div className={styles.footerButtons}>
             <button type="button" className={styles.secondaryBtn} onClick={onClose}>
               关闭
             </button>
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              disabled={saving}
-              onClick={() => void handleSave()}
-            >
-              {saving ? <Loader2 size={15} className={styles.spin} /> : <Save size={15} />}
-              保存配置
-            </button>
+            {isReady && (
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                disabled={saving}
+                onClick={() => void handleSave()}
+              >
+                {saving ? <Loader2 size={15} className={styles.spin} /> : <Save size={15} />}
+                应用安全预设
+              </button>
+            )}
           </div>
         </div>
       </div>

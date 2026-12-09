@@ -6,11 +6,13 @@ import {
   Compass,
   Eye,
   Feather,
+  Hand,
   MessageSquare,
   Package,
   Send,
+  Zap,
 } from 'lucide-react';
-import type { ReaderMeta, SuggestedAction, WorldView } from '../types';
+import type { ReaderMeta, SuggestedAction, TurnActionInput, WorldView } from '../types';
 import styles from './ActionComposer.module.css';
 
 interface ActionComposerProps {
@@ -18,7 +20,7 @@ interface ActionComposerProps {
   draft: string;
   onDraftChange: (value: string) => void;
   onSubmit: (event?: FormEvent) => void;
-  onExecuteSuggestion: (text: string) => void;
+  onExecuteAction: (input: TurnActionInput) => void;
   onPrefillSuggestion: (text: string) => void;
   suggestions: SuggestedAction[];
   busy: boolean;
@@ -36,6 +38,8 @@ function suggestionIcon(kind?: SuggestedAction['kind']) {
       return <Compass size={12} />;
     case 'talk':
       return <MessageSquare size={12} />;
+    case 'show':
+      return <Hand size={12} />;
     case 'item':
       return <Package size={12} />;
     case 'appointment':
@@ -51,7 +55,7 @@ export function ActionComposer({
   draft,
   onDraftChange,
   onSubmit,
-  onExecuteSuggestion,
+  onExecuteAction,
   onPrefillSuggestion,
   suggestions,
   busy,
@@ -62,6 +66,8 @@ export function ActionComposer({
   world,
   reader,
 }: ActionComposerProps) {
+  const hasBoundOptions = suggestions.some((item) => Boolean(item.actionId));
+
   return (
     <footer className={styles.composer}>
       {error && (
@@ -93,31 +99,54 @@ export function ActionComposer({
       ) : (
         <div className={styles.composeInner}>
           {suggestions.length > 0 && (
-            <div className={styles.suggestionsBar} aria-label="快捷情境建议">
-              {suggestions.map((item, idx) => (
-                <div key={`${item.label}-${idx}`} className={styles.suggestionChip}>
+            <div
+              className={styles.suggestionsBar}
+              aria-label={hasBoundOptions ? '本回合快捷行动选项' : '快捷情境建议'}
+            >
+              {suggestions.map((item, idx) =>
+                item.actionId ? (
                   <button
+                    key={`${item.actionId}-${idx}`}
                     type="button"
-                    className={styles.suggestionMain}
+                    className={styles.boundChip}
                     disabled={busy || archiveChanged}
-                    title={`填入：${item.text}`}
-                    onClick={() => onPrefillSuggestion(item.text)}
+                    title={`快捷直发：${item.label}`}
+                    onClick={() =>
+                      onExecuteAction({
+                        action_id: item.actionId!,
+                        display_text: item.label,
+                      })
+                    }
                   >
                     {suggestionIcon(item.kind)}
                     <span>{item.label}</span>
+                    <Zap size={10} className={styles.boundBolt} aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    className={styles.suggestionSend}
-                    disabled={busy || archiveChanged}
-                    aria-label={`直接执行：${item.label}`}
-                    title={`直接执行：${item.text}`}
-                    onClick={() => onExecuteSuggestion(item.text)}
-                  >
-                    <ArrowRight size={11} />
-                  </button>
-                </div>
-              ))}
+                ) : (
+                  <div key={`${item.label}-${idx}`} className={styles.suggestionChip}>
+                    <button
+                      type="button"
+                      className={styles.suggestionMain}
+                      disabled={busy || archiveChanged}
+                      title={`填入：${item.text}`}
+                      onClick={() => onPrefillSuggestion(item.text)}
+                    >
+                      {suggestionIcon(item.kind)}
+                      <span>{item.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.suggestionSend}
+                      disabled={busy || archiveChanged}
+                      aria-label={`直接执行：${item.label}`}
+                      title={`直接执行：${item.text}`}
+                      onClick={() => onExecuteAction({ player_text: item.text })}
+                    >
+                      <ArrowRight size={11} />
+                    </button>
+                  </div>
+                ),
+              )}
             </div>
           )}
 

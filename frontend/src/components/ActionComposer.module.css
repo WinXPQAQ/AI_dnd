@@ -70,6 +70,40 @@
   color: #f7f2df;
 }
 
+.boundChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #b8bda5;
+  border-radius: 3px;
+  background: #f6f3e6;
+  color: var(--forest);
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.35;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.boundChip svg:first-child {
+  color: var(--rust);
+}
+
+.boundBolt {
+  color: var(--sage);
+  opacity: 0.85;
+}
+
+.boundChip:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: var(--forest-btn);
+  color: #f7f2df;
+}
+
+.boundChip:hover:not(:disabled) svg {
+  color: var(--gold);
+}
+
 .actionLabel {
   display: flex;
   gap: 7px;

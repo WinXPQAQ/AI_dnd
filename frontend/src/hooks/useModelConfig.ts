@@ -1,53 +1,77 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
+  ApiAuthError,
   ApiNotAvailableError,
-  fetchModelConfig,
-  probeModelEndpoint,
+  fetchDevModels,
   readableError,
-  updateModelConfig,
+  updateDevModels,
 } from '../api/client';
 import type {
-  ModelConfigPatch,
-  ModelConfigResponse,
-  ModelProbeRequest,
-  ModelProbeResponse,
+  DevModelsResponse,
+  DevModelsUpdatePayload,
   ModelRoleKey,
+  SafeRoleRouting,
 } from '../types';
-import { createFallbackModelConfig } from '../utils/defaultPresets';
 
-export interface ProbeState {
-  loading: boolean;
-  result: ModelProbeResponse | null;
+export type DevModelsStatus = 'idle' | 'managed_m0' | 'auth_required' | 'ready' | 'error';
+
+export function normalizeRoleRouting(
+  raw: SafeRoleRouting | string | undefined,
+): SafeRoleRouting | null {
+  if (!raw) return null;
+  if (typeof raw === 'string') return { preset_id: raw };
+  return raw;
+}
+
+export function resolveRolePresetId(
+  data: DevModelsResponse | null,
+  role: ModelRoleKey,
+): string {
+  const norm = normalizeRoleRouting(data?.roles?.[role]);
+  return norm?.preset_id || '';
+}
+
+export function resolveRoleModelName(
+  data: DevModelsResponse | null,
+  role: ModelRoleKey,
+): string {
+  const norm = normalizeRoleRouting(data?.roles?.[role]);
+  if (norm?.model) return norm.model;
+  if (norm?.preset_id && data?.presets) {
+    const match = data.presets.find((p) => p.preset_id === norm.preset_id);
+    if (match?.model) return match.model;
+    if (match?.label) return match.label;
+  }
+  return norm?.preset_id || '';
 }
 
 export function useModelConfig() {
-  const [config, setConfig] = useState<ModelConfigResponse>(createFallbackModelConfig);
+  const [data, setData] = useState<DevModelsResponse | null>(null);
+  const [status, setStatus] = useState<DevModelsStatus>('idle');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [backendAvailable, setBackendAvailable] = useState(true);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-  const [probes, setProbes] = useState<Partial<Record<ModelRoleKey, ProbeState>>>({});
 
-  const refresh = useCallback(async (): Promise<ModelConfigResponse | null> => {
+  const refresh = useCallback(async (debugToken: string): Promise<DevModelsResponse | null> => {
     setLoading(true);
     setErrorMessage('');
+    setStatusMessage('');
     try {
-      const data = await fetchModelConfig();
-      const normalized: ModelConfigResponse = {
-        ...data,
-        presets: data.presets?.length ? data.presets : createFallbackModelConfig().presets,
-      };
-      setConfig(normalized);
-      setBackendAvailable(true);
-      setStatusMessage('');
-      return normalized;
+      const res = await fetchDevModels(debugToken);
+      setData(res);
+      setStatus('ready');
+      return res;
     } catch (err) {
       if (err instanceof ApiNotAvailableError) {
-        setBackendAvailable(false);
-        setConfig((prev) => prev || createFallbackModelConfig());
-        setStatusMessage('等待后端模型路由接口上线，当前处于本地预设预览模式。');
+        setData(null);
+        setStatus('managed_m0');
+      } else if (err instanceof ApiAuthError) {
+        setData(null);
+        setStatus('auth_required');
+        setErrorMessage(err.message);
       } else {
+        setStatus('error');
         setErrorMessage(readableError(err));
       }
       return null;
@@ -56,80 +80,43 @@ export function useModelConfig() {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const save = useCallback(async (patch: ModelConfigPatch): Promise<boolean> => {
-    setSaving(true);
-    setErrorMessage('');
-    setStatusMessage('');
-    try {
-      const updated = await updateModelConfig(patch);
-      setConfig({
-        ...updated,
-        presets: updated.presets?.length ? updated.presets : createFallbackModelConfig().presets,
-      });
-      setBackendAvailable(true);
-      setStatusMessage('模型路由配置已生效，下一回合将立即按新路由执行。');
-      return true;
-    } catch (err) {
-      if (err instanceof ApiNotAvailableError) {
-        setBackendAvailable(false);
-        setConfig((prev) => ({
-          ...prev,
-          narrator_mode: patch.narrator_mode ?? prev.narrator_mode,
-          roles: {
-            dm: { ...prev.roles.dm, ...(patch.roles?.dm ?? {}) },
-            narrator: { ...prev.roles.narrator, ...(patch.roles?.narrator ?? {}) },
-            npc: { ...prev.roles.npc, ...(patch.roles?.npc ?? {}) },
-          },
-        }));
-        setStatusMessage('等待后端模型路由接口上线（POST /api/models/config）；当前已在前端暂存预览配置。');
+  const save = useCallback(
+    async (payload: DevModelsUpdatePayload, debugToken: string): Promise<boolean> => {
+      setSaving(true);
+      setErrorMessage('');
+      setStatusMessage('');
+      try {
+        const updated = await updateDevModels(payload, debugToken);
+        setData(updated);
+        setStatus('ready');
+        setStatusMessage('服务端安全预设已更新，下一回合将按新预设执行。');
+        return true;
+      } catch (err) {
+        if (err instanceof ApiNotAvailableError) {
+          setStatus('managed_m0');
+          setErrorMessage('当前为服务端托管路由模式（M0），暂未开放 /api/dev/models 切换。');
+        } else if (err instanceof ApiAuthError) {
+          setStatus('auth_required');
+          setErrorMessage(err.message);
+        } else {
+          setErrorMessage(readableError(err));
+        }
         return false;
+      } finally {
+        setSaving(false);
       }
-      setErrorMessage(readableError(err));
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, []);
-
-  const probe = useCallback(async (role: ModelRoleKey, req: ModelProbeRequest) => {
-    setProbes((prev) => ({ ...prev, [role]: { loading: true, result: null } }));
-    try {
-      const result = await probeModelEndpoint(req);
-      setBackendAvailable(true);
-      setProbes((prev) => ({ ...prev, [role]: { loading: false, result } }));
-    } catch (err) {
-      if (err instanceof ApiNotAvailableError) {
-        setBackendAvailable(false);
-        setProbes((prev) => ({
-          ...prev,
-          [role]: {
-            loading: false,
-            result: { ok: false, error: '等待后端探测接口上线（POST /api/models/probe）' },
-          },
-        }));
-      } else {
-        setProbes((prev) => ({
-          ...prev,
-          [role]: { loading: false, result: { ok: false, error: readableError(err) } },
-        }));
-      }
-    }
-  }, []);
+    },
+    [],
+  );
 
   return {
-    config,
+    data,
+    status,
     loading,
     saving,
-    backendAvailable,
     statusMessage,
     errorMessage,
-    probes,
     refresh,
     save,
-    probe,
   };
 }

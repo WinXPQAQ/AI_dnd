@@ -189,6 +189,48 @@
   color: var(--rust);
 }
 
+.boundPlaceChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #aeb89f;
+  border-radius: 3px;
+  background: var(--paper-bright);
+  padding: 5px 9px;
+  font: 500 13.5px/1.35 var(--serif);
+  color: var(--forest);
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.boundPlaceChip:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: var(--forest-btn);
+  color: #f7f2df;
+}
+
+.boundPlaceChip:hover:not(:disabled) .directTag {
+  background: rgba(247, 242, 223, 0.16);
+  color: var(--gold);
+}
+
+.npcBoundChip {
+  border-color: #c2a988;
+}
+
+.directTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--sage-soft);
+  color: var(--sage);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
 /* Inventory items */
 .inventoryList {
   list-style: none;
@@ -239,6 +281,12 @@
   border-color: var(--forest-btn);
   background: var(--forest-btn);
   color: #f7f2df;
+}
+
+.microBtnDirect {
+  border-color: #b0bd9f;
+  background: var(--sage-soft);
+  color: var(--sage);
 }
 
 /* Clues & archival lists */

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   ArrowRight,
@@ -9,8 +9,15 @@ import {
   ScrollText,
   SlidersHorizontal,
 } from 'lucide-react';
+import { useDebugToken } from './hooks/useDebugToken';
 import { useGameEngine } from './hooks/useGameEngine';
-import { useModelConfig } from './hooks/useModelConfig';
+import { resolveRoleModelName, useModelConfig } from './hooks/useModelConfig';
+import type {
+  ModelRoleKey,
+  ObservedModelsMap,
+  TraceModelCallItem,
+  TurnActionInput,
+} from './types';
 import { buildSuggestedActions } from './utils/suggestedActions';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
@@ -42,25 +49,22 @@ function App() {
     messages,
     loading,
     busy,
+    statusText,
     error,
     archiveChanged,
     archives,
     archiveError,
     archivesLoading,
     refreshArchives,
-    stories,
-    storiesSupported,
-    selectedStoryId,
-    setSelectedStoryId,
-    traces,
-    tracesSupported,
     turnDiffs,
     startSession,
     sendTurn,
   } = useGameEngine();
 
+  const { debugToken, setDebugToken, clearDebugToken } = useDebugToken();
   const modelConfig = useModelConfig();
 
+  const [observedModels, setObservedModels] = useState<ObservedModelsMap>({});
   const [modal, setModal] = useState<'archive' | 'notes' | 'models' | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedInspectTurn, setSelectedInspectTurn] = useState<number | null>(null);
@@ -74,10 +78,42 @@ function App() {
 
   const world = session?.world_view;
   const reader = session?.reader;
-  const activeStory = stories.find((s) => s.id === selectedStoryId);
-  const place = reader?.place || activeStory?.title || '冒险';
+  const place = reader?.place || '冒险';
 
   const suggestions = useMemo(() => buildSuggestedActions(world), [world]);
+
+  const handleObservedModelCalls = useCallback((calls: TraceModelCallItem[]) => {
+    setObservedModels((prev) => {
+      const next: ObservedModelsMap = { ...prev };
+      let changed = false;
+      for (const call of calls) {
+        if (
+          (call.role === 'dm' || call.role === 'npc' || call.role === 'narrator') &&
+          call.model
+        ) {
+          const roleKey = call.role as ModelRoleKey;
+          if (next[roleKey] !== call.model) {
+            next[roleKey] = call.model;
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const mastheadModelLabel = useMemo(() => {
+    const primaryModel =
+      observedModels.npc ||
+      observedModels.dm ||
+      resolveRoleModelName(modelConfig.data, 'npc') ||
+      resolveRoleModelName(modelConfig.data, 'dm');
+    const base = primaryModel || '服务端托管路由';
+    if (modelConfig.data?.narrator_mode === 'template') {
+      return `${base} · 模板旁白`;
+    }
+    return base;
+  }, [observedModels, modelConfig.data]);
 
   useEffect(() => {
     if (reader) document.title = `${reader.title} · 交互式中文叙事工作台`;
@@ -111,25 +147,29 @@ function App() {
     });
   };
 
-  const executeAction = async (text: string) => {
-    const clean = text.trim();
-    if (!clean || busy || archiveChanged) return;
+  const executeAction = async (input: TurnActionInput) => {
+    if (busy || archiveChanged) return;
+    if ('player_text' in input && !input.player_text.trim()) return;
+    if ('action_id' in input && !input.action_id.trim()) return;
+
     setModal(null);
-    setDraft('');
+    if ('player_text' in input) {
+      setDraft('');
+    }
     follow.current = true;
     setNearBottom(true);
-    if (!(await sendTurn(clean))) setDraft(clean);
+    const ok = await sendTurn(input);
+    if (!ok && 'player_text' in input) {
+      setDraft(input.player_text.trim());
+    }
   };
 
-  const selectArchiveOrStart = async (dialogueId?: string, overrideStoryId?: string) => {
-    const storyIdToUse = overrideStoryId || (storiesSupported ? selectedStoryId : undefined);
-    const storyLabel = stories.find((s) => s.id === storyIdToUse)?.title || place;
+  const selectArchiveOrStart = async (dialogueId?: string) => {
     const ok = await startSession(
       dialogueId
         ? { dialogue_id: dialogueId }
         : {
-            session_name: customName.trim() || archiveName(storyLabel),
-            ...(storyIdToUse ? { story_id: storyIdToUse } : {}),
+            session_name: customName.trim() || archiveName(place),
           },
     );
     if (ok) {
@@ -152,7 +192,7 @@ function App() {
     setDraft('');
     follow.current = true;
     setNearBottom(true);
-    if (!(await sendTurn(action))) setDraft(action);
+    if (!(await sendTurn({ player_text: action }))) setDraft(action);
   };
 
   const handleInspectTurn = (turn: number) => {
@@ -161,7 +201,7 @@ function App() {
   };
 
   const archiveDialog = modal === 'archive' && (
-    <Modal title="冒险存档与剧本" close={() => setModal(null)}>
+    <Modal title="冒险存档" close={() => setModal(null)}>
       <ArchivesList
         items={archives}
         loading={archivesLoading}
@@ -181,21 +221,6 @@ function App() {
         }}
       >
         <label htmlFor="archive-name">另开一局</label>
-        {stories.length > 1 && (
-          <div className={styles.storySelectRow}>
-            <span>选择剧本</span>
-            <select
-              value={selectedStoryId}
-              onChange={(e) => setSelectedStoryId(e.target.value)}
-            >
-              {stories.map((story) => (
-                <option key={story.id} value={story.id}>
-                  {story.title}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
         <div className={styles.newArchiveRow}>
           <input
             id="archive-name"
@@ -220,16 +245,18 @@ function App() {
 
   const modelsDialog = modal === 'models' && (
     <ModelConfigModal
-      config={modelConfig.config}
+      data={modelConfig.data}
+      status={modelConfig.status}
       loading={modelConfig.loading}
       saving={modelConfig.saving}
-      backendAvailable={modelConfig.backendAvailable}
       statusMessage={modelConfig.statusMessage}
       errorMessage={modelConfig.errorMessage}
-      probes={modelConfig.probes}
+      observedModels={observedModels}
+      debugToken={debugToken}
+      onSaveDebugToken={setDebugToken}
+      onClearDebugToken={clearDebugToken}
       onRefresh={modelConfig.refresh}
       onSave={modelConfig.save}
-      onProbe={modelConfig.probe}
       onClose={() => setModal(null)}
     />
   );
@@ -239,9 +266,6 @@ function App() {
       <>
         <LandingView
           reader={reader}
-          stories={stories}
-          selectedStoryId={selectedStoryId}
-          onSelectStory={setSelectedStoryId}
           loading={loading}
           busy={busy}
           error={error}
@@ -249,8 +273,8 @@ function App() {
           archivesLoading={archivesLoading}
           archiveError={archiveError}
           currentSessionId={session?.session_id}
-          onStartNew={(storyId) => {
-            void selectArchiveOrStart(undefined, storyId);
+          onStartNew={() => {
+            void selectArchiveOrStart();
           }}
           onOpenArchive={(id) => {
             void selectArchiveOrStart(id);
@@ -273,9 +297,8 @@ function App() {
             <FlameKindling size={22} />
             {world.title}
           </h1>
-          <span className={styles.modelPill} title="当前 NPC 路由模型与旁白模式">
-            {modelConfig.config.roles.npc.model}
-            {modelConfig.config.narrator_mode === 'template' ? ' · 模板旁白' : ''}
+          <span className={styles.modelPill} title="当前模型状态与旁白模式">
+            {mastheadModelLabel}
           </span>
         </div>
 
@@ -288,10 +311,7 @@ function App() {
             <Compass size={16} />
             手记
           </button>
-          <button
-            type="button"
-            onClick={() => setModal('models')}
-          >
+          <button type="button" onClick={() => setModal('models')}>
             <SlidersHorizontal size={16} />
             模型
           </button>
@@ -329,11 +349,12 @@ function App() {
                 scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
               }
             }}
-            playerName={session.player_name}
+            playerName={session.player_name || '旅人'}
             reader={reader}
             world={world}
             messages={messages}
             busy={busy}
+            statusText={statusText}
             turnDiffs={turnDiffs}
             selectedInspectTurn={selectedInspectTurn}
             inspectorOpen={inspectorOpen}
@@ -346,8 +367,8 @@ function App() {
             onDraftChange={setDraft}
             onSubmit={submitDraft}
             onPrefillSuggestion={prefillAction}
-            onExecuteSuggestion={(text) => {
-              void executeAction(text);
+            onExecuteAction={(input) => {
+              void executeAction(input);
             }}
             suggestions={suggestions}
             busy={busy}
@@ -376,8 +397,8 @@ function App() {
             world={world}
             busy={busy}
             onPrefillAction={prefillAction}
-            onExecuteAction={(text) => {
-              void executeAction(text);
+            onExecuteAction={(input) => {
+              void executeAction(input);
             }}
           />
         </aside>
@@ -387,14 +408,15 @@ function App() {
             <InspectorDrawer
               open={inspectorOpen}
               onClose={() => setInspectorOpen(false)}
-              traces={traces}
-              tracesSupported={tracesSupported}
+              sessionId={session.session_id}
               selectedTurn={selectedInspectTurn}
               onSelectTurn={setSelectedInspectTurn}
               world={world}
-              messages={messages}
               turnCounter={session.turn_counter}
-              presets={modelConfig.config.presets}
+              debugToken={debugToken}
+              onSaveDebugToken={setDebugToken}
+              onClearDebugToken={clearDebugToken}
+              onObservedModelCalls={handleObservedModelCalls}
             />
           </div>
         )}
@@ -406,8 +428,8 @@ function App() {
             world={world}
             busy={busy}
             onPrefillAction={prefillAction}
-            onExecuteAction={(text) => {
-              void executeAction(text);
+            onExecuteAction={(input) => {
+              void executeAction(input);
             }}
           />
         </Modal>

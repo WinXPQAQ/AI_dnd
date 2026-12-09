@@ -1,16 +1,11 @@
 import type {
   ArchiveInfo,
+  DevModelsResponse,
+  DevModelsUpdatePayload,
   DialogueLine,
-  ModelConfigPatch,
-  ModelConfigResponse,
-  ModelProbeRequest,
-  ModelProbeResponse,
-  ReplayRequest,
-  ReplayResponse,
   SessionState,
-  StoriesResponse,
-  TracesResponse,
-  TurnTrace,
+  TurnChange,
+  TurnTraceV1,
   WorldView,
 } from '../types';
 
@@ -23,12 +18,18 @@ export interface TurnStreamEvent {
   type: string;
   text?: string;
   message?: string;
+  status?: number;
   name?: string;
   npc_id?: string;
+  session_id?: string;
+  player_name?: string;
   world_view?: WorldView;
+  narration?: string;
+  npc_lines?: { npc_id?: string; name?: string; text: string }[];
+  turn_entries?: DialogueLine[];
   entries?: DialogueLine[];
+  changes?: TurnChange[];
   turn_counter?: number;
-  trace?: TurnTrace;
 }
 
 export class ApiNotAvailableError extends Error {
@@ -40,14 +41,43 @@ export class ApiNotAvailableError extends Error {
   }
 }
 
+export class ApiAuthError extends Error {
+  status: number;
+  constructor(status: number, message = '调试凭证无效或无权访问该受控接口') {
+    super(message);
+    this.name = 'ApiAuthError';
+    this.status = status;
+  }
+}
+
+function debugHeaders(debugToken: string, extra?: Record<string, string>): HeadersInit {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  if (debugToken.trim()) {
+    headers['X-Debug-Token'] = debugToken.trim();
+  }
+  return headers;
+}
+
 export async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { credentials: 'same-origin', ...options });
+  if (response.status === 401 || response.status === 403) {
+    const body = await response.json().catch(() => ({}));
+    const msg =
+      (body as { error?: string; message?: string }).error ||
+      (body as { message?: string }).message ||
+      `调试凭证无效或无访问权限（HTTP ${response.status}）`;
+    throw new ApiAuthError(response.status, msg);
+  }
   if (response.status === 404 || response.status === 405 || response.status === 501) {
     throw new ApiNotAvailableError(response.status);
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error((body as { error?: string }).error || `请求失败（${response.status}）`);
+    throw new Error(
+      (body as { error?: string; message?: string }).error ||
+        (body as { message?: string }).message ||
+        `请求失败（${response.status}）`,
+    );
   }
   return response.json() as Promise<T>;
 }
@@ -78,52 +108,41 @@ export async function fetchArchives(): Promise<ArchiveInfo[]> {
   return result.archives;
 }
 
-export async function fetchStories(): Promise<StoriesResponse | null> {
-  try {
-    return await apiJson<StoriesResponse>('/api/stories');
-  } catch (err) {
-    if (err instanceof ApiNotAvailableError) return null;
-    return null;
-  }
+export async function fetchTurnTrace(
+  sessionId: string,
+  turnCounter: number,
+  debugToken: string,
+): Promise<TurnTraceV1> {
+  const url = `/api/dev/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(String(turnCounter))}/trace`;
+  const data = await apiJson<TurnTraceV1>(url, {
+    method: 'GET',
+    headers: debugHeaders(debugToken),
+  });
+  return {
+    session_id: data.session_id || sessionId,
+    turn_counter: typeof data.turn_counter === 'number' ? data.turn_counter : turnCounter,
+    request_id: data.request_id,
+    events: Array.isArray(data.events) ? data.events : [],
+    cues: Array.isArray(data.cues) ? data.cues : [],
+    model_calls: Array.isArray(data.model_calls) ? data.model_calls : [],
+  };
 }
 
-export async function fetchSessionTraces(): Promise<{ supported: boolean; traces: TurnTrace[] }> {
-  try {
-    const data = await apiJson<TracesResponse>('/api/session/traces');
-    return { supported: true, traces: Array.isArray(data.traces) ? data.traces : [] };
-  } catch (err) {
-    if (err instanceof ApiNotAvailableError) {
-      return { supported: false, traces: [] };
-    }
-    throw err;
-  }
-}
-
-export async function fetchModelConfig(): Promise<ModelConfigResponse> {
-  return apiJson<ModelConfigResponse>('/api/models/config');
-}
-
-export async function updateModelConfig(patch: ModelConfigPatch): Promise<ModelConfigResponse> {
-  return apiJson<ModelConfigResponse>('/api/models/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(patch),
+export async function fetchDevModels(debugToken: string): Promise<DevModelsResponse> {
+  return apiJson<DevModelsResponse>('/api/dev/models', {
+    method: 'GET',
+    headers: debugHeaders(debugToken),
   });
 }
 
-export async function probeModelEndpoint(req: ModelProbeRequest): Promise<ModelProbeResponse> {
-  return apiJson<ModelProbeResponse>('/api/models/probe', {
+export async function updateDevModels(
+  payload: DevModelsUpdatePayload,
+  debugToken: string,
+): Promise<DevModelsResponse> {
+  return apiJson<DevModelsResponse>('/api/dev/models', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(req),
-  });
-}
-
-export async function replayTurn(req: ReplayRequest): Promise<ReplayResponse> {
-  return apiJson<ReplayResponse>('/api/turn/replay', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(req),
+    headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
   });
 }
 

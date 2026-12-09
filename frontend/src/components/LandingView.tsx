@@ -4,18 +4,14 @@ import {
   BookOpen,
   FlameKindling,
   FolderOpen,
-  Library,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { ArchiveInfo, ReaderMeta, StoryInfo } from '../types';
+import type { ArchiveInfo, ReaderMeta } from '../types';
 import { ArchivesList } from './ArchivesList';
 import styles from './LandingView.module.css';
 
 interface LandingViewProps {
   reader?: ReaderMeta;
-  stories: StoryInfo[];
-  selectedStoryId: string;
-  onSelectStory: (storyId: string) => void;
   loading: boolean;
   busy: boolean;
   error: string;
@@ -23,7 +19,7 @@ interface LandingViewProps {
   archivesLoading: boolean;
   archiveError: string;
   currentSessionId?: string | null;
-  onStartNew: (storyId?: string) => void;
+  onStartNew: () => void;
   onOpenArchive: (id: string) => void;
   onRefreshArchives: () => void;
   onOpenArchivesModal: () => void;
@@ -32,9 +28,6 @@ interface LandingViewProps {
 
 export function LandingView({
   reader,
-  stories,
-  selectedStoryId,
-  onSelectStory,
   loading,
   busy,
   error,
@@ -48,16 +41,10 @@ export function LandingView({
   onOpenArchivesModal,
   onOpenModelsModal,
 }: LandingViewProps) {
-  const activeStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
-  const place = reader?.place || activeStory?.title || '冒险';
-  const heroTitle =
-    stories.length > 1 && activeStory
-      ? activeStory.title
-      : reader?.cover_title || reader?.title || '单人文字冒险';
+  const place = reader?.place || '冒险';
+  const heroTitle = reader?.cover_title || reader?.title || '单人文字冒险';
   const heroPremise =
-    stories.length > 1 && activeStory
-      ? activeStory.summary
-      : reader?.premise || '用自己的话推进一场强世界状态约束的多角色中文文字冒险。';
+    reader?.premise || '用自己的话推进一场强世界状态约束的多角色中文文字冒险。';
 
   return (
     <div className={styles.landing}>
@@ -67,13 +54,9 @@ export function LandingView({
           {place}
         </span>
         <div className={styles.headActions}>
-          <button
-            type="button"
-            className={styles.textBtn}
-            onClick={onOpenModelsModal}
-          >
+          <button type="button" className={styles.textBtn} onClick={onOpenModelsModal}>
             <SlidersHorizontal size={16} />
-            模型路由
+            模型状态
           </button>
           <button
             type="button"
@@ -107,9 +90,9 @@ export function LandingView({
               type="button"
               className={styles.coverButton}
               disabled={loading || busy}
-              onClick={() => onStartNew(activeStory?.id)}
+              onClick={onStartNew}
             >
-              {loading ? '正在读取存档' : busy ? '正在翻开' : `进入${activeStory?.title || place}`}
+              {loading ? '正在读取存档' : busy ? '正在翻开' : `进入${place}`}
               <ArrowRight size={19} />
             </button>
           </div>
@@ -119,37 +102,6 @@ export function LandingView({
           <p className={styles.error} role="alert">
             {error}
           </p>
-        )}
-
-        {stories.length > 0 && (
-          <section className={styles.storyShelf} aria-label="剧本列表">
-            <h2>
-              <Library size={19} />
-              切换剧本开新局
-            </h2>
-            <div className={styles.storyGrid}>
-              {stories.map((story) => {
-                const selected = story.id === activeStory?.id;
-                return (
-                  <button
-                    key={story.id}
-                    type="button"
-                    className={`${styles.storyCard} ${selected ? styles.storyCardActive : ''}`}
-                    onClick={() => onSelectStory(story.id)}
-                    aria-pressed={selected}
-                  >
-                    <div className={styles.storyCardHead}>
-                      <strong>{story.title}</strong>
-                      <span className={styles.engineBadge}>
-                        {story.engine === 'scenario_world' ? '通用世界轨' : story.engine}
-                      </span>
-                    </div>
-                    <p>{story.summary}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
         )}
 
         <section className={styles.bookshelf}>

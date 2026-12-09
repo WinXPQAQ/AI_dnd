@@ -3,26 +3,24 @@ import {
   consumeTurnStream,
   fetchArchives,
   fetchSession,
-  fetchSessionTraces,
-  fetchStories,
   readableError,
 } from '../api/client';
 import type { SavedSession, StartOptions } from '../api/client';
 import type {
   ArchiveInfo,
   DialogueLine,
-  StoryInfo,
+  TurnActionInput,
   TurnDiffSummary,
-  TurnTrace,
 } from '../types';
-import { computeTurnDiff, deriveDiffFromTrace } from '../utils/worldDiff';
+import { computeTurnDiff } from '../utils/worldDiff';
 
-function mergeTrace(list: TurnTrace[], incoming: TurnTrace): TurnTrace[] {
-  const index = list.findIndex((item) => item.turn === incoming.turn);
-  if (index === -1) return [...list, incoming].sort((a, b) => a.turn - b.turn);
-  const next = [...list];
-  next[index] = incoming;
-  return next;
+function createRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
+    n.toString(16).padStart(8, '0'),
+  ).join('');
 }
 
 export function useGameEngine() {
@@ -30,6 +28,7 @@ export function useGameEngine() {
   const [preview, setPreview] = useState<DialogueLine[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [statusText, setStatusText] = useState('');
   const [error, setError] = useState('');
   const [archiveChanged, setArchiveChanged] = useState(false);
 
@@ -37,42 +36,16 @@ export function useGameEngine() {
   const [archiveError, setArchiveError] = useState('');
   const [archivesLoading, setArchivesLoading] = useState(false);
 
-  const [stories, setStories] = useState<StoryInfo[]>([]);
-  const [storiesSupported, setStoriesSupported] = useState(false);
-  const [selectedStoryId, setSelectedStoryId] = useState<string>('');
-
-  const [traces, setTraces] = useState<TurnTrace[]>([]);
-  const [tracesSupported, setTracesSupported] = useState(false);
   const [turnDiffs, setTurnDiffs] = useState<Record<number, TurnDiffSummary>>({});
 
   const locked = useRef(false);
-  const retry = useRef<{ requestId: string; sessionId: string; turn: number; text: string } | null>(null);
+  const retry = useRef<{
+    requestId: string;
+    sessionId: string;
+    turn: number;
+    inputKey: string;
+  } | null>(null);
   const archiveRequest = useRef(0);
-
-  const syncTraces = useCallback(async (sessionId: string | null) => {
-    if (!sessionId) {
-      setTraces([]);
-      setTurnDiffs({});
-      return;
-    }
-    try {
-      const result = await fetchSessionTraces();
-      setTracesSupported(result.supported);
-      setTraces(result.traces);
-      if (result.traces.length > 0) {
-        const derived: Record<number, TurnDiffSummary> = {};
-        for (const t of result.traces) {
-          const diff = deriveDiffFromTrace(t);
-          if (diff) derived[t.turn] = diff;
-        }
-        setTurnDiffs(derived);
-      } else {
-        setTurnDiffs({});
-      }
-    } catch {
-      // Non-fatal: inspector gracefully falls back to WorldView snapshot
-    }
-  }, []);
 
   const refreshArchives = useCallback(async () => {
     const request = ++archiveRequest.current;
@@ -88,25 +61,12 @@ export function useGameEngine() {
     }
   }, []);
 
-  const refreshStories = useCallback(async () => {
-    const data = await fetchStories();
-    if (data && data.stories.length > 0) {
-      setStories(data.stories);
-      setStoriesSupported(true);
-      setSelectedStoryId((prev) => prev || data.current_story_id || data.stories[0].id);
-    } else {
-      setStoriesSupported(false);
-    }
-  }, []);
-
   useEffect(() => {
     let live = true;
     fetchSession()
       .then((data) => {
         if (!live) return;
         setSession(data);
-        if (data.story_id) setSelectedStoryId(data.story_id);
-        void syncTraces(data.session_id);
       })
       .catch((e) => {
         if (live) setError(readableError(e));
@@ -115,32 +75,26 @@ export function useGameEngine() {
         if (live) setLoading(false);
       });
     void refreshArchives();
-    void refreshStories();
     return () => {
       live = false;
     };
-  }, [refreshArchives, refreshStories, syncTraces]);
+  }, [refreshArchives]);
 
   const startSession = async (options: StartOptions) => {
     if (locked.current || loading) return false;
     locked.current = true;
     setBusy(true);
     setError('');
+    setStatusText('');
     try {
-      const payload: StartOptions =
-        'session_name' in options && !options.story_id && storiesSupported && selectedStoryId
-          ? { ...options, story_id: selectedStoryId }
-          : options;
-      const saved = await fetchSession(payload);
+      const saved = await fetchSession(options);
       if (!saved.session_id || !saved.world_view) throw new Error('未能打开冒险存档。');
       retry.current = null;
       setArchiveChanged(false);
       setSession(saved);
-      if (saved.story_id) setSelectedStoryId(saved.story_id);
       setPreview(null);
       setTurnDiffs({});
       void refreshArchives();
-      void syncTraces(saved.session_id);
       return true;
     } catch (e) {
       setError(readableError(e));
@@ -151,58 +105,90 @@ export function useGameEngine() {
     }
   };
 
-  const sendTurn = async (action: string) => {
-    const text = action.trim();
-    if (!text || !session?.session_id || session.world_view?.finished || locked.current) return false;
+  const sendTurn = async (input: TurnActionInput) => {
+    const isActionId = 'action_id' in input;
+    const actionId = isActionId ? input.action_id.trim() : '';
+    const playerText = !isActionId ? input.player_text.trim() : '';
+    const displayText = isActionId ? input.display_text.trim() || actionId : playerText;
+
+    if (isActionId && !actionId) return false;
+    if (!isActionId && !playerText) return false;
+    if (!session?.session_id || session.world_view?.finished || locked.current) return false;
+
     locked.current = true;
     setBusy(true);
+    setStatusText('');
     setError('');
 
     const current = session;
+    const sessionId = current.session_id!;
     const prevWorld = current.world_view;
-    const entries: DialogueLine[] = [...current.entries, { kind: 'player', text }];
-    setPreview([...entries]);
-
-    let active: number | null = null;
-    let completed = false;
-    let streamedTrace: TurnTrace | null = null;
+    const inputKey = isActionId ? `action:${actionId}` : `text:${playerText}`;
 
     const previous = retry.current;
     const requestId =
       previous &&
-      previous.sessionId === session.session_id &&
-      previous.turn === session.turn_counter &&
-      previous.text === text
+      previous.sessionId === sessionId &&
+      previous.turn === current.turn_counter &&
+      previous.inputKey === inputKey
         ? previous.requestId
-        : Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
-            n.toString(16).padStart(8, '0'),
-          ).join('');
-    retry.current = { requestId, sessionId: session.session_id, turn: session.turn_counter, text };
+        : createRequestId();
+    retry.current = {
+      requestId,
+      sessionId,
+      turn: current.turn_counter,
+      inputKey,
+    };
+
+    const entries: DialogueLine[] = [
+      ...current.entries,
+      { kind: 'player', text: displayText, request_id: requestId },
+    ];
+    setPreview([...entries]);
+
+    let active: number | null = null;
+    let completed = false;
+
+    const payload = isActionId
+      ? {
+          session_id: current.session_id,
+          expected_turn: current.turn_counter,
+          request_id: requestId,
+          action_id: actionId,
+        }
+      : {
+          session_id: current.session_id,
+          expected_turn: current.turn_counter,
+          request_id: requestId,
+          player_text: playerText,
+        };
 
     try {
       const response = await fetch('/api/turn/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({
-          player_text: text,
-          request_id: requestId,
-          expected_turn: current.turn_counter,
-          session_id: current.session_id,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error((body as { error?: string }).error || `回合未能提交（${response.status}）`);
+        throw new Error(
+          (body as { error?: string; message?: string }).error ||
+            (body as { message?: string }).message ||
+            `回合未能提交（${response.status}）`,
+        );
       }
 
       await consumeTurnStream(response, (event) => {
-        if (event.type === 'error') throw new Error(event.message || '本回合未能完成。');
+        if (event.type === 'error') {
+          throw new Error(
+            event.message ||
+              (event.status ? `本回合未能完成（${event.status}）。` : '本回合未能完成。'),
+          );
+        }
 
-        if (event.type === 'trace' && event.trace) {
-          streamedTrace = event.trace;
-          setTracesSupported(true);
-          setTraces((prev) => mergeTrace(prev, event.trace!));
+        if (event.type === 'status') {
+          setStatusText(event.message || event.text || '正在推演本回合…');
           return;
         }
 
@@ -210,22 +196,50 @@ export function useGameEngine() {
           if (!event.world_view || typeof event.turn_counter !== 'number') {
             throw new Error('未能确认回合结果。');
           }
-          const finalTrace = event.trace ?? streamedTrace;
-          if (finalTrace) {
-            setTracesSupported(true);
-            setTraces((prev) => mergeTrace(prev, finalTrace));
+
+          let committedEntries: DialogueLine[];
+          if (Array.isArray(event.turn_entries) && event.turn_entries.length > 0) {
+            committedEntries = [...current.entries, ...event.turn_entries];
+          } else if (Array.isArray(event.entries)) {
+            committedEntries = event.entries;
+          } else if (
+            entries.length === current.entries.length + 1 &&
+            (event.narration || event.npc_lines?.length)
+          ) {
+            committedEntries = [...entries];
+            if (event.narration) {
+              committedEntries.push({ kind: 'dm', text: event.narration });
+            }
+            if (Array.isArray(event.npc_lines)) {
+              for (const line of event.npc_lines) {
+                if (line.text) {
+                  committedEntries.push({ kind: 'npc', speaker: line.name, text: line.text });
+                }
+              }
+            }
+          } else {
+            committedEntries = [...entries];
           }
-          const diff = computeTurnDiff(event.turn_counter, prevWorld, event.world_view, finalTrace);
+
+          const diff = computeTurnDiff(
+            event.turn_counter,
+            prevWorld,
+            event.world_view,
+            event.changes,
+          );
           if (diff) {
             setTurnDiffs((prev) => ({ ...prev, [event.turn_counter!]: diff }));
           }
+
           setSession({
             ...current,
-            entries: event.entries ?? [...entries],
+            player_name: event.player_name ?? current.player_name,
+            entries: committedEntries,
             world_view: event.world_view,
             turn_counter: event.turn_counter,
           });
           setPreview(null);
+          setStatusText('');
           completed = true;
           return;
         }
@@ -243,8 +257,14 @@ export function useGameEngine() {
               : null;
         if (!kind || !event.text) return;
 
+        setStatusText('');
         const chunk = event.type.endsWith('_chunk');
-        if (!chunk || active === null || entries[active].kind !== kind || entries[active].speaker !== event.name) {
+        if (
+          !chunk ||
+          active === null ||
+          entries[active].kind !== kind ||
+          entries[active].speaker !== event.name
+        ) {
           entries.push({ kind, text: event.text, speaker: event.name });
           active = chunk ? entries.length - 1 : null;
         } else {
@@ -265,13 +285,12 @@ export function useGameEngine() {
           return false;
         }
         setSession(saved);
-        void syncTraces(saved.session_id);
         const committedLine = saved.entries[current.entries.length];
         if (
           saved.turn_counter > current.turn_counter &&
           (committedLine?.request_id
             ? committedLine.request_id === requestId
-            : committedLine?.kind === 'player' && committedLine.text === text)
+            : committedLine?.kind === 'player' && committedLine.text === displayText)
         ) {
           if (saved.world_view) {
             const diff = computeTurnDiff(saved.turn_counter, prevWorld, saved.world_view, null);
@@ -288,6 +307,7 @@ export function useGameEngine() {
     } finally {
       locked.current = false;
       setBusy(false);
+      setStatusText('');
       setPreview(null);
     }
   };
@@ -297,18 +317,13 @@ export function useGameEngine() {
     messages: preview ?? session?.entries ?? [],
     loading,
     busy,
+    statusText,
     error,
     archiveChanged,
     archives,
     archiveError,
     archivesLoading,
     refreshArchives,
-    stories,
-    storiesSupported,
-    selectedStoryId,
-    setSelectedStoryId,
-    traces,
-    tracesSupported,
     turnDiffs,
     startSession,
     sendTurn,

@@ -1,38 +1,56 @@
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
-.noticeBanner,
+.securityBanner,
+.managedBanner,
 .successBanner,
 .errorBanner {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 11px 14px;
+  padding: 11px 13px;
   border-radius: 3px;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.58;
 }
 
-.noticeBanner {
+.securityBanner svg,
+.managedBanner svg,
+.successBanner svg,
+.errorBanner svg {
+  margin-top: 2px;
+  flex: none;
+}
+
+.securityBanner strong,
+.managedBanner strong,
+.errorBanner strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.securityBanner code,
+.managedBanner code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 0 4px;
+  background: rgba(255, 255, 255, 0.58);
+  border-radius: 2px;
+}
+
+.securityBanner {
+  background: var(--sage-soft);
+  border: 1px solid #b8ccb6;
+  color: #254832;
+}
+
+.managedBanner {
   background: var(--amber-soft);
   border: 1px solid #dccaa6;
   color: #6b4a13;
-}
-
-.noticeBanner p {
-  margin-top: 2px;
-  color: #775a26;
-}
-
-.noticeBanner code {
-  font-family: var(--mono);
-  font-size: 12px;
-  padding: 0 4px;
-  background: rgba(255, 255, 255, 0.55);
-  border-radius: 2px;
 }
 
 .successBanner {
@@ -47,6 +65,86 @@
   color: var(--rust);
 }
 
+/* Debug Token Bar */
+.tokenBar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 13px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: #f3f0e2;
+}
+
+.tokenLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--forest);
+}
+
+.tokenLabel svg {
+  color: var(--rust);
+}
+
+.tokenControls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.tokenControls input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid #c2c5b0;
+  border-radius: 3px;
+  background: #fffdf7;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.syncBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 7px 12px;
+  border-radius: 3px;
+  border: 1px solid #aeb49d;
+  background: var(--paper-bright);
+  color: var(--forest);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.syncBtn:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: #e7eadf;
+}
+
+.clearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 3px;
+  border: 1px solid #cebda7;
+  background: var(--paper-bright);
+  color: var(--rust);
+  flex: none;
+}
+
+.clearBtn:hover {
+  background: var(--rust-soft);
+  border-color: var(--rust);
+}
+
+/* Sections */
 .section {
   display: flex;
   flex-direction: column;
@@ -174,18 +272,21 @@
   color: var(--rust);
 }
 
-/* Per-Role Cards */
+/* Role Cards */
 .roleStack {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 9px;
 }
 
 .roleCard {
-  padding: 14px 15px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 3px;
   background: var(--paper-bright);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .roleCardMuted {
@@ -198,13 +299,13 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .roleHeader h4 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font: 700 14.5px/1.35 var(--serif);
   color: var(--forest);
 }
@@ -235,33 +336,45 @@
   color: var(--amber);
 }
 
-.probeBtn {
+.modelStatusCell {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: none;
-  padding: 6px 11px;
-  border-radius: 3px;
-  border: 1px solid #b5baa4;
-  background: var(--paper);
+}
+
+.observedBadge {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--sage-soft);
+  border: 1px solid #b8ccb6;
+  color: var(--sage);
+}
+
+.modelCode {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: #f1efe3;
+  border: 1px solid #d0ceb8;
   color: var(--forest);
-  font-size: 12.5px;
-  font-weight: 600;
 }
 
-.probeBtn:hover:not(:disabled) {
-  border-color: var(--forest);
-  background: #e7eadf;
+.managedPill {
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--muted);
 }
 
-.fieldGrid {
-  display: grid;
-  grid-template-columns: 1.35fr 1fr;
-  gap: 10px 12px;
-}
-
-.field,
-.fieldSmall {
+.selectField {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -269,62 +382,17 @@
   color: var(--ink-soft);
 }
 
-.field span,
-.fieldSmall span {
+.selectField span {
   font-weight: 600;
 }
 
-.keyLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.keyLabel em {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--sage);
-  background: var(--sage-soft);
-  padding: 0 5px;
-  border-radius: 2px;
-}
-
-.field input {
-  width: 100%;
+.selectField select {
   padding: 7px 10px;
   border: 1px solid #c2c5b0;
   border-radius: 3px;
   background: #fffdf7;
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: 12.5px;
-}
-
-.fieldSmall input[type='range'] {
-  accent-color: var(--forest-btn);
-  margin-top: 6px;
-}
-
-.probeResult {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 10px;
-  padding: 7px 10px;
-  border-radius: 3px;
-  font-size: 12px;
-}
-
-.probeOk {
-  background: var(--sage-soft);
-  color: var(--sage);
-  border: 1px solid #bdd0ba;
-}
-
-.probeFail {
-  background: var(--rust-soft);
-  color: var(--rust);
-  border: 1px solid #dbb39c;
+  font-size: 13px;
 }
 
 /* Footer */
@@ -333,7 +401,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -392,8 +460,10 @@
 
 @media (max-width: 680px) {
   .presetGrid,
-  .modeToggle,
-  .fieldGrid {
+  .modeToggle {
     grid-template-columns: 1fr;
+  }
+  .tokenControls {
+    flex-wrap: wrap;
   }
 }

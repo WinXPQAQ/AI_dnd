@@ -3,6 +3,16 @@ import type { SuggestedAction, WorldView } from '../types';
 export function buildSuggestedActions(world: WorldView | null | undefined): SuggestedAction[] {
   if (!world || world.finished) return [];
 
+  if (Array.isArray(world.action_options) && world.action_options.length > 0) {
+    return world.action_options.slice(0, 6).map((opt) => ({
+      label: opt.label,
+      text: opt.label,
+      kind: opt.kind,
+      actionId: opt.id,
+      targetId: opt.target_id,
+    }));
+  }
+
   if (world.suggested_actions && world.suggested_actions.length > 0) {
     return world.suggested_actions.slice(0, 5);
   }
