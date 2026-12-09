@@ -122,8 +122,8 @@ function App() {
     const primaryModel =
       effectiveObservedModels.npc ||
       effectiveObservedModels.dm ||
-      resolveRoleModelName(modelConfig.data, 'npc', modelConfig.sessionConfig) ||
-      resolveRoleModelName(modelConfig.data, 'dm', modelConfig.sessionConfig);
+      resolveRoleModelName(modelConfig.data, 'npc') ||
+      resolveRoleModelName(modelConfig.data, 'dm');
     const base = primaryModel || '服务端托管路由';
     if (modelConfig.data?.narrator_mode === 'template') {
       return `${base} · 模板旁白`;
@@ -132,7 +132,7 @@ function App() {
       return `${base} · LLM 旁白`;
     }
     return base;
-  }, [effectiveObservedModels, modelConfig.data, modelConfig.sessionConfig]);
+  }, [effectiveObservedModels, modelConfig.data]);
 
   useEffect(() => {
     if (reader) document.title = `${reader.title} · 交互式中文叙事工作台`;
@@ -265,7 +265,6 @@ function App() {
   const modelsDialog = modal === 'models' && (
     <ModelConfigModal
       data={modelConfig.data}
-      sessionConfig={modelConfig.sessionConfig}
       status={modelConfig.status}
       loading={modelConfig.loading}
       saving={modelConfig.saving}
@@ -279,7 +278,6 @@ function App() {
       onClearDebugToken={clearDebugToken}
       onRefresh={modelConfig.refresh}
       onSave={modelConfig.save}
-      onSaveSessionRuntime={modelConfig.saveSessionRuntime}
       onProbe={modelConfig.probe}
       onClose={() => setModal(null)}
     />

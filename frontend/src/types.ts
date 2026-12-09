@@ -109,28 +109,23 @@ export interface TurnDiffSummary {
   badges: TurnDiffBadge[];
 }
 
-/* ---------- Safe Managed Model Presets (/api/dev/models) & Session Routing (/api/models/config) ---------- */
+/* ---------- Safe Managed Model Presets (/api/models/config & /api/dev/models) ---------- */
 
 export type ModelRoleKey = 'dm' | 'npc' | 'narrator';
 export type NarratorMode = 'template' | 'llm';
 
 export interface SafeModelPreset {
+  id?: string;
   preset_id: string;
   label: string;
   model?: string;
-  base_url?: string;
-  provider?: string;
   note?: string;
 }
 
 export interface SafeRoleRouting {
   preset_id: string;
   model?: string;
-  base_url?: string;
   label?: string;
-  temperature?: number;
-  max_tokens?: number;
-  has_api_key?: boolean;
 }
 
 export interface DevModelsResponse {
@@ -144,41 +139,8 @@ export interface DevModelsUpdatePayload {
   roles?: Partial<Record<ModelRoleKey, { preset_id: string }>>;
 }
 
-export interface SessionModelRoleConfig {
-  provider: string;
-  base_url: string;
-  model: string;
-  temperature: number;
-  max_tokens: number;
-  has_api_key: boolean;
-}
-
-export interface SessionModelPreset {
-  id: string;
-  label: string;
-  base_url: string;
-  model: string;
-}
-
-export interface SessionModelsConfigResponse {
-  narrator_mode: NarratorMode;
-  roles: Record<ModelRoleKey, SessionModelRoleConfig>;
-  presets: SessionModelPreset[];
-}
-
-export interface SessionModelsUpdatePayload {
-  narrator_mode?: NarratorMode;
-  roles?: Partial<
-    Record<
-      ModelRoleKey,
-      {
-        base_url?: string;
-        model?: string;
-        temperature?: number;
-        max_tokens?: number;
-      }
-    >
-  >;
+export interface ModelProbePayload {
+  preset_id: string;
 }
 
 export interface ModelProbeResponse {
@@ -210,6 +172,7 @@ export interface BackendNpcWindowTrace {
   npc_name: string;
   model: string;
   latency_ms: number;
+  first_text_ms?: number | null;
   received_cue: BackendDirectorCueTrace | null;
   context_summary: {
     memory_count: number;
@@ -251,6 +214,7 @@ export interface BackendTurnTrace {
     director_cues: BackendDirectorCueTrace[];
     model?: string;
     latency_ms?: number;
+    first_text_ms?: number | null;
     intent_source?: 'rule' | 'hybrid' | 'llm' | string;
   };
   npcs: BackendNpcWindowTrace[];
@@ -261,6 +225,7 @@ export interface BackendTurnTrace {
     output_text: string;
     model?: string;
     latency_ms?: number;
+    first_text_ms?: number | null;
   };
 }
 

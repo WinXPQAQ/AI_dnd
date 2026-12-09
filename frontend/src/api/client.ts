@@ -4,9 +4,8 @@ import type {
   DevModelsResponse,
   DevModelsUpdatePayload,
   DialogueLine,
+  ModelProbePayload,
   ModelProbeResponse,
-  SessionModelsConfigResponse,
-  SessionModelsUpdatePayload,
   SessionState,
   StoryInfo,
   TraceCueItem,
@@ -197,7 +196,8 @@ export function normalizeBackendTrace(
       role: 'dm',
       model: raw.dm.model || 'rule-engine',
       duration_ms: Math.round(raw.dm.latency_ms ?? 0),
-      first_text_ms: null,
+      first_text_ms:
+        typeof raw.dm.first_text_ms === 'number' ? Math.round(raw.dm.first_text_ms) : null,
       allowed_fact_ids: [],
       intent_source: raw.dm.intent_source,
     });
@@ -210,7 +210,8 @@ export function normalizeBackendTrace(
       actor_name: npc.npc_name,
       model: npc.model || 'unknown',
       duration_ms: Math.round(npc.latency_ms ?? 0),
-      first_text_ms: null,
+      first_text_ms:
+        typeof npc.first_text_ms === 'number' ? Math.round(npc.first_text_ms) : null,
       allowed_fact_ids: Array.isArray(npc.context_summary?.allowed_facts)
         ? npc.context_summary.allowed_facts
         : [],
@@ -225,7 +226,10 @@ export function normalizeBackendTrace(
       role: 'narrator',
       model: raw.narrator.model || raw.narrator.mode || 'template',
       duration_ms: Math.round(raw.narrator.latency_ms ?? 0),
-      first_text_ms: null,
+      first_text_ms:
+        typeof raw.narrator.first_text_ms === 'number'
+          ? Math.round(raw.narrator.first_text_ms)
+          : null,
       allowed_fact_ids: Array.isArray(raw.narrator.input_facts)
         ? raw.narrator.input_facts.map((_, i) => `committed_fact_${i + 1}`)
         : [],
@@ -305,56 +309,69 @@ export async function fetchTurnTrace(
   };
 }
 
-export async function fetchSessionModelsConfig(
-  debugToken = '',
-): Promise<SessionModelsConfigResponse> {
-  return apiJson<SessionModelsConfigResponse>('/api/models/config', {
+function normalizeModelsResponse(raw: DevModelsResponse): DevModelsResponse {
+  const presets = Array.isArray(raw.presets)
+    ? raw.presets.map((p) => ({
+        ...p,
+        preset_id: p.preset_id || p.id || '',
+      }))
+    : [];
+  return {
+    narrator_mode: raw.narrator_mode === 'llm' ? 'llm' : 'template',
+    roles: raw.roles ?? {},
+    presets,
+  };
+}
+
+export async function fetchModelsConfig(debugToken = ''): Promise<DevModelsResponse> {
+  const data = await apiJson<DevModelsResponse>('/api/models/config', {
     method: 'GET',
     headers: debugHeaders(debugToken),
   });
+  return normalizeModelsResponse(data);
 }
 
-export async function updateSessionModelsConfig(
-  payload: SessionModelsUpdatePayload,
+export async function updateModelsConfig(
+  payload: DevModelsUpdatePayload,
   debugToken = '',
-): Promise<SessionModelsConfigResponse> {
-  return apiJson<SessionModelsConfigResponse>('/api/models/config', {
+): Promise<DevModelsResponse> {
+  const data = await apiJson<DevModelsResponse>('/api/models/config', {
     method: 'POST',
     headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
+  return normalizeModelsResponse(data);
 }
 
-export async function probeModelEndpoint(
-  payload: {
-    base_url: string;
-    model: string;
-  },
+export async function probeModelPreset(
+  payload: ModelProbePayload,
   debugToken = '',
 ): Promise<ModelProbeResponse> {
   return apiJson<ModelProbeResponse>('/api/models/probe', {
     method: 'POST',
     headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ preset_id: payload.preset_id }),
   });
 }
 
 export async function fetchDevModels(debugToken: string): Promise<DevModelsResponse> {
-  return apiJson<DevModelsResponse>('/api/dev/models', {
+  const data = await apiJson<DevModelsResponse>('/api/dev/models', {
     method: 'GET',
     headers: debugHeaders(debugToken),
   });
+  return normalizeModelsResponse(data);
 }
 
 export async function updateDevModels(
   payload: DevModelsUpdatePayload,
   debugToken: string,
 ): Promise<DevModelsResponse> {
-  return apiJson<DevModelsResponse>('/api/dev/models', {
+  const data = await apiJson<DevModelsResponse>('/api/dev/models', {
     method: 'POST',
     headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
+  return normalizeModelsResponse(data);
 }
 
 export async function consumeTurnStream(

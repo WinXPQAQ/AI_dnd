@@ -208,10 +208,13 @@ export function InspectorDrawer({
   const handleTokenSubmit = (event: FormEvent) => {
     event.preventDefault();
     const cleaned = tokenInput.trim();
-    onSaveDebugToken(cleaned);
-    if (cleaned && sessionId && effectiveTurn) {
-      void loadTrace(sessionId, effectiveTurn, cleaned, true);
+    if (cleaned === debugToken) {
+      if (cleaned && sessionId && effectiveTurn) {
+        void loadTrace(sessionId, effectiveTurn, cleaned, true);
+      }
+      return;
     }
+    onSaveDebugToken(cleaned);
   };
 
   const handleClearToken = () => {
@@ -713,7 +716,7 @@ export function InspectorDrawer({
                 <strong>受控 Trace 默认隐藏</strong>
                 <p>
                   普通玩家响应仅包含玩家可见信息。在顶部输入服务端配置的 <code>X-Debug-Token</code>{' '}
-                  即可拉取 <code>/api/dev/sessions/…/turns/…/trace</code>；若当前为 M0 后端，可点击右上角「查看 v1 样例」预览契约界面。
+                  即可拉取 <code>/api/session/traces</code> 或 <code>/api/dev/sessions/…/turns/…/trace</code>；若当前为 M0 后端，可点击右上角「查看 v1 样例」预览契约界面。
                 </p>
               </div>
             </div>

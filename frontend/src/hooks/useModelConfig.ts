@@ -3,11 +3,11 @@ import {
   ApiAuthError,
   ApiNotAvailableError,
   fetchDevModels,
-  fetchSessionModelsConfig,
-  probeModelEndpoint,
+  fetchModelsConfig,
+  probeModelPreset,
   readableError,
   updateDevModels,
-  updateSessionModelsConfig,
+  updateModelsConfig,
 } from '../api/client';
 import type {
   DevModelsResponse,
@@ -15,17 +15,9 @@ import type {
   ModelProbeResponse,
   ModelRoleKey,
   SafeRoleRouting,
-  SessionModelsConfigResponse,
-  SessionModelsUpdatePayload,
 } from '../types';
 
-export type DevModelsStatus =
-  | 'idle'
-  | 'managed_m0'
-  | 'auth_required'
-  | 'session_runtime'
-  | 'ready'
-  | 'error';
+export type DevModelsStatus = 'idle' | 'managed_m0' | 'auth_required' | 'ready' | 'error';
 
 export function normalizeRoleRouting(
   raw: SafeRoleRouting | string | undefined,
@@ -46,11 +38,7 @@ export function resolveRolePresetId(
 export function resolveRoleModelName(
   data: DevModelsResponse | null,
   role: ModelRoleKey,
-  sessionConfig?: SessionModelsConfigResponse | null,
 ): string {
-  if (sessionConfig?.roles?.[role]?.model) {
-    return sessionConfig.roles[role].model;
-  }
   const norm = normalizeRoleRouting(data?.roles?.[role]);
   if (norm?.model) return norm.model;
   if (norm?.preset_id && data?.presets) {
@@ -61,42 +49,8 @@ export function resolveRoleModelName(
   return norm?.preset_id || '';
 }
 
-function adaptSessionConfigToDevShape(config: SessionModelsConfigResponse): DevModelsResponse {
-  const presets = config.presets.map((p) => ({
-    preset_id: p.id,
-    label: p.label,
-    model: p.model,
-    base_url: p.base_url,
-    note: p.base_url,
-  }));
-
-  const roles: Partial<Record<ModelRoleKey, SafeRoleRouting>> = {};
-  for (const roleKey of ['dm', 'npc', 'narrator'] as ModelRoleKey[]) {
-    const roleCfg = config.roles[roleKey];
-    if (!roleCfg) continue;
-    const matched = config.presets.find(
-      (p) => p.base_url === roleCfg.base_url && p.model === roleCfg.model,
-    );
-    roles[roleKey] = {
-      preset_id: matched?.id ?? '',
-      model: roleCfg.model,
-      base_url: roleCfg.base_url,
-      temperature: roleCfg.temperature,
-      max_tokens: roleCfg.max_tokens,
-      has_api_key: roleCfg.has_api_key,
-    };
-  }
-
-  return {
-    narrator_mode: config.narrator_mode,
-    roles,
-    presets,
-  };
-}
-
 export function useModelConfig() {
   const [data, setData] = useState<DevModelsResponse | null>(null);
-  const [sessionConfig, setSessionConfig] = useState<SessionModelsConfigResponse | null>(null);
   const [status, setStatus] = useState<DevModelsStatus>('idle');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -111,34 +65,32 @@ export function useModelConfig() {
     setLoading(true);
     setErrorMessage('');
     setStatusMessage('');
+    const hasToken = Boolean(debugToken.trim());
     try {
-      // 1. Prefer real M1 /api/models/config endpoint (zero 404 noise on M1 backend)
-      try {
-        const runtime = await fetchSessionModelsConfig(debugToken);
-        const adapted = adaptSessionConfigToDevShape(runtime);
-        setSessionConfig(runtime);
-        setData(adapted);
-        setStatus('session_runtime');
-        return adapted;
-      } catch (err) {
-        if (!(err instanceof ApiNotAvailableError)) {
-          throw err;
+      let res: DevModelsResponse;
+      if (hasToken) {
+        try {
+          res = await fetchModelsConfig(debugToken);
+        } catch (err) {
+          if (err instanceof ApiNotAvailableError) {
+            res = await fetchDevModels(debugToken);
+          } else {
+            throw err;
+          }
         }
+      } else {
+        // Without X-Debug-Token, /api/models/config uses hide_missing=True (404),
+        // while /api/dev/models directly returns 401 when debug auth is enabled.
+        res = await fetchDevModels('');
       }
-
-      // 2. Fallback to turn-contract-v1 /api/dev/models
-      const res = await fetchDevModels(debugToken);
-      setSessionConfig(null);
       setData(res);
       setStatus('ready');
       return res;
     } catch (err) {
       if (err instanceof ApiNotAvailableError) {
-        setSessionConfig(null);
         setData(null);
         setStatus('managed_m0');
       } else if (err instanceof ApiAuthError) {
-        setSessionConfig(null);
         setData(null);
         setStatus('auth_required');
         setErrorMessage(err.message);
@@ -152,42 +104,25 @@ export function useModelConfig() {
     }
   }, []);
 
-  const saveSessionRuntime = useCallback(
-    async (payload: SessionModelsUpdatePayload, debugToken = ''): Promise<boolean> => {
-      setSaving(true);
-      setErrorMessage('');
-      setStatusMessage('');
-      try {
-        const updated = await updateSessionModelsConfig(payload, debugToken);
-        const adapted = adaptSessionConfigToDevShape(updated);
-        setSessionConfig(updated);
-        setData(adapted);
-        setStatus('session_runtime');
-        setStatusMessage('当前浏览器会话的模型路由已保存，下一回合立即生效。');
-        return true;
-      } catch (err) {
-        if (err instanceof ApiAuthError) {
-          setStatus('auth_required');
-        }
-        setErrorMessage(readableError(err));
-        return false;
-      } finally {
-        setSaving(false);
-      }
-    },
-    [],
-  );
-
   const save = useCallback(
     async (payload: DevModelsUpdatePayload, debugToken: string): Promise<boolean> => {
       setSaving(true);
       setErrorMessage('');
       setStatusMessage('');
       try {
-        const updated = await updateDevModels(payload, debugToken);
+        let updated: DevModelsResponse;
+        try {
+          updated = await updateModelsConfig(payload, debugToken);
+        } catch (err) {
+          if (err instanceof ApiNotAvailableError) {
+            updated = await updateDevModels(payload, debugToken);
+          } else {
+            throw err;
+          }
+        }
         setData(updated);
         setStatus('ready');
-        setStatusMessage('服务端安全预设已更新，下一回合将按新预设执行。');
+        setStatusMessage('服务端白名单模型预设已保存，下一回合立即生效。');
         return true;
       } catch (err) {
         if (err instanceof ApiNotAvailableError) {
@@ -210,14 +145,19 @@ export function useModelConfig() {
   const probe = useCallback(
     async (
       role: ModelRoleKey,
-      baseUrl: string,
-      model: string,
+      presetId: string,
       debugToken = '',
     ): Promise<ModelProbeResponse> => {
+      const cleanedPreset = presetId.trim();
+      if (!cleanedPreset) {
+        const fail: ModelProbeResponse = { ok: false, error: '当前角色未绑定可探测的服务端预设。' };
+        setProbeResults((prev) => ({ ...prev, [role]: fail }));
+        return fail;
+      }
       setProbingRole(role);
       setErrorMessage('');
       try {
-        const res = await probeModelEndpoint({ base_url: baseUrl, model }, debugToken);
+        const res = await probeModelPreset({ preset_id: cleanedPreset }, debugToken);
         setProbeResults((prev) => ({ ...prev, [role]: res }));
         return res;
       } catch (err) {
@@ -237,7 +177,6 @@ export function useModelConfig() {
 
   return {
     data,
-    sessionConfig,
     status,
     loading,
     saving,
@@ -247,7 +186,6 @@ export function useModelConfig() {
     errorMessage,
     refresh,
     save,
-    saveSessionRuntime,
     probe,
   };
 }

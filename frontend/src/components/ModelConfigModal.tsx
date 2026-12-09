@@ -22,8 +22,6 @@ import type {
   ModelRoleKey,
   NarratorMode,
   ObservedModelsMap,
-  SessionModelsConfigResponse,
-  SessionModelsUpdatePayload,
 } from '../types';
 import type { DevModelsStatus } from '../hooks/useModelConfig';
 import { resolveRoleModelName, resolveRolePresetId } from '../hooks/useModelConfig';
@@ -33,7 +31,6 @@ import styles from './ModelConfigModal.module.css';
 
 interface ModelConfigModalProps {
   data: DevModelsResponse | null;
-  sessionConfig: SessionModelsConfigResponse | null;
   status: DevModelsStatus;
   loading: boolean;
   saving: boolean;
@@ -47,11 +44,9 @@ interface ModelConfigModalProps {
   onClearDebugToken: () => void;
   onRefresh: (token: string) => Promise<DevModelsResponse | null>;
   onSave: (payload: DevModelsUpdatePayload, token: string) => Promise<boolean>;
-  onSaveSessionRuntime: (payload: SessionModelsUpdatePayload, token: string) => Promise<boolean>;
   onProbe: (
     role: ModelRoleKey,
-    baseUrl: string,
-    model: string,
+    presetId: string,
     token: string,
   ) => Promise<ModelProbeResponse>;
   onClose: () => void;
@@ -61,7 +56,6 @@ const ROLE_ORDER: ModelRoleKey[] = ['dm', 'npc', 'narrator'];
 
 export function ModelConfigModal({
   data,
-  sessionConfig,
   status,
   loading,
   saving,
@@ -75,7 +69,6 @@ export function ModelConfigModal({
   onClearDebugToken,
   onRefresh,
   onSave,
-  onSaveSessionRuntime,
   onProbe,
   onClose,
 }: ModelConfigModalProps) {
@@ -110,16 +103,19 @@ export function ModelConfigModal({
   const handleTokenSubmit = (event: FormEvent) => {
     event.preventDefault();
     const cleaned = tokenInput.trim();
-    onSaveDebugToken(cleaned);
-    void onRefresh(cleaned).then((fresh) => {
-      if (!fresh) return;
-      setNarratorMode(fresh.narrator_mode);
-      setRolePresets({
-        dm: resolveRolePresetId(fresh, 'dm'),
-        npc: resolveRolePresetId(fresh, 'npc'),
-        narrator: resolveRolePresetId(fresh, 'narrator'),
+    if (cleaned === debugToken) {
+      void onRefresh(cleaned).then((fresh) => {
+        if (!fresh) return;
+        setNarratorMode(fresh.narrator_mode);
+        setRolePresets({
+          dm: resolveRolePresetId(fresh, 'dm'),
+          npc: resolveRolePresetId(fresh, 'npc'),
+          narrator: resolveRolePresetId(fresh, 'narrator'),
+        });
       });
-    });
+      return;
+    }
+    onSaveDebugToken(cleaned);
   };
 
   const handleClearToken = () => {
@@ -135,70 +131,41 @@ export function ModelConfigModal({
     });
   };
 
-  const isSessionRuntime = status === 'session_runtime' && sessionConfig !== null;
-  const isDevReady = status === 'ready' && data !== null;
-  const isReady = isSessionRuntime || isDevReady;
+  const isReady = status === 'ready' && data !== null;
   const presets = data?.presets ?? [];
 
-  const resolveEffectiveTarget = (roleKey: ModelRoleKey): { base_url: string; model: string } | null => {
-    const selectedPresetId = rolePresets[roleKey];
-    if (selectedPresetId) {
-      const preset = sessionConfig?.presets.find((p) => p.id === selectedPresetId);
-      if (preset) {
-        return { base_url: preset.base_url, model: preset.model };
-      }
+  const resolveEffectivePresetId = (roleKey: ModelRoleKey): string => {
+    return rolePresets[roleKey] || resolveRolePresetId(data, roleKey);
+  };
+
+  const resolveEffectiveModelName = (roleKey: ModelRoleKey): string => {
+    const effectivePresetId = resolveEffectivePresetId(roleKey);
+    if (effectivePresetId) {
+      const matched = presets.find((p) => p.preset_id === effectivePresetId);
+      if (matched?.model) return matched.model;
     }
-    const current = sessionConfig?.roles?.[roleKey];
-    if (current?.base_url && current?.model) {
-      return { base_url: current.base_url, model: current.model };
-    }
-    return null;
+    return resolveRoleModelName(data, roleKey) || observedModels[roleKey] || '';
   };
 
   const handleSave = async () => {
-    if (isSessionRuntime && sessionConfig) {
-      const rolesPayload: SessionModelsUpdatePayload['roles'] = {};
-      for (const roleKey of ROLE_ORDER) {
-        const selectedPresetId = rolePresets[roleKey];
-        if (selectedPresetId) {
-          const preset = sessionConfig.presets.find((p) => p.id === selectedPresetId);
-          if (preset) {
-            rolesPayload[roleKey] = {
-              base_url: preset.base_url,
-              model: preset.model,
-            };
-          }
-        }
-      }
-      await onSaveSessionRuntime(
-        {
-          narrator_mode: narratorMode,
-          ...(Object.keys(rolesPayload).length > 0 ? { roles: rolesPayload } : {}),
-        },
-        debugToken,
-      );
-      return;
-    }
-
     const rolesPayload: Partial<Record<ModelRoleKey, { preset_id: string }>> = {};
     for (const roleKey of ROLE_ORDER) {
-      if (rolePresets[roleKey]) {
-        rolesPayload[roleKey] = { preset_id: rolePresets[roleKey] };
+      const selected = rolePresets[roleKey];
+      if (selected) {
+        rolesPayload[roleKey] = { preset_id: selected };
       }
     }
-    await onSave(
-      {
-        narrator_mode: narratorMode,
-        roles: rolesPayload,
-      },
-      debugToken,
-    );
+    const payload: DevModelsUpdatePayload = {
+      narrator_mode: narratorMode,
+      ...(Object.keys(rolesPayload).length > 0 ? { roles: rolesPayload } : {}),
+    };
+    await onSave(payload, debugToken);
   };
 
   return (
     <Modal
       title="模型状态与安全预设"
-      subtitle="遵循服务端托管安全边界：前端不采集、不提交任何明文密钥（api_key），仅切换服务端白名单路由与预设。"
+      subtitle="遵循服务端托管安全边界：前端不采集、不提交任何端点地址或明文密钥，仅按服务端白名单 preset_id 切换与探测。"
       size="wide"
       close={onClose}
     >
@@ -208,59 +175,58 @@ export function ModelConfigModal({
           <ShieldCheck size={16} />
           <div>
             <strong>
-              {isSessionRuntime ? '已联动服务端会话模型路由（/api/models/config）' : '服务端统一托管安全边界'}
+              {isReady ? '已连接服务端受控模型预设（/api/models/config）' : '服务端统一托管安全边界'}
             </strong>
             <p>
-              {isSessionRuntime ? (
+              {isReady ? (
                 <>
-                  当前支持通过 <code>GET/POST /api/models/config</code> 与{' '}
-                  <code>POST /api/models/probe</code> 切换浏览器会话的角色路由与旁白模式；端点受服务端{' '}
-                  <code>AIDND_MODEL_ALLOWED_URLS</code> 白名单约束，密钥始终隔离在服务端。
+                  当前通过 <code>GET/POST /api/models/config</code> 与{' '}
+                  <code>POST /api/models/probe</code> 管理会话角色路由与旁白模式；所有请求仅传递白名单{' '}
+                  <code>preset_id</code> 与 <code>X-Debug-Token</code>，底层端点与密钥始终隔离在服务端。
                 </>
               ) : (
                 <>
-                  模型端点、凭据与白名单预设均由服务端统一配置管理；受控调试接口仅允许按白名单预设切换角色模型与旁白模式。
+                  模型端点、凭据与白名单预设均由服务端统一托管；通过有效 <code>X-Debug-Token</code>{' '}
+                  验证后，仅允许按服务端白名单 <code>preset_id</code> 切换角色路由与连通性探测。
                 </>
               )}
             </p>
           </div>
         </div>
 
-        {/* Debug Token Input Bar (shown when using /api/dev/models or needing auth) */}
-        {!isSessionRuntime && (
-          <form className={styles.tokenBar} onSubmit={handleTokenSubmit}>
-            <label className={styles.tokenLabel} htmlFor="models-debug-token">
-              <KeyRound size={13} />
-              <span>调试凭证（X-Debug-Token）</span>
-            </label>
-            <div className={styles.tokenControls}>
-              <input
-                id="models-debug-token"
-                type="password"
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="输入服务端调试凭证（仅保存在当前会话 sessionStorage）"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button type="submit" className={styles.syncBtn} disabled={loading}>
-                {loading ? <Loader2 size={13} className={styles.spin} /> : <RefreshCw size={13} />}
-                验证并读取
+        {/* Debug Token Input Bar (type="password", stored only in sessionStorage) */}
+        <form className={styles.tokenBar} onSubmit={handleTokenSubmit}>
+          <label className={styles.tokenLabel} htmlFor="models-debug-token">
+            <KeyRound size={13} />
+            <span>调试凭证（X-Debug-Token）</span>
+          </label>
+          <div className={styles.tokenControls}>
+            <input
+              id="models-debug-token"
+              type="password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="输入服务端调试凭证（仅保存在当前会话 sessionStorage）"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className={styles.syncBtn} disabled={loading}>
+              {loading ? <Loader2 size={13} className={styles.spin} /> : <RefreshCw size={13} />}
+              验证并读取
+            </button>
+            {(debugToken || tokenInput) && (
+              <button
+                type="button"
+                className={styles.clearBtn}
+                title="清除浏览器会话中的调试凭证"
+                aria-label="清除调试凭证"
+                onClick={handleClearToken}
+              >
+                <Trash2 size={13} />
               </button>
-              {(debugToken || tokenInput) && (
-                <button
-                  type="button"
-                  className={styles.clearBtn}
-                  title="清除浏览器会话中的调试凭证"
-                  aria-label="清除调试凭证"
-                  onClick={handleClearToken}
-                >
-                  <Trash2 size={13} />
-                </button>
-              )}
-            </div>
-          </form>
-        )}
+            )}
+          </div>
+        </form>
 
         {/* Status Banners */}
         {status === 'managed_m0' && (
@@ -300,7 +266,7 @@ export function ModelConfigModal({
           </div>
         )}
 
-        {/* Managed M0 Read-only Observation View */}
+        {/* Unauthenticated / Managed M0 Read-only Observation View */}
         {!isReady && (
           <section className={styles.section}>
             <div className={styles.sectionHead}>
@@ -345,7 +311,7 @@ export function ModelConfigModal({
           </section>
         )}
 
-        {/* Ready State: Whitelist Preset Switching + Live Probe */}
+        {/* Ready State: Whitelist Preset Switching + Live Probe ({preset_id}) */}
         {isReady && (
           <>
             {presets.length > 0 && (
@@ -425,21 +391,17 @@ export function ModelConfigModal({
               <div className={styles.sectionHead}>
                 <h3>按角色绑定白名单预设</h3>
                 <span className={styles.sectionHint}>
-                  {isSessionRuntime
-                    ? '支持逐角色连通性探测（/api/models/probe），不传递明文密钥'
-                    : '仅提交 preset_id，不暴露底层地址与凭据'}
+                  仅提交 preset_id，支持逐角色连通性探测（/api/models/probe）
                 </span>
               </div>
               <div className={styles.roleStack}>
                 {ROLE_ORDER.map((roleKey) => {
                   const meta = ROLE_META[roleKey];
                   const isNarratorTemplate = roleKey === 'narrator' && narratorMode === 'template';
-                  const currentRoleCfg = sessionConfig?.roles?.[roleKey];
-                  const target = resolveEffectiveTarget(roleKey);
-                  const currentModel =
-                    target?.model ||
-                    resolveRoleModelName(data, roleKey, sessionConfig) ||
-                    observedModels[roleKey];
+                  const currentServerPresetId = resolveRolePresetId(data, roleKey);
+                  const currentServerModel = resolveRoleModelName(data, roleKey);
+                  const effectivePresetId = resolveEffectivePresetId(roleKey);
+                  const effectiveModel = resolveEffectiveModelName(roleKey);
                   const probeRes = probeResults[roleKey];
 
                   return (
@@ -458,26 +420,8 @@ export function ModelConfigModal({
                           </h4>
                           <p>{meta.subtitle}</p>
                         </div>
-                        {currentModel && <code className={styles.modelCode}>{currentModel}</code>}
+                        {effectiveModel && <code className={styles.modelCode}>{effectiveModel}</code>}
                       </div>
-
-                      {currentRoleCfg && (
-                        <div className={styles.roleMetaStrip}>
-                          <code className={styles.endpointCode}>
-                            {target?.base_url || currentRoleCfg.base_url}
-                          </code>
-                          <span
-                            className={
-                              currentRoleCfg.has_api_key ? styles.keyBadge : styles.keylessBadge
-                            }
-                          >
-                            {currentRoleCfg.has_api_key ? '服务端密钥已配置' : '本地免密端点'}
-                          </span>
-                          <span>
-                            temp={currentRoleCfg.temperature} · max={currentRoleCfg.max_tokens}
-                          </span>
-                        </div>
-                      )}
 
                       <div className={styles.roleControlsRow}>
                         <label className={styles.selectField}>
@@ -490,8 +434,8 @@ export function ModelConfigModal({
                             }
                           >
                             <option value="">
-                              {currentRoleCfg
-                                ? `沿用当前服务端路由 (${currentRoleCfg.model})`
+                              {currentServerPresetId
+                                ? `沿用当前服务端路由 (${currentServerModel || currentServerPresetId})`
                                 : '沿用服务端默认预设'}
                             </option>
                             {presets.map((preset) => (
@@ -502,12 +446,12 @@ export function ModelConfigModal({
                           </select>
                         </label>
 
-                        {isSessionRuntime && target && (
+                        {effectivePresetId && (
                           <button
                             type="button"
                             className={styles.probeBtn}
                             disabled={probingRole !== null || isNarratorTemplate}
-                            onClick={() => void onProbe(roleKey, target.base_url, target.model, debugToken)}
+                            onClick={() => void onProbe(roleKey, effectivePresetId, debugToken)}
                           >
                             {probingRole === roleKey ? (
                               <Loader2 size={13} className={styles.spin} />
@@ -560,11 +504,9 @@ export function ModelConfigModal({
           <span className={styles.footerNote}>
             {loading
               ? '正在读取服务端模型配置…'
-              : isSessionRuntime
-                ? '提交后仅更新当前浏览器会话的模型路由，绝不传递明文密钥。'
-                : isDevReady
-                  ? '提交后仅更新服务端白名单预设索引，绝不传递密钥或外部 URL。'
-                  : '服务端托管模式：可在后端开启模型路由接口后无缝解锁切换。'}
+              : isReady
+                ? '提交后仅更新当前浏览器会话的白名单预设绑定，绝不传递端点地址或明文密钥。'
+                : '输入有效 X-Debug-Token 后可解锁白名单预设切换与连通性探测。'}
           </span>
           <div className={styles.footerButtons}>
             <button type="button" className={styles.secondaryBtn} onClick={onClose}>
@@ -578,7 +520,7 @@ export function ModelConfigModal({
                 onClick={() => void handleSave()}
               >
                 {saving ? <Loader2 size={15} className={styles.spin} /> : <Save size={15} />}
-                {isSessionRuntime ? '保存会话路由' : '应用安全预设'}
+                应用安全预设
               </button>
             )}
           </div>
