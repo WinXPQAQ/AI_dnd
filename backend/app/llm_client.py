@@ -1,10 +1,9 @@
 """Chat completions and incremental prose from the configured model."""
 from typing import Any, Iterator, Optional
-from urllib.parse import urlparse
 
 from openai import APIConnectionError, APIError, APITimeoutError, AuthenticationError, OpenAI, RateLimitError
 
-from config import get_llm_config
+from config import LLMConfig, get_llm_config, is_loopback, llm_provider
 
 
 class AdventureError(RuntimeError):
@@ -13,26 +12,35 @@ class AdventureError(RuntimeError):
 
 class LLMClient:
     def __init__(self, *, base_url: Optional[str] = None, api_key: Optional[str] = None,
-                 timeout: Optional[float] = None):
-        config = get_llm_config()
+                 timeout: Optional[float] = None, config: Optional[LLMConfig] = None):
+        config = config or get_llm_config()
         self.base_url = base_url or config.base_url
         self.model = config.model_default
-        key = api_key or config.api_key
+        same_endpoint = self.base_url.rstrip("/") == config.base_url.rstrip("/")
+        self.provider = config.provider if same_endpoint else llm_provider(self.base_url)
+        if self.provider not in {"deepseek", "ollama", "openai"}:
+            raise AdventureError("模型服务类型无效。请检查服务端的模型配置。")
+        key = api_key or (config.api_key if same_endpoint else None)
+        if not key and self.provider != "deepseek" and is_loopback(self.base_url):
+            # Local inference servers can ignore the key that the SDK requires.
+            key = "local"
         if not key:
-            raise AdventureError("启动游戏服务的终端缺少 DEEPSEEK_API_KEY。设置后重试本回合。")
+            raise AdventureError("模型服务缺少密钥。请检查服务端的模型配置。")
         self.client = OpenAI(base_url=self.base_url, api_key=key,
                              timeout=timeout or config.timeout, max_retries=1)
 
     def _options(self, model: Optional[str], kwargs: dict) -> dict:
         options = {"model": model or self.model, **kwargs}
-        if urlparse(self.base_url).hostname == "api.deepseek.com":
+        if self.provider == "deepseek":
             options["extra_body"] = {"thinking": {"type": "disabled"}, **options.get("extra_body", {})}
+        elif self.provider == "ollama" and "reasoning_effort" not in options:
+            options["extra_body"] = {"reasoning_effort": "none", **options.get("extra_body", {})}
         return options
 
     @staticmethod
     def _describe(exc: APIError) -> AdventureError:
         if isinstance(exc, AuthenticationError):
-            return AdventureError("模型服务未接受当前密钥。请检查 DEEPSEEK_API_KEY 后重试。")
+            return AdventureError("模型服务未接受当前密钥。请检查服务端的模型配置后重试。")
         if isinstance(exc, RateLimitError):
             return AdventureError("模型服务正在限流，请稍后重试。进度停留在上一回合。")
         if isinstance(exc, (APIConnectionError, APITimeoutError)):
