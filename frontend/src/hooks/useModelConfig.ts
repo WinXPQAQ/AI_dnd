@@ -114,7 +114,7 @@ export function useModelConfig() {
     try {
       // 1. Prefer real M1 /api/models/config endpoint (zero 404 noise on M1 backend)
       try {
-        const runtime = await fetchSessionModelsConfig();
+        const runtime = await fetchSessionModelsConfig(debugToken);
         const adapted = adaptSessionConfigToDevShape(runtime);
         setSessionConfig(runtime);
         setData(adapted);
@@ -153,12 +153,12 @@ export function useModelConfig() {
   }, []);
 
   const saveSessionRuntime = useCallback(
-    async (payload: SessionModelsUpdatePayload): Promise<boolean> => {
+    async (payload: SessionModelsUpdatePayload, debugToken = ''): Promise<boolean> => {
       setSaving(true);
       setErrorMessage('');
       setStatusMessage('');
       try {
-        const updated = await updateSessionModelsConfig(payload);
+        const updated = await updateSessionModelsConfig(payload, debugToken);
         const adapted = adaptSessionConfigToDevShape(updated);
         setSessionConfig(updated);
         setData(adapted);
@@ -166,6 +166,9 @@ export function useModelConfig() {
         setStatusMessage('当前浏览器会话的模型路由已保存，下一回合立即生效。');
         return true;
       } catch (err) {
+        if (err instanceof ApiAuthError) {
+          setStatus('auth_required');
+        }
         setErrorMessage(readableError(err));
         return false;
       } finally {
@@ -205,14 +208,23 @@ export function useModelConfig() {
   );
 
   const probe = useCallback(
-    async (role: ModelRoleKey, baseUrl: string, model: string): Promise<ModelProbeResponse> => {
+    async (
+      role: ModelRoleKey,
+      baseUrl: string,
+      model: string,
+      debugToken = '',
+    ): Promise<ModelProbeResponse> => {
       setProbingRole(role);
       setErrorMessage('');
       try {
-        const res = await probeModelEndpoint({ base_url: baseUrl, model });
+        const res = await probeModelEndpoint({ base_url: baseUrl, model }, debugToken);
         setProbeResults((prev) => ({ ...prev, [role]: res }));
         return res;
       } catch (err) {
+        if (err instanceof ApiAuthError) {
+          setStatus('auth_required');
+          setErrorMessage(err.message);
+        }
         const fail: ModelProbeResponse = { ok: false, error: readableError(err) };
         setProbeResults((prev) => ({ ...prev, [role]: fail }));
         return fail;

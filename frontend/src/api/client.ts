@@ -305,29 +305,36 @@ export async function fetchTurnTrace(
   };
 }
 
-export async function fetchSessionModelsConfig(): Promise<SessionModelsConfigResponse> {
+export async function fetchSessionModelsConfig(
+  debugToken = '',
+): Promise<SessionModelsConfigResponse> {
   return apiJson<SessionModelsConfigResponse>('/api/models/config', {
     method: 'GET',
+    headers: debugHeaders(debugToken),
   });
 }
 
 export async function updateSessionModelsConfig(
   payload: SessionModelsUpdatePayload,
+  debugToken = '',
 ): Promise<SessionModelsConfigResponse> {
   return apiJson<SessionModelsConfigResponse>('/api/models/config', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
 }
 
-export async function probeModelEndpoint(payload: {
-  base_url: string;
-  model: string;
-}): Promise<ModelProbeResponse> {
+export async function probeModelEndpoint(
+  payload: {
+    base_url: string;
+    model: string;
+  },
+  debugToken = '',
+): Promise<ModelProbeResponse> {
   return apiJson<ModelProbeResponse>('/api/models/probe', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
 }

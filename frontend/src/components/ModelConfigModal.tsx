@@ -47,8 +47,13 @@ interface ModelConfigModalProps {
   onClearDebugToken: () => void;
   onRefresh: (token: string) => Promise<DevModelsResponse | null>;
   onSave: (payload: DevModelsUpdatePayload, token: string) => Promise<boolean>;
-  onSaveSessionRuntime: (payload: SessionModelsUpdatePayload) => Promise<boolean>;
-  onProbe: (role: ModelRoleKey, baseUrl: string, model: string) => Promise<ModelProbeResponse>;
+  onSaveSessionRuntime: (payload: SessionModelsUpdatePayload, token: string) => Promise<boolean>;
+  onProbe: (
+    role: ModelRoleKey,
+    baseUrl: string,
+    model: string,
+    token: string,
+  ) => Promise<ModelProbeResponse>;
   onClose: () => void;
 }
 
@@ -165,10 +170,13 @@ export function ModelConfigModal({
           }
         }
       }
-      await onSaveSessionRuntime({
-        narrator_mode: narratorMode,
-        ...(Object.keys(rolesPayload).length > 0 ? { roles: rolesPayload } : {}),
-      });
+      await onSaveSessionRuntime(
+        {
+          narrator_mode: narratorMode,
+          ...(Object.keys(rolesPayload).length > 0 ? { roles: rolesPayload } : {}),
+        },
+        debugToken,
+      );
       return;
     }
 
@@ -499,7 +507,7 @@ export function ModelConfigModal({
                             type="button"
                             className={styles.probeBtn}
                             disabled={probingRole !== null || isNarratorTemplate}
-                            onClick={() => void onProbe(roleKey, target.base_url, target.model)}
+                            onClick={() => void onProbe(roleKey, target.base_url, target.model, debugToken)}
                           >
                             {probingRole === roleKey ? (
                               <Loader2 size={13} className={styles.spin} />
