@@ -1,285 +1,214 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import type { DialogueLine, SessionState, WorldView, HistoryResponse, ArchiveInfo } from '../types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ArchiveInfo, DialogueLine, SessionState, WorldView } from '../types';
 
-type StartSessionOptions = {
-    archiveId?: string;
-    sessionName?: string;
+type SavedSession = SessionState & { entries: DialogueLine[] };
+type StartOptions = { dialogue_id: string } | { session_name: string };
+type TurnEvent = {
+  type: string;
+  text?: string;
+  message?: string;
+  name?: string;
+  npc_id?: string;
+  world_view?: WorldView;
+  entries?: DialogueLine[];
+  turn_counter?: number;
 };
 
+async function json<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, { credentials: 'same-origin', ...options });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || '请求失败（' + response.status + '）');
+  }
+  return response.json();
+}
+
+async function readSession(options?: StartOptions): Promise<SavedSession> {
+  const session = options
+    ? await json<SessionState>('/api/session/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(options),
+      })
+    : await json<SessionState>('/api/session');
+  if (!session.session_id) return { ...session, entries: [] };
+  const entries = session.entries ??
+    (await json<{ entries: DialogueLine[] }>('/api/session/history')).entries;
+  return { ...session, entries };
+}
+
+async function consumeEvents(response: Response, onEvent: (event: TurnEvent) => void) {
+  if (!response.body) throw new Error('连接没有返回可读的内容。');
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '';
+  function processLine(line: string) {
+    if (line.startsWith('data:')) {
+      const value = line.slice(5).trim();
+      if (value) onEvent(JSON.parse(value));
+    }
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += value;
+      const lines = pending.split('\n');
+      pending = lines.pop() || '';
+      for (const line of lines) processLine(line);
+    }
+    if (pending) processLine(pending);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function readableError(e: unknown) {
+  if (e instanceof TypeError) return '暂时连不上游戏服务，请检查连接后重试。';
+  return e instanceof Error ? e.message : '请求没有完成，请再试一次。';
+}
+
 export function useGameEngine() {
-    const [messages, setMessages] = useState<DialogueLine[]>([]);
-    const [world, setWorld] = useState<WorldView | null>(null);
-    const [isBusy, setIsBusy] = useState(false);
-    const [sessionId, setSessionId] = useState<string | null>(null);
-    const [isConnected, setIsConnected] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [archives, setArchives] = useState<ArchiveInfo[]>([]);
-    const [archivesLoading, setArchivesLoading] = useState(false);
+  const [session, setSession] = useState<SavedSession | null>(null);
+  const [preview, setPreview] = useState<DialogueLine[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [archiveChanged, setArchiveChanged] = useState(false);
+  const [archives, setArchives] = useState<ArchiveInfo[]>([]);
+  const [archiveError, setArchiveError] = useState('');
+  const [archivesLoading, setArchivesLoading] = useState(false);
+  const locked = useRef(false);
+  const retry = useRef<{ requestId: string; sessionId: string; turn: number; text: string } | null>(null);
+  const archiveRequest = useRef(0);
 
-    // Track if we've ever streamed - once we have, don't let polling overwrite
-    const hasStreamedRef = useRef(false);
-    const sessionRef = useRef(sessionId);
-    sessionRef.current = sessionId;
+  const refreshArchives = useCallback(async () => {
+    const request = ++archiveRequest.current;
+    setArchivesLoading(true);
+    setArchiveError('');
+    try {
+      const result = await json<{ archives: ArchiveInfo[] }>('/api/session/archives');
+      if (request === archiveRequest.current) setArchives(result.archives);
+    } catch (e) {
+      if (request === archiveRequest.current) setArchiveError(readableError(e));
+    } finally {
+      if (request === archiveRequest.current) setArchivesLoading(false);
+    }
+  }, []);
 
-    const fetchSession = useCallback(async () => {
-        try {
-            const res = await fetch('/api/session', { credentials: 'include' });
-            const data: SessionState = await res.json();
-            if (data.session_id) {
-                setSessionId(data.session_id);
-                setWorld(data.world_view);
-                setIsConnected(true);
-            }
-        } catch (e) {
-            console.error("Failed to connect", e);
-            setIsConnected(false);
+  useEffect(() => {
+    let live = true;
+    readSession()
+      .then((data) => { if (live) setSession(data); })
+      .catch((e) => { if (live) setError(readableError(e)); })
+      .finally(() => { if (live) setLoading(false); });
+    void refreshArchives();
+    return () => { live = false; };
+  }, [refreshArchives]);
+
+  const startSession = async (options: StartOptions) => {
+    if (locked.current || loading) return false;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await readSession(options);
+      if (!saved.session_id || !saved.world_view) throw new Error('未能打开冒险存档。');
+      retry.current = null;
+      setArchiveChanged(false);
+      setSession(saved);
+      setPreview(null);
+      void refreshArchives();
+      return true;
+    } catch (e) {
+      setError(readableError(e));
+      return false;
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  };
+
+  const sendTurn = async (action: string) => {
+    const text = action.trim();
+    if (!text || !session?.session_id || session.world_view?.finished || locked.current) return false;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    const current = session;
+    const entries: DialogueLine[] = [...current.entries, { kind: 'player', text }];
+    setPreview([...entries]);
+    let active: number | null = null;
+    let completed = false;
+    const previous = retry.current;
+    const requestId = previous && previous.sessionId === session.session_id &&
+      previous.turn === session.turn_counter && previous.text === text
+      ? previous.requestId : Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+    retry.current = { requestId, sessionId: session.session_id, turn: session.turn_counter, text };
+    try {
+      const response = await fetch('/api/turn/stream', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ player_text: text, request_id: requestId, expected_turn: current.turn_counter, session_id: current.session_id }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || '回合未能提交（' + response.status + '）');
+      }
+      await consumeEvents(response, (event) => {
+        if (event.type === 'error') throw new Error(event.message || '本回合未能完成。');
+        if (event.type === 'complete') {
+          if (!event.world_view || typeof event.turn_counter !== 'number') throw new Error('未能确认回合结果。');
+          setSession({ ...current, entries: event.entries ?? [...entries], world_view: event.world_view, turn_counter: event.turn_counter });
+          setPreview(null);
+          completed = true;
+          return;
         }
-    }, []);
-
-    const syncHistory = useCallback(async () => {
-        // NEVER sync if we've already received streaming data
-        if (!sessionRef.current || hasStreamedRef.current) return;
-        try {
-            const res = await fetch('/api/session/history', { credentials: 'include' });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data: HistoryResponse = await res.json();
-            setMessages(data.entries);
-        } catch (e: any) {
-            console.error("Sync failed", e);
+        if (event.type === 'narration_end' || event.type === 'npc_line_end') {
+          active = null;
+          return;
         }
-    }, []);
-
-    const fetchArchives = useCallback(async () => {
-        setArchivesLoading(true);
-        try {
-            const res = await fetch('/api/session/archives', { credentials: 'include' });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            setArchives(Array.isArray(data.archives) ? data.archives : []);
-        } catch (e) {
-            console.error('Failed to load archives', e);
-        } finally {
-            setArchivesLoading(false);
+        const kind = event.type === 'narration_chunk' || event.type === 'narration' ? 'dm'
+          : event.type === 'npc_chunk' || event.type === 'npc_line' ? 'npc' : null;
+        if (!kind || !event.text) return;
+        const chunk = event.type.endsWith('_chunk');
+        if (!chunk || active === null || entries[active].kind !== kind || entries[active].speaker !== event.name) {
+          entries.push({ kind, text: event.text, speaker: event.name });
+          active = chunk ? entries.length - 1 : null;
+        } else {
+          entries[active] = { ...entries[active], text: entries[active].text + event.text };
         }
-    }, []);
-
-    const startSession = async (options?: StartSessionOptions) => {
-        setIsBusy(true);
-        setError(null);
-        hasStreamedRef.current = false; // Reset on new session
-        try {
-            const payload: Record<string, string> = {};
-            if (options?.archiveId) {
-                payload.dialogue_id = options.archiveId;
-            }
-            if (options?.sessionName) {
-                payload.session_name = options.sessionName;
-            }
-            const res = await fetch('/api/session/start', {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            setSessionId(data.session_id);
-            setWorld(data.world_view);
-
-            // Display opening text immediately if available
-            if (data.opening) {
-                setMessages([{
-                    kind: 'dm',
-                    text: data.opening,
-                    timestamp: Date.now() / 1000
-                }]);
-                hasStreamedRef.current = true; // Mark as streamed to prevent polling from overwriting
-            }
-        } catch (e: any) {
-            console.error("Start session failed", e);
-            setError(e.message || "Failed to start session");
-        } finally {
-            setIsBusy(false);
+        setPreview([...entries]);
+      });
+      if (!completed) throw new Error('连接中断，已尝试恢复存档。');
+      retry.current = null;
+      return true;
+    } catch (e) {
+      try {
+        const saved = await readSession();
+        if (saved.session_id !== current.session_id) {
+          setArchiveChanged(true);
+          setError('浏览器已切换存档。重新载入此局后，可以继续刚才的行动。');
+          return false;
         }
-    };
-
-    const sendTurn = async (text: string) => {
-        if (!text.trim()) return;
-        setIsBusy(true);
-        setError(null);
-
-        // Optimistic update for player message
-        const tempUserMsg: DialogueLine = { kind: 'player', text, timestamp: Date.now() / 1000 };
-        setMessages(prev => [...prev, tempUserMsg]);
-
-        try {
-            const res = await fetch('/api/turn/stream', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ player_text: text }),
-                credentials: 'include'
-            });
-
-            if (!res.ok) {
-                const errorData = await res.json().catch(() => ({}));
-                throw new Error(errorData.error || `HTTP ${res.status}`);
-            }
-            if (!res.body) throw new Error('No response body');
-
-            const reader = res.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = '';
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-
-                for (const line of lines) {
-                    if (line.startsWith('data: ')) {
-                        try {
-                            const event = JSON.parse(line.slice(6));
-
-                            switch (event.type) {
-                                case 'narration_chunk':
-                                    // 流式旁白 - 追加到最后一条 dm 消息，或创建新消息
-                                    hasStreamedRef.current = true;
-                                    setMessages(prev => {
-                                        const last = prev[prev.length - 1];
-                                        if (last && last.kind === 'dm' && last._streaming) {
-                                            // 追加到现有流式消息
-                                            return [
-                                                ...prev.slice(0, -1),
-                                                { ...last, text: last.text + event.text }
-                                            ];
-                                        } else {
-                                            // 创建新的流式消息
-                                            return [...prev, {
-                                                kind: 'dm' as const,
-                                                text: event.text,
-                                                timestamp: Date.now() / 1000,
-                                                _streaming: true
-                                            }];
-                                        }
-                                    });
-                                    break;
-                                case 'narration_end':
-                                    // 旁白结束 - 标记消息为完成
-                                    setMessages(prev => {
-                                        const last = prev[prev.length - 1];
-                                        if (last && last.kind === 'dm' && last._streaming) {
-                                            return [
-                                                ...prev.slice(0, -1),
-                                                { ...last, _streaming: false }
-                                            ];
-                                        }
-                                        return prev;
-                                    });
-                                    break;
-                                case 'narration':
-                                    // 兼容旧的完整旁白事件
-                                    hasStreamedRef.current = true;
-                                    setMessages(prev => [...prev, {
-                                        kind: 'dm',
-                                        text: event.text,
-                                        timestamp: Date.now() / 1000
-                                    }]);
-                                    break;
-                                case 'npc_chunk':
-                                    // 流式 NPC 对话 - 追加到最后一条匹配的 npc 消息
-                                    hasStreamedRef.current = true;
-                                    setMessages(prev => {
-                                        const last = prev[prev.length - 1];
-                                        if (last && last.kind === 'npc' && last._streaming && last._npcId === event.npc_id) {
-                                            return [
-                                                ...prev.slice(0, -1),
-                                                { ...last, text: last.text + event.text }
-                                            ];
-                                        } else {
-                                            return [...prev, {
-                                                kind: 'npc' as const,
-                                                speaker: event.name || event.npc_id,
-                                                text: event.text,
-                                                timestamp: Date.now() / 1000,
-                                                _streaming: true,
-                                                _npcId: event.npc_id
-                                            }];
-                                        }
-                                    });
-                                    break;
-                                case 'npc_line_end':
-                                    // NPC 对话结束
-                                    setMessages(prev => {
-                                        const last = prev[prev.length - 1];
-                                        if (last && last.kind === 'npc' && last._streaming && last._npcId === event.npc_id) {
-                                            return [
-                                                ...prev.slice(0, -1),
-                                                { ...last, _streaming: false }
-                                            ];
-                                        }
-                                        return prev;
-                                    });
-                                    break;
-                                case 'npc_line':
-                                    // 兼容旧的完整 NPC 对话事件
-                                    hasStreamedRef.current = true;
-                                    setMessages(prev => [...prev, {
-                                        kind: 'npc',
-                                        speaker: event.name || event.npc_id,
-                                        text: event.text,
-                                        timestamp: Date.now() / 1000
-                                    }]);
-                                    break;
-                                case 'complete':
-                                    if (event.world_view) {
-                                        setWorld(event.world_view);
-                                    }
-                                    break;
-                                case 'error':
-                                    setError(event.message);
-                                    break;
-                            }
-                        } catch (parseError) {
-                            console.warn('Failed to parse SSE event:', line);
-                        }
-                    }
-                }
-            }
-        } catch (e: any) {
-            console.error("Turn failed", e);
-            setError(e.message || "Failed to send turn");
-        } finally {
-            setIsBusy(false);
+        setSession(saved);
+        // A lost final event may follow a successful server commit.
+        const action = saved.entries[current.entries.length];
+        if (saved.turn_counter > current.turn_counter &&
+            (action?.request_id ? action.request_id === requestId : action?.kind === 'player' && action.text === text)) {
+          retry.current = null;
+          return true;
         }
-    };
+      } catch {
+        // Keep the last committed snapshot while the server is unreachable.
+      }
+      setError(readableError(e));
+      return false;
+    } finally {
+      locked.current = false;
+      setBusy(false);
+      setPreview(null);
+    }
+  };
 
-    // Initial load
-    useEffect(() => {
-        fetchSession();
-        fetchArchives();
-    }, [fetchSession, fetchArchives]);
-
-    // Polling - DISABLED once we've started streaming to prevent overwrites
-    useEffect(() => {
-        if (!sessionId || isBusy || hasStreamedRef.current) return;
-        const timer = setInterval(syncHistory, 6000);
-        return () => clearInterval(timer);
-    }, [sessionId, syncHistory, isBusy]);
-
-    return {
-        messages,
-        world,
-        isBusy,
-        isConnected,
-        isSessionActive: !!sessionId,
-        error,
-        startSession,
-        sendTurn,
-        archives,
-        archivesLoading,
-        refreshArchives: fetchArchives
-    };
+  return { session, messages: preview ?? session?.entries ?? [], loading, busy, error, archiveChanged,
+    archives, archiveError, archivesLoading, refreshArchives, startSession, sendTurn };
 }

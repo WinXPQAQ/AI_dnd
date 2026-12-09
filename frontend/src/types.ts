@@ -1,83 +1,50 @@
 export interface DialogueLine {
-    kind: 'dm' | 'player' | 'npc' | 'system' | 'note';
-    text: string;
-    speaker?: string;
-    timestamp?: number;
-    // 流式输出状态
-    _streaming?: boolean;
-    _npcId?: string;
+  kind: 'dm' | 'player' | 'npc' | 'system' | 'note';
+  text: string;
+  speaker?: string;
+  timestamp?: number;
+  request_id?: string;
 }
 
-export interface LocationProfile {
-    name: string;
-    description: string;
-    connections: string[];
-    npcs?: string[];
-}
-
-export interface NPCProfileView {
-    npc_id: string;
-    name: string;
-    first_impression?: string;
-    roleplay_notes?: string;
-    daily_routine?: string;
-    dm_instruction?: string;
-    source?: string;
-}
-
-export interface SceneLocation {
-    id: string;
-    name: string;
-    description: string;
-    connections: Array<{ id: string; name: string }>;
-}
-
-export interface SceneState {
-    time: string;
-    weather: string;
-    location: SceneLocation;
-    location_npcs: NPCProfileView[];
-    active_npcs: string[];
-    dialogue_log: DialogueLine[];
-}
-
-export interface WorldProfile {
-    title: string;
-    campaign_id: string;
-    player_party_context: string;
-    dm_background: string[];
-    locations_profiles: Record<string, LocationProfile>;
-    npc_profiles: Record<string, NPCProfileView>;
+interface NamedThing {
+  id: string;
+  name: string;
 }
 
 export interface WorldView {
-    world_profile: WorldProfile;
-    current_scene: SceneState;
-    players: Array<{
-        player_id: string;
-        name: string;
-        class?: string;
-        alignment?: string;
-        concept_summary?: string;
-    }>;
+  title: string;
+  phase: string;
+  day: number;
+  minute: number;
+  time: string;
+  weather: string;
+  appointment?: { label: string; when: string; where: string; action: string } | null;
+  location: NamedThing & { connections: NamedThing[] };
+  npcs: NamedThing[];
+  inventory: NamedThing[];
+  witnesses?: { id: string; text: string }[];
+  receipts?: { item: string; at: number; text: string }[];
+  meetings?: { id: string; text: string; status: string }[];
+  agreements?: { id: string; text: string; status: string; followup?: string }[];
+  clues: { id: string; text: string }[];
+  ending: { title: string; text: string; scene?: string; afterword?: { label: string; text: string } } | null;
+  finished: boolean;
 }
 
 export interface SessionState {
-    initialized: boolean;
-    session_id: string | null;
-    turn_counter: number;
-    player_name: string;
-    world_view: WorldView | null;
-    opening?: string;
-}
-
-export interface HistoryResponse {
-    entries: DialogueLine[];
+  reader?: { title: string; place?: string; cover?: string; cover_title?: string; premise?: string; chapter?: string; finale?: string; restart?: string };
+  initialized: boolean;
+  session_id: string | null;
+  turn_counter: number;
+  player_name: string;
+  world_view: WorldView | null;
+  entries?: DialogueLine[];
+  opening?: string;
 }
 
 export interface ArchiveInfo {
-    id: string;
-    name: string;
-    created_at: string;
-    created_at_display: string;
+  id: string;
+  name: string;
+  created_at: string;
+  created_at_display: string;
 }

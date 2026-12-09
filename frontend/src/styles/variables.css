@@ -1,65 +1,17 @@
-/* Dark Fantasy Design Token System */
 :root {
-  /* Colors - The Void & Arcane */
-  --bg-void: #050505;
-  --bg-deep: #0a0b10;
-  --bg-panel: #13161f;
-  --bg-panel-hover: #1c202e;
-  
-  /* Accents */
-  --accent-gold: #d4af37;
-  --accent-gold-dim: #8a701e;
-  --accent-arcane: #5c6cff;
-  --accent-arcane-glow: rgba(92, 108, 255, 0.4);
-  --accent-crimson: #8a1c1c; 
-
-  /* Text */
-  --text-primary: #e0e6ed;
-  --text-secondary: #949ab0;
-  --text-muted: #5e6578;
-  --text-gold: #f0d060;
-
-  /* Borders & Glass */
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-light: rgba(255, 255, 255, 0.12);
-  --glass-bg: rgba(19, 22, 31, 0.7);
-  --glass-border: rgba(255, 255, 255, 0.08);
-
-  /* Spacing & Radius */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
-  
-  /* Shadows */
-  --shadow-sm: 0 4px 6px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
-  --glow-arcane: 0 0 20px rgba(92, 108, 255, 0.15);
-  
-  /* Typography */
-  --font-serif: 'Cinzel', 'Playfair Display', serif;
-  --font-sans: 'Inter', system-ui, sans-serif;
-}
-
-body {
-  background-color: var(--bg-void);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  margin: 0;
-  overflow: hidden; /* App-like feel */
-}
-
-/* Custom Scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-void);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--bg-panel-hover);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --serif: "Noto Serif CJK SC", "Songti SC", "Songti TC", "STSong", "SimSun", "Source Han Serif SC", serif;
+  --ink: #28372f;
+  --forest: #172d28;
+  --muted: #626b60;
+  --paper: #f6f3e9;
+  --cream: #edeadc;
+  --line: #cfcebb;
+  --rust: #924624;
+  --gold: #e7ba71;
+  color: var(--ink);
+  background: var(--paper);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }

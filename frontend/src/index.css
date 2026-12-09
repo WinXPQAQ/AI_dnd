@@ -1,38 +1,16 @@
 @import './styles/variables.css';
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Inter:wght@300;400;600&display=swap');
 
-/* Reset */
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 280px; }
+button, textarea, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .52; }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid #a05b2f;
+  outline-offset: 3px;
 }
-
-html,
-body {
-  height: 100%;
-}
-
-button {
-  font-family: inherit;
-}
-
-/* Utility Classes */
-.font-serif {
-  font-family: var(--font-serif);
-}
-
-.text-gold {
-  color: var(--text-gold);
-}
-
-.text-arcane {
-  color: var(--accent-arcane);
-}
-
-.bg-glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--glass-border);
-}
+button { color: inherit; }
+h1, h2, h3, p { margin: 0; }
+button svg, p svg, h1 svg, h2 svg, h3 svg { flex: none; }
+::selection { background: #d9ba8e; color: #222f28; }
