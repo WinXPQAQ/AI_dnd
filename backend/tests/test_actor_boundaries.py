@@ -1,0 +1,139 @@
+import json
+
+from agents import DMAgent
+from dialogue_platform import DialoguePlatform
+from narrator import Narrator
+from test_scenario_framework import new_world
+
+
+SECRET = "紫蜡邮戳藏在第三个暗格"
+
+
+class SceneModel:
+    def __init__(self, *, reply="", voices=()):
+        self.reply = reply
+        self.voices = iter(voices)
+        self.requests = []
+
+    def call(self, messages, model, **options):
+        self.requests.append(messages)
+        return self.reply
+
+    def call_stream(self, messages, model, **options):
+        self.requests.append(messages)
+        yield from next(self.voices)
+
+    def get_agent_runtime(self, name):
+        return self, name
+
+
+def ruling_for(npc_id):
+    return {"speakers": [npc_id], "audience": [npc_id], "finished": False, "outcome": "success", "beats": []}
+
+
+def answer(world, model, proposal, text):
+    cues, windows = [], []
+    replies = list(DialoguePlatform(model).answers(
+        world, proposal, ruling_for(proposal["target"]), text, cue_traces=cues, npc_traces=windows,
+    ))
+    return ["".join(tokens) for _, _, tokens in replies], cues, windows
+
+
+def test_dm_recovers_named_tidepost_target_from_fenced_proposal():
+    world = new_world("tidepost")
+    model = SceneModel(reply='提案如下\n```json\n{"proposal":{"action":"talk"},"director_cues":'
+                             '[{"npc_id":"yu","pacing":"brief"}]}\n```')
+    dm = DMAgent(model, "gemma")
+
+    proposal = dm.propose(world.dm_view(), [], "我和小余聊聊，说说你平时爱喝什么？")
+
+    assert proposal["target"] == "yu"
+    assert proposal["director_cues"] == [{"npc_id": "yu", "pacing": "brief"}]
+    assert dm.model_calls == 1 and dm.model_latency_ms >= 0
+
+
+def test_unknown_director_fact_is_blocked_without_crossing_npc_windows():
+    world = new_world("tidepost")
+    world.state["relocations"] = {"tong": "office"}
+    world.testimony_fact("sealed_mark", SECRET, "yu", "亲眼见到")
+    world.learn("sealed_mark", "player", "当面证词")
+    world.record_dialogue("player", SECRET, ["yu"], private=True)
+    model = SceneModel(voices=[["来得早。"], ["今天天气不错。"]])
+
+    first, cues, first_window = answer(
+        world, model, {"action": "talk", "target": "yu", "private": True,
+                       "director_cues": [{"npc_id": "yu", "focus_fact_ids": ["sealed_mark"]}]},
+        "小余，你今天几点开门？",
+    )
+    second, blocked, second_window = answer(
+        world, model, {"action": "talk", "target": "tong", "private": True,
+                       "director_cues": [{"npc_id": "tong", "focus_fact_ids": ["sealed_mark"]}]},
+        "阿佟，你今天几点开门？",
+    )
+
+    assert first == ["来得早。"] and second == ["今天天气不错。"]
+    assert cues[0]["gate_status"] == "accepted"
+    assert first_window[0]["received_cue"]["focus_fact_ids"] == ["sealed_mark"]
+    assert blocked[0]["blocked_fact_ids"] == ["sealed_mark"] and blocked[0]["gate_status"] == "blocked"
+    first_payload, second_payload = [request[-1]["content"] for request in model.requests]
+    assert SECRET in first_payload and "本轮表演提示" in first_payload
+    assert SECRET not in second_payload and "本轮表演提示" not in second_payload
+    assert "sealed_mark" not in second_window[0]["context_summary"]["allowed_facts"]
+    assert not world.knows("tong", "sealed_mark")
+
+
+def test_public_cue_and_split_reply_cannot_disclose_a_private_fact():
+    world = new_world("tidepost")
+    world.state["relocations"] = {"tong": "office"}
+    world.testimony_fact("sealed_mark", SECRET, "yu", "亲眼见到")
+    world.learn("sealed_mark", "player", "当面证词")
+    model = SceneModel(voices=[["紫蜡邮戳藏", "在第三个暗格。"], ["我只是在理账。"]])
+
+    lines, cues, windows = answer(
+        world, model, {"action": "talk", "target": "yu",
+                       "director_cues": [{"npc_id": "yu", "focus_fact_ids": ["sealed_mark"]}]},
+        "小余，你在做什么？",
+    )
+
+    assert lines == ["我只是在理账。"]
+    assert cues[0]["gate_status"] == "blocked"
+    assert windows[0]["guardrail"]["status"] == "retried"
+    assert not world.knows("tong", "sealed_mark")
+
+
+def test_npc_offer_commits_authored_terms_and_other_action_cannot_transfer_item():
+    world = new_world("tidepost")
+    world.apply({"action": "move", "destination": "shed"}, "去帆布棚")
+    model = SceneModel(voices=[
+        ['{"text":"","proposed_action":{"action":"offer_agreement","agreement_id":"wheel_cloth"}}'],
+        ['{"text":"","proposed_action":{"action":"give","item":"rag"}}'],
+        ["油布还要挡雨。"],
+    ])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "tong"}, "阿佟，借油布有什么条件？")
+    assert world.agreement_status("wheel_cloth") == "offered"
+    assert lines == [world.seed["agreements"]["wheel_cloth"]["quote"]]
+    assert windows[0]["committed_text"] == lines[0]
+    assert world._holder("rag") == "tong"
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "tong"}, "阿佟，油布收在哪儿？")
+    assert lines == ["油布还要挡雨。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+    assert world._holder("rag") == "tong"
+
+
+def test_narrator_modes_use_only_visible_committed_facts():
+    world = new_world("tidepost")
+    model = SceneModel(reply="窗缝里浮着凉意。")
+    narrator = Narrator(model)
+    facts = ["邮所的木窗半开。"]
+    projection = {**world.player_view(), "unseen": SECRET}
+
+    assert narrator.render(projection, facts, "template")["output_text"] == facts[0]
+    assert model.requests == []
+    result = narrator.render(projection, facts, "llm", protected_facts=[SECRET])
+    assert result["output_text"] == "窗缝里浮着凉意。"
+    payload = json.loads(model.requests[0][-1]["content"])
+    assert payload["刚落账的可见事实"] == facts and SECRET not in str(payload)
+    model.reply = SECRET
+    assert narrator.render(projection, facts, "llm", protected_facts=[SECRET])["output_text"] == ""

@@ -7,6 +7,7 @@ import note_relay
 import receipt_signature
 from collections import deque
 from copy import deepcopy
+from director_cue import cue_candidate
 from intent import mentions_topic
 from intent import withheld_station_action, declares_rule, declares_transcription, handover_address, requests_named_performer
 
@@ -102,6 +103,84 @@ class WorldLedger:
     def learn(self, fact: str, who: str, source: str) -> None:
         if fact in self.state["facts"] and (who == "player" or who in self.seed["npcs"]):
             self.state["facts"][fact]["sources"].setdefault(who, {"source": source, "at": self.clock})
+
+    def gate_director_cue(self, raw, ruling, listeners):
+        """An acting direction never expands either knowledge or permission to tell."""
+        cue = cue_candidate(raw)
+        npc_id = cue.get("npc_id", "")
+        trace = {key: value for key, value in cue.items() if not key.startswith("_")}
+        trace.update(npc_id=npc_id, gate_status="blocked")
+        if npc_id in self.seed["npcs"]:
+            trace["npc_name"] = self.name(npc_id)
+        if cue.get("_invalid"):
+            trace["gate_reason"] = "提示包含不支持的字段或值。"
+            return None, trace
+        if (npc_id not in self.present or npc_id not in ruling["speakers"] or ruling["finished"]
+                or ruling["outcome"] in ("blocked", "unconfirmed", "missed", "setback")):
+            trace["gate_reason"] = "该角色不在本轮获准发言的范围内。"
+            return None, trace
+        visible_facts = {fact["id"] for fact in self.npc_view(npc_id)["allowed_facts"]}
+        recipients = {"player", *listeners} - {npc_id}
+        blocked = [
+            fact for fact in cue.get("focus_fact_ids", ())
+            if fact not in visible_facts or not self.knows(npc_id, fact)
+            or any(not self.knows(who, fact) for who in recipients)
+        ]
+        if blocked:
+            trace.update(blocked_fact_ids=blocked, gate_reason="角色未知该事实，或本轮听者无权获知。")
+            return None, trace
+        if "agenda_hint" in cue and cue["agenda_hint"] not in self.seed["npcs"][npc_id].get("director_agendas", ()):
+            trace["gate_reason"] = "该角色没有这项剧本议程。"
+            return None, trace
+        trace["gate_status"] = "accepted"
+        packet = {key: value for key, value in cue.items() if key != "npc_id"}
+        return packet, trace
+
+    def protected_speech(self, npc_id, listeners):
+        """Return authored text which may not be quoted to the current listeners."""
+        recipients = {"player", *listeners} - {npc_id}
+        allowed = {fact["id"] for fact in self.npc_view(npc_id)["allowed_facts"]}
+        terms = set()
+        for fact, value in self.state["facts"].items():
+            if fact not in allowed or any(not self.knows(who, fact) for who in recipients):
+                authored = self.seed.get("facts", {}).get(fact, {})
+                source = self.observed_fact(npc_id, fact, value["text"])
+                terms.update((value["text"], source))
+                for line in authored.get("lines", {}).values():
+                    if isinstance(line, dict):
+                        terms.update(line[key] for key in ("says", "excerpt") if isinstance(line.get(key), str))
+                    elif isinstance(line, str):
+                        terms.add(line)
+        if recipients - {"player"}:
+            terms.update(line["text"] for line in self.state["memories"][npc_id] if line.get("private"))
+        return terms
+
+    def unrevealed_narration_facts(self):
+        return {value["text"] for fact, value in self.state["facts"].items() if not self.knows("player", fact)}
+
+    def npc_agreement_offers(self, npc_id, ruling, words):
+        """Only offer authored, pending terms the player has just asked about."""
+        if (npc_id not in self.present or npc_id not in ruling["speakers"]
+                or npc_id not in ruling["audience"] or ruling["finished"] or ruling.get("interrupted")
+                or not any(term in words for term in ("条件", "怎么换", "怎么谈"))):
+            return []
+        return [key for key, deal in self.seed.get("agreements", {}).items()
+                if deal["speaker"] == npc_id and not deal.get("on_request") and not deal.get("at_close")
+                and self.agreement_status(key) is None
+                and (deal.get("expires") is None or self.clock < deal["expires"])
+                and any(term in words for term in (*(deal.get("benefit") or ()), *(deal.get("payment") or ())))]
+
+    def apply_npc_action(self, npc_id, ruling, words, action):
+        """Settle a typed, short-lived proposal against this round's dialogue."""
+        if action == {"action": "decline"}:
+            return ""
+        if isinstance(action, dict) and set(action) == {"action", "agreement_id"} and action["action"] == "offer_agreement":
+            key = action["agreement_id"]
+            if key in self.npc_agreement_offers(npc_id, ruling, words):
+                line, outcome = self.negotiate({"agreement": key, "mode": "offer", "target": npc_id})
+                if outcome == "success":
+                    return line
+        raise ValueError("提议超出该角色当前可以兑现的动作。")
 
     def _holder(self, item: str) -> str:
         return self.state["items"].get(item, {}).get("holder", "")
@@ -351,13 +430,16 @@ class WorldLedger:
     def observed_fact(self, who, key, original):
         return self.state.get("annotations",{}).get(who,{}).get(key,{}).get("text",original)
 
-    def record_dialogue(self, speaker_id: str, text: str, witnesses: list, *, addressed_to=None, addressed_as="当面听到") -> None:
+    def record_dialogue(self, speaker_id: str, text: str, witnesses: list, *, addressed_to=None,
+                        addressed_as="当面听到", private=False) -> None:
         for who in set(witnesses).intersection(self.present):
             record = {"speaker":"来访者" if speaker_id=="player" else self.name(speaker_id),
                       "text":text,"at":self.clock}
             if addressed_to:
                 record["对谁说"] = self.name(addressed_to)
                 record["听到方式"] = addressed_as if who==addressed_to else "旁听"
+            if private:
+                record["private"] = True
             self.state["memories"][who].append(record)
 
     def available_closings(self):

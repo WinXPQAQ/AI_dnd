@@ -1,6 +1,10 @@
 """The referee proposes intent. Only WorldState may settle consequences."""
 import json
 import re
+from time import monotonic
+
+from .model_output import model_object
+from director_cue import cue_candidate
 
 from llm_client import AdventureError
 import document_custody
@@ -10,7 +14,7 @@ import exhibit_review
 import pickup_receipt
 import vehicle_encounter
 import scene_observation
-from intent import requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
+from intent import character_labels, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -232,10 +236,46 @@ def messages(instruction: str, payload: dict) -> list:
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
 
 
+def _scenario_addressee(world, words):
+    """Recover a uniquely named conversational target from direct address."""
+    labels = character_labels(world)
+    if not labels or re.search(r"如果|假如|不问|别问|心想", words):
+        return None
+    names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
+    address = re.match(
+        r"^(?:我)?(?:先|现在)?(?:(?:请问|问问|问|和|跟|同|找|向|对)\s*(" + names
+        + r")(?=[，,：:。！？?你]|聊|谈|说|问|打听)|(" + names + r")[，,：:])", words,
+    )
+    if address:
+        targets = labels[address[1] or address[2]]
+        if len(targets) == 1:
+            return next(iter(targets))
+    return None
+
+
+def _with_director_cues(proposal, cues):
+    if not isinstance(cues, list) or not cues:
+        return proposal
+    candidates = [cue_candidate(cue) for cue in cues[:4]]
+    if proposal["action"] != "sequence":
+        return {**proposal, "director_cues": candidates}
+    steps = [(words, dict(step) if step else None) for words, step in proposal["steps"]]
+    action_steps = [step for _, step in steps if step is not None]
+    if not action_steps:
+        return proposal
+    for cue in candidates:
+        npc_id = cue.get("npc_id")
+        step = next((part for part in action_steps if npc_id and part.get("target") == npc_id), action_steps[0])
+        step.setdefault("director_cues", []).append(cue)
+    return {**proposal, "steps": steps}
+
+
 class DMAgent:
     def __init__(self, client, model: str):
         self.llm = client
         self.model = model
+        self.model_calls = 0
+        self.model_latency_ms = 0.0
 
     @staticmethod
     def explicit_intent(world, player_text):
@@ -251,10 +291,14 @@ class DMAgent:
         return None
 
     def ground_step(self, world, words, proposal):
+        result = self._ground_step(world, words, proposal)
+        return _with_director_cues(result, proposal.get("director_cues"))
+
+    def _ground_step(self, world, words, proposal):
         explicit = self.explicit_intent(world,words)
         if explicit:
             return explicit
-        part = {k:v for k,v in proposal.items() if not k.startswith("_")}
+        part = {k:v for k,v in proposal.items() if not k.startswith("_") and k != "director_cues"}
         if part["action"]=="sequence":
             return {"action":"improvise"}
         if part["action"] in world.get("rules",{}):
@@ -265,6 +309,10 @@ class DMAgent:
         if part.get("action")=="story_rule" and part.get("rule") not in world.get("rules",{}):
             return {"action":"improvise"}
         if world.get("scenario") or part["action"] in ("story_rule","fold") or part.get("site"):
+            if world.get("scenario") and part["action"] in ("ask", "talk"):
+                target = _scenario_addressee(world, words)
+                if target:
+                    part["target"] = target
             return enforce_scope(part,world,words)
         if not (part.get("action") in {"ask","talk"} and re.search(r"(?:该|要|能|应当).{0,6}(?:给谁|由谁|归谁|找谁)",words)):
             part = explicit_action(part,words,world)
@@ -296,53 +344,66 @@ class DMAgent:
         instruction += "\n若同一输入明确要先后完成独立动作（如转告再委托、眼前帮忙再问话、先搬起货再赶去别处），除主动作外提供 steps 数组，每一步含 source_text=原文中连续且互不重叠的短句及该步行动字段；最多三步。不要拆开同一动作的手段、条件、目的或假设，不编造步骤。规则里已把多个动词作为同一做法时用一个规则。请别人去某地不是玩家移动。"
         instruction += "\n玩家用空纸写自己的留言用 write_note、statement=要写的原文。递交玩家写的便条用 deliver_note、target；自己读用 read_note；向他人核实先前给过的便条内容用 recall_note、target。此组只用于玩家自拟口信。原始物证、证词、抄账、正式文件继续用原来的规则。"
         instruction += "\n玩家向人谈交换条件、答应/推掉刚才的报价、询问旧约、要求兑现时，匹配条件目录，用 action=agreement, agreement=编号,target=当事人，mode=offer/accept/decline/recall/settle。询问或开条件只报价，绝不能拆成履行工作或交物。实际动手履行自己的工作时仍用普通行动。"
+        instruction += "\n可选 director_cues 数组，每项仅有 npc_id、pacing（brief/probe/evasive/leave/normal）、focus_fact_ids（已知的主题ID数组）。提示只影响眼前回应。省略无关提示，严禁包含台词、记忆或新事实。"
         request = [{"role":"system", "content":instruction + "\n参考字典：" + json.dumps(catalog, ensure_ascii=False)},
                    {"role":"user", "content":player_text}]
         for attempt in range(2):
-            raw = self.llm.call(request, self.model, response_format={"type": "json_object"},
-                                max_tokens=450, temperature=0.1)
+            self.model_calls += 1
+            started = monotonic()
             try:
-                proposal = json.loads(raw)
+                raw = self.llm.call(request, self.model, response_format={"type": "json_object"},
+                                    max_tokens=450, temperature=0.1)
+            finally:
+                self.model_latency_ms += (monotonic() - started) * 1000
+            try:
+                response = model_object(raw)
+                proposal = response.get("proposal", response)
                 if isinstance(proposal, dict) and isinstance(proposal.get("action"), str):
-                    for phrase,instant in world.get("time_phrases",{}).items():
-                        if re.search(r"(?:休息|等|歇|睡)到"+re.escape(phrase),player_text) and not re.search(r"如果|假如|要是|不|别|吗|？",player_text):
-                            timing = {"until_minute":instant} if isinstance(instant,int) else {"until":instant}
-                            return enforce_scope({"action":"wait",**timing},world,player_text)
-                    if re.fullmatch(r"(?:我)?(?:同意|答应(?:.{0,8}的约定)?|成交|说定了)[了。！]?",player_text.strip()):
-                        pending = [a["id"] for a in scene.get("agreements",[]) if a["status"]=="等你答复"
-                                   and world["agreements"][a["id"]]["speaker"] in {n["id"] for n in scene["npcs"]}]
-                        if len(pending)==1:
-                            key=pending[0]
-                            return {"action":"agreement","agreement":key,"mode":"accept","target":world["agreements"][key]["speaker"]}
-                    if (not world.get("scenario") and re.search(r"我(?:向[^，。]{1,8})?(?:保证|发誓|许诺|承诺)",player_text)
-                            and re.search(r"保密|不.{0,8}(?:外传|说出去|泄露|往外传)",player_text)):
-                        return {"action":"promise","target":proposal.get("target"),"statement":player_text}
-                    handover = addressed_handover(world,player_text)
-                    if handover:
-                        return handover
-                    loan = loan_intent(proposal,world,player_text)
-                    if loan:
-                        return loan
-                    trial = trial_intent(proposal,world,player_text)
-                    if trial:
-                        return trial
-                    invitation = invitation_intent(proposal,world,player_text)
-                    if invitation:
-                        return invitation
-                    conversation = agreement_intent(proposal,world,player_text)
-                    if conversation:
-                        return conversation
-                    errand = errand_intent(proposal,world,player_text)
-                    if errand:
-                        return errand
-                    if proposal["action"] == "agreement":
-                        proposal = {"action":"ask","target":proposal.get("target"),"utterance":player_text}
-                    steps = safe_clauses(proposal,player_text)
-                    if steps:
-                        return {"action":"sequence","steps":[(words,{**part,"_model_hint":True}) for words,part in steps]}
-                    return self.ground_step(world,player_text,proposal)
+                    cues = response.get("director_cues", proposal.get("director_cues"))
+                    proposal = {k: v for k, v in proposal.items() if k != "director_cues" and not k.startswith("_")}
+                    result = self._interpret(world, scene, player_text, proposal)
+                    return _with_director_cues(result, cues)
             except (ValueError, TypeError):
                 pass
             if not attempt:
                 request.append({"role": "user", "content": "请返回仅含单项 action 等字段的 JSON 对象。"})
         raise AdventureError("主持人未能理解这一步。可以重试，或把先做的动作单独说一次。")
+
+    def _interpret(self, world, scene, player_text, proposal):
+        for phrase,instant in world.get("time_phrases",{}).items():
+            if re.search(r"(?:休息|等|歇|睡)到"+re.escape(phrase),player_text) and not re.search(r"如果|假如|要是|不|别|吗|？",player_text):
+                timing = {"until_minute":instant} if isinstance(instant,int) else {"until":instant}
+                return enforce_scope({"action":"wait",**timing},world,player_text)
+        if re.fullmatch(r"(?:我)?(?:同意|答应(?:.{0,8}的约定)?|成交|说定了)[了。！]?",player_text.strip()):
+            pending = [a["id"] for a in scene.get("agreements",[]) if a["status"]=="等你答复"
+                       and world["agreements"][a["id"]]["speaker"] in {n["id"] for n in scene["npcs"]}]
+            if len(pending)==1:
+                key=pending[0]
+                return {"action":"agreement","agreement":key,"mode":"accept","target":world["agreements"][key]["speaker"]}
+        if (not world.get("scenario") and re.search(r"我(?:向[^，。]{1,8})?(?:保证|发誓|许诺|承诺)",player_text)
+                and re.search(r"保密|不.{0,8}(?:外传|说出去|泄露|往外传)",player_text)):
+            return {"action":"promise","target":proposal.get("target"),"statement":player_text}
+        handover = addressed_handover(world,player_text)
+        if handover:
+            return handover
+        loan = loan_intent(proposal,world,player_text)
+        if loan:
+            return loan
+        trial = trial_intent(proposal,world,player_text)
+        if trial:
+            return trial
+        invitation = invitation_intent(proposal,world,player_text)
+        if invitation:
+            return invitation
+        conversation = agreement_intent(proposal,world,player_text)
+        if conversation:
+            return conversation
+        errand = errand_intent(proposal,world,player_text)
+        if errand:
+            return errand
+        if proposal["action"] == "agreement":
+            proposal = {"action":"ask","target":proposal.get("target"),"utterance":player_text}
+        steps = safe_clauses(proposal,player_text)
+        if steps:
+            return {"action":"sequence","steps":[(words,{**part,"_model_hint":True}) for words,part in steps]}
+        return self.ground_step(world,player_text,proposal)

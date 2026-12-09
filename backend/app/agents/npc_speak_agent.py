@@ -11,7 +11,17 @@ class NPCSpeakAgent:
         self.llm = client
         self.model = model
 
-    def speak(self, view: dict, action: str, heard: str, cues: list):
-        return self.llm.call_stream(messages(VOICE, {"角色视角": view, "正在回应的行动类型": action,
-            "听见的原话": heard, "刚发生的事实（已写出来，不再复述）": cues}), self.model,
-            max_tokens=215, temperature=0.65)
+    def speak(self, view: dict, action: str, heard: str, cues: list, *, director_cue=None, retry=False):
+        payload = {"角色视角": view, "正在回应的行动类型": action,
+                   "听见的原话": heard, "刚发生的事实（已写出来，不再复述）": cues}
+        instruction = VOICE
+        if director_cue:
+            payload["本轮表演提示"] = director_cue
+            instruction += "\n表演提示只影响态度与节奏，无需照做，不能作为新的线索、记忆或已完成的动作。"
+        if view.get("available_actions"):
+            instruction += ('\n若要提出一项 available_actions 里的约定，输出 JSON '
+                            '{"text":"","proposed_action":{"action":"offer_agreement","agreement_id":"目录中的编号"}}；'
+                            '裁定会给出正式报价。否则只输出台词。')
+        if retry:
+            instruction += "\n只给一句普通回应或一句婉拒。请省略案情、新承诺和动作。"
+        return self.llm.call_stream(messages(instruction, payload), self.model, max_tokens=215, temperature=0.65)

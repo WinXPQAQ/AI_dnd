@@ -1,9 +1,12 @@
 """Attribute speech only to people the world says were able to hear it."""
 import re
+from time import monotonic
 from typing import Iterator
 
 from agents import NPCSpeakAgent
+from agents.model_output import model_object
 from intent import asks_for_recollection
+from llm_client import AdventureError
 
 
 # An explicitly private aside is unavailable to the speaker even if the referee
@@ -68,8 +71,22 @@ class DialoguePlatform:
     def __init__(self, registry):
         self.registry = registry
 
-    def answers(self, world, proposal: dict, ruling: dict, player_text: str) -> Iterator[tuple]:
+    def answers(self, world, proposal: dict, ruling: dict, player_text: str, *,
+                cue_traces=None, npc_traces=None) -> Iterator[tuple]:
         audience = set(ruling["audience"])
+        private = bool(proposal.get("private") or proposal.get("technique") == "message")
+        listeners = audience if private else set(world.present)
+        accepted = {}
+        for candidate in proposal.get("director_cues", ()):
+            packet, trace = world.gate_director_cue(candidate, ruling, listeners)
+            npc_id = trace["npc_id"]
+            if packet is not None:
+                if npc_id in accepted:
+                    trace.update(gate_status="filtered", gate_reason="本轮已采纳该角色的一条提示。")
+                else:
+                    accepted[npc_id] = (packet, trace)
+            if cue_traces is not None:
+                cue_traces.append(trace)
         words = audible_words(proposal, player_text)
         if words:
             action = proposal["action"]
@@ -78,7 +95,8 @@ class DialoguePlatform:
                 source = "当面被问到"
             elif action in ("share","relay_receipt","tell_observation"):
                 source = "听来访者当面转述"
-            world.record_dialogue("player", words, sorted(audience), addressed_to=proposal.get("target"), addressed_as=source)
+            world.record_dialogue("player", words, sorted(audience), addressed_to=proposal.get("target"),
+                                  addressed_as=source, private=private)
         # Handing over an object, writing a copy and a public announcement are
         # complete at the published physical response. A bystander has no duty
         # to add a second rendition or an unsolicited task.
@@ -116,4 +134,86 @@ class DialoguePlatform:
             agent = NPCSpeakAgent(*self.registry.get_agent_runtime("npc_speak"))
             view = world.npc_view(npc_id)
             visible_action = proposal["action"] if npc_id in audience else "场景变化"
-            yield npc_id, present[npc_id], agent.speak(view, visible_action, heard, cues)
+            offers = world.npc_agreement_offers(npc_id, ruling, heard)
+            if offers:
+                view = {**view, "available_actions": offers}
+            packet, cue_trace = accepted.get(npc_id, (None, None))
+            yield npc_id, present[npc_id], _checked_reply(
+                world, ruling, npc_id, present[npc_id], agent, view, visible_action, heard,
+                cues, listeners, packet, cue_trace, npc_traces,
+            )
+
+
+_CLAIMED_ACTION = re.compile(
+    r"我(?:现在就|这就|当场|已经|早已|替你|已)?(?:答应你|保证|立约|把.{1,16}(?:递给|交给|还给)你)"
+    r"|(?:钥匙|货物|东西|信件|物品)(?:已经|已)?(?:给你了|交给你了|归你了)"
+)
+
+
+def _speech_key(text):
+    return re.sub(r"[^\w]", "", text).casefold()
+
+
+def _scene_reply(chunks, protected):
+    raw = "".join(chunks).strip()
+    action = None
+    if raw.startswith(("{", "```")):
+        response = model_object(raw)
+        raw = response.get("text", "")
+        action = response.get("proposed_action")
+        if (response.keys() - {"text", "proposed_action"}
+                or not isinstance(raw, str) or (action is not None and not isinstance(action, dict))):
+            raise ValueError("回复使用了不支持的结构。")
+        chunks = (raw,) if raw else ()
+    visible = _speech_key(raw)
+    if any(term and term in visible for term in protected):
+        raise ValueError("台词包含本轮无法披露的事实或私语。")
+    if _CLAIMED_ACTION.search(raw):
+        raise ValueError("台词声称执行了未经裁定的动作。")
+    return chunks, action
+
+
+def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, heard, cues,
+                   listeners, packet, cue_trace, traces):
+    # Validate short replies before publishing any of their tokens.
+    protected = {_speech_key(value) for value in world.protected_speech(npc_id, listeners)}
+    started = monotonic()
+    chunks = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet))
+    raw_output = "".join(chunks)
+    proposed_action = None
+    committed_text = ""
+    guardrail = {"status": "passed"}
+    try:
+        reply, action = _scene_reply(chunks, protected)
+        if action is not None:
+            proposed_action = action.get("action") if isinstance(action.get("action"), str) else None
+            committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
+            if committed_text:
+                reply = (committed_text,)
+    except ValueError as exc:
+        guardrail = {"status": "retried", "reason": str(exc)}
+        try:
+            replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
+            reply, action = _scene_reply(replacement, protected)
+            if action is not None or not "".join(reply).strip():
+                raise ValueError("重试没有给出可公布的普通回应。")
+        except (AdventureError, ValueError):
+            guardrail["status"] = "fallback"
+            reply = ("这我说不准。",)
+    if traces is not None:
+        agreements = [row.get("text", "") for row in view.get("agreements", [])]
+        relationship = view.get("relationship")
+        context = {"memory_count": len(view.get("memory", ())),
+                   "memory_tail": [row["text"] for row in view.get("memory", ())],
+                   "allowed_facts": [row["id"] for row in view["allowed_facts"]],
+                   "agreements": agreements}
+        if isinstance(relationship, str):
+            context["relationship"] = relationship
+        record = {"npc_id": npc_id, "npc_name": name, "model": agent.model,
+                  "latency_ms": round((monotonic() - started) * 1000),
+                  "received_cue": cue_trace, "context_summary": context, "raw_output": raw_output,
+                  "proposed_action": proposed_action, "guardrail": guardrail}
+        if committed_text:
+            record["committed_text"] = committed_text
+        traces.append(record)
+    yield from reply
