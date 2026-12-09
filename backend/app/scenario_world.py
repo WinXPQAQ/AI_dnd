@@ -305,7 +305,7 @@ class ScenarioWorld(WorldLedger):
             result.update(scene="\n\n".join(lines), afterword={"label":story["afterword_label"],"text":"\n\n".join(afterword)})
         self.state["ending"] = result
 
-    def apply(self, p, text):
+    def apply(self, p, text, *, typed=False):
         story = self.seed["scenario"]
         beats = []
         ruling = {"beats":beats,"audience":[],"speakers":[],"npc_cues":{},"finished":False,"outcome":"success"}
@@ -327,7 +327,8 @@ class ScenarioWorld(WorldLedger):
             beats.append("你还没到"+site.get("name","那里")+"。")
             ruling["outcome"] = "blocked"
             return ruling
-        local = vehicle_encounter.guard(self,p,source) or scene_observation.resolve({"scene_observations":self.seed.get("scene_observations",{})},source)
+        local = None if typed else (vehicle_encounter.guard(self,p,source)
+                                    or scene_observation.resolve({"scene_observations":self.seed.get("scene_observations",{})},source))
         if local:
             p = local
         elif p.get("action")=="offer_at_desk":
@@ -337,7 +338,7 @@ class ScenarioWorld(WorldLedger):
                 ruling["outcome"] = "blocked"
                 return ruling
             p = verified
-        elif self.state.get("follow_through"):
+        elif not typed and self.state.get("follow_through"):
             check = inspect_receipts(self.dm_view(),source)
             if source!=text and p.get("action")=="inspect_receipts":
                 compared = desk_visit.sequence(self.dm_view(),source)
@@ -431,6 +432,9 @@ class ScenarioWorld(WorldLedger):
             beats.append(line)
         elif action == "tell_observation":
             line,ruling["outcome"] = self.tell_observation(p)
+            beats.append(line)
+        elif typed and action == "show_carried":
+            line, ruling["outcome"] = self.show_carried(p.get("item"))
             beats.append(line)
         elif action in ("witness","identify","testify","read_exhibit","read_group","transcribe","show_copy"):
             line,ruling["outcome"] = self.examine_together(p,p.get("_rule_text",text))

@@ -2,6 +2,38 @@
 from copy import deepcopy
 
 
+def player_changes(before, after, minutes):
+    changes = []
+    if minutes or before["time"] != after["time"]:
+        elapsed = f"（+{minutes}分）" if minutes > 0 else ""
+        changes.append({"kind": "time", "op": "update", "label": after["time"] + elapsed})
+    if before["location"]["id"] != after["location"]["id"]:
+        place = after["location"]
+        changes.append({"kind": "location", "op": "update", "id": place["id"], "label": f"移步至{place['name']}"})
+
+    for field, kind, label in (("npcs", "npc", "name"), ("inventory", "inventory", "name"),
+                               ("clues", "clue", "text"), ("agreements", "agreement", "status")):
+        earlier = {item["id"]: item for item in before.get(field, ())}
+        later = {item["id"]: item for item in after.get(field, ())}
+        for identifier, item in later.items():
+            if earlier.get(identifier) == item:
+                continue
+            op = "update" if identifier in earlier else "add"
+            changes.append(_player_change(kind, op, identifier, item[label]))
+        for identifier, item in earlier.items():
+            if identifier not in later:
+                changes.append(_player_change(kind, "remove", identifier, item[label]))
+    return changes
+
+
+def _player_change(kind, op, identifier, label):
+    if kind == "npc":
+        label += {"add": "到场", "remove": "离开"}.get(op, "")
+    elif kind == "agreement":
+        label = "约定：" + label
+    return {"kind": kind, "op": op, "id": identifier, "label": label}
+
+
 def world_diff(before, after, minutes, facts, rejected):
     def added(field, earlier, later, label="name"):
         known = {row["id"] for row in earlier[field]}

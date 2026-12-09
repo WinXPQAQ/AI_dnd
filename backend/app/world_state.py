@@ -1133,9 +1133,10 @@ class WorldState(WorldLedger):
             return "眼下缺一个着力点。东西要交给谁，或这道法术要落在哪里，还看不出来。", "uncertain"
         return "手边还缺一件能照这个办法处理的东西。", "uncertain"
 
-    def apply(self, proposal: dict, player_text: str) -> dict:
+    def apply(self, proposal: dict, player_text: str, *, typed=False) -> dict:
         p = proposal if isinstance(proposal, dict) else {}
-        bound = vehicle_encounter.guard(self,p,player_text) or scene_observation.resolve(self.seed,player_text)
+        bound = None if typed else (vehicle_encounter.guard(self,p,player_text)
+                                    or scene_observation.resolve(self.seed,player_text))
         if bound:
             p = bound
         elif p.get("action") in scene_observation.ACTIONS:
@@ -1167,7 +1168,8 @@ class WorldState(WorldLedger):
             if not result["interrupted"]:
                 self.arrive_with(target,origin,route,beats)
             return result
-        if action not in e.GUIDE and action not in scene_observation.ACTIONS and action not in ("vehicle_stop","story_rule","tell_observation","fold","agreement","lend","reclaim","witness","identify","testify","read_exhibit","read_group","transcribe","show_copy","arrange_meeting") and action not in self.note_actions:
+        showing_carried = typed and action == "show_carried"
+        if not showing_carried and action not in e.GUIDE and action not in scene_observation.ACTIONS and action not in ("vehicle_stop","story_rule","tell_observation","fold","agreement","lend","reclaim","witness","identify","testify","read_exhibit","read_group","transcribe","show_copy","arrange_meeting") and action not in self.note_actions:
             action = "improvise"
         if (p.get("after_curtain") is True and action == "intercept" and self.location == e.SQUARE
                 and self.flags["kids"] == "watching" and self.clock < e.CURTAIN):
@@ -1273,6 +1275,8 @@ class WorldState(WorldLedger):
         if reply:
             line,outcome = reply,"success"
             result["voiced"] = True
+        elif showing_carried:
+            line, outcome = self.show_carried(p.get("item"))
         else:
             line, outcome = self._action(action,p,target,audience)
         if action == "inspect" and self.state["marks"].get(self.location):

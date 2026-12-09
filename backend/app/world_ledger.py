@@ -209,6 +209,18 @@ class WorldLedger:
             result.append({"id":key,"name":name})
         return result
 
+    def show_carried(self, item_id):
+        item = next((entry for entry in self.inventory_view() if entry["id"] == item_id), None)
+        if item is None:
+            return "这件东西已经不在你手边了。", "blocked"
+        audience = self.present
+        if not audience:
+            return "眼前没有能看见它的人。", "blocked"
+        name = item["name"]
+        for npc in audience:
+            self.state["memories"][npc].append({"at": self.clock, "speaker": "亲历", "text": f"来访者出示了{name}。"})
+        return f"你把{name}举起来给面前的人看，东西仍在你手里。", "success"
+
     def _give(self, item: str, holder: str, *, where=None) -> None:
         record = self.state["items"][item]
         previous = record["holder"]

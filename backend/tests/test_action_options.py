@@ -1,0 +1,133 @@
+import json
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from game_engine import GameEngine, TurnConflict
+from turn_trace import player_changes
+
+
+class GreetingModel:
+    def __init__(self):
+        self.heard = []
+
+    def call(self, messages, model, **options):
+        raise AssertionError("A bound action must not consult the DM model")
+
+    def call_stream(self, messages, model, **options):
+        self.heard.append(json.loads(messages[-1]["content"]))
+        yield "你好。"
+
+
+@pytest.fixture
+def tidepost(tmp_path):
+    source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
+    for path in source.glob("*.json"):
+        shutil.copy(path, tmp_path)
+    model = GreetingModel()
+    return GameEngine(str(tmp_path), llm=model, action_secret="fixture"), model
+
+
+def option_id(engine, kind, target_id=None):
+    return next(option["id"] for option in engine.get_world_view()["action_options"]
+                if option["kind"] == kind and (target_id is None or option["target_id"] == target_id))
+
+
+def test_bound_talk_targets_onstage_npc_with_actual_greeting_and_no_dm(tidepost):
+    engine, model = tidepost
+    identifier = option_id(engine, "talk", "yu")
+    available = engine.get_world_view()["action_options"]
+    assert {option["target_id"] for option in available if option["kind"] == "talk"} == {"yu"}
+    assert engine.session_payload()["world_view"]["action_options"] == available
+
+    result = engine.process_turn(action_id=identifier, expected_turn=0, request_id="talk")
+
+    assert result["turn_counter"] == 1
+    assert result["trace"]["dm"]["intent_source"] == "rule"
+    assert result["trace"]["npcs"][0]["npc_id"] == "yu"
+    assert result["turn_entries"][0]["text"] == '我向小余说：“你好。”'
+    assert result["npc_lines"][0]["npc_id"] == "yu"
+    assert model.heard[0]["角色视角"]["name"] == "小余"
+    assert option_id(engine, "talk", "yu") != identifier
+
+
+def test_forged_cross_archive_and_stale_options_leave_no_dirty_write(tidepost):
+    engine, model = tidepost
+    move = option_id(engine, "move", "shed")
+    before = engine.snapshot_path.read_bytes()
+    foreign = GameEngine(str(engine.story_dir), llm=model, action_secret="fixture")
+    foreign_move = option_id(foreign, "move", "shed")
+    assert move != foreign_move
+    for token in (foreign_move, "f" * len(move)):
+        with pytest.raises(TurnConflict, match="不可用"):
+            engine.process_turn(action_id=token, expected_turn=0, request_id="bad")
+    with pytest.raises(ValueError, match="格式"):
+        engine.process_turn("我去帆布棚。", action_id=move, expected_turn=0, request_id="bad")
+    assert engine.snapshot_path.read_bytes() == before
+
+    result = engine.process_turn(action_id=move, expected_turn=0, request_id="good")
+    after = engine.snapshot_path.read_bytes()
+    assert result["world_view"]["location"]["id"] == "shed"
+    assert {"kind": "location", "op": "update", "id": "shed", "label": "移步至帆布棚"} in result["changes"]
+    assert any(change["kind"] == "time" for change in result["changes"])
+    for turn in (0, 1):
+        with pytest.raises(TurnConflict):
+            engine.process_turn(action_id=move, expected_turn=turn, request_id="stale")
+    assert engine.snapshot_path.read_bytes() == after
+    replay = engine.replay_turn(1)
+    assert replay["trace"]["dm"]["intent_source"] == "rule"
+    assert replay["trace"]["world_diff"]["location_to"] == "帆布棚"
+    assert engine.snapshot_path.read_bytes() == after
+
+
+def test_concurrent_action_retry_returns_one_response_and_identical_changes(tidepost):
+    engine, model = tidepost
+    other = GameEngine(str(engine.story_dir), conversation_id=engine.session_id, llm=model, action_secret="fixture")
+    token = option_id(engine, "move", "shed")
+    assert other.get_world_view() == engine.get_world_view()
+
+    def submit(game):
+        return game.process_turn(action_id=token, expected_turn=0, request_id="shared")
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        a, b = workers.map(submit, (engine, other))
+
+    assert a == b and a["changes"]
+    assert engine.turn_counter == other.turn_counter == 1
+    with pytest.raises(TurnConflict, match="其他行动"):
+        engine.process_turn("我前往帆布棚。", expected_turn=0, request_id="shared")
+
+
+def test_show_does_not_transfer_item_or_teach_its_hidden_identity(tidepost):
+    engine, _ = tidepost
+    world = engine.world_state
+    world._give("mail", "player")
+    before = world.player_view()
+    engine._store(world, engine.get_transcript_entries(), 0)
+    token = option_id(engine, "show", "mail")
+
+    result = engine.process_turn(action_id=token, expected_turn=0, request_id="show")
+
+    assert engine.world_state._holder("mail") == "player"
+    assert result["world_view"]["inventory"] == before["inventory"]
+    assert result["world_view"]["clues"] == before["clues"]
+    assert "东西仍在你手里" in result["narration"]
+    assert engine.world_state.state["memories"]["yu"][-1]["text"] == "来访者出示了防潮邮袋。"
+
+
+def test_changes_keep_public_object_ids_and_stable_labels():
+    before = {"time": "早潮", "location": {"id": "pier", "name": "栈桥"},
+              "inventory": [{"id": "letter", "name": "纸信"}],
+              "clues": [{"id": "whistle", "text": "听见短哨"}],
+              "agreements": [{"id": "delivery", "text": "送信", "status": "已说定"}]}
+    after = {**before, "inventory": [{"id": "receipt", "name": "回单"}],
+             "clues": [{"id": "whistle", "text": "短哨来自东岸"}],
+             "agreements": [{"id": "delivery", "text": "送信", "status": "已兑现"}]}
+    assert player_changes(before, after, 0) == [
+        {"kind": "inventory", "op": "add", "id": "receipt", "label": "回单"},
+        {"kind": "inventory", "op": "remove", "id": "letter", "label": "纸信"},
+        {"kind": "clue", "op": "update", "id": "whistle", "label": "短哨来自东岸"},
+        {"kind": "agreement", "op": "update", "id": "delivery", "label": "约定：已兑现"},
+    ]
