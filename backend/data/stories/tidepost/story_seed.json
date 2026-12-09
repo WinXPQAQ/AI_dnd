@@ -1,0 +1,2650 @@
+{
+  "world_meta": {
+    "campaign_id": "tidepost",
+    "title": "潮门末班邮",
+    "reader": {
+      "place": "潮尺邮所",
+      "premise": "一条船，两张货签。十七点，潮门就要合上。",
+      "chapter": "潮尺上的红线",
+      "finale": "末班渡口",
+      "restart": "重回潮尺邮所"
+    },
+    "opening": {
+      "scene_text": "十六点十分。你替班的第一天，小余就把舱扣的钥匙往你手里一搁。“最后一班船，药筐和邮袋只能上一个。货签在帆布棚，我得守邮戳。”\n\n东栈桥上，乔姐弯腰掏船底的水。帆布棚里咣当一声，阿佟把旧车翻了个底朝天。门后那张潮表用红笔圈了十七点。"
+    }
+  },
+  "locations": {
+    "office": {
+      "name": "潮尺邮所",
+      "connections": [
+        "pier",
+        "shed"
+      ],
+      "arrival": "门背后的邮票样张卷了边。小余桌上的寄件戳刚蘸过红泥，收件那一栏留给对岸。"
+    },
+    "pier": {
+      "name": "东栈桥",
+      "connections": [
+        "office",
+        "wall"
+      ],
+      "arrival": "乔姐用橹尖比着船尾吃水线。篷里钉着一只方形舱扣，只容一件大货。",
+      "views": [
+        {
+          "if": {
+            "not": {
+              "with": "qiao"
+            }
+          },
+          "text": "船靠着栈桥，踏板边没人搭手。篷里钉着一只方形舱扣，只容一件大货。"
+        },
+        {
+          "if": {
+            "holder": [
+              "mail",
+              "boat"
+            ]
+          },
+          "text": "吃水线低了一指。舱扣上已经绑着防潮邮袋，乔姐把绳头盘在脚边。"
+        },
+        {
+          "if": {
+            "holder": [
+              "meds",
+              "boat"
+            ]
+          },
+          "text": "吃水线低了一指。舱扣上已经绑着冷藏药筐，乔姐把绳头盘在脚边。"
+        }
+      ]
+    },
+    "shed": {
+      "name": "帆布棚",
+      "connections": [
+        "office",
+        "wall"
+      ],
+      "arrival": "阿佟蹲在翻倒的旧推车旁。棚柱上打了两只铁钩，货签挂在那里。",
+      "views": [
+        {
+          "if": {
+            "flag": [
+              "cart_across",
+              true
+            ]
+          },
+          "text": "车轮在棚口留下两道干印。阿佟推车走了，歪轮子原先靠着的木楔还在地上。"
+        },
+        {
+          "if": {
+            "flag": [
+              "cart",
+              true
+            ]
+          },
+          "text": "修好的小车靠在棚柱旁，轮销上留着阿佟新打的锤印。墙上两根挂货签的钩子还在。"
+        }
+      ]
+    },
+    "wall": {
+      "name": "旧石堤",
+      "connections": [
+        "shed",
+        "pier",
+        "opposite"
+      ],
+      "arrival": "堤向北弯，石上的白线没入浪花。转角处另有一排落着碎螺壳的脚印。",
+      "views": [
+        {
+          "if": {
+            "after": 1000
+          },
+          "text": "第二级石阶已没在潮水里，推车道只剩两头露着。"
+        }
+      ]
+    },
+    "opposite": {
+      "name": "对岸收件处",
+      "connections": [
+        "wall"
+      ],
+      "arrival": "收件的窗口就在堤脚。木牌上写着“五点落闩”，红色收件戳搁在桌沿。"
+    }
+  },
+  "npcs": {
+    "qiao": {
+      "carries_notes_to": ["yu"],
+      "name": "乔姐",
+      "location": "pier",
+      "voice": "撑船二十年，先看吃水。说话省字，从不用外乡人的船期替河水做主。"
+    },
+    "tong": {
+      "name": "阿佟",
+      "sign_handover": {"witnessed":"阿佟把手上的轴油擦了擦，在纸脚签下自己的名字。"},
+      "location": "shed",
+      "voice": "修车的瘸腿工，手头一忙就让人递工具。只答亲手试过的事。"
+    },
+    "yu": {
+      "name": "小余",
+      "sign_handover": {"reported":"小余在便笺上写下你报的时刻。“我签听到了这笔，可没看见你们推车。”","witnessed":"小余用蓝铅笔划过日期，在经手栏签了名。"},
+      "location": "office",
+      "voice": "分拣邮差，总用蓝铅笔在日期下面画线。姐姐在对岸代课。"
+    }
+  },
+  "facts": {
+    "cutoff": {
+      "text": "十七点潮门合上，最后一班船只有一只扣货的大舱位。",
+      "knowers": [
+        "player",
+        "qiao",
+        "yu"
+      ],
+      "lines": {
+        "qiao": "“舱扣就这一个。五点我得收缆。”"
+      }
+    },
+    "clinic": {
+      "text": "药筐的收条盖着青岬诊所的章，药房冰柜昨夜就空了。",
+      "knowers": [
+        "tong"
+      ],
+      "lines": {
+        "tong": {
+          "says": "“药房今早把冰砖带来了，没带回来一支药。”",
+          "excerpt": "ice_delivery",
+          "note": "药房今早送来了冰砖，没有捎回药。"
+        }
+      }
+    },
+    "exam": {
+      "text": "邮袋内是六封招考回执，过今晚邮戳便作废。",
+      "knowers": [
+        "yu"
+      ],
+      "lines": {
+        "yu": {
+          "says": "“六封。你看这个红圈，今晚过戳，明早就不收了。”",
+          "excerpt": "six_receipts",
+          "note": "邮袋里有六封回执，今晚是最后一戳。"
+        }
+      }
+    },
+    "path": {
+      "text": "旧堤背风面还有一条手推车宽的石脊，涨潮前能走。",
+      "knowers": [
+        "tong"
+      ],
+      "lines": {
+        "tong": "“贴外墙走，有道石脊。潮水一拍过第二级就别再往那儿推。”"
+      }
+    },
+    "foot_time": {
+      "text": "阿佟从堤口沿石脊步行到对岸用过六分钟，从棚口背货到交件的全程没有计时。",
+      "knowers": ["tong"]
+    },
+    "postmark": {
+      "text": "截止章由对岸招考处收件时加盖，本岸的寄件章不能替代。",
+      "knowers": [
+        "yu"
+      ],
+      "lines": {
+        "yu": "“我手里的是寄件戳。要认报名，得让对岸的人亲手盖收件章。我代他们盖，送到了也不算。”"
+      }
+    },
+    "packet": {
+      "text": "小余可在邮所点件换蜡封，薄信套能由乔姐放进船衣内袋。",
+      "knowers": [
+        "yu",
+        "qiao"
+      ]
+    },
+    "signal_code": {
+      "text": "堤上两声短哨，是叫人收绳离开低处。哨声本身不报货到了没有。",
+      "knowers": [
+        "qiao",
+        "tong"
+      ],
+      "lines": {
+        "qiao": "乔姐指了指低处的系绳：“两声是收绳、让开水口。谁的货到了，听哨可听不出来。”",
+        "tong": "阿佟说两声短哨是叫人收绳，离开低处。"
+      }
+    },
+    "mail_address": {
+      "text": "邮签收件处是青岬招考处，限今晚末戳。",
+      "knowers": [
+        "yu"
+      ]
+    },
+    "receiving_stamp": {
+      "text": "招考处在对岸收件窗口盖收件戳，以实际到件时刻为准。",
+      "knowers": [
+        "yu",
+        "qiao"
+      ]
+    }
+  },
+  "special_items": {
+    "mail": {
+      "name": "防潮邮袋",
+      "holder": "shed",
+      "portable": true,
+      "aliases": [
+        "邮袋",
+        "邮箱",
+        "回执",
+        "邮件"
+      ]
+    },
+    "meds": {
+      "name": "冷藏药筐",
+      "holder": "shed",
+      "portable": true,
+      "aliases": [
+        "药筐",
+        "药箱",
+        "药品"
+      ]
+    },
+    "key": {
+      "name": "舱扣钥匙",
+      "holder": "player",
+      "portable": true
+    },
+    "rag": {
+      "name": "阿佟的油布",
+      "holder": "tong",
+      "portable": true
+    },
+    "blank": {
+      "name": "空白便笺",
+      "holder": "player",
+      "portable": true
+    }
+  },
+  "rules": {
+    "labels": {
+      "intent": "翻看、检查、比对邮袋/药筐/两张货签，查谁需要这两件货",
+      "requires": [
+        {
+          "if": {
+            "at": "shed"
+          },
+          "otherwise": "得去帆布棚才能动手。"
+        }
+      ],
+      "text": "药签上挂着化开的冰水，青岬诊所盖在收条上的小圆章挨着一行铅笔字：“冰柜昨夜已空”。邮签背面别着六张招考回执。底下印着：限今日，以对岸招考处收件章为准。",
+      "already": "两张签都翻过来了，邮戳日期仍是今天。",
+      "minutes": 4,
+      "learn": [
+        [
+          "player",
+          "clinic",
+          "查看货签"
+        ],
+        [
+          "player",
+          "exam",
+          "查看邮签"
+        ],
+        [
+          "player",
+          "postmark",
+          "货签上的投递条款"
+        ]
+      ]
+    },
+    "survey": {
+      "intent": "亲自踏勘旧石堤、量水位、检查脚印或探查能否推车过堤",
+      "requires": [
+        {
+          "if": {
+            "at": "wall"
+          },
+          "otherwise": "得去旧石堤才能动手。"
+        },
+        {
+          "if": {
+            "before": 1000
+          },
+          "otherwise": "浪头已拍过石脊，只看得见浑水。"
+        }
+      ],
+      "text": "你拿鞋尖试了试碎螺壳，底下是平石，两条浅车辙沿背风面一直延到对岸。",
+      "already": "方才踩开的那块平石还露着。",
+      "minutes": 5,
+      "learn": [
+        [
+          "player",
+          "path",
+          "沿堤勘察"
+        ]
+      ]
+    },
+    "repair": {
+      "intent": "帮阿佟把旧推车扶起修好，或跟他搭手装轮、修轴",
+      "requires": [
+        {
+          "if": {
+            "at": "shed"
+          },
+          "otherwise": "得去帆布棚才能动手。"
+        },
+        {
+          "if": {
+            "with": "tong"
+          },
+          "otherwise": "扶车得有人一起掌轴。"
+        }
+      ],
+      "text": "车架扶起来，轮销对准轴孔，最后只差半指。你和阿佟合力敲实，再把车推了两步。两只轮都走直了。",
+      "already": "阿佟空手推着车转了一圈，两只轮都稳。",
+      "minutes": 6,
+      "set": {
+        "cart": true
+      },
+      "help": [
+        "tong"
+      ],
+      "witnesses": [
+        "tong"
+      ],
+      "speaker": "tong",
+      "offer": "这车扶一把能把轮子安回去。",
+      "verbs": [
+        "修",
+        "扶稳",
+        "装",
+        "打回"
+      ],
+      "objects": [
+        "轮销",
+        "车轮",
+        "车架",
+        "车轴"
+      ],
+      "inspection": {
+        "observe": ["看车", "看轮销", "看看轮"],
+        "subject": [
+          "车",
+          "轮",
+          "轮轴"
+        ],
+        "perform": [
+          "扶稳",
+          "扶起",
+          "抬起",
+          "修好",
+          "动手修",
+          "安回",
+          "打回",
+          "搭把手",
+          "搭一把",
+          "帮你修",
+          "帮他修",
+          "帮阿佟修",
+          "翻正"
+        ],
+        "rule": "repair_inspect"
+      }
+    },
+    "land": {
+      "handover": {"item":"@item","to":"tong","purpose":["运","走堤","走石堤","沿堤","石堤","石脊","推车","送药","送信","送到对岸"]},
+      "intent": "委托阿佟用修好的推车运玩家点名的货走旧石堤，或一起推。必须在 item 填实际委托的药筐或邮袋。",
+      "requires": [
+        {
+          "if": {
+            "at": "shed"
+          },
+          "otherwise": "得去帆布棚才能动手。"
+        },
+        {
+          "if": {
+            "with": "tong"
+          },
+          "otherwise": "你在棚边喊了一声。阿佟和他的推车已经在对岸了。"
+        },
+        {
+          "if": {
+            "holder_in": [
+              "@item",
+              [
+                "shed",
+                "player"
+              ]
+            ]
+          },
+          "otherwise": "要运的{item}没在车旁。"
+        },
+        {
+          "if": {
+            "helped": "tong"
+          },
+          "otherwise": "阿佟正扶着歪轮子，腾不出手推车。"
+        },
+        {
+          "if": {
+            "not": {
+              "agreed_other_item": "wheel_cargo/@item"
+            }
+          },
+          "otherwise": "阿佟指了指先前讲好的那件货。“我只来得及推一趟，那件你还托不托？”"
+        },
+        {
+          "if": {
+            "knows": [
+              "tong",
+              "path"
+            ]
+          },
+          "otherwise": "阿佟把前轮放下来：“路我不熟，不敢拿你的货去探。”"
+        },
+        {
+          "if": {
+            "before": 994
+          },
+          "otherwise": "堤上最后一段要走七分钟。鞋底才挨上水，两人就得把车拉回来。"
+        }
+      ],
+      "text": "你压住车架，阿佟把{item}捆紧。“沿石脊走，约莫七分钟。”车轮轧过棚口两道门槛。",
+      "already": "棚口已经交过一趟{item}，车不在这里。",
+      "minutes": 2,
+      "transfer": {
+        "@item": "tong"
+      },
+      "set": {
+        "cart_across": true
+      },
+      "witnesses": [
+        "tong"
+      ],
+      "speaker": "tong",
+      "offer": "车修好我就能推，趁水还没盖过石脊。",
+      "commission": {
+        "cargo": [
+          "邮袋",
+          "信袋",
+          "回执",
+          "邮箱"
+        ],
+        "method": [
+          "推",
+          "车",
+          "石堤"
+        ],
+        "alternatives": [
+          {
+            "requested": [
+              "背",
+              "扛"
+            ],
+            "reply_rule": "porter_offer"
+          }
+        ]
+      },
+      "accept_items": [
+        "mail",
+        "meds"
+      ],
+      "relocate": {
+        "tong": "in_transit"
+      },
+      "receipt": "你在帆布棚把{item}托给阿佟，看着他推车往旧石堤去了。",
+      "report_verbs": [
+        "出发",
+        "启程",
+        "接走",
+        "已经走",
+        "走了",
+        "推走",
+        "托给",
+        "交运了",
+        "已交阿佟",
+        "已交给阿佟",
+        "已走堤",
+        "走石堤了",
+        "走堤了"
+      ],
+      "report_items": {
+        "meds": [
+          "药",
+          "冰筐"
+        ],
+        "mail": [
+          "邮袋",
+          "回执",
+          "信袋"
+        ]
+      },
+      "report_text": "阿佟从棚边接走了{item}，打算走旧石堤送到对岸。",
+      "arrival": {
+        "minutes": 7,
+        "place": "opposite",
+        "speaker": "tong",
+        "transfer": {
+          "@item": "delivered"
+        },
+        "relocate": {
+          "tong": "opposite"
+        },
+        "text": "阿佟在收件窗口卸下{item}，接货人点过数，把空绳还给了他。",
+        "report_verbs": [
+          "过堤",
+          "过了堤",
+          "运到对岸"
+        ],
+        "accompany_requires": [
+          {
+            "if": {
+              "any": [
+                {
+                  "not": {
+                    "holder": [
+                      "meds",
+                      "player"
+                    ]
+                  }
+                },
+                {
+                  "holder": [
+                    "@item",
+                    "player"
+                  ],
+                  "not": {
+                    "holder": [
+                      "mail",
+                      "player"
+                    ]
+                  }
+                }
+              ]
+            },
+            "otherwise": "你还提着药筐，没手扶车。要同行得先安顿另一件货。"
+          }
+        ],
+        "crossing": "你追上车辕，和阿佟各压一边。碎石从鞋底往外滚，到了收件窗口你才松手。",
+        "result": "收件处签收了阿佟送来的{item}。",
+        "receipt_at_close": true,
+        "receipt_desk": {
+          "who": "yu",
+          "accept": "小余从抽屉里取了个空夹子。“他要是回来，我替你收路单，先夹在这儿。”",
+          "handover": "次日交班，小余从夹子里抽出代收的路单交给你。"
+        },
+        "receipt_source": "次日交班的签收路单",
+        "receipt_notes": {
+          "mail": "邮袋走的是堤。路单上的指印还带着轴油，背面齐齐盖着六枚收件戳。",
+          "meds": "药筐走的是堤。路单湿了一角，诊所签收栏里写着到货时冰砖还在。"
+        }
+      }
+    },
+    "ship_meds": {
+      "intent": "明确决定把药筐交给最后一班船，派人装船，或为它预留唯一货位",
+      "requires": [
+        {
+          "if": {
+            "at": "pier"
+          },
+          "otherwise": "得去东栈桥才能动手。"
+        },
+        {
+          "if": {
+            "with": "qiao"
+          },
+          "otherwise": "乔姐没在船边，得等掌船的人回来才能装舱。"
+        },
+        {
+          "if": {
+            "holder_in": [
+              "meds",
+              [
+                "player",
+                "pier"
+              ]
+            ]
+          },
+          "otherwise": "舱扣空着，货却还没搬到栈桥。乔姐腾出双手在船沿等你。"
+        },
+        {
+          "if": {
+            "flag": [
+              "booked",
+              false
+            ]
+          },
+          "otherwise": "舱扣上已绑了货。乔姐还站在缆绳边，可以请她卸下再换。"
+        },
+        {
+          "if": {
+            "holder": [
+              "key",
+              "player"
+            ]
+          },
+          "otherwise": "舱扣要用你接班时领的钥匙锁上。"
+        }
+      ],
+      "text": "乔姐把诊所的冰筐绑牢。冰水从筐底滴进船舱。",
+      "already": "乔姐指指舱扣，你交办的货已经绑牢。",
+      "minutes": 4,
+      "transfer": {
+        "meds": "boat"
+      },
+      "set": {
+        "booked": "meds"
+      },
+      "witnesses": [
+        "qiao"
+      ],
+      "repeatable": true,
+      "receipt": "冷藏药筐交给乔姐，你用接班的钥匙锁了舱扣。",
+      "station_operator": "qiao",
+      "delivery_verbs": [
+        "扣牢舱门",
+        "锁上舱门",
+        "装船",
+        "装进大舱",
+        "放进船上大舱",
+        "装上末船",
+        "给乔姐上船",
+        "装上末班船",
+        "扣上货舱",
+        "放入最后一班船的大舱位",
+        "扣牢在货舱"
+      ]
+    },
+    "unship_meds": {
+      "intent": "明确要求从船上卸下药筐、撤回它的船位",
+      "requires": [
+        {
+          "if": {
+            "at": "pier"
+          },
+          "otherwise": "得去东栈桥才能动手。"
+        },
+        {
+          "if": {
+            "holder": [
+              "meds",
+              "boat"
+            ]
+          },
+          "otherwise": "船里并没有这件货。"
+        }
+      ],
+      "text": "乔姐解开舱扣，货退回棚下。空扣啪地一声打在舷上。",
+      "already": "舱扣已空。",
+      "minutes": 3,
+      "transfer": {
+        "meds": "pier"
+      },
+      "set": {
+        "booked": false
+      },
+      "repeatable": true,
+      "receipt": "乔姐解开舱扣，药筐卸回东栈桥。"
+    },
+    "ship_mail": {
+      "intent": "明确决定把邮袋交给最后一班船，派人装船，或为它预留唯一货位",
+      "requires": [
+        {
+          "if": {
+            "at": "pier"
+          },
+          "otherwise": "得去东栈桥才能动手。"
+        },
+        {
+          "if": {
+            "with": "qiao"
+          },
+          "otherwise": "乔姐没在船边，得等掌船的人回来才能装舱。"
+        },
+        {
+          "if": {
+            "holder_in": [
+              "mail",
+              [
+                "player",
+                "pier"
+              ]
+            ]
+          },
+          "otherwise": "舱扣空着，货却还没搬到栈桥。乔姐腾出双手在船沿等你。"
+        },
+        {
+          "if": {
+            "flag": [
+              "booked",
+              false
+            ]
+          },
+          "otherwise": "舱扣上已绑了货。乔姐还站在缆绳边，可以请她卸下再换。"
+        },
+        {
+          "if": {
+            "holder": [
+              "key",
+              "player"
+            ]
+          },
+          "otherwise": "舱扣要用你接班时领的钥匙锁上。"
+        }
+      ],
+      "text": "乔姐把邮袋的防潮皮翻过来，外签朝里，扣好舱钩。",
+      "views": [
+        {
+          "if": {
+            "knows": ["player", "issued:stamp_mail_outbound/mail"]
+          },
+          "text": "乔姐把邮袋的防潮皮翻过来，红色的寄件戳朝里，扣好舱钩。"
+        }
+      ],
+      "already": "乔姐指指舱扣，你交办的货已经绑牢。",
+      "minutes": 4,
+      "transfer": {
+        "mail": "boat"
+      },
+      "set": {
+        "booked": "mail"
+      },
+      "witnesses": [
+        "qiao"
+      ],
+      "repeatable": true,
+      "receipt": "防潮邮袋交给乔姐，你用接班的钥匙锁了舱扣。",
+      "station_operator": "qiao",
+      "delivery_verbs": [
+        "扣牢舱门",
+        "锁上舱门",
+        "装船",
+        "装进大舱",
+        "放进船上大舱",
+        "装上末船",
+        "给乔姐上船",
+        "装上末班船",
+        "扣上货舱",
+        "放入最后一班船的大舱位",
+        "扣牢在货舱"
+      ]
+    },
+    "unship_mail": {
+      "intent": "明确要求从船上卸下邮袋、撤回它的船位",
+      "requires": [
+        {
+          "if": {
+            "at": "pier"
+          },
+          "otherwise": "得去东栈桥才能动手。"
+        },
+        {
+          "if": {
+            "holder": [
+              "mail",
+              "boat"
+            ]
+          },
+          "otherwise": "船里并没有这件货。"
+        }
+      ],
+      "text": "乔姐解开舱扣，货退回棚下。空扣啪地一声打在舷上。",
+      "already": "舱扣已空。",
+      "minutes": 3,
+      "transfer": {
+        "mail": "pier"
+      },
+      "set": {
+        "booked": false
+      },
+      "repeatable": true,
+      "receipt": "乔姐解开舱扣，邮袋卸回东栈桥。"
+    },
+    "wrap": {
+      "intent": "和小余动手用废蜡布做防水的薄信套，将六张回执包小，给轻件寻出路。",
+      "minutes": 6,
+      "text": "小余抽出一张旧蜡封，你把六张回执从硬封套里取出，一角角压进蜡布。信套薄到能塞进船衣内袋。",
+      "already": "六张回执已装进那只蜡布信套。",
+      "requires": [
+        {
+          "if": {
+            "with": "yu"
+          },
+          "otherwise": "得请保管邮戳的小余一起当面点件。"
+        },
+        {
+          "if": {
+            "holder_in": [
+              "mail",
+              [
+                "player",
+                "office",
+                "yu"
+              ]
+            ]
+          },
+          "otherwise": "小余摊开分拣布。“先把邮袋拿来，我得当面点清六封。”"
+        }
+      ],
+      "speaker": "yu",
+      "offer": "把邮袋带来，我可以当面拆出六张回执，用旧蜡布压成一个随身信套。",
+      "produce": {
+        "packet": {
+          "name": "封蜡的薄信套",
+          "holder": "player",
+          "portable": true
+        }
+      },
+      "transfer": {
+        "mail": "repacked"
+      },
+      "help": [
+        "yu"
+      ],
+      "witnesses": [
+        "yu"
+      ],
+      "declaration": {
+        "terms": [
+          [
+            "拆出",
+            "拆开",
+            "拆封",
+            "重新包",
+            "重包",
+            "改包",
+            "包成",
+            "包进",
+            "抽出来",
+            "换小号",
+            "改用蜡布",
+            "换薄信套",
+            "换成薄信套",
+            "重新封好"
+          ],
+          [
+            "回执",
+            "邮袋",
+            "蜡布",
+            "薄信套",
+            "六封信",
+            "封套"
+          ]
+        ],
+        "otherwise": "小余把指头从蜡封上移开。“保管就挂进柜子。要换薄信套，得另外说一声。”"
+      }
+    },
+    "courier": {
+      "intent": "请乔姐随身带封好的薄信套或把薄信套放进她的船衣，不占大货舱",
+      "minutes": 2,
+      "text": "乔姐把信套抄进船衣内袋，在小余的存根上按了一个指印。大舱扣还归大货。",
+      "already": "乔姐已经收妥六封回执。",
+      "requires": [
+        {
+          "if": {
+            "with": "qiao"
+          },
+          "otherwise": "船衣在乔姐身上。"
+        },
+        {
+          "if": {
+            "holder": [
+              "packet",
+              "player"
+            ]
+          },
+          "otherwise": "乔姐捏住内袋角。“整只邮袋可放不进去，薄件才行。”"
+        }
+      ],
+      "transfer": {
+        "packet": "qiao"
+      },
+      "witnesses": [
+        "qiao"
+      ],
+      "receipt": "蜡封信套交给乔姐，她收进了船衣内袋。"
+    },
+    "lend_rag": {
+      "intent": "向阿佟借油布或代他拿油布。",
+      "carry_alias": [
+        "油布"
+      ],
+      "item": "rag",
+      "speaker": "tong",
+      "minutes": 1,
+      "offer": "车修好以后，可以把那块油布借你挡雨。",
+      "requires": [
+        {
+          "if": {
+            "with": "tong"
+          },
+          "otherwise": "油布在修车人手里。"
+        },
+        {
+          "if": {
+            "helped": "tong"
+          },
+          "otherwise": "阿佟双手还托着轮轴。“轮子落地，再拿走布。”"
+        },
+        {
+          "if": {
+            "holder": [
+              "rag",
+              "tong"
+            ]
+          },
+          "otherwise": "阿佟摸摸空了的衣袋。"
+        }
+      ],
+      "transfer": {
+        "rag": "player"
+      },
+      "text": "阿佟从怀里抽出叠好的油布。“你托过我的车。我信你还得回来。”",
+      "already": "那块油布已借出去了。"
+    },
+    "guide_stern": {
+      "intent": "请乔姐领到船尾看看货舱，不装卸货",
+      "speaker": "qiao",
+      "guide": [
+        "船尾",
+        "货舱",
+        "舱扣"
+      ],
+      "site": "hatch",
+      "minutes": 2,
+      "requires": [
+        {
+          "if": {
+            "with": "qiao",
+            "at": "pier"
+          },
+          "otherwise": "到了东栈桥，才能请撑船的人带路。"
+        }
+      ],
+      "text": "乔姐应了一声，带你踩过船板。她停在船尾，把舱扣托起来让你看清。",
+      "already": "乔姐先前已经带你看过船尾了。",
+      "witnesses": [
+        "qiao"
+      ]
+    },
+    "signal_skiff": {
+      "intent": "把油布交给乔姐当信号旗挥动，招呼对岸让出泊位。",
+      "trial": {
+        "material": [
+          "油布",
+          "防雨布"
+        ],
+        "purpose": [
+          "挥",
+          "打信号",
+          "招手",
+          "引船",
+          "旗"
+        ],
+        "speaker": "qiao"
+      },
+      "minutes": 2,
+      "requires": [
+        {
+          "if": {
+            "with": "qiao"
+          },
+          "otherwise": "你想请来搭手的人不在跟前。"
+        },
+        {
+          "if": {
+            "holder": [
+              "rag",
+              "player"
+            ]
+          },
+          "otherwise": "乔姐伸手来接，你手边没有那块油布。"
+        }
+      ],
+      "transfer": {
+        "rag": "qiao"
+      },
+      "text": "乔姐接过油布，站到船尾挥了两下。对岸系缆的人也举起手，拖开堆在泊位旁的空筐。油布系在船尾，给人认这班船。",
+      "already": "刚才已经一起试过了。",
+      "witnesses": [
+        "qiao"
+      ],
+      "set": {
+        "signal_skiff": true
+      }
+    },
+    "hand_receipts": {
+      "intent": "在对岸收件处把亲自背过来的整袋回执交给窗口，请招考处按收件章",
+      "minutes": 1,
+      "requires": [
+        {
+          "if": {
+            "at": "opposite"
+          },
+          "otherwise": "收件红戳在对岸。得把信带到窗口，才会有人签收。"
+        },
+        {
+          "if": {
+            "holder": [
+              "mail",
+              "player"
+            ]
+          },
+          "otherwise": "窗口的人摊开登记册，等你把防潮邮袋拿上来。"
+        }
+      ],
+      "transfer": {
+        "mail": "signed_here"
+      },
+      "text": "你把邮袋递进窗口。对面的人拆开封皮，六张回执依次压进红泥，最后一张还给你看了一眼。",
+      "already": "六枚戳已经落在回执上。",
+      "receipt": "亲手送到的六张回执在对岸窗口盖了收件章。",
+      "set": {
+        "hand_delivered": true
+      }
+    },
+    "repair_inspect": {
+      "intent": "查看推车坏在什么部位，只查不修",
+      "minutes": 2,
+      "repeatable": true,
+      "requires": [
+        {
+          "if": {
+            "at": "shed"
+          },
+          "otherwise": "走近了才能看清那件东西。"
+        }
+      ],
+      "text": "你蹲下来一看，右轮斜卡在轴头上，轮销露出半截。阿佟还得用肩膀顶着车架。",
+      "views": [
+        {
+          "if": {"helped": "tong"},
+          "text": "轮销已经打稳了。车架落地能直直地滚，损坏时歪卡的地方已经修好。"
+        }
+      ],
+      "already": "你蹲下来一看，右轮斜卡在轴头上，轮销露出半截。阿佟还得用肩膀顶着车架。"
+    },
+    "pick_examined_meds": {
+      "carry_to_witness":{"names":["冷藏药筐","药筐"],"exhibit":"clinic_tag"},
+      "intent": "从棚内提起已当面看过药签的药筐",
+      "minutes": 2,
+      "requires": [
+        {
+          "if": {
+            "at": "shed",
+            "holder": [
+              "meds",
+              "shed"
+            ]
+          },
+          "otherwise": "这只药筐没在棚里。"
+        }
+      ],
+      "transfer": {
+        "meds": "player"
+      },
+      "text": "你托着筐底把药筐提了起来，药签还系在原处。",
+      "already": "药筐已从棚内领走。"
+    },
+    "porter_offer": {
+      "intent": "委托搬运时请阿佟背负或肩扛货物过堤，只询问他是否肯按这种方式运。",
+      "repeatable": true,
+      "minutes": 1,
+      "requires": [
+        {
+          "if": {
+            "with": "tong"
+          },
+          "otherwise": "阿佟不在跟前，你的话没人接。"
+        }
+      ],
+      "text": "阿佟伸手托了下腰。“背不得。要走石堤我能用车推，你肯换车再把货给我。”货还在原处。",
+      "already": "阿佟指了指自己的旧车。"
+    },
+    "inspect_mail_seal": {
+      "intent": "查看防潮邮袋的封口和外面能读到的邮签，单纯看不把封着的回执取出。",
+      "examine": {
+        "objects": [
+          "邮袋的封口",
+          "邮袋里",
+          "信袋里",
+          "邮袋的铅封"
+        ],
+        "verbs": [
+          "查看",
+          "看看",
+          "检查",
+          "辨认"
+        ]
+      },
+      "minutes": 2,
+      "repeatable": true,
+      "requires": [
+        {
+          "if": {
+            "any": [
+              {
+                "at": "shed",
+                "holder": [
+                  "mail",
+                  "shed"
+                ]
+              },
+              {
+                "holder": [
+                  "mail",
+                  "player"
+                ]
+              },
+              {
+                "at": "pier",
+                "holder": [
+                  "mail",
+                  "pier"
+                ]
+              }
+            ]
+          },
+          "otherwise": "你手边没有能这样检查的邮袋。"
+        }
+      ],
+      "text": "袋口的蜡封还合着，隔着防潮布摸得出成叠的纸。从外面看不见回执上谁签了名。",
+      "already": "袋口的蜡封仍然合着。"
+    },
+    "ask_deck": {
+      "intent": "在栈桥向乔姐打听自己能否搭末船，尚未登船。",
+      "minutes": 1,
+      "repeatable": true,
+      "witnesses": ["qiao"],
+      "requires": [
+        {
+          "if": {"before":1020},
+          "otherwise": "末船已经离岸，这一班赶不上了。"
+        },
+        {
+          "if": {
+            "at": "pier",
+            "with": "qiao"
+          },
+          "otherwise": "搭船得在东栈桥和乔姐碰头。"
+        }
+      ],
+      "text": "乔姐踢开船尾的空桶。“那块甲板能站一个人。大货得锁舱里，手上别再抱一件。走的时候要跟就上船。”",
+      "views": [
+        {
+          "if": {"site":"deck"},
+          "text": "乔姐点点你手里的绳圈。“你已经站稳了，收缆时握住它。”"
+        },
+        {
+          "if": {"holder":["meds","boat"]},
+          "text": "乔姐拿脚勾开船尾的空桶。“药筐在舱里，人站这儿就行。要跟就踩踏板上来，再抱件大货可没地方。”"
+        }
+      ],
+      "already": "乔姐还给你留着甲板的位置。"
+    },
+    "board_deck": {
+      "intent": "玩家自己登末船，到收缆时随船去对岸。",
+      "minutes": 1,
+      "repeatable": true,
+      "site": "deck",
+      "requires": [
+        {
+          "if": {"before":1020},
+          "otherwise": "踏板早已收了，末船已经离岸。"
+        },
+        {
+          "if": {
+            "at": "pier",
+            "with": "qiao"
+          },
+          "otherwise": "搭船得在东栈桥和乔姐碰头。"
+        },
+        {
+          "if": {
+            "not": {
+              "site": "deck"
+            }
+          },
+          "otherwise": "你已经站在甲板上。"
+        },
+        {
+          "if": {
+            "not": {
+              "any": [
+                {
+                  "holder": [
+                    "meds",
+                    "player"
+                  ]
+                },
+                {
+                  "holder": [
+                    "mail",
+                    "player"
+                  ]
+                }
+              ]
+            }
+          },
+          "otherwise": "乔姐扶着缆：“你人能上，手里这件大货得先安顿。甲板压不住第二件。”"
+        }
+      ],
+      "text": "你踩过踏板，抓稳船尾的绳圈。乔姐把空桶往旁边推了推：“踏板先留着。要下趁现在，解缆时我再收。”",
+      "already": "绳圈就在你手里。"
+    },
+    "leave_deck": {
+      "intent": "从停泊的末船甲板下船回栈桥。",
+      "minutes": 1,
+      "repeatable": true,
+      "requires": [
+        {
+          "if": {
+            "at": "pier",
+            "site": "deck"
+          },
+          "otherwise": "你脚下已经是岸。"
+        }
+      ],
+      "clear_site": true,
+      "text": "你松开绳圈，踩着踏板回到栈桥。",
+      "already": "你脚下已经是岸。"
+    },
+    "look_across": {
+      "intent": "从旧石堤向对岸看阿佟和货的去向，只描述从这里能辨认的情况。",
+      "examine": {
+        "objects": [
+          "对岸",
+          "那边的窗口"
+        ],
+        "verbs": [
+          "望向",
+          "看向",
+          "远眺",
+          "眺望"
+        ]
+      },
+      "minutes": 1,
+      "repeatable": true,
+      "requires": [
+        {
+          "if": {
+            "at": "wall"
+          },
+          "otherwise": "从这里望过去，堤岸拐角挡住了收件窗口。"
+        }
+      ],
+      "views": [
+        {
+          "if": {
+            "any": [
+              {
+                "holder": [
+                  "meds",
+                  "tong"
+                ]
+              },
+              {
+                "holder": [
+                  "mail",
+                  "tong"
+                ]
+              }
+            ]
+          },
+          "text": "旧堤上有个人俯身推车。两道辙延到石脊转角，你只能看到车后跟着的浪。"
+        }
+      ],
+      "text": "对岸窗口挑着一幅白帘。隔水能看见帘底有人走动，分不清是谁，更看不清收件戳。",
+      "already": "从这头看不清收件戳。"
+    },
+    "call_loaded_cargo": {
+      "intent": "乔姐履行已说定的收缆时点舱约定。",
+      "agreement_only": true,
+      "minutes": 0,
+      "speaker": "qiao",
+      "requires": [
+        {
+          "if": {
+            "after": 1020,
+            "at": "pier",
+            "with": "qiao"
+          },
+          "otherwise": "收缆声还没到船下。"
+        }
+      ],
+      "views": [
+        {
+          "if": {
+            "holder": [
+              "meds",
+              "boat"
+            ]
+          },
+          "text": "乔姐扶住舱扣。“一筐药，冰还在渗水。对岸收不收，得过水再看。”"
+        },
+        {
+          "if": {
+            "holder": [
+              "mail",
+              "boat"
+            ]
+          },
+          "text": "乔姐握住缆绳。“防潮邮袋一件。包没拆，过了水再看收件戳。”"
+        }
+      ],
+      "text": "乔姐在船沿朝你摊开手。“大舱空着，开船了。”",
+      "already": "乔姐已经点过一遍舱。",
+      "witnesses": [
+        "qiao"
+      ]
+    },
+    "keep_mail_sealed": {
+      "intent": "把未送的整个防潮邮袋交给小余保管，不拆封。",
+      "speaker": "yu",
+      "minutes": 2,
+      "repeatable": true,
+      "handover": {
+        "item": "mail",
+        "to": "yu",
+        "purpose": [
+          "保管",
+          "暂存",
+          "代存",
+          "收好",
+          "留下记"
+        ]
+      },
+      "requires": [
+        {
+          "if": {
+            "at": "office",
+            "with": "yu",
+            "holder_in": [
+              "mail",
+              [
+                "player",
+                "office"
+              ]
+            ]
+          },
+          "otherwise": "人在邮所，邮袋也得在手边，才能整袋入柜。"
+        }
+      ],
+      "transfer": {
+        "mail": "yu"
+      },
+      "text": "小余把原封的邮袋挂进桌下的柜子，往存根上添了一笔：“此时尚未交运，由小余收存。”",
+      "already": "整只邮袋在小余的柜子里，蜡封还在。",
+      "receipt": "小余接收未拆封的防潮邮袋，登记尚未交运。",
+      "witnesses": [
+        "yu"
+      ],
+      "declaration": {
+        "terms": [
+          [
+            "交给",
+            "递给",
+            "送给"
+          ],
+          [
+            "邮袋"
+          ],
+          [
+            "保管",
+            "暂存",
+            "代存",
+            "收好",
+            "留下记"
+          ]
+        ],
+        "otherwise": "小余把柜门虚掩着。“你要把整袋留在这儿，明确交给我就行。”"
+      }
+    },
+    "retrieve_sealed_mail": {
+      "intent": "向小余取回他收存的原封邮袋，仍不拆封。",
+      "speaker": "yu",
+      "minutes": 2,
+      "repeatable": true,
+      "verbs": [
+        "取回",
+        "拿回",
+        "领回"
+      ],
+      "objects": [
+        "邮袋",
+        "防潮邮袋"
+      ],
+      "requires": [
+        {
+          "if": {
+            "at": "office",
+            "with": "yu",
+            "holder": [
+              "mail",
+              "yu"
+            ]
+          },
+          "otherwise": "那只邮袋不在小余的柜子里。"
+        }
+      ],
+      "transfer": {
+        "mail": "player"
+      },
+      "text": "小余从柜里取回整只邮袋，对过封口，双手递回。",
+      "already": "原袋已交回。",
+      "receipt": "你从小余手中取回原封的邮袋。",
+      "witnesses": [
+        "yu"
+      ]
+    },
+    "stamp_mail_outbound": {
+      "speaker": "yu",
+      "intent": "在潮尺邮所请小余在原袋或存根上加盖寄件戳，保留蜡封。",
+      "minutes": 2,
+      "declaration": {
+        "terms": [
+          [
+            "盖",
+            "按戳",
+            "加戳"
+          ],
+          [
+            "寄件戳",
+            "寄件栏盖戳",
+            "寄件栏盖章",
+            "寄件栏按戳"
+          ]
+        ],
+        "otherwise": "小余的手还搁在戳柄上，等你说盖哪一枚。"
+      },
+      "counter": {
+        "question": [
+          [
+            "收件戳",
+            "收件章"
+          ],
+          [
+            "谁",
+            "找哪位",
+            "哪儿",
+            "哪里"
+          ]
+        ]
+      },
+      "requires": [
+        {
+          "if": {
+            "at": "office",
+            "with": "yu",
+            "holder_in": [
+              "mail",
+              [
+                "player",
+                "yu",
+                "office"
+              ]
+            ]
+          },
+          "otherwise": "小余擦了擦戳柄。“得先看到你的整只邮袋，寄件戳才有地方落。”"
+        }
+      ],
+      "issue": {
+        "mail": "小余在防潮邮袋的外签按了潮尺邮所的寄件戳。蜡封完整。"
+      },
+      "text": "小余把外签摊平，按下一枚红戳，吹了吹。“潮尺邮所发。袋口的蜡留着。”",
+      "already": "寄件栏的红戳已经盖好，蜡封没动。",
+      "witnesses": [
+        "yu"
+      ]
+    }
+  },
+  "scenario": {
+    "start": 970,
+    "deadline": 1020,
+    "afterword_label": "次日交班",
+    "location": "office",
+    "travel": 3,
+    "weather": "东风卷着盐水沫",
+    "phases": [
+      {
+        "at": 970,
+        "name": "平潮"
+      },
+      {
+        "at": 1000,
+        "name": "涨潮"
+      }
+    ],
+    "events": [
+      {
+        "at": 995,
+        "id": "warning",
+        "signals": {
+          "wall": "石堤转角的人吹了两声短哨。你脚边只剩一条能落脚的干边。",
+          "opposite": "收件窗口外传来两声短哨，堤头的人开始卷起晾绳。",
+          "office": "门缝里钻进两声短哨。墙上的潮表被风掀起一角。",
+          "shed": "棚布外传来两声短哨。一点咸水溅上帘脚。",
+          "pier": "乔姐抬起头。两声短哨从堤那边飘过来。",
+          "en_route": "风里传来两声短哨。"
+        }
+      },
+      {
+        "at": 1000,
+        "id": "flood",
+        "signals": {
+          "wall": "海水漫过第二级石阶。旧堤的车辙断在水里。",
+          "opposite": "窗口下的石阶进了水，靠堤的那一端只剩栏杆露着。",
+          "office": "缆环在屋后响起来，门槛下洇进一线水。",
+          "shed": "凉水绕到棚脚。钉在柱子最底下的草绳湿了一截。",
+          "pier": "一阵潮水把船身托起来，踏板擦过栈桥边沿。",
+          "en_route": "脚下的水沟突然满了，水沫拍上石沿。"
+        }
+      }
+    ],
+    "appointment": {
+      "label": "末船收缆",
+      "when": "今日 17:00",
+      "where": "东栈桥",
+      "action": "到东栈桥看最后一班船收缆。"
+    },
+    "waiting": {
+      "pier": "你守在缆桩旁，船帮随着下一道浪抬了抬。",
+      "shed": "棚顶的帆布一紧一松。你听着外面的水声。",
+      "wall": "你蹲在石阶上，一条细细的水线绕过鞋尖。",
+      "office": "报时钟的分针又走过一格。",
+      "default": "你站着等了一阵。"
+    },
+    "endings": [
+      {
+        "if": {
+          "flag": [
+            "booked",
+            "meds"
+          ]
+        },
+        "title": "冰还没化完",
+        "text": "五点，末船收缆。",
+        "afterward": "隔天交班时，诊所退回了空筐。签收栏里留着一句铅笔字：“收到，冰还没化完。”"
+      },
+      {
+        "if": {
+          "flag": [
+            "booked",
+            "mail"
+          ]
+        },
+        "title": "六枚今夜的戳",
+        "text": "五点，末船收缆。",
+        "afterward": "次日送回邮所的存根上，六枚收件戳都是昨天的日期。"
+      },
+      {
+        "if": {},
+        "title": "空舱过潮门",
+        "text": "五点，乔姐收了缆。船尾比平日翘得高，舱扣晃了一路。"
+      }
+    ],
+    "follow_through": {
+      "closing_text": "值班员合上交班簿，把红泥盒扣紧。靠岸时滴在桌边的几滴河水已经干了。",
+      "travel_minutes": 8,
+      "window_minutes": 12,
+      "if": {
+        "at": "opposite"
+      },
+      "appointment": {
+        "label": "收好交班簿",
+        "when": "今日 17:20",
+        "where": "对岸收件处",
+        "action": "合上交班簿，向收件处告辞。"
+      },
+      "text": "夕照照在五点就落了闩的窗口上。末船靠岸时，值班员从旁边的小门接末班货，把交班簿留在窄桌上。普通寄件已经收摊，这会儿还能查刚才经手的货。",
+      "views": [
+        {
+          "if": {
+            "flag": [
+              "rode_boat",
+              true
+            ]
+          },
+          "text": "五点，乔姐收了缆。过了八分钟，她把绳圈递给你。你踩上对岸石阶，窗口已经落闩，旁边的小门还开着。值班员把交班簿摊在桌上。乔姐摘下湿手套。“哪件走我的船，你问我就成。要对收件时辰，他那儿有簿子。”"
+        }
+      ],
+      "waiting": "值班员用布抹净桌角的红泥，等你查完最后一笔再收簿。",
+      "receipt_desk": {
+        "place": "opposite",
+        "recipients": ["值班员","收件员"],
+        "filed_slip": "“签收联在值班员那本簿里，你可以自己对时辰。”",
+        "marks": {"收件章":"值班员从册子底下抽出红印垫。“章留在窗口。你看件上的戳就认得。”"},
+        "filed_copies": {"meds":"值班员把存根翻给你。诊所那联随筐走了。存根记了收件时辰，没写冰砖有几块。"},
+        "inspect": [
+          "翻",
+          "看",
+          "查",
+          "核对",
+          "对照",
+          "确认",
+          "核验",
+          "验看"
+        ],
+        "subjects": [
+          "交班簿",
+          "交班册",
+          "签收簿",
+          "签收册",
+          "登记册",
+          "签收",
+          "收件章",
+          "收件戳",
+          "回单",
+          "路单",
+          "存根",
+          "收条"
+        ],
+        "items": [
+          "meds",
+          "mail",
+          "packet"
+        ],
+        "source": "你当面核对了收件处交班簿",
+        "empty": "值班员把交班簿翻到底。你问的货没在这一页留下收件记录。",
+        "entries": {
+          "receipt:hand_receipts/mail": {
+            "item": "mail",
+            "speaker": "player"
+          }
+        }
+      }
+    },
+    "settlement": [
+      {
+        "relocate": {
+          "qiao": "opposite"
+        }
+      },
+      {
+        "if": {
+          "holder": [
+            "mail",
+            "boat"
+          ]
+        },
+        "transfer": {
+          "mail": "signed_here"
+        },
+        "receipt": {
+          "speaker": "qiao",
+          "place": "opposite",
+          "fact": "arrival:boat/mail",
+          "text": "防潮邮袋随末船靠岸，六张回执在青岬招考处留下收件戳。"
+        }
+      },
+      {
+        "if": {
+          "holder": [
+            "meds",
+            "boat"
+          ]
+        },
+        "transfer": {
+          "meds": "clinic"
+        },
+        "receipt": {
+          "speaker": "qiao",
+          "place": "opposite",
+          "fact": "arrival:boat/meds",
+          "text": "青岬诊所收了末船送来的药筐，筐边还留着融冰。"
+        }
+      },
+      {
+        "if": {
+          "holder": [
+            "packet",
+            "qiao"
+          ]
+        },
+        "transfer": {
+          "packet": "signed_here"
+        },
+        "receipt": {
+          "speaker": "qiao",
+          "place": "opposite",
+          "fact": "arrival:boat/packet",
+          "text": "乔姐从船衣里取出的薄信套交进窗口，六张回执收讫。"
+        }
+      },
+      {
+        "if": {
+          "at": "pier",
+          "site": "deck",
+          "not": {
+            "any": [
+              {
+                "holder": [
+                  "meds",
+                  "player"
+                ]
+              },
+              {
+                "holder": [
+                  "mail",
+                  "player"
+                ]
+              }
+            ]
+          }
+        },
+        "move_player": "opposite",
+        "set": {
+          "rode_boat": true
+        }
+      }
+    ]
+  },
+  "epilogues": [
+    {
+      "if": {
+        "flag": [
+          "rode_boat",
+          true
+        ]
+      },
+      "text": "乔姐把缆绳盘回船头。方才你递绳的那只手里，还扎着一小根麻刺。"
+    },
+    {
+      "if": {
+        "holder_in": [
+          "mail",
+          [
+            "player",
+            "shed",
+            "pier",
+            "office",
+            "wall",
+            "opposite"
+          ]
+        ]
+      },
+      "text": "对岸的招考处熄了灯。六封没到的回执从今夜起失效。"
+    },
+    {
+      "if": {
+        "holder_in": [
+          "meds",
+          [
+            "player",
+            "shed",
+            "pier",
+            "office",
+            "wall",
+            "opposite"
+          ]
+        ]
+      },
+      "text": "青岬诊所的人等到船空了也没等着药。筐底的冰水慢慢滴光。"
+    },
+    {
+      "if": {
+        "holder": [
+          "packet",
+          "signed_here"
+        ]
+      },
+      "text": "次日，船衣里带过去的薄信套有了回执。小余把送回的存根展开，六枚戳都赶上了昨晚的限时。",
+      "afterward": true
+    },
+    {
+      "if": {
+        "holder_in": [
+          "packet",
+          [
+            "player",
+            "shed",
+            "pier",
+            "office",
+            "wall",
+            "opposite"
+          ]
+        ]
+      },
+      "text": "蜡封还干着，六张回执却赶不上对岸的红戳了。"
+    },
+    {
+      "if": {
+        "flag": [
+          "signal_skiff",
+          true
+        ],
+        "holder": [
+          "rag",
+          "qiao"
+        ]
+      },
+      "text": "船尾系着那块油布，对岸人一眼认出了乔姐的船，把泊位的空筐挪得干干净净。"
+    },
+    {
+      "if": {
+        "holder": [
+          "mail",
+          "signed_here"
+        ],
+        "flag": [
+          "hand_delivered",
+          true
+        ]
+      },
+      "text": "你亲手送到窗口的六封回执摊开晾着，最后一枚红戳褪出了纸纹。"
+    },
+    {
+      "if": {
+        "knows": [
+          "qiao",
+          "record:clinic_tag"
+        ]
+      },
+      "text": "交班时乔姐翻回舱簿，收件人的圆章已经核过；这一行写的是青岬诊所。"
+    },
+    {
+      "if": {
+        "holder": [
+          "mail",
+          "yu"
+        ]
+      },
+      "text": "小余合上寄件簿，把原封的邮袋留在柜里。误了今夜的一戳，存根上写着收存的时辰。"
+    }
+  ],
+  "stationery": [
+    "blank"
+  ],
+  "questions": {
+    "clinic": {
+      "mentions": [
+        "药要送给谁",
+        "药送给谁",
+        "药给谁",
+        "药给哪",
+        "药筐送哪"
+      ],
+      "testimony": {
+        "tong": {
+          "says": "药是对岸青岬诊所要的。",
+          "excerpt": "clinic_destination",
+          "note": "药是对岸青岬诊所要的。"
+        }
+      },
+      "unknown": {
+        "yu": "药签不归我填，我得翻签才敢报名字。"
+      },
+      "subjects": [
+        "药筐",
+        "药箱",
+        "药品"
+      ],
+      "questions": [
+        "送给谁",
+        "谁在等",
+        "收件人",
+        "没送到",
+        "不能送到",
+        "过期",
+        "误期",
+        "谁等着",
+        "谁要用"
+      ]
+    },
+    "exam": {
+      "mentions": [
+        "邮袋里是什么",
+        "邮袋里装",
+        "袋里装",
+        "邮袋装了什么",
+        "袋子里是什么"
+      ],
+      "testimony": {
+        "yu": {
+          "says": "邮件我过了数，六封回执，都是今晚最后一戳。",
+          "excerpt": "six_receipts",
+          "note": "邮袋里有六封回执，今晚是最后一戳。"
+        }
+      },
+      "unknown": {
+        "qiao": "邮袋还封着，我没拆过。"
+      },
+      "subjects": [
+        "邮袋",
+        "回执"
+      ],
+      "questions": [
+        "送给谁",
+        "谁在等",
+        "收件人",
+        "没送到",
+        "不能送到",
+        "过期",
+        "误期",
+        "误事",
+        "赶不上"
+      ]
+    },
+    "path": {
+      "mentions": [
+        "堤现在能走",
+        "堤能走",
+        "堤能过",
+        "哪条岸路",
+        "岸上有什么路"
+      ],
+      "subjects": [
+        "石堤",
+        "石脊",
+        "过堤",
+        "岸路"
+      ],
+      "questions": [
+        "能走",
+        "能过",
+        "步行",
+        "徒步",
+        "自己背",
+        "我能",
+        "可以走",
+        "能不能走",
+        "能推车",
+        "能绕",
+        "能走车",
+        "能不能送",
+        "能送",
+        "能走邮件",
+        "哪一件按时送到"
+      ],
+      "testimony": {
+        "tong": "堤外沿有道石脊。水过第二级别下去，药筐上车得有人扶；背个邮袋可以自己走。"
+      },
+      "unknown": {
+        "yu": "堤上的水我在这屋里看不见，棚里修车的阿佟今早走过。"
+      },
+      "testimony_views": {
+        "tong": [
+          {"when_words": ["步行", "徒步", "自己背"], "if": {"after": 995}, "text": "第二级已经吃水了。就是一个人背袋，这会儿也别下堤。"},
+          {"when_words": ["步行", "徒步", "自己背"], "if": {}, "text": "背邮袋能走。贴外墙踩石脊，水过第二级就得回头。那筐冰可别一个人提过去。"},
+          {"if": {"after": 994}, "text": "你看棚边那道水，已经贴上石脊了。我的车这会儿不接过堤的货。"},
+          {"if": {"not": {"helped": "tong"}}, "text": "等我把轮销打回去。车稳了，筐或袋都能捆一个，石脊没顶以前得过去。"}
+        ]
+      },
+      "route": true
+    },
+    "foot_time": {
+      "mentions": [],
+      "subjects": ["石堤", "石脊", "岸路"],
+      "questions": ["走一趟要多久", "走多久", "走要多久", "步行要多久", "步行多久", "走多长时间"],
+      "route": true,
+      "testimony": {"tong": "堤口到对岸，我自己走过六分钟。从这棚口背上货，到窗口交到手，整趟我没掐过表。"},
+      "unknown": {"yu": "全程我没走过，背着东西得多久，我不敢说。", "qiao": "我走水路，没掐过堤上的脚程。"}
+    },
+    "mail_address": {
+      "mentions": [],
+      "subjects": ["邮袋", "回执"],
+      "questions": ["谁收", "谁来收", "交给谁", "送给谁", "收件人"],
+      "testimony": {"yu": "邮签写的是青岬招考处。到了对岸，找收件窗口。", "tong": "我知道邮签上写的收件处是青岬招考处。"},
+      "unknown": {"tong": "收给谁，得看邮袋绳上那张油纸签，我没认过。你要问哪个窗口盖戳，邮所的小余管寄件簿。"}
+    },
+    "packet": {
+      "mentions": [
+        "拆开邮袋",
+        "拆邮袋",
+        "带六张回执随身",
+        "船衣内袋"
+      ],
+      "testimony": {
+        "qiao": "邮袋得先送到小余桌上点件、改蜡封。薄信套你拿回来我能收进内袋。整袋塞不进，也不能在船上拆。"
+      },
+      "unknown": {}
+    },
+    "signal_code": {
+      "mentions": [
+        "两声短哨",
+        "那个短哨",
+        "那两声哨"
+      ],
+      "testimony": {
+        "qiao": "两声是让人收绳、离开水口。报平安可不用这个哨。",
+        "tong": "两声是收绳，往高处站。单听哨声，可不知道谁过了堤。"
+      },
+      "unknown": {}
+    },
+    "receiving_stamp": {
+      "mentions": [
+        "收件戳该找谁",
+        "哪儿盖收件戳",
+        "谁盖收件戳"
+      ],
+      "subjects": [
+        "收件戳",
+        "收件章"
+      ],
+      "questions": [
+        "谁",
+        "哪儿",
+        "哪里",
+        "在哪",
+        "哪位"
+      ],
+      "testimony": {
+        "yu": "小余用指背敲了敲寄件簿的空栏。“袋子过了水，交到青岬招考处收件窗口。守窗口的人验袋才盖，船上这位管过水。”",
+        "qiao": "乔姐朝对岸的收件窗一点。“到了交那扇窗。我管船，不管那枚章。”"
+      }
+    }
+  },
+  "foldable": {
+    "blank": {
+      "name": "空白便笺",
+      "mentions": [
+        "便笺",
+        "便签",
+        "纸"
+      ]
+    }
+  },
+  "landmarks": {
+    "hatch": {
+      "region": "pier",
+      "name": "船尾",
+      "arrival": "你站到船尾的舱扣旁。乔姐一伸手就能摸到系缆。"
+    },
+    "deck": {
+      "region": "pier",
+      "name": "末船甲板",
+      "waiting": "甲板在脚下一斜。你扶住盘缆的木桶，听见乔姐在船头收紧绳尾。",
+      "wait_names": ["船上","甲板","甲板上"],
+      "arrival": "甲板窄，你挨着盘缆的木桶站稳。",
+      "requires": [
+        {
+          "if": {
+            "not": {
+              "any": [
+                {
+                  "holder": [
+                    "meds",
+                    "player"
+                  ]
+                },
+                {
+                  "holder": [
+                    "mail",
+                    "player"
+                  ]
+                }
+              ]
+            }
+          },
+          "otherwise": "乔姐扶着缆：“你人能上，手里这件大货得先安顿。甲板压不住第二件。”"
+        }
+      ],
+      "separate": true,
+      "nearby": [
+        "qiao"
+      ]
+    }
+  },
+  "observed_transfers": [
+    {
+      "item": "mail",
+      "from": "player",
+      "to": "tong",
+      "where": "shed",
+      "fact": "exam",
+      "text": "六封招考回执要盖对岸的章。你看着阿佟把邮袋推上旧堤，棚里已经没有它了。"
+    },
+    {
+      "item": "mail",
+      "from": "shed",
+      "to": "tong",
+      "where": "shed",
+      "fact": "exam",
+      "text": "六封招考回执要盖对岸的章。你看着阿佟把邮袋推上旧堤，棚里已经没有它了。"
+    }
+  ],
+  "agreements": {
+    "wheel_cloth": {
+      "speaker": "tong",
+      "payment": [
+        "修车",
+        "轮",
+        "车轴",
+        "车架"
+      ],
+      "benefit": [
+        "油布",
+        "挡雨的布"
+      ],
+      "terms": "替阿佟稳住车架、装好轮销，他把自己的油布借给你。",
+      "quote": "阿佟用胳膊肘顶着车轴。“轮销打回去，布就借你。你要这笔买卖？”",
+      "accept": "“成，我给你留着。”阿佟把油布往贴身的兜里塞了塞。",
+      "rule": "lend_rag",
+      "expires": 1020
+    },
+    "wheel_cargo": {
+      "speaker": "tong",
+      "payment": [
+        "轮",
+        "修",
+        "推车",
+        "车轴"
+      ],
+      "per_item": true,
+      "terms": "你修好阿佟的车，赶在涨潮前把{item}交到棚边；阿佟认得石脊，答应带货过岸。",
+      "quote": "阿佟用肩膀顶着车架。“送{item}？堤我熟。轮销得先打回去，再把货交到棚边。等潮盖上石脊，我就没法走了。”",
+      "accept": "“成。{item}走堤，我等你领到车边再动。”",
+      "rule": "land",
+      "expires": 994,
+      "quotes": [
+        {
+          "if": {
+            "helped": "tong"
+          },
+          "text": "阿佟踩了踩轮销。“车修好了。{item}交到棚边我就上堤；潮过第二级我可走不了。”"
+        }
+      ],
+      "late": "阿佟望着第二级石阶。“余下的时间走不到对岸，我不接这趟货。”车还在棚下。",
+      "accept_by_performance": true,
+      "settle_with": [
+        ["交给", "送到", "递给", "交到", "装上", "捆上"]
+      ]
+    },
+    "call_load": {
+      "speaker": "qiao",
+      "terms": "收缆时乔姐在船边报一声舱里装着什么。",
+      "benefit": [],
+      "payment": [],
+      "accept": "乔姐拍拍舱板。“行。收缆的时候我念一遍，听清了再把缆放给我。”",
+      "at_close": {
+        "request": [
+          [
+            "乔姐"
+          ],
+          [
+            "收缆",
+            "开船"
+          ],
+          [
+            "报一声",
+            "念一遍",
+            "念一下"
+          ],
+          [
+            "装",
+            "舱"
+          ]
+        ]
+      },
+      "rule": "call_loaded_cargo",
+      "expires": 1021
+    }
+  },
+  "companions": {
+    "tong": {
+      "wall": {
+        "mentions": [
+          "旧堤",
+          "石堤",
+          "堤边"
+        ],
+        "requires": [
+          {
+            "if": {
+              "helped": "tong"
+            },
+            "otherwise": "阿佟的肩膀还顶着车架。“我一撒手，轮轴就往下掉。你自己先去，或者帮我把销子插上。”"
+          },
+          {
+            "if": {
+              "before": 990
+            },
+            "otherwise": "阿佟看着棚脚漫上来的水。“潮上来了，我得守着车。”"
+          }
+        ],
+        "yes": "阿佟把车支在棚角。“走，我跟你到堤边认一眼。”",
+        "arrival": "阿佟和你停在堤边，用鞋尖点了点水线。",
+        "observation": {
+          "text": "阿佟把鞋尖卡进第二级石阶的缺口，给你看小车的细轮会在哪里陷住。",
+          "recall": {"subjects": ["石阶", "缺口", "细轮"], "questions": ["看见", "看到", "见过", "记得"]},
+          "testimony": "我把鞋尖往石阶缺口里一塞，刚好就是细轮那么宽。"
+        },
+        "stay": 6
+      }
+    }
+  },
+  "witness_limits": {
+    "cargo_ownership": {
+      "speaker": "tong",
+      "subject": [
+        "邮袋",
+        "回执",
+        "招考"
+      ],
+      "ask": [
+        "谁的",
+        "哪个人",
+        "谁报",
+        "名字",
+        "是谁"
+      ],
+      "text": "阿佟把手上的油往裤缝一擦。“我搬过袋子。封皮里头的人名，你得问看戳的。”",
+      "append": true
+    },
+    "distant_clinic": {
+      "speaker": "qiao",
+      "subject": [
+        "收药",
+        "药筐到没有",
+        "诊所签收"
+      ],
+      "ask": [
+        "信号",
+        "打出",
+        "看到",
+        "看见"
+      ],
+      "text": "乔姐往对岸瞥了一眼。“我只认潮哨。诊所收没收药，要等回单。这头看不见收件窗口。”"
+    }
+  },
+  "confidences": {
+    "yu": {
+      "exam": "小余把回执压回戳盒底下。“六封信的事，等你办完再讲。”"
+    }
+  },
+  "errands": [
+    {
+      "speaker": "tong",
+      "names": [
+        "阿佟"
+      ],
+      "topics": [
+        "邮袋",
+        "药筐",
+        "回执",
+        "药送",
+        "邮件"
+      ],
+      "verbs": [
+        "运",
+        "推",
+        "送"
+      ],
+      "action": "story_rule",
+      "rule": "land"
+    }
+  ],
+  "loans": {
+    "rag": {
+      "aliases": [
+        "油布",
+        "阿佟的油布"
+      ]
+    }
+  },
+  "passages": [
+    {
+      "ends": [
+        "wall",
+        "opposite"
+      ],
+      "minutes": 6,
+      "requires": [
+        {
+          "if": {
+            "before": 995
+          },
+          "otherwise": "第二级台阶已经进水。脚下这段得走六分钟，来不及在石脊没顶前过去。"
+        },
+        {
+          "if": {
+            "not": {
+              "holder": [
+                "meds",
+                "player"
+              ]
+            }
+          },
+          "otherwise": "你提着冰筐走了两步就得撑住墙。冰水晃到筐沿；一个人背邮袋能过，这筐药得用车。"
+        }
+      ],
+      "crossing": "你贴着外墙走，鞋底连续踩过六块露出水面的脊石。背后岸上的喊声渐渐听不清。",
+      "mentions": [
+        "走过石堤",
+        "背着走过",
+        "沿石脊过",
+        "步行过堤",
+        "自己走过",
+        "走过旧石堤",
+        "穿过石堤"
+      ]
+    }
+  ],
+  "vehicles": {
+    "handcart": {
+      "place":"shed","operator":"tong","mentions":["推车","车把","阿佟的车"],
+      "cargo_terms":["货","邮袋","药筐"],"absent":"没在棚边看见阿佟和他的车。",
+      "stop":"阿佟握住车把，等你把话说完。",
+      "ride_reply":"“我这车连坐板都没有。”阿佟拍了拍车架，“能替你推货，人得自己走。”",
+      "outside_view":"从车旁看得到轮销和车架，封在筐袋里的东西看不见。"
+    }
+  },
+  "exhibits": {
+    "clinic_tag": {
+      "item": "meds",
+      "mentions": [
+        "药筐",
+        "药签",
+        "诊所的章",
+        "诊所收货章"
+      ],
+      "label": "药筐上的诊所收货章",
+      "visible": [
+        {
+          "at": "shed",
+          "holder": [
+            "meds",
+            "shed"
+          ]
+        },
+        {
+          "holder": [
+            "meds",
+            "player"
+          ]
+        },
+        {
+          "at": "pier",
+          "holder": [
+            "meds",
+            "pier"
+          ]
+        }
+      ],
+      "witnesses": {
+        "tong": {
+          "yes": "阿佟低头念了念药签，把诊所的圆章指给你看。“我能证明筐上写了什么，里头的药我没开过。”"
+        },
+        "yu": {
+          "yes": "小余看过药签，拇指比了比圆章。“是青岬诊所。我只认收件人这一栏。”"
+        }
+      },
+      "finding": "药筐收件栏盖有青岬诊所的圆章。",
+      "handoff": {
+        "from": "shed",
+        "to": "player",
+        "text": "药筐是你当面从棚内提走的。"
+      },
+      "take_rule": "pick_examined_meds",
+      "acknowledgements": {
+        "qiao": "乔姐把“青岬诊所，圆章”抄进舱簿。她合上铅笔：“登的是收件人。交货还得另点。”"
+      },
+      "recorded": "舱簿收件栏已登记青岬诊所的圆章。",
+      "reading": {
+        "marks": [
+          "货签",
+          "药签",
+          "收货地址",
+          "收件地址",
+          "诊所收货章"
+        ],
+        "features": ["余冰", "冰砖", "保冷", "冰撑", "冰能撑", "冰还能撑"],
+        "text": "筐签的收件栏盖着“青岬诊所”的圆章，下面有行铅笔字：“冰柜已空，随冰收货。”冰砖边上正往外渗水，签上没写能保冷几小时。",
+        "facts": [
+          "clinic"
+        ]
+      },
+      "inscription": {
+        "name": "药签抄条",
+        "mentions": [
+          "药签",
+          "药筐上的货签"
+        ],
+        "visible": [
+          {
+            "at": "shed",
+            "holder": [
+              "meds",
+              "shed"
+            ]
+          },
+          {
+            "holder": [
+              "meds",
+              "player"
+            ]
+          },
+          {
+            "at": "pier",
+            "holder": [
+              "meds",
+              "pier"
+            ]
+          }
+        ],
+        "text": "青岬诊所。冰柜已空，随冰收货。"
+      }
+    },
+    "mail_label": {
+      "item": "mail",
+      "mentions": [
+        "邮签",
+        "邮袋货签",
+        "邮袋的货签"
+      ],
+      "label": "邮袋收件栏",
+      "visible": [
+        {
+          "at": "shed",
+          "holder": [
+            "mail",
+            "shed"
+          ]
+        },
+        {
+          "holder": [
+            "mail",
+            "player"
+          ]
+        },
+        {
+          "at": "pier",
+          "holder": [
+            "mail",
+            "pier"
+          ]
+        }
+      ],
+      "witnesses": {},
+      "finding": "邮签收件栏写着青岬招考处。",
+      "reading": {
+        "marks": [
+          "邮签",
+          "货签",
+          "收货地址",
+          "收件地址"
+        ],
+        "features": ["蜡印", "蜡封"],
+        "text": "袋绳上拴着一张油纸签：“青岬招考处，限今晚末戳。”袋口的蜡印还完整。",
+        "facts": [
+          "mail_address"
+        ]
+      },
+      "inscription": {
+        "mentions": [
+          "邮签",
+          "邮袋上的货签"
+        ],
+        "name": "邮签抄条",
+        "visible": [
+          {
+            "at": "shed",
+            "holder": [
+              "mail",
+              "shed"
+            ]
+          },
+          {
+            "holder": [
+              "mail",
+              "player"
+            ]
+          },
+          {
+            "at": "pier",
+            "holder": [
+              "mail",
+              "pier"
+            ]
+          }
+        ],
+        "text": "青岬招考处。限今晚末戳。",
+        "compare": {
+          "yu": {
+            "if": {
+              "at": "office",
+              "knows": [
+                "yu",
+                "mail_address"
+              ]
+            },
+            "finding": "小余核过存根与邮签抄条，都是青岬招考处，限今晚末戳。",
+            "says": "小余翻到寄件簿底下压着的存根。“收件处和时限都对上了。这个是寄件存根，收件章要从对岸带回来。”"
+          }
+        }
+      }
+    }
+  },
+  "place_aliases": {
+    "office": [
+      "邮所"
+    ],
+    "pier": [
+      "末船",
+      "栈桥"
+    ]
+  },
+  "cargo_holds": {"boat":{"name":"船舱","terms":["舱","船上","船尾"],"receiving_place":"opposite","access":{"holder":["key","player"]}}},
+  "passenger_service": {
+    "origin": "pier",
+    "operator": "qiao",
+    "ask": "ask_deck",
+    "board": "board_deck",
+    "leave": "leave_deck"
+  },
+  "meeting_hours": {
+    "yu": {
+      "home": "office",
+      "places": [
+        "pier"
+      ],
+      "earliest": 980,
+      "latest": 1014,
+      "travel": 3,
+      "stay": 5,
+      "periods": {
+        "下午": "三点",
+        "上午": "十点"
+      },
+      "scope": "小余往窗口看了一眼：“戳得留在桌上，我只能过去几分钟。”",
+      "unavailable": "这个钟点赶不过去，得换个时辰。"
+    }
+  },
+  "time_phrases": {
+    "开船": 1020,
+    "末船收缆": 1020
+  },
+  "reading_groups": [
+    {
+      "id": "shelf_labels",
+      "mentions": [
+        "两张货签",
+        "两张标签",
+        "两件货的签",
+        "两件货各自的标签"
+      ],
+      "exhibits": [
+        "clinic_tag",
+        "mail_label"
+      ]
+    }
+  ],
+  "appointment_actions": [
+    {"if":{"at":"opposite","after":1028},"terms":[["合上","收好","交回"],["交班簿"]]}
+  ],
+  "public_departures": [
+    {
+      "place": "pier",
+      "at": 1020,
+      "shore_help": {"crew":"qiao","verbs":["解开缆绳","解缆","递缆","递绳"],
+        "response":"乔姐在船头朝你点了一下头。你把最后一圈缆绳从桩上解开，抛还到她脚边。船离开栈桥，你还站在岸上。"},
+      "watch": [
+        [
+          "目送",
+          "等它",
+          "等船",
+          "看着",
+          "等末班船",
+          "等末船",
+          "等乔姐收缆"
+        ],
+        [
+          "收缆",
+          "开出去",
+          "离岸",
+          "开船"
+        ]
+      ]
+    }
+  ],
+  "scene_observations": {
+    "work_hands": {
+      "mentions": ["手上沾了什么", "手上的油", "谁手上有印泥"],
+      "people": {
+        "tong": "阿佟的指甲缝里积着黑轴油。",
+        "yu": "小余的拇指上留着一弧红印泥。",
+        "qiao": "乔姐拇指根磨了一层茧，指节上挂着水珠。"
+      }
+    }
+  },
+  "signal_topics": {
+    "warning": [
+      "两声短哨",
+      "短哨声"
+    ],
+    "flood": [
+      "潮水",
+      "涨潮"
+    ]
+  },
+  "question_groups": [
+    {
+      "id": "two_consignments",
+      "terms": [
+        [
+          "两件",
+          "两样",
+          "两批"
+        ],
+        [
+          "谁来接",
+          "谁收",
+          "谁等",
+          "各送哪",
+          "哪些人",
+          "收件人"
+        ]
+      ],
+      "topics": [
+        "clinic",
+        "exam"
+      ],
+      "priority_terms": [
+        "最麻烦",
+        "更急",
+        "哪件急",
+        "哪一件急",
+        "优先"
+      ],
+      "comparison": {
+        "yu": "“我没见过那边的病人，哪件更急，我没把握替你挑。”"
+      }
+    }
+  ]
+}

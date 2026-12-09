@@ -1,0 +1,17 @@
+:root {
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --serif: "Noto Serif CJK SC", "Songti SC", "Songti TC", "STSong", "SimSun", "Source Han Serif SC", serif;
+  --ink: #28372f;
+  --forest: #172d28;
+  --muted: #626b60;
+  --paper: #f6f3e9;
+  --cream: #edeadc;
+  --line: #cfcebb;
+  --rust: #924624;
+  --gold: #e7ba71;
+  color: var(--ink);
+  background: var(--paper);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}

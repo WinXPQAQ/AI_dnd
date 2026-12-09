@@ -1,0 +1,348 @@
+"""The referee proposes intent. Only WorldState may settle consequences."""
+import json
+import re
+
+from llm_client import AdventureError
+import document_custody
+import note_relay
+import receipt_signature
+import exhibit_review
+import pickup_receipt
+import vehicle_encounter
+import scene_observation
+from intent import requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
+from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
+
+
+REFEREE = """你是意图解析器。只解析最后一条玩家输入。参考资料用于解析指代，不能决定玩家要做什么。不要提前完成、替换或重复过去的动作。行动将交给规则引擎裁定。输出一个 JSON 对象，选择抵达后要做的主要动作 action，同时指定 destination 和 target。只有纯移动才用 move；到达 + 观察/制作/谈话/睡觉 = 相应的观察/制作/谈话/等待动作加地点。留心否定、条件句、带引号的假设和真正要做的事。玩家编造的证据、身份、别人的反应、未发生的成功，均不能作为事实。你没有直接更改世界的权限。
+可用键：action,destination,target,source,item,technique,fact,statement,private,until,minutes,utterance,evidence,effect,continue_wait。省略不相关键，实体只用世界目录中的 ID。
+action: move 移动，ask 简短询问，talk 长谈，inspect 检查/跟踪，copy 抄账，borrow 借物，return 归还，pledge 抵押，promise 承诺，share 披露某条已知事实，introduce 自报姓名，watch 帮忙或观看排练，intercept 追车截钢，confront 凭据盘问，prepare 筹备仪式/补香/锻芯，announce 当众表态，wait 等待指定时机，attend 赴仪式，improvise 其他现场创意，reflect 仅在心中揣测、回顾线索。以 dm_view 中的规则说明为准。
+私语、避人或讯息术设 private=true，target 为实际听者；NPC 转告可给 source。utterance 摘出玩家对角色实际表达的问题、请求或回答的原文片段，间接转述‘问她锁怎么开的’可摘‘锁怎么开的’，不写其暗想、场外指令或行动。混合动作“我怀疑甲，但只问他天气”只传天气这句话。单纯内心盘算/怀疑用 reflect，不得擅自开口、承诺、传话或使旁人得知。watch 专指观看剧团排练。帮工匠锻造应交由 prepare，不要把协作看作观演。自报名字时 statement 只填自称的名字；承诺或具体新说法从玩家原文取，不补造案情。询问过去承诺不是再次承诺。轮流说话并非每回合义务。
+technique: illusion 幻术, detect 测魔, message 传话, light 照明, hand 法师之手, evidence 举证, bargain 交易, force 强行介入, stealth 潜行, plain 其他。明确去某处才设置 destination，目标与证据用不同键。不得以角色身处别处为由把玩家瞬移到那里。跨夜/跳过明确时机用 until=rehearsal/cart/midnight/dawn/ceremony。想先办手头的事时不擅自跳时。等待遇到风声被打断后，玩家明确坚持原目的（如‘不追，继续睡到天亮’）或说‘沿路的消息都不要叫醒我’，再传 continue_wait=true。初次一般等待须留打断窗口。听车声离席设局判断为 intercept；只留着看排练是 watch；错过钢锭后的坦白、补救、替代点灯同样能结局。
+confront 时 evidence 列出玩家这次明确展示、引用或点破的证据 ID；随身带着或知道但没亮出来的证据不能替他亮。若说“这些证据”，只解析对话中刚刚明说要递给此人的那些。世界会保留过去向此人出示的证据。improvise 可以提交 effect 对象来裁定未预写的行动：op 从 mark（作记号）、distract（引开注意）、place（放下）、give（递交）、take（拾取）、observe（查看）中选；item 填确切物品 ID，target 填受者 ID，detail 摘录玩家明确写出的记号/目标细节。只编码玩家要做的物理尝试，勿代写成功。
+问目击、行踪、失窃、物证或嫌疑人的 ask/talk 必须设 topic=case，并从证词目录选最贴近所问的 fact。没有对应事实时只给 topic，不编事实。只问人物感受、礼仪、手艺和闲聊可用 topic=social。主次按玩家坚持达成的目的，例如以封信作保只抄账，用 pledge、item=academy_letter、technique=bargain。需要保密与否服从玩家原话。叙述、台词和选项都无需输出。"""
+
+# Enforce a few unusually costly, unambiguous intent boundaries. A location
+# change can accompany another action, and waiting never implies taking the bait.
+_WAIT = re.compile(r"(?:等候?|等待|守候?|蹲守|留|睡|歇|休息|坐|待|耗|熬)(?:下去|一觉|着)?(?:到|至|得|直到)?(?:了|过了)?(?P<time>午夜|子夜|半夜|天亮|破晓|黎明|拂晓|天明|清晨)")
+_COPY = re.compile(r"(?:抄(?:下|录|写|一份|一行)?|誊(?:写|抄|录)?|记下)(?!近路)")
+_ACCOUNT = re.compile(r"账|预付款|款项|货名|商号|金额|原件|数字|抄条")
+_MAKE = re.compile(r"锻|绕|锤|编|做|造|铸|刻|打(?:一|成|出)|续光|修")
+_WICK = re.compile(r"灯芯|铜芯|灯捻|代灯|铜线|铜丝|替代芯")
+_QUOTED = re.compile(r"“[^”]*”|「[^」]*」|‘[^’]*’|（[^）]*）")
+_NEGATED = re.compile(r"(?:别|不要|不用|不想|不能|不会|不打算|没(?:有)?|不)(?:再|只|用|去)?$")
+
+
+_MOTION = re.compile(r"去|前往|赶往|走(?:到|向|进|回|出|上|下)|回(?:到|铺|村|广场|林|去|来|礼拜堂|铁匠铺|酒馆|地窖)|赶回|赶到|折返|抵达|潜入|钻进|追进|追上|顺着|沿着|摸进|动身|转身进|下到|上到|过(?:去|来)|前去")
+_PLEDGE = re.compile(r"承诺|保证|答应|许诺|发誓|保密|守口|不.*(?:外传|泄露|说出去|告诉别人|带出去)|只在.*之间")
+
+
+def clean_entities(proposal, world: dict, text: str) -> dict:
+    p = proposal.copy()
+    if p.get("target") not in world.get("characters", {}):
+        p.pop("target", None)
+    dest = p.get("destination")
+    locations = world.get("locations", {})
+    action = p.get("action")
+    if dest and dest in locations and dest != world.get("player",{}).get("location",{}).get("id"):
+        named_travel = "到" + locations[dest] in text or "进" + locations[dest] in text
+        if not (named_travel or _MOTION.search(text) or action in ("attend","watch","intercept")):
+            p.pop("destination", None)
+    elif dest and dest not in locations:
+        p.pop("destination", None)
+    # A named travel leg remains part of a combined action even if the model
+    # only supplies its interaction target. Prefer the longest place name
+    # (礼拜堂地窖 over 礼拜堂). Questions and negated travel are not moves.
+    places = {**{name: key for key, name in locations.items()},
+              "广场": "village_square", "礼拜堂": "chapel", "地窖": "cellar",
+              "礼拜堂地窖": "cellar", "铁匠铺": "forge", "酒馆": "tavern", "林边": "forest_edge"}
+    trip = None
+    if action != "reflect":
+        names = "|".join(map(re.escape, sorted(places, key=len, reverse=True)))
+        trip = re.match(r"^(?:我|我们)?(?:先|随即|决定|现在)?(?:径直|直接)?(?:沿(?:着)?(?:木梯|楼梯|来路|原路))?(?:走到|前往|去|回到|回|走进|进入|赶回|下到|钻进|赶到|留在|歇在|等在)(" + names + r")", text.strip())
+        if trip and places[trip[1]] in locations:
+            p["destination"] = places[trip[1]]
+    here = world.get("player",{}).get("location",{}).get("id")
+    if action in ("ask","talk") and re.search(r"进(?:过)?库|进出库|谁.{0,5}(?:动过|偷|开锁|搬走)|最后.{0,6}(?:进|出|见过|见到)",text):
+        p["topic"] = "case"
+        if p.get("target") == "mira_blacksmith":
+            p["fact"] = "key_register"
+    if (action == "watch" and world.get("player",{}).get("phase") in ("次日白昼","点灯之夜")
+            and re.search(r"仪式|点灯|传灯|灯座|灯芯亮",text)
+            and not re.search(r"彩排|排练",text)):
+        p.update(action="attend",destination="village_square")
+        return p
+    if here == "village_square" and re.search(r"(?:等|看|留).{0,15}(?:谢幕|落幕|演完|散场)(?:了|完)?(?:以后|之后|后|才|再)", text) and re.search(r"(?:追|跟|截).{0,14}(?:车|轮)",text):
+        p.update(action="intercept", destination="forest_edge", after_curtain=True)
+        return p
+    if re.search(r"(?:请|让|叫|托)(?:老卫兵|卫兵|托马斯).{0,14}(?:拦|截|查).{0,8}车", text) and not re.search(r"一起|一块|跟着|跟去|不要|别让|不请",text):
+        p.update(action="dispatch", target="old_guard_tomas")
+        if not trip:
+            p.pop("destination",None)
+        return p
+    finding_ron = re.search(r"(?:罗恩|管钥匙的人).{0,5}(?:是谁|在哪|在不在)|找到(?:他|罗恩)|去哪.{0,3}找罗恩|登记册.{0,4}(?:放|锁)",text)
+    if action in ("ask", "talk") and p.get("target") != "accomplice_steward" and re.search(r"罗恩|管钥匙的人", text) and finding_ron:
+        p["fact"] = "ron_rounds"
+        if not trip and not re.search(r"(?:我|然后|先)(?:走到|前往|去|回到|赶到)", text):
+            p.pop("destination",None)
+        return p
+    if action in ("ask","talk") and p.get("target") == "accomplice_steward" and re.search(r"谁.{0,5}(?:领|借|开过|拿走)|(?:借|交|递|给)给?(?:了|过)?谁|没写名字|漏签|留.{0,2}空格|留空",text):
+        p.update(topic="borrower",fact="key_receipt")
+        return p
+    scene = p.get("destination") or here
+    known = {clue["id"] for clue in world.get("player", {}).get("clues", [])}
+    if ("key_receipt" in known and "罗恩" in text and re.search(r"空格|空栏|押记", text)
+            and re.search(r"(?:照样|照着|照原样)?抄下|照抄|誊下", text)
+            and not re.search(r"(?:不|别|不要)抄", text)):
+        return {"action":"copy","destination":scene,"target":"accomplice_steward","item":"key_register_book"}
+    if (action in ("ask","talk","borrow","pledge","share","confront","inspect","copy","improvise") and
+            re.search(r"(?:罗恩|管事).{0,10}(?:领钥簿|值班簿|领用簿)|钥匙.{0,5}(?:领用簿|登记簿)",text)):
+        if _COPY.search(text):
+            p.update(action="copy",target="accomplice_steward",item="key_register_book",fact="key_receipt")
+            return p
+        if re.search(r"翻|看|查|核对|借阅",text):
+            p.update(action="ask",target="accomplice_steward",fact="key_receipt")
+            return p
+    if (action in ("ask","talk","share","pledge","borrow","confront","improvise") and
+            re.search(r"交出|拿出|借给我|交给我",text) and "备用钥匙" in text and "罗恩" in text):
+        p.update(action="borrow",target="accomplice_steward",item="reserve_key")
+        return p
+    intent = _QUOTED.sub("", text)
+    if re.search(r"干香|净化香|香束", intent) and not re.search(r"不取|别取|别交|不要|如果|要是|是否|能否|有没有", intent.split("，顺便")[0]):
+        if scene == "cellar" and re.search(r"(?:取|拿|拾|捡|收起|带走).{0,10}(?:干香|净化香|香束)", intent):
+            return {"action":"prepare","item":"hallow_incense_bundle","destination":scene}
+        if re.search(r"(?:放进|放入|安放|放在|插进|插入).{0,10}(?:香炉|祭台|祭坛)", intent):
+            return {"action":"improvise","destination":scene,"effect":{"op":"altar_incense","item":"hallow_incense_bundle"}}
+        if scene in ("chapel", "village_square"):
+            if re.search(r"(?:交给|递给|交到|递到).{0,5}(?:阿拉里克|牧师)", intent):
+                return {"action":"return","destination":scene,"target":"priest_alaric","item":"hallow_incense_bundle"}
+    if (scene == "chapel" and action in ("prepare","ask","talk","improvise") and
+            re.search(r"代光|替代|代用|铜芯|铜灯芯|没有钢|没钢",text)):
+        p.update(action="ask",target="priest_alaric",fact="wick_measure")
+        return p
+    if (scene == "forest_edge" and re.search(r"车夫|赶车人|驾车人",text)
+            and re.search(r"问|打听|只想知道|听.{0,4}解释",text)
+            and not re.search(r"夺|搜车|掀开|抢下|取回",text)):
+        p.update(action="hail_cart")
+        return p
+    if (action in ("ask", "talk", "inspect", "borrow", "improvise") and re.search(r"领钥簿|钥匙.{0,6}(?:登记|领用|交接|记录)|领用.{0,3}(?:记录|簿)|钢箱.{0,8}登记", text)
+            and (p.get("target") == "accomplice_steward" or "罗恩" in text or here == scene and any(n["id"] == "accomplice_steward" for n in world.get("player",{}).get("npcs",[])))):
+        p.update(action="ask",target="accomplice_steward",fact="key_receipt")
+        return p
+    physical = action not in ("reflect", "wait", "attend", "share", "announce")
+    if (action in ("share","confront","ask","talk","improvise","return") and
+            re.search(r"(?:交给|呈给|递给|报告给|告诉|给).{0,4}(?:村长|奥尔德)",text)):
+        cited = [key for key, pattern in (("confession",r"口供|证词|供词|罗恩.{0,4}承认"),
+                 ("caught",r"货签")) if key in known and re.search(pattern,text)]
+        if cited:
+            p.update(action="share",target="village_head",fact=cited[0],evidence=cited)
+            p.pop("item",None)
+            return p
+    if "missing_signature" in known and re.search(r"巡更|画押|缺押|代签|签名|更簿|那一更", text):
+        if p.get("target") == "village_head" and re.search(r"请|查清|给.{0,3}看|说明|交给", text):
+            p.update(action="share", fact="missing_signature")
+            return p
+        if p.get("target") == "old_guard_tomas" and action in ("ask", "talk", "confront"):
+            p.update(action="ask", fact="missing_signature")
+            return p
+    if physical and scene == "tavern" and re.search(r"巡更|值班簿|值夜|登记簿|酒账|托马斯.{0,6}账本", text):
+        if re.search(r"翻|读|念|抽出|看(?:看|清|最近|记录)|核对|查阅", text) and not re.search(r"不(?:用|要|去)?(?:翻|读|念|看|查)",text):
+            p.update(action="inspect", fact="missing_signature", item="")
+            return p
+    if physical and scene == "forest_edge" and re.search(r"掀|扯开|揭|撩|扒开|翻看", text) and re.search(r"篷布|车斗|车篷|车上的布", text) and not re.search(r"别|不要|不掀|如果|要是",text):
+        p.update(action="inspect", fact="cart_cargo", item="")
+        return p
+    if here == "chapel" and re.search(r"(?:走下|下到|下|沿着|顺着).{0,4}(?:木梯|梯子|地窖)", text) and not re.search(r"不下|别下|不要下",text):
+        p["destination"] = "cellar"
+    if action in ("ask","talk") and p.get("target") == "mira_blacksmith" and "灯芯" in text and re.search(r"(?:给|交|送)谁|谁.{0,5}(?:收|接)",text):
+        p.update(topic="case",fact="ritual_custody")
+        return p
+    if action in ("talk","ask") and p.get("target") == "mira_blacksmith" and (("钥匙" in text and not re.search(r"(?:放下|不问|先不谈|不说)钥匙",text)) or re.search(r"锁(?:门|箱).{0,10}(?:看见|见过|看到了)|最后.{0,8}见.{0,5}钢",text)):
+        p["fact"] = "key_register"
+    if action in ("talk", "ask") and p.get("target") == "priest_alaric":
+        if "祭柜" in text or (re.search(r"钢|灯芯", text) and re.search(r"保管|存放|备用|取用|放回|归谁|领走|收着", text)):
+            p["fact"] = "ritual_custody"
+        elif re.search(r"旧通道|蓝麻绳|地窖.{0,4}(?:门|异响)", text):
+            p["fact"] = "tunnel"
+    if action in ("talk","ask") and p.get("target") in ("priest_alaric","village_head","old_guard_tomas") and re.search(r"托马斯|老卫兵|守夜人|巡更",text):
+        p["fact"] = "night_watch"
+    if action in ("announce", "share") and not p.get("fact"):
+        if p.get("item") in ("ledger_copy","ember_ritual_ledger") or re.search(r"预付款|账上那笔|抄条", text):
+            p["fact"] = "payment"
+    if action in ("ask","talk","borrow") and re.search(r"替.{0,3}提.{0,5}灯|接过.{0,4}灯|帮.{0,3}提灯", text):
+        if "mira_lantern" in world.get("items",{}) and p.get("target") == "mira_blacksmith":
+            p.update(action="borrow", item="mira_lantern")
+    if action in ("copy","borrow","pledge") and not _PLEDGE.search(text):
+        p.pop("statement", None)
+    return p
+
+
+def explicit_action(proposal: dict, text: str, world: dict) -> dict:
+    invitation = world.get("player", {}).get("appointment")
+    if invitation and text.strip() == invitation["action"]:
+        return {"action": "attend", "destination": "village_square"}
+    # Quoted words, questions about other people's plans, and hypothetical
+    # consequences are handled by the referee instead of as imperative verbs.
+    instructions = _QUOTED.sub("", text)
+    if re.search(r"假如|如果|假设|要是|能否|可不可以|会不会|是否|听说|怎么才能", instructions):
+        return proposal
+    if (re.search(r"(?:到|去|赶往|前往|回到)(?:村庄)?广场.{0,12}(?:赴约|赴会|参加.{0,5}点灯)", instructions)
+            and not re.search(r"不去|不到|不赴|别去|答应|许诺|承诺",instructions)):
+        return {"action":"attend","destination":"village_square"}
+    if (proposal.get("action") in ("watch","move","wait","attend","improvise") and
+            re.search(r"(?:等|等候|一直等|守)到(?:明晚|次日|明天晚上|晚上)?(?:的)?点灯(?:时|仪式|开始|。|$)", instructions)
+            and not re.search(r"不等|别等|不要等", instructions)):
+        onsite = proposal.get("destination") == "village_square" or re.search(r"广场|灯座|赴会|参加", instructions)
+        return {"action":"attend","destination":"village_square"} if onsite else {**proposal,"action":"wait","until":"ceremony"}
+
+    player = world.get("player", {})
+    if (player.get("location", {}).get("id") == "village_square" and player.get("day") == 2
+            and player.get("minute", 0) >= 17 * 60 + 30 and "灯座" in instructions
+            and re.search(r"(?:一起|一同|参加|亲手)点灯", instructions)
+            and not re.search(r"不.{0,6}点灯", instructions)):
+        return {"action":"attend","destination":"village_square"}
+
+    wait = _WAIT.search(instructions)
+    if wait and not _NEGATED.search(instructions[:wait.start()]):
+        beforehand = re.split(r"[，。；,;]", instructions[:wait.start()])
+        other_action = re.compile(r"拦|截|盘问|检查|搜查|先抄|先查|施法|交给|取回|锻造|跟踪|设局")
+        if not any(other_action.search(part) and not re.search(r"不|别|放弃", part) for part in beforehand):
+            until = "midnight" if wait.group("time") in ("午夜","子夜","半夜") else "dawn"
+            return {"action":"wait", "until":until, "destination":proposal.get("destination"),
+                    "continue_wait":bool(proposal.get("continue_wait") or re.search(r"继续|仍然|不追|不管|让.+过去|不用叫", text))}
+    if proposal.get("action") in ("ask","talk","move","inspect","return","improvise","borrow","copy","pledge"):
+        copy = _COPY.search(instructions)
+        if copy and _ACCOUNT.search(instructions) and not _NEGATED.search(instructions[:copy.start()]):
+            if re.search(r"封信|封蜡信", instructions) and re.search(r"抵押|担保|作保|押", instructions):
+                return {**proposal, "action":"pledge", "item":"academy_letter"}
+            return {**proposal, "action":"copy", "item":"ember_ritual_ledger"}
+    if proposal.get("action") in ("ask","talk","share") and re.search(r"(?:已|早已|已经).{0,6}(?:打成|锻|取回|交还)|(?:锻|打)好的", instructions):
+        return proposal
+    if proposal.get("action") in ("ask","talk","move","inspect","return","improvise","borrow","copy","pledge","prepare","watch"):
+        if _WICK.search(instructions) and (_MAKE.search(instructions) or re.search(r"拉风箱|鼓风|抡锤",instructions)) and not re.search(r"别.*(?:锻|绕)|不(?:要|必|用).*(?:锻|绕)", instructions):
+            item = "substitute_wick" if re.search(r"铜|替代|代灯|代光", instructions) else "sunsteel_ingot"
+            if proposal.get("action") == "watch" and not _MOTION.search(instructions):
+                return {"action":"prepare","item":item}
+            return {**proposal, "action":"prepare", "item":item}
+    return proposal
+
+
+def messages(instruction: str, payload: dict) -> list:
+    return [{"role": "system", "content": instruction},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
+
+
+class DMAgent:
+    def __init__(self, client, model: str):
+        self.llm = client
+        self.model = model
+
+    @staticmethod
+    def explicit_intent(world, player_text):
+        resolvers = (station_visit, passenger_and_testimony, pickup_receipt.recall, note_relay.request, receipt_signature.intent, document_custody.resolve, exhibit_review.request, scene_observation.resolve, take_and_read, inspect_receipts, quoted_acceptance, clock_wait, meeting_intent, approach_container, attend_event, closing_request,
+                     vehicle_encounter.intent, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group,
+                     request_at_counter, show_inscription_copy, object_record, exhibit_intent, inspect_contents, requested_demonstration, favor_intent, addressed_question, addressed_handover,
+                     addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, perform_inspected_work, load_at_station, passenger_intent, pickup_after_travel, carrying_trip, travel_inquiry, route_question,
+                     relay_receipt)
+        for resolve in resolvers:
+            intent = resolve(world,player_text)
+            if intent:
+                return intent
+        return None
+
+    def ground_step(self, world, words, proposal):
+        explicit = self.explicit_intent(world,words)
+        if explicit:
+            return explicit
+        part = {k:v for k,v in proposal.items() if not k.startswith("_")}
+        if part["action"]=="sequence":
+            return {"action":"improvise"}
+        if part["action"] in world.get("rules",{}):
+            part.update(rule=part["action"],action="story_rule")
+        elif part["action"]=="story_rule" and "rule" not in part and "rule_id" in part:
+            part["rule"] = part["rule_id"]
+        part = concrete_action(ground_plan(part,world,words),world,words)
+        if part.get("action")=="story_rule" and part.get("rule") not in world.get("rules",{}):
+            return {"action":"improvise"}
+        if world.get("scenario") or part["action"] in ("story_rule","fold") or part.get("site"):
+            return enforce_scope(part,world,words)
+        if not (part.get("action") in {"ask","talk"} and re.search(r"(?:该|要|能|应当).{0,6}(?:给谁|由谁|归谁|找谁)",words)):
+            part = explicit_action(part,words,world)
+        return enforce_scope(clean_entities(part,world,words),world,words)
+
+    def propose(self, world: dict, recent: list, player_text: str) -> dict:
+        explicit = self.explicit_intent(world,player_text)
+        if explicit:
+            return explicit
+        scene = world["player"]
+        catalog = {"时间":scene["time"], "地点":scene["location"]["id"], "在场":scene["npcs"],
+                   "地点目录":world["locations"],
+                   "人物目录":{k:[v["name"],v.get("role",""),v["place"]] for k,v in world["characters"].items()},
+                   "物品目录":{k:v["name"] for k,v in world["items"].items()},
+                   "已知线索":{c["id"]:c["text"] for c in scene["clues"]},
+                   "证词目录":{k:f["text"] for k,f in world["facts"].items() if not k.startswith("alias:")},
+                   "前文（仅供解析指代）":recent[-3:]}
+        catalog["本回合在场者可兑现的提议"] = [r["offer"] for r in world.get("rules",{}).values()
+                              if r.get("offer") and r.get("speaker") in {n["id"] for n in scene["npcs"]}]
+        catalog["剧本行动"] = {k:r["intent"] for k,r in world.get("rules",{}).items()}
+        catalog["可商量的条件"] = {k:[v["speaker"],v["terms"]] for k,v in world.get("agreements",{}).items()}
+        catalog["谈过的约"] = scene.get("agreements",[])
+        instruction = REFEREE
+        if world.get("scenario"):
+            instruction = """解析玩家当前实际选择，输出一个 JSON 对象，不写旁白。明确去某处才加 destination（地点ID），允许先移动再处理主要行动。若请求的实际方法与剧本行动语义相符，使用 action=story_rule、rule=对应ID。行动可以失败，不替玩家改变办法或追加移动、取货、交货。不要把假设、建议、盘问当成实施。询问证词用 action=ask,target=实际听者ID,fact=所问主题ID。转告用 share,target,fact。日常感受、私聊用 talk,target,utterance=原话。自行拿放物件用 take/place,item。看现场用 inspect。纯移动用 move。等候用 wait,until_minute=从午夜起算的目标分钟，没指定就省略。明确赴约直至收场用 attend。没有的 ID 不得编造。"""
+        elif catalog["剧本行动"]:
+            instruction += "\n若本次具体做法与字典中某项剧本行动相符，使用 action=story_rule、rule=该ID。仅咨询、假设或否定不用。"
+        instruction += "\n玩家同时转告消息和委托可执行的具体差事时，优先处理差事；目的不明只澄清。以某人刚答应的事继续行动时参照上轮原话。不要将请人作证、观察或假设计划升级为拿取物品。"
+        instruction += "\n若同一输入明确要先后完成独立动作（如转告再委托、眼前帮忙再问话、先搬起货再赶去别处），除主动作外提供 steps 数组，每一步含 source_text=原文中连续且互不重叠的短句及该步行动字段；最多三步。不要拆开同一动作的手段、条件、目的或假设，不编造步骤。规则里已把多个动词作为同一做法时用一个规则。请别人去某地不是玩家移动。"
+        instruction += "\n玩家用空纸写自己的留言用 write_note、statement=要写的原文。递交玩家写的便条用 deliver_note、target；自己读用 read_note；向他人核实先前给过的便条内容用 recall_note、target。此组只用于玩家自拟口信。原始物证、证词、抄账、正式文件继续用原来的规则。"
+        instruction += "\n玩家向人谈交换条件、答应/推掉刚才的报价、询问旧约、要求兑现时，匹配条件目录，用 action=agreement, agreement=编号,target=当事人，mode=offer/accept/decline/recall/settle。询问或开条件只报价，绝不能拆成履行工作或交物。实际动手履行自己的工作时仍用普通行动。"
+        request = [{"role":"system", "content":instruction + "\n参考字典：" + json.dumps(catalog, ensure_ascii=False)},
+                   {"role":"user", "content":player_text}]
+        for attempt in range(2):
+            raw = self.llm.call(request, self.model, response_format={"type": "json_object"},
+                                max_tokens=450, temperature=0.1)
+            try:
+                proposal = json.loads(raw)
+                if isinstance(proposal, dict) and isinstance(proposal.get("action"), str):
+                    for phrase,instant in world.get("time_phrases",{}).items():
+                        if re.search(r"(?:休息|等|歇|睡)到"+re.escape(phrase),player_text) and not re.search(r"如果|假如|要是|不|别|吗|？",player_text):
+                            timing = {"until_minute":instant} if isinstance(instant,int) else {"until":instant}
+                            return enforce_scope({"action":"wait",**timing},world,player_text)
+                    if re.fullmatch(r"(?:我)?(?:同意|答应(?:.{0,8}的约定)?|成交|说定了)[了。！]?",player_text.strip()):
+                        pending = [a["id"] for a in scene.get("agreements",[]) if a["status"]=="等你答复"
+                                   and world["agreements"][a["id"]]["speaker"] in {n["id"] for n in scene["npcs"]}]
+                        if len(pending)==1:
+                            key=pending[0]
+                            return {"action":"agreement","agreement":key,"mode":"accept","target":world["agreements"][key]["speaker"]}
+                    if (not world.get("scenario") and re.search(r"我(?:向[^，。]{1,8})?(?:保证|发誓|许诺|承诺)",player_text)
+                            and re.search(r"保密|不.{0,8}(?:外传|说出去|泄露|往外传)",player_text)):
+                        return {"action":"promise","target":proposal.get("target"),"statement":player_text}
+                    handover = addressed_handover(world,player_text)
+                    if handover:
+                        return handover
+                    loan = loan_intent(proposal,world,player_text)
+                    if loan:
+                        return loan
+                    trial = trial_intent(proposal,world,player_text)
+                    if trial:
+                        return trial
+                    invitation = invitation_intent(proposal,world,player_text)
+                    if invitation:
+                        return invitation
+                    conversation = agreement_intent(proposal,world,player_text)
+                    if conversation:
+                        return conversation
+                    errand = errand_intent(proposal,world,player_text)
+                    if errand:
+                        return errand
+                    if proposal["action"] == "agreement":
+                        proposal = {"action":"ask","target":proposal.get("target"),"utterance":player_text}
+                    steps = safe_clauses(proposal,player_text)
+                    if steps:
+                        return {"action":"sequence","steps":[(words,{**part,"_model_hint":True}) for words,part in steps]}
+                    return self.ground_step(world,player_text,proposal)
+            except (ValueError, TypeError):
+                pass
+            if not attempt:
+                request.append({"role": "user", "content": "请返回仅含单项 action 等字段的 JSON 对象。"})
+        raise AdventureError("主持人未能理解这一步。可以重试，或把先做的动作单独说一次。")

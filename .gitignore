@@ -6,5 +6,13 @@ venv/
 __pycache__/
 *.pyc
 .env
-.env.local
+.env.*
+**/.env
+**/.env.*
 .DS_Store
+.vscode
+uv.lock
+.pytest_cache/
+backend/data/stories/**/202*
+backend/data/stories/**/logs/
+backend/data/stories/**/.session-key

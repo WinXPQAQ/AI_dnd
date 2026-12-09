@@ -1,0 +1,338 @@
+"""An adventure turn is published only after all of its text and facts are durable."""
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator, Optional
+from uuid import uuid4
+
+from agent_conf import AgentLLMRegistry
+from agents import DMAgent
+from dialogue_platform import DialoguePlatform, private_audience
+from llm_client import AdventureError
+from world_state import WorldState
+from scenario_world import ScenarioWorld
+import receipt_signature
+import note_relay
+import exhibit_review
+import companion_offer
+import pickup_receipt
+import vehicle_encounter
+import evidence_journey
+import desk_visit
+from intent import convoy_invitation
+from intent import separate_addressed_question
+from intent import via_route, handover_then_request, addressed_actor, addressed_lending, loan_with_trial, object_record, request_at_counter, question_to_focus, after_travel, ordered_stages, immediate_question, direct_trip
+
+
+class TurnConflict(ValueError):
+    """The supplied turn number or request ID no longer matches this adventure."""
+
+
+@contextmanager
+def _archive_lock(directory: Path):
+    # Separate engine instances (and separate web workers) can open the same save.
+    with (directory / ".turn.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            if lock.seek(0, 2) == 0:
+                lock.write(b"0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def _read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _entry(kind: str, speaker: str, text: str, **extra) -> dict:
+    return dict(kind=kind, speaker=speaker, text=text, timestamp=time.time(), **extra)
+
+
+class GameEngine:
+    snapshot_filename = "adventure.json"
+
+    def __init__(self, story_dir: str, *, seed_filename: str = "story_seed.json",
+                 conversation_id: Optional[str] = None, llm=None):
+        self.story_dir = Path(story_dir)
+        self.seed = _read_json(self.story_dir / seed_filename)
+        self.world_type = ScenarioWorld if "scenario" in self.seed else WorldState
+        player_path = next(iter(sorted(self.story_dir.glob("pc_*.json"))), None)
+        self.pc = _read_json(player_path) if player_path else {"name": "赛伦·弧光"}
+        self.player_display_name = self.pc["name"]
+        self.session_id = conversation_id or (datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                                               + "_" + uuid4().hex[:8])
+        if not re.fullmatch(r"[\w-]+", self.session_id):
+            raise ValueError("存档名称无效。")
+        self.conversation_id = self.session_id
+        self.conversation_root = self.story_dir / self.session_id
+        self.conversation_root.mkdir(exist_ok=True)
+        self.snapshot_path = self.conversation_root / self.snapshot_filename
+        self.registry = AgentLLMRegistry(llm)
+        self.dialogue = DialoguePlatform(self.registry)
+        self._opening = None
+        with _archive_lock(self.conversation_root):
+            if self.snapshot_path.exists():
+                self._load()
+            else:
+                state, entries = self._initial_state()
+                self._store(state, entries, sum(e["kind"] == "player" for e in entries))
+
+    def _initial_state(self):
+        initial = self.conversation_root / "logs" / "initial_world_state.json"
+        if initial.is_file():
+            legacy = _read_json(initial)
+            state = self.world_type.from_dict(legacy, self.seed, self.pc)
+            for path in sorted((self.conversation_root / "npcs").glob("*.state.json")):
+                packet = _read_json(path)
+                npc_id = packet.get("npc_id") or path.name[:-len(".state.json")]
+                state.import_legacy_memory(npc_id, packet)
+            return state, self._old_transcript(legacy)
+        state = self.world_type.new(self.seed, self.pc)
+        opening = self.seed["world_meta"]["opening"].get("scene_text") or (
+            "雨点敲着学院的封蜡信。村长把赛伦领到广场，石台上还空着一个灯座。"
+            "“明晚点灯，今晚就得交灯芯。”铁匠的围裙上沾着锁箱里的黑绒，“钢没了。”")
+        self._opening = opening
+        state.state["initial_public"] = state.player_view()
+        return state, [_entry("dm", "DM", opening)]
+
+    def _old_transcript(self, legacy: dict) -> list:
+        log = self.conversation_root / "app.log"
+        entries = []
+        names = {key: p.get("name", key) for key, p in self.seed["npcs"].items()}
+        if log.is_file():
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                _, marker, payload = line.partition("world_event[")
+                if not marker or "]: " not in payload:
+                    continue
+                try:
+                    event = ast.literal_eval(payload.split("]: ", 1)[1])
+                except (ValueError, SyntaxError):
+                    continue
+                if not isinstance(event, dict) or not event.get("text"):
+                    continue
+                typ, who = event.get("type"), event.get("who", "")
+                if typ == "player":
+                    entry = _entry("player", self.player_display_name, event["text"])
+                elif typ in ("dm_intro", "narration"):
+                    entry = _entry("dm", "DM", event["text"])
+                elif typ in ("npc_enter", "npc_exit", "npc_speak") and who in names:
+                    entry = _entry("npc", names[who], event["text"], npc_id=who)
+                else:
+                    continue
+                entry["timestamp"] = event.get("timestamp", entry["timestamp"])
+                entries.append(entry)
+        if not entries:
+            for row in legacy.get("current_scene", {}).get("dialogue_log", []):
+                kind = {"player": "player", "line": "npc", "narration": "dm", "scene_intro": "dm"}.get(row.get("action"))
+                if kind and row.get("text"):
+                    entries.append(_entry(kind, row.get("name") or "DM", row["text"]))
+        return entries
+
+    def _load(self):
+        snapshot = _read_json(self.snapshot_path)
+        if snapshot.get("version") != 1:
+            raise AdventureError("这个存档的版本无法读取。原档已保留。")
+        state = self.world_type.from_dict(snapshot["world"], self.seed, self.pc)
+        return state, snapshot["entries"], snapshot["turn"]
+
+    def _store(self, state: WorldState, entries: list, turn: int):
+        data = {"version": 1, "turn": turn, "world": state.to_dict(), "entries": entries}
+        filename = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.conversation_root, prefix=".save-",
+                                             suffix=".tmp", encoding="utf-8", delete=False) as tmp:
+                filename = tmp.name
+                json.dump(data, tmp, ensure_ascii=False, separators=(",", ":"))
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(filename, self.snapshot_path)
+        finally:
+            if filename and os.path.exists(filename):
+                os.unlink(filename)
+
+    @property
+    def turn_counter(self) -> int:
+        return self._load()[2]
+
+    @property
+    def world_state(self) -> WorldState:
+        return self._load()[0]
+
+    def play_opening_scene(self) -> Optional[str]:
+        text, self._opening = self._opening, None
+        return text
+
+    def get_world_view(self) -> dict:
+        return self.world_state.player_view()
+
+    def get_transcript_entries(self) -> list:
+        return self._load()[1]
+
+    def session_payload(self) -> dict:
+        world, entries, turn = self._load()
+        return {"initialized": True, "session_id": self.session_id, "turn_counter": turn,
+                "player_name": self.player_display_name, "world_view": world.player_view(), "entries": entries}
+
+    def _complete(self, state: WorldState, entries: list, turn: int) -> dict:
+        return {"type": "complete", "session_id": self.session_id, "turn_counter": turn,
+                "player_name": self.player_display_name, "world_view": state.player_view(),
+                "narration": "\n\n".join(e["text"] for e in entries if e["kind"] == "dm"),
+                "npc_lines": [e for e in entries if e["kind"] == "npc"]}
+
+    def stream_turn(self, player_text: str, *, request_id: Optional[str] = None,
+                    expected_turn: Optional[int] = None) -> Iterator[dict]:
+        if not isinstance(player_text, str) or not player_text.strip():
+            raise ValueError("请先写下你的行动。")
+        text = player_text.strip()
+        with _archive_lock(self.conversation_root):
+            state, history, turn = self._load()
+            prior = next((i for i, e in enumerate(history) if request_id and e.get("request_id") == request_id), None)
+            if prior is not None:
+                if history[prior]["text"] != text or any(e["kind"] == "player" for e in history[prior+1:]):
+                    raise TurnConflict("存档已有后续进度，请重新同步。")
+                for e in history[prior+1:]:
+                    if e["kind"] == "dm":
+                        yield {"type": "narration", "text": e["text"]}
+                    elif e["kind"] == "npc":
+                        yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"]}
+                complete = self._complete(state, history[prior+1:], turn)
+            else:
+                if expected_turn is not None and expected_turn != turn:
+                    raise TurnConflict("存档已改变，请同步后再行动。")
+                if state.player_view()["finished"]:
+                    raise TurnConflict("这场冒险已结束。可以另开一局。")
+                entries = [_entry("player", self.player_display_name, text, request_id=request_id)]
+                yield from self._resolve(state, history, text, entries, turn + 1)
+                if state.state.get("turn_log"):
+                    state.state["turn_log"][-1]["public_view"] = state.player_view()
+                complete = self._complete(state, entries, turn + 1)
+                self._store(state, history + entries, turn + 1)
+        yield complete
+
+    def _resolve(self, state: WorldState, history: list, text: str, entries: list, turn: int) -> Iterator[dict]:
+        dm = DMAgent(*self.registry.get_agent_runtime("dm_agent"))
+        recent = [{key: e[key] for key in ("speaker", "text")} for e in history[-8:]]
+        world = state.dm_view()
+        followup = separate_addressed_question(world,text)
+        if followup:
+            text,question = followup
+        bound_steps = (companion_offer.reply(world,history,text) or pickup_receipt.sequence(world,text) or note_relay.request(world,text) or vehicle_encounter.sequence(world,text) or desk_visit.sequence(world,text) or evidence_journey.resolve(world,text)
+                       or receipt_signature.intent(world,text) or exhibit_review.request(world,text) or convoy_invitation(world,text)
+                       or object_record(world,text) or request_at_counter(world,text)
+                       or loan_with_trial(world,text) or handover_then_request(world,text) or via_route(world,text))
+        ordered = None if bound_steps else ordered_stages(text,world)
+        first = ordered[0] if ordered else immediate_question(text)
+        first_stop = direct_trip(first,world) if ordered else None
+        proposal = bound_steps or ({"action":"move","destination":first_stop} if first_stop else dm.propose(world,recent,first))
+        steps = proposal["steps"] if proposal["action"] == "sequence" else [(first,proposal)]
+        if ordered:
+            steps.append((ordered[1],None))
+        if len(steps) == 1 and steps[0][1]["action"] == "move" and after_travel(text):
+            steps.append((after_travel(text), None))
+        if followup:
+            steps.append(question)
+        focus = None
+        for index,(words,part) in enumerate(steps):
+            world = state.dm_view()
+            authorization = part.get("_clause_source",words) if part else words
+            bound = None
+            if focus:
+                bound = addressed_lending(world,words,recipient=focus) or question_to_focus(words,focus)
+            if bound:
+                part = bound
+            elif part is None:
+                recent = [{"speaker":e["speaker"],"text":e["text"]} for e in (history+entries)[-6:]]
+                part = dm.propose(world,recent,words)
+            while part["action"] == "sequence" or part.get("_model_hint"):
+                if part.get("_model_hint"):
+                    authorization = part["_clause_source"]
+                    part = dm.ground_step(world,words,part)
+                else:
+                    steps[index:index+1] = part["steps"]
+                    words,part = steps[index]
+            focus = addressed_actor(world,words)
+            if part["action"] in ("lend","deposit_note","deliver_note"):
+                focus = part["target"]
+            assistance = world.get("rules",{}).get(part.get("rule"),{}).get("assist")
+            if part["action"]=="story_rule" and assistance:
+                focus = assistance["person"]
+            if private_audience(words):
+                part = {**part,"private":True}
+            before = state.visible_changes()
+            ruling = state.apply({**part,"_rule_text":authorization},words)
+            yield from self._publish(state,entries,part,ruling,words)
+            state.trace_turn(turn,before,part,ruling)
+            if ruling["finished"]:
+                break
+            if ruling.get("interrupted") or ruling["outcome"] in ("blocked","missed","setback"):
+                following = steps[index+1][1] if index+1<len(steps) else None
+                if not ruling.get("interrupted") and following and following.get("_separate_question"):
+                    continue
+                if index+1 < len(steps):
+                    next_part = steps[index+1][1] or {}
+                    dest = next_part.get("destination")
+                    if dest in self.seed["locations"] and dest != state.location:
+                        pending = "去"+self.seed["locations"][dest]["name"]+"的那一趟还没动身。"
+                    else:
+                        pending = "你原打算接着做的事还没开始：“" + steps[index+1][0].rstrip("。！？") + "”。"
+                    entries.append(_entry("dm","DM",pending))
+                    yield {"type":"narration","text":pending}
+                break
+
+    def _publish(self, state, entries, proposal, ruling, text):
+        scene = state.player_view()
+        ending = scene.get("ending") if ruling["finished"] else None
+        # The ceremony is an authored settlement of the player's actual choices.
+        # Present it verbatim; a shortened model retelling would erase some outcomes.
+        beats = [b for b in ruling["beats"] if not ending or b != ending["text"]]
+        if beats:
+            # These lines are the ruling, including one-time warnings. Never ask
+            # a prose model to abbreviate a warning or to invent its surroundings.
+            narration = "\n\n".join(dict.fromkeys(b for b in beats if b))
+            if narration:
+                entries.append(_entry("dm", "DM", narration))
+                yield {"type": "narration", "text": narration}
+        for npc_id, name, stream in self.dialogue.answers(state, proposal, ruling, text):
+            chunks = []
+            for token in stream:
+                chunks.append(token)
+                yield {"type": "npc_chunk", "npc_id": npc_id, "name": name, "text": token}
+            line = "".join(chunks).strip()
+            if not line:
+                continue
+            entries.append(_entry("npc", name, line, npc_id=npc_id))
+            private = proposal.get("private") or proposal.get("technique") == "message"
+            witnesses = ruling["audience"] if private else [p["id"] for p in scene["npcs"]]
+            state.record_dialogue(npc_id, line, list(set(witnesses) | {npc_id}))
+            yield {"type": "npc_line_end", "npc_id": npc_id, "name": name}
+        if ending:
+            entries.append(_entry("dm", "DM", ending["text"]))
+            yield {"type": "narration", "text": ending["text"]}
+
+    def process_turn(self, player_text: str, *, request_id: Optional[str] = None,
+                     expected_turn: Optional[int] = None) -> dict:
+        for event in self.stream_turn(player_text, request_id=request_id, expected_turn=expected_turn):
+            if event["type"] == "complete":
+                return {k: v for k, v in event.items() if k != "type"}
+        raise AdventureError("本回合没有结束，请重试。")
