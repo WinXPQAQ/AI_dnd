@@ -1,9 +1,19 @@
 {
   "world_meta": {
+    "reader": {
+      "place": "余烬村",
+      "premise": "明晚，全村都会到广场看点灯。\n铁匠今夜要用的那块钢，丢了。",
+      "cover_title": "灰烬灯节\n前夜",
+      "cover": "/emberlight-cover.webp",
+      "chapter": "抵达余烬村",
+      "finale": "点灯之夜",
+      "restart": "重走余烬村"
+    },
     "title": "灰烬灯节前夜",
     "campaign_id": "emberlight_demo_v1",
     "player_party_context": "当前默认玩家角色为赛伦·弧光，王国星辉学院派出的奥术师。学院给他的公开任务是记录灰烬灯节的仪式流程、观察民间魔法习俗，并在必要时为村庄提供安全建议。赛伦独自随补给车抵达，没有护卫或随从，携带学院的封蜡信件和少量个人行李。对余烬村而言，他既像一位官派顾问，也像一个看不透的城里人：村民尊重他的身份，但不清楚他到底会做什么；赛伦也对这里的信仰与人情一无所知。",
-    "opening":{
+    "opening": {
+      "scene_text": "村长用袖口替你护着那封信。封蜡旁一行墨字洇开了半边，仍认得出“星辉学院奥术师赛伦·弧光”。一头纸狼从井栏边跑过，后腿喊前腿慢些。狼头底下那孩子叫住你：“先生，你能帮我找点亮的东西吗？我奶奶坐最后一排，昨晚我给她鞠了三个躬，她一个也没看见。”\n\n他等孩子们走远才递还那封信。“米拉刚来过。锁好端端的，打灯芯的钢没了。”他朝广场东边亮着炉火的铺子看了一眼。“明晚点灯，劳您在灯座旁站一站。这话我还没敢跟孩子们说。”",
       "text": [
         "余烬村位于北境山麓，被黑松林与河谷包围，是一座依靠小型矿脉、铁匠铺和木工坊勉强维生的山村。每年暮秋，村民都会举行“灰烬灯节”：他们在村庄广场的石台上点燃象征太阳的灰烬灯，以感谢守护火焰与丰收的“余烬之主”，祈求漫长冬季中火炉不断、夜行野兽少来叩门。仪式的核心是由名为“日耀钢”的特制金属打造的灯芯，经牧师祝福后点燃时会释放如白昼般的强光，被视为来年火炉与炉火的源头。",
         "最近一两个月，老村长在给王都星辉学院的信件中提到，一些小而令人不安的异常可能影响到今年的仪式，仪式可能没法靠村民自己的力量正常举行，他担心会出问题。学院于是决定派出一名奥术师前往观察仪式、记录民间习俗，并在必要时提供魔法方面的建议，这个人就是赛伦·弧光。",
@@ -12,41 +22,66 @@
       "time": "当前是节日前夜的黄昏",
       "weather": "雨势忽大忽小，云层遮蔽月光，仅有灯笼照亮街道",
       "location": "village_square",
-      "npcs": ["village_head"]
+      "npcs": [
+        "village_head"
+      ]
     },
     "dm_background": [
       "余烬村是一座依靠小型矿脉、铁匠铺和木工坊维生的北境山村。每年暮秋的灰烬灯节是全村最重要的传统：在广场石台点燃由日耀钢打造的灯芯，象征太阳重燃，祈求冬季火炉不灭、野兽少来。",
       "日耀钢由铁匠米拉保管并负责锻造成灯芯，牧师阿拉里克主导祝福仪式，斥候奈娅负责巡逻与预警，村长奥尔德则协调物资与村民情绪。",
       "村长知道一个代代相传的古代秘密：余烬灯的光芒不仅是祈福象征，还帮助压制村庄地下某种“古旧黑暗”的苏醒——如果某年的灰烬灯节仪式彻底失败，久远以前被封印在这片土地深处的恶魔或灾祸将有机会苏醒，并吞噬周边地区。村长并不知道这个说法的真伪，但不愿拿整个村庄去验证这个故事，因此对任何可能威胁仪式顺利举行的征兆格外紧张。",
       "村长只察觉到节日准备“哪里不对劲”却没有掌握连成一条线的证据。",
-      "近几个月里，维系节日准备的秩序出现了多处异常。但真实情况是，一名往来山村的行商哈兰·罗谢与罗恩·维尔（一位普通村民）内应勾结，利用旧通道和内部情报计划盗走日耀钢并在节日前夜运出村庄，以谋取黑市利益。"
+      "近几个月里，维系节日准备的秩序出现了多处异常。但真实情况是，一名往来山村的行商哈兰·罗谢与罗恩·维尔（一位普通村民）内应勾结，已经盗走日耀钢，暂时藏在礼拜堂地窖，准备在节日前夜利用旧通道运出村庄，以谋取黑市利益。"
     ]
   },
   "locations": {
     "village_square": {
       "name": "村庄广场",
       "description": "村庄中心的主要公共空间，地面铺设不规则鹅卵石，排水较差处会形成小水洼。广场周边是一圈低矮民居和临时摊位，中间预留一块平坦区域用于搭建祭坛和篝火。灰烬灯节期间，石台设在广场中央。守卫通常从广场向各个方向巡逻，全村性通告也会在这里发布。",
-      "connections": ["forge", "chapel", "forest_edge", "tavern"]
+      "connections": [
+        "forge",
+        "chapel",
+        "forest_edge",
+        "tavern"
+      ]
     },
     "forge": {
       "name": "米拉铁匠铺",
       "description": "位于广场一侧的独立建筑，前方有遮雨棚和简单陈列架，供展示铁器和灯架。室内主炉位于中央，墙上悬挂各类工具和未完工制品。后部通过一扇加固木门通向储物间与小型锁库，日耀钢和其他贵重金属通常存放在这里。账册、订单与预付款记录集中存放在紧邻工作区的小桌上，不对普通村民开放。",
-      "connections": ["village_square"]
+      "connections": [
+        "village_square"
+      ]
     },
     "chapel": {
       "name": "余烬礼拜堂",
       "description": "临近广场的木制礼拜建筑，正门朝向村庄主路，内有几排长椅和面向石质小祭坛的通道。祭坛后方的木板地中隐藏一处地窖入口，通往地下储藏室，内有香料、仪式用品和旧卷轴。礼拜堂后墙与地面连接处因长期受潮出现水渍痕迹，地窖门锁近期被重新上油，说明不久前有人频繁使用地下空间。",
-      "connections": ["village_square"]
+      "connections": [
+        "village_square",
+        "cellar"
+      ]
+    },
+    "cellar": {
+      "name": "礼拜堂地窖",
+      "description": "木梯底下有一排香盐架，西墙一道低门通向旧矿道。门下一枚铆钉松了。",
+      "connections": [
+        "chapel",
+        "forest_edge"
+      ]
     },
     "forest_edge": {
       "name": "黑松林",
       "description": "位于村庄外侧，与农田和牲畜围栏相接的林缘区域。此处地势略低，土壤松软，雨后容易留下清晰脚印和拖痕。黑松树密集分布，灌木丛形成天然遮蔽，视线在数十米后迅速受阻。旧矿坑的入口大致位于从林缘拖痕延伸的方向，夜间正规巡逻路径经过附近但不深入林中。",
-      "connections": ["village_square"]
+      "connections": [
+        "village_square",
+        "cellar"
+      ]
     },
     "tavern": {
       "name": "余烬酒馆",
       "description": "靠近广场的一栋两层木结构建筑，一层是摆放长桌和吧台的公共大厅，供应简单酒水与热食；二层有几间简易客房，供旅人和临时雇工留宿。村民和守卫通常在傍晚后聚集于此聊天、交易和交换消息。",
-      "connections": ["village_square"]
+      "connections": [
+        "village_square"
+      ]
     }
   },
   "special_items": {
@@ -64,11 +99,22 @@
       "name": "净化香束",
       "description": "牧师阿拉里克用于封印祭坛的香料，库存不足，需要从地窖或村外旧库存中补齐。",
       "last_known_location": "chapel storeroom"
+    },
+    "cellar_cord": {
+      "name": "地窖蓝麻绳",
+      "holder": "cellar",
+      "portable": true,
+      "aliases": [
+        "蓝麻绳",
+        "蓝绳头"
+      ]
     }
   },
   "npcs": {
     "village_head": {
       "name": "奥尔德·灰杉",
+      "sign_handover": {"reported":"奥尔德把纸压在井栏上，先写了“据来人口述”，这才落款。","witnessed":"奥尔德把自己亲眼看到的经手经过写下，在纸脚落款。"},
+      "aliases": ["村长"],
       "first_impression": "五十多岁的人类村长，佝偻，灰白胡子，穿着旧礼服外套，整理的很干净，举止得体，腰间挂着刻有灰烬灯图案的木质徽记。",
       "dm_instruction": "村长，但无法给出明确清晰的信息。急切的希望仪式能够完成。很忙。",
       "daily_routine": "清晨在广场巡视。午后常在广场或酒馆与村民交谈。黄昏时固定会在祭坛附近陪同牧师检查供品。入夜后，他会在家中小书房。",
@@ -87,7 +133,7 @@
       "daily_routine": "拂晓起床点燃炉火，上午在铁匠铺准备灯架。下午短暂巡视广场评估守卫部署，傍晚在炉火旁整理账本并派助手看守。若夜间仍未找回钢锭，她会在午夜前往黑松林入口寻找踪迹，凌晨才匆忙回家。",
       "roleplay_notes": "米拉是灰烬灯节的首席工匠和临时行动指挥。她务实、少有冗言，尊重能解决问题的人。她确信日耀钢锭被偷而非遗失，怀疑是森林边缘的偷猎者或某个贪婪的商人。她知道铁匠铺账本里有可疑的付款记录，但担心公开会影响自己的信誉。如果玩家表现可靠，她会主动展示更多线索；若玩家拖延，她会亲自冒险前往森林。",
       "key_information": [
-        "她亲手将日耀钢锁入铁匠铺后屋的锁箱，箱体完好无损却在次日早晨发现内部空空，如同有人使用了备用钥匙或高明的工具。",
+        "她亲手将日耀钢锁入铁匠铺后屋的锁箱，箱体完好无损却在开场那天下午发现内部空空，如同有人使用了备用钥匙或高明的工具。",
         "仪式灯芯需要在节日前夜完成锻造，否则无法按时进行祝福与点燃，这意味着找回材料的时间非常有限。",
         "她在账册中发现一笔来自陌生商人的异常预付款，与常规供货记录不符，但没当回事。"
       ]
@@ -120,14 +166,28 @@
       "first_impression": "六名年龄不超过十二岁的孩子，身穿用彩纸和布料改造的戏服，提着未点燃的烟火棒，眼神充满好奇。",
       "dm_instruction": "需要缓和气氛或提供带噪声的流言时让他们出现，信息可能夸张但有半真半假。",
       "daily_routine": "清晨排练节目；白天在广场周围帮家里看摊或玩耍；傍晚集合练习；夜间常在礼拜堂后院或谷仓附近逗留。",
-      "roleplay_notes": "孩子们负责节日开幕戏剧，喜欢围着玩家打听冒险故事。他们知道捷径、秘密藏身处和传闻：有人看到陌生商人朝谷仓方向搬东西，他们自己也在礼拜堂外听见低语。孩子们会夸张地描述“影子怪”，但细节中夹带真实线索。哄他们或答应观看排练能换得提示。"
+      "roleplay_notes": "孩子们负责节日开幕戏剧，喜欢围着玩家打听冒险故事。他们知道捷径、秘密藏身处和传闻：有人看到陌生商人朝谷仓方向搬东西，他们自己也在礼拜堂外听见低语。孩子们会夸张地描述“影子怪”，但细节中夹带真实线索。哄他们或答应观看排练能换得提示。",
+      "aliases": [
+        "狼头孩子",
+        "纸狼头底下的孩子",
+        "演狼的孩子",
+        "狼头小孩",
+        "小栀",
+        "剧团",
+        "孩子"
+      ]
     },
     "old_guard_tomas": {
+      "carries_notes_to": ["village_head","mira_blacksmith"],
       "name": "托马斯老卫兵",
       "first_impression": "年老的人类守卫，留着灰白胡子，疲惫却固执。",
       "dm_instruction": "熟悉村庄历史和巡防安布。没有核心信息。",
       "daily_routine": "上午站在广场南侧检视来往车辆，下午到酒馆歇腿并写笔记。傍晚换班后在广场巡逻直到第一更结束，然后回家，如果发现异常会独自去谷仓查看。",
-      "roleplay_notes": "托马斯曾在边境服役，对村庄旧案了如指掌。他公开声称“事情肯定是小偷干的”，实际担心是他曾放走的逃犯回来报复。他把巡逻记录写在酒馆账单背面，愿意换取玩家的酒或聊天。托马斯知道旧城门暗格还能打开，可作为秘密通道。"
+      "roleplay_notes": "托马斯曾在边境服役，对村庄旧案了如指掌。他公开声称“事情肯定是小偷干的”，实际担心是他曾放走的逃犯回来报复。他把巡逻记录写在酒馆账单背面，愿意换取玩家的酒或聊天。托马斯知道旧城门暗格还能打开，可作为秘密通道。",
+      "aliases": [
+        "托马斯",
+        "老卫兵"
+      ]
     },
     "accomplice_steward": {
       "name": "罗恩·维尔",
@@ -158,7 +218,1855 @@
         "他曾通过托马斯的旧战友网络打听到余烬村的防守习惯和巡逻时间，了解到铁匠铺与礼拜堂之间存在一条旧日应急通道。",
         "他在米拉的账册中留下的那笔“预付款”并非正常订单，而是为了在节前锁定日耀钢的控制权，便于之后伪装成合法交易。",
         "他与一名尚未暴露身份的村民内应达成协议，由对方提供钥匙或开锁机会，将日耀钢从锁箱转移到礼拜堂地窖，再由他和同伙通过通道运往黑松林方向。"
+      ],
+      "decline_trip": "哈兰把衣领拉高。“我在这儿等回单。你要翻车上的货，去跟握缰绳的人说。”"
+    },
+    "grandmother": {
+      "name": "小栀的奶奶",
+      "decline_trip": "奶奶把膝上的披风拢了拢。“我答应小栀坐在这儿。你回来的时候，我再给你讲她头一回上台的事。”",
+      "aliases": [
+        "奶奶",
+        "后排的老人"
+      ],
+      "voice": "戏台最后一排的老人。远处的细东西看不清，她用手指告诉台上的孙女自己看见了几闪。她亲历的是台前的事。",
+      "schedule": [
+        {
+          "before": 1196,
+          "at": "village_square"
+        },
+        {
+          "after": 1800,
+          "at": "village_square"
+        }
       ]
+    },
+    "ferry_carter": {
+      "name": "赶车人",
+      "decline_trip": "赶车人拢紧缰绳。“车不能调头，我在这儿等人点货。谁要看整箱的货，你带他来车边。”",
+      "aliases": [
+        "车夫",
+        "车把式",
+        "赶车的人"
+      ],
+      "station": "ferry",
+      "schedule": [
+        {
+          "after": 1165,
+          "before": 1485,
+          "at": "forest_edge"
+        }
+      ],
+      "voice": "替货栈赶车，手要照看缰绳。记得手里接过的单子和当面看见的事。箱子先前装过什么，要看凭据。",
+      "on_delivery": {
+        "item": "sunsteel_ingot",
+        "holder": "cart"
+      }
+    }
+  },
+  "questions": {
+    "steel_missing": {
+      "mentions": [
+        "几点发现",
+        "发现钢不见",
+        "何时发现",
+        "什么时候发现"
+      ],
+      "testimony": {
+        "village_head": {
+          "says": "米拉刚来找过我，只说钢不见了，没报发现的时辰。",
+          "excerpt": "head_missing_time",
+          "note": "村长转述米拉说钢不见了。她没有告诉村长具体时刻。"
+        }
+      },
+      "unknown": {}
+    },
+    "key_register": {
+      "mentions": [
+        "最后看见谁进",
+        "谁接触过锁库",
+        "谁进过库"
+      ],
+      "testimony": {
+        "mira_blacksmith": "我只认自己上的锁，领钥归罗恩记。"
+      },
+      "unknown": {
+        "village_head": "我昨晚没在库门口，这句不能替人作证。"
+      }
+    },
+    "wick_purpose": {
+      "mentions": [
+        "日耀钢做什么",
+        "日耀钢用来干什么",
+        "点灯要用日耀钢做什么"
+      ],
+      "testimony": {
+        "mira_blacksmith": "米拉夹住一片废铜比给你看。“钢得打薄，折进灯座当芯。它能照过井栏，普通蜡撑不到那里。”",
+        "priest_alaric": "阿拉里克按住灯座的铜槽。“装进这里的是锻过的芯，灯要照过井栏。”"
+      }
+    },
+    "stage_independent": {
+      "mentions": [
+        "纸狼的戏还能",
+        "孩子们照样演",
+        "纸狼还能演",
+        "戏还能演"
+      ],
+      "testimony": {
+        "mira_blacksmith": "她用下巴指了指炉边。“纸狼还可以演。你来剪片薄铜，我能帮你卷个道具灯筒。它只能照戏台这点地方。”",
+        "kids_troupe": "小栀把狼眼朝灯笼偏了偏。“台边有灯就能演。奶奶能看多远，得让她坐下试。”"
+      }
+    },
+    "carriage_payment": {
+      "mentions": [
+        "谁付的车钱",
+        "谁给的车钱",
+        "谁雇你"
+      ],
+      "subjects": [
+        "车钱",
+        "运费",
+        "车资"
+      ],
+      "questions": [
+        "谁",
+        "付",
+        "经手"
+      ],
+      "testimony": {
+        "ferry_carter": "签条写的是罗谢货栈。定钱我收过，给钱的伙计没把名字落在单子上。余款还等我回去对。"
+      }
+    }
+  },
+  "testimony": {
+    "ritual_custody": {
+      "mira_blacksmith": "米拉把炉钳挂回钉子上。“成芯交阿拉里克。他管祭柜，等点灯时我去装芯。”"
+    },
+    "cart_mark": {
+      "scout_naia": "奈娅用指节在松根上敲出一轻一重两声。“我听它往水边去了。认轮子我敢，认车上的脸，离得太远。”"
+    }
+  },
+  "observed_transfers": [
+    {
+      "item": "sunsteel_ingot",
+      "from": "cellar",
+      "to": "cart",
+      "where": "cellar",
+      "fact": "wrapped_steel",
+      "text": "你见过架下包着钢的蓝布。铁轮响过，布包已被拖走，架脚空了。"
+    }
+  ],
+  "item_sites": [
+    {
+      "item": "sunsteel_ingot",
+      "holder": "cart",
+      "site": "ferry"
+    }
+  ],
+  "foldable": {
+    "paper": {
+      "name": "抄录纸",
+      "mentions": [
+        "抄录纸",
+        "纸张",
+        "空白纸"
+      ]
+    }
+  },
+  "landmarks": {
+    "ferry": {
+      "region": "forest_edge",
+      "name": "渡口",
+      "arrival": "到了河边，跳板钉在两根系缆的木桩之间。你还在黑松林这侧。",
+      "views": [
+        {
+          "if": {
+            "holder": [
+              "sunsteel_ingot",
+              "cart"
+            ]
+          },
+          "text": "沿软泥里的辙走到渡口，跳板边正停着一辆车。篷布角下垂着湿绳。"
+        },
+        {
+          "if": {
+            "holder": [
+              "sunsteel_ingot",
+              "outside"
+            ]
+          },
+          "text": "渡口的跳板已经收起。隔着水，看得见对岸的桅灯。"
+        }
+      ],
+      "separate": true
+    },
+    "side_door": {
+      "region": "chapel",
+      "name": "侧门",
+      "separate": true,
+      "arrival": "门边比祭台暗，外开的门扇挡住了半道台阶。"
+    }
+  },
+  "stationery": [
+    "paper"
+  ],
+  "place_aliases": {
+    "chapel": [
+      "礼拜堂",
+      "祭坛旁"
+    ],
+    "cellar": [
+      "地窖", "地窖旧通道"
+    ],
+    "forge": [
+      "铁匠铺", "米拉铺子"
+    ],
+    "village_square": [
+      "广场"
+    ],
+    "tavern": [
+      "酒馆"
+    ],
+    "forest_edge": [
+      "林边",
+      "林口"
+    ]
+  },
+  "observations": {
+    "forest_edge": {
+      "fact": "cart_cargo"
+    }
+  },
+  "rules": {
+    "carry_light": {
+      "intent": "在林边替米拉提一会儿灯或请她把手里的探路灯借给你照路",
+      "carry_alias": [
+        "灯",
+        "探路灯"
+      ],
+      "item": "mira_lantern",
+      "speaker": "mira_blacksmith",
+      "minutes": 3,
+      "requires": [
+        {
+          "if": {
+            "at": "forest_edge",
+            "with": "mira_blacksmith"
+          },
+          "otherwise": "米拉此刻并没有在林边探路。"
+        },
+        {
+          "if": {
+            "relation": [
+              "mira_blacksmith",
+              "betrayed",
+              false
+            ]
+          },
+          "otherwise": "米拉扣紧提灯的铜柄。“先说账上的名字你跟几个人讲了。”"
+        },
+        {
+          "if": {
+            "helped": "mira_blacksmith"
+          },
+          "otherwise": "米拉把灯往前挪了一尺。“我还没问你是哪家的。”"
+        },
+        {
+          "if": {
+            "holder": [
+              "mira_lantern",
+              "mira_blacksmith"
+            ]
+          },
+          "otherwise": "米拉手上没有那盏灯。"
+        }
+      ],
+      "transfer": {
+        "mira_lantern": "player"
+      },
+      "witnesses": [
+        "mira_blacksmith"
+      ],
+      "text": "米拉把灯柄让给你。“前头你照着，我看辙。”",
+      "already": "那盏灯已经递过来了。"
+    },
+    "guide_ferry": {
+      "intent": "请奈娅沿补轮车辙带路，一起追去渡口，暂不动货",
+      "speaker": "scout_naia",
+      "guide": [
+        "车",
+        "辙",
+        "渡口"
+      ],
+      "site": "ferry",
+      "minutes": 4,
+      "requires": [
+        {
+          "if": {
+            "at": "forest_edge",
+            "with": "scout_naia"
+          },
+          "otherwise": "奈娅没在跟前，没人应这声招呼。"
+        }
+      ],
+      "text": "奈娅蹲下比了比辙宽，领你绕到系缆桩。两个人把跳板这头看了一遍，只有麻绳摊在泥上。她用靴尖翻过绳头：“这里暂时没东西可验。”",
+      "already": "奈娅已经领过这一段路，手指还朝着渡口。",
+      "witnesses": [
+        "scout_naia"
+      ],
+      "views": [
+        {
+          "if": {
+            "holder": [
+              "sunsteel_ingot",
+              "cart"
+            ]
+          },
+          "text": "奈娅听完，往湿泥里按了一下。“成，跟紧。”她沿窄辙下坡，在渡口的系缆桩旁停下。车还在跳板这头，她没有去碰篷布。"
+        }
+      ],
+      "repeatable": true,
+      "guide_stay": 40
+    },
+    "work_stage_light": {
+      "intent": "实际动手替剧团制作照戏用的普通道具、黄铜小灯或灯罩，和米拉一起拉风箱做道具。与仪式灯芯无关。",
+      "minutes": 8,
+      "text": "米拉剪下两片薄铜，你托着筒口，她把边口折在一起。灯筒搁进你手里，烛光刚好能从狼眼那么大的孔里透出去。",
+      "already": "铜灯已经卷好，边口还留着一道凹痕。",
+      "requires": [
+        {
+          "if": {
+            "at": "forge",
+            "with": "mira_blacksmith"
+          },
+          "otherwise": "薄铜得上铁匠铺的砧子，找米拉借把剪子。"
+        }
+      ],
+      "speaker": "mira_blacksmith",
+      "offer": "炉边有薄铜边角和一小截蜡，可以一起卷个给孩子照戏用的灯筒。它撑不起仪式。",
+      "produce": {
+        "stage_light": {
+          "name": "薄铜戏灯",
+          "holder": "player"
+        }
+      },
+      "witnesses": [
+        "mira_blacksmith"
+      ],
+      "help": [
+        "mira_blacksmith"
+      ],
+      "verbs": [
+        "卷",
+        "打造",
+        "打制",
+        "做",
+        "制作"
+      ],
+      "objects": [
+        "狼眼",
+        "戏灯",
+        "灯筒",
+        "照戏的灯",
+        "薄铜纸狼灯"
+      ],
+      "inspection": {
+        "subject": [
+          "戏灯",
+          "灯筒",
+          "薄铜"
+        ],
+        "perform": [
+          "制作",
+          "卷一",
+          "做一",
+          "动手",
+          "打制"
+        ],
+        "rule": "work_stage_light_inspect"
+      }
+    },
+    "hand_stage_light": {
+      "intent": "给孩子送先前制成的道具，交剧团试灯或把薄铜戏灯借给小栀",
+      "minutes": 3,
+      "text": "小栀拿纸狼头罩住铜灯，给狼眼描了两个圆圈。“好了。别人看见亮点，就知道我在哪边。”",
+      "already": "那盏灯收在纸狼头里。",
+      "requires": [
+        {
+          "if": {
+            "with": "kids_troupe"
+          },
+          "otherwise": "搬纸狼的孩子还没到这里。"
+        },
+        {
+          "if": {
+            "holder": [
+              "stage_light",
+              "player"
+            ]
+          },
+          "otherwise": "小栀伸出两只手，等着接已经做好的灯。"
+        }
+      ],
+      "transfer": {
+        "stage_light": "kids_troupe"
+      },
+      "help": [
+        "kids_troupe"
+      ],
+      "witnesses": [
+        "kids_troupe"
+      ],
+      "verbs": [
+        "交",
+        "送",
+        "递",
+        "给她试"
+      ],
+      "objects": [
+        "薄铜戏灯",
+        "做好的戏灯",
+        "做好的灯筒"
+      ],
+      "receipt": "薄铜戏灯交给了小栀，她把灯装进纸狼试过。",
+      "handover": {
+        "item": "stage_light",
+        "to": "kids_troupe"
+      }
+    },
+    "mend_promise": {
+      "intent": "次日因昨夜离席没赶上谢幕向小栀道歉、和孩子修补失约或替他们搬今晚的凳子",
+      "minutes": 4,
+      "text": "小栀没给你搬回原先的矮凳。她朝最外圈那摞一指。“帮我把那两张靠拢，抱孩子的坐不稳。”你搬稳了，她来试坐了一下。",
+      "already": "外圈两张凳子已经靠牢，小栀忙着照看台口。",
+      "requires": [
+        {
+          "if": {
+            "with": "kids_troupe",
+            "after": 1800
+          },
+          "otherwise": "孩子还没在次日的台前聚齐。"
+        },
+        {
+          "if": {
+            "flag": [
+              "kids",
+              "left"
+            ]
+          },
+          "otherwise": "小栀没为昨晚的散场埋怨过你。"
+        }
+      ],
+      "help": [
+        "kids_troupe"
+      ],
+      "set": {
+        "made_amends": true
+      },
+      "witnesses": [
+        "kids_troupe"
+      ]
+    },
+    "rehearse_the_bow": {
+      "intent": "现在请剧团试演一个谢幕或鞠躬给在场的奶奶看，听她说这一回看清了多少。",
+      "declaration": {
+        "request_to": "kids_troupe",
+        "role_cues": ["纸狼头", "狼头", "狼皮"],
+        "terms": [["排", "演", "鞠"], ["谢幕", "鞠躬", "鞠一躬", "鞠个躬"], ["奶奶", "后排的老人"]],
+        "otherwise": "这段还没开演。"
+      },
+      "minutes": 4,
+      "requires": [
+        {"if":{"with":"kids_troupe"},"otherwise":"台布还在，戴狼头的孩子们这会儿不在这儿。"},
+        {"if":{"with":"grandmother"},"otherwise":"小栀从狼嘴里往台下瞧。“奶奶还没来。得等她自己说看清了没有。”"},
+        {"if":{"any":[{"holder":["stage_light","kids_troupe"]},{"holder":["badge","kids_troupe"]}]},"otherwise":"小栀掀起狼头。两只纸眼都暗着。“昨天就是这么鞠的。借我点亮的再试，好不好？”"}
+      ],
+      "text": "小栀把狼头往下一压，灯眼也跟着低。奶奶坐直了：“前一下是低头看路，这一下才是给我鞠躬。”狼嘴里探出半张汗津津的小脸：“那我上台也慢这么一下。”",
+      "views": [
+        {"if":{"not":{"holder":["stage_light","kids_troupe"]}},"text":"纸狼偏过头，别在眼底的铜徽闪了一下。小栀慢慢弯腰，直到那点光低过台沿。奶奶也弯了弯腰：“这个躬我收着了。”"}
+      ],
+      "already": "你记得排练时奶奶说，她看清了小栀的那一躬。",
+      "learn": [
+        ["player","wolf_bow_seen","亲眼看过排演，听奶奶当面答复"],
+        ["grandmother","wolf_bow_seen","在台下亲眼看到"],
+        ["kids_troupe","wolf_bow_seen","演给奶奶看，亲耳听到她回答"]
+      ],
+      "witnesses": ["kids_troupe","grandmother"],
+      "help": ["grandmother"]
+    },
+    "reserve_bench": {
+      "intent": "小栀履行之前的戏灯换留座约定，请她把老人领到台前留好的座上",
+      "minutes": 3,
+      "agreement_only": true,
+      "requires": [
+        {
+          "if": {
+            "with": "kids_troupe",
+            "before": 2520
+          },
+          "otherwise": "人已经散了，台前也收了凳。"
+        },
+        {
+          "if": {
+            "holder": [
+              "stage_light",
+              "kids_troupe"
+            ]
+          },
+          "otherwise": "小栀掀起纸狼的下巴，里头还是黑的。“灯做好了你得交给我，我好认人。”"
+        }
+      ],
+      "set": {
+        "front_bench": true
+      },
+      "text": "小栀拿炭条在头排凳脚画了个狼爪，领奶奶过去坐下。她让后腿的孩子钻出来，朝这边鞠了一躬。这回老人伸手扶住了他。",
+      "already": "头排的凳子已经留给了老人。",
+      "witnesses": [
+        "kids_troupe"
+      ]
+    },
+    "try_reflector": {
+      "intent": "借灰烬灯铜徽给剧团试光，或和孩子用铜徽反射灯笼的光让后排看清。",
+      "trial": {
+        "material": [
+          "铜徽",
+          "徽章",
+          "铜质徽记"
+        ],
+        "purpose": [
+          "试试",
+          "反光",
+          "反照",
+          "反射",
+          "照给",
+          "能否看见",
+          "能不能看见",
+          "试一遍",
+          "能不能看清",
+          "看不看得清",
+          "给奶奶看看效果",
+          "让奶奶看看效果",
+          "举给奶奶看",
+          "系在纸狼额头",
+          "看看亮度",
+          "纸狼额头"
+        ],
+        "speaker": "kids_troupe",
+        "participants": [
+          "剧团",
+          "孩子",
+          "小栀"
+        ],
+        "attachment": [
+          "系在纸狼",
+          "别到纸狼",
+          "别到他的纸狼"
+        ]
+      },
+      "minutes": 2,
+      "requires": [
+        {
+          "if": {
+            "with": "kids_troupe"
+          },
+          "otherwise": "你想请来搭手的人不在跟前。"
+        },
+        {
+          "if": {
+            "holder_in": [
+              "badge",
+              [
+                "player",
+                "kids_troupe"
+              ]
+            ]
+          },
+          "otherwise": "小栀指了指狼头上空着的徽扣。“谁收着那枚铜徽？拿来我就能试光。”"
+        }
+      ],
+      "transfer": {
+        "badge": "kids_troupe"
+      },
+      "text": "小栀把铜徽别在狼头眼底，朝灯笼偏了偏。空着的凳面上掠过一道光。",
+      "already": "刚才已经一起试过了。",
+      "witnesses": [
+        "kids_troupe",
+        "grandmother"
+      ],
+      "set": {
+        "try_reflector": true
+      },
+      "views": [
+        {
+          "if": {
+            "with": "grandmother"
+          },
+          "text": "小栀把铜徽贴到纸狼眼底，朝灯笼偏了偏。最后一排的老人抬起两根手指：“闪了两下。”小栀这才收住手，把铜徽别牢。"
+        }
+      ]
+    },
+    "elder_stage_light": {
+      "intent": "把做好的一盏薄铜戏灯真正交给后排的奶奶，请她在座上举灯",
+      "handover": {
+        "item": "stage_light",
+        "to": "grandmother"
+      },
+      "requires": [
+        {
+          "if": {
+            "with": "grandmother"
+          },
+          "otherwise": "后排凳脚空着。老人这会儿没在座上，灯还在你手里。"
+        },
+        {
+          "if": {
+            "holder": [
+              "stage_light",
+              "player"
+            ]
+          },
+          "otherwise": "你伸出手，手上没有那盏薄铜戏灯。"
+        }
+      ],
+      "minutes": 2,
+      "transfer": {
+        "stage_light": "grandmother"
+      },
+      "receipt": "薄铜戏灯交给奶奶，由她拿在后排。",
+      "text": "奶奶用两只手接过灯筒，搁在膝头。小栀又钻回狼头底下看了一眼：“就这么拿，奶奶，我瞧得见你。”",
+      "already": "那盏灯已经搁在奶奶的膝头。",
+      "witnesses": [
+        "grandmother",
+        "kids_troupe"
+      ]
+    },
+    "work_stage_light_inspect": {
+      "intent": "观察做戏灯的材料而不动手",
+      "minutes": 2,
+      "repeatable": true,
+      "requires": [
+        {
+          "if": {
+            "at": "forge"
+          },
+          "otherwise": "走近了才能看清那件东西。"
+        }
+      ],
+      "text": "薄铜片在砧上，比两指略宽。窗边的蜡头能塞进卷好的筒心。",
+      "already": "薄铜片在砧上，比两指略宽。窗边的蜡头能塞进卷好的筒心。"
+    },
+    "lift_cellar_bundle": {
+      "intent": "从已找到的香盐架脚下取出包着金属的蓝布包。",
+      "carry_to_witness": {"names":["蓝布包","那包蓝布"],"exhibit":"steel_marks","keep_wrapped":["连布带钢原样包好","原样包好","用原布包好"]},
+      "declaration":{"terms":[["取出","拿起","提起","拿出","拾起"],["蓝布包","那包蓝布"]],"otherwise":"布包没有换手。"},
+      "minutes": 3,
+      "requires": [
+        {"if":{"at":"cellar","knows":["player","wrapped_steel"]},"otherwise":"得先在架脚找着那包东西，才有东西可拿。"},
+        {"if":{"holder":["sunsteel_ingot","cellar"]},"otherwise":"你伸手摸到架脚，蓝布包原来压着的地方已经空了。"}
+      ],
+      "transfer":{"sunsteel_ingot":"player"},
+      "text":"你从架脚抽出蓝布包，把布角照原样掖好。隔着布，三道短纹硌着掌心。",
+      "receipt":"你从地窖架脚取出了蓝布包，里面的金属棱上有三道短纹。"
+    },
+    "recover_examined_steel": {
+      "intent": "当面从已掀开的木箱中取回认出三道錾纹的日耀钢；只拿钢，不扣押人",
+      "minutes": 3,
+      "requires": [
+        {
+          "if": {
+            "at": "forest_edge",
+            "holder": [
+              "sunsteel_ingot",
+              "cart"
+            ],
+            "knows": [
+              "player",
+              "cart_cargo"
+            ]
+          },
+          "otherwise": "箱里的货还没在你眼前验清，手里也没有这块钢。"
+        }
+      ],
+      "transfer": {
+        "sunsteel_ingot": "player"
+      },
+      "site": "ferry",
+      "text": "你挪开盐袋，把钢锭提到怀里。赶车人腾出一只手按住箱盖。“货签给我留着。人家问我少了什么，我得拿它对账。”",
+      "receipt": "你从货车木箱里取出一块棱边有三道錾纹的银亮金属。",
+      "already": "这块钢已经从车箱里取出来了。",
+      "witnesses": [
+        "ferry_carter",
+        "scout_naia"
+      ]
+    },
+    "curtain_visit": {
+      "intent": "在纸狼谢幕后，履行与剧团说定的约，扶奶奶触摸纸狼耳朵。",
+      "minutes": 2,
+      "agreement_only": true,
+      "requires": [
+        {
+          "if": {
+            "with": "grandmother",
+            "at": "village_square"
+          },
+          "otherwise": "你伸手找奶奶，她还没到台前。"
+        },
+        {
+          "if": {
+            "after": 1195,
+            "before": 1260
+          },
+          "otherwise": "狼头还在台上，得等谢幕。"
+        }
+      ],
+      "set": {
+        "ear_visit": true
+      },
+      "witnesses": [
+        "kids_troupe",
+        "grandmother"
+      ],
+      "text": "奶奶的手摸到了一道硬纸折痕。她用指甲轻轻刮了一下，狼耳抖了两下。“这一下是后腿那孩子动的吧？”狼肚子里一下笑出了两个人的声音。",
+      "already": "纸狼已经低过头。奶奶还记得耳朵上那道折痕。"
+    },
+    "stop_cart_with_lights": {
+      "intent": "在运货车前使用幻象引车停下，以便走近查看。",
+      "requires": [
+        {
+          "if": {
+            "at": "forest_edge",
+            "holder": [
+              "sunsteel_ingot",
+              "cart"
+            ]
+          },
+          "otherwise": "眼前没有行进的货车，幻灯照在空路上。"
+        }
+      ],
+      "minutes": 2,
+      "site": "ferry",
+      "repeatable": true,
+      "text": "两点假的巡灯横过车头。车夫踩住刹木，后轮在湿泥里滑了半尺才停下来。你走到了篷布跟前。",
+      "already": "车停在跳板边。"
+    },
+    "examine_cart_crate": {
+      "intent": "在渡口打开运货车的木箱或揭开盖布验货，辨认货物，实物仍留在车上。",
+      "examine": {
+        "objects": [
+          "箱",
+          "篷布",
+          "车上的蓝布",
+          "货布"
+        ],
+        "verbs": [
+          "开箱",
+          "撬开",
+          "打开",
+          "掀",
+          "翻看",
+          "验货",
+          "查看箱内",
+          "看箱里"
+        ],
+        "approach": {
+          "rule": "stop_cart_with_lights",
+          "terms": [
+            [
+              "幻象",
+              "幻术",
+              "幻灯"
+            ],
+            [
+              "车前",
+              "拦停货车",
+              "拦住货车",
+              "截停货车"
+            ]
+          ]
+        },
+        "take_rule": "recover_examined_steel",
+        "item_names": [
+          "日耀钢",
+          "钢锭",
+          "箱中那块钢"
+        ]
+      },
+      "requires": [
+        {
+          "if": {
+            "at": "forest_edge"
+          },
+          "otherwise": "这儿没有那辆运货车，手够不着箱盖。"
+        },
+        {
+          "if": {
+            "holder": [
+              "sunsteel_ingot",
+              "cart"
+            ]
+          },
+          "otherwise": "眼前没有能开来验钢的货箱。"
+        },
+        {
+          "if": {
+            "site": "ferry"
+          },
+          "otherwise": "林口只看得到车辙，得先循辙找到装货的车。"
+        }
+      ],
+      "minutes": 3,
+      "site": "ferry",
+      "learn": [
+        [
+          "player",
+          "cart_cargo",
+          "亲手开箱验货"
+        ]
+      ],
+      "text": "你挑起篷角，把盐袋推开半尺。木箱侧面钉着罗谢货签，箱盖下露出一块钢，三道錾纹挨着排在棱边。钢还在箱里。",
+      "already": "翻开的盐袋下仍能看见三道錾纹。你已辨过货，钢还在箱里。",
+      "repeatable": true
+    },
+    "show_side_lock": {
+      "intent": "罗恩答应带路后，请他当面在礼拜堂侧门指认锁和当时视线。",
+      "speaker": "accomplice_steward",
+      "guide": [
+        "侧门",
+        "门锁"
+      ],
+      "site": "side_door",
+      "guide_stay": 12,
+      "minutes": 4,
+      "repeatable": true,
+      "requires": [
+        {
+          "if": {
+            "at": "chapel",
+            "with": "accomplice_steward"
+          },
+          "otherwise": "要看侧门的锁，得和罗恩在礼拜堂碰头。"
+        },
+        {
+          "if": {
+            "flag": [
+              "ron_offered_lock",
+              true
+            ]
+          },
+          "otherwise": "罗恩捏住钥匙。“你先说，你是查门闩，还是要我指认谁？”"
+        }
+      ],
+      "text": "罗恩贴着侧门站好，推开门扇，半面墙挡住了通道。“钥匙从我这面插。门一开，底下的台阶就看不见了。谁在搬，我指不出来。”",
+      "already": "罗恩指着刚才挡住台阶的门扇。",
+      "witnesses": [
+        "accomplice_steward"
+      ]
+    },
+    "tell_square_about_wick": {
+      "intent": "只能在广场正钟响后履行奥尔德已经应下的公开说明。",
+      "agreement_only": true,
+      "minutes": 0,
+      "requires": [
+        {
+          "if": {
+            "after": 2520,
+            "at": "village_square",
+            "with": "village_head",
+            "knows": [
+              "village_head",
+              "steel_missing"
+            ]
+          },
+          "otherwise": "还没到奥尔德在广场解释的时候。"
+        }
+      ],
+      "speaker": "village_head",
+      "public_statement": [
+        "steel_missing"
+      ],
+      "witnesses": [
+        "village_head"
+      ],
+      "text": "奥尔德在灯座旁扬起手。“库里的钢昨晚少了一块。换灯芯的事，等米拉把手上的活收妥，我在这张桌上交代。今天谁动过锁，还没有凭据点名。”",
+      "views": [
+        {
+          "if": {
+            "flag": [
+              "wick",
+              "substitute"
+            ],
+            "knows": [
+              "village_head",
+              "substitute_wick_ready"
+            ]
+          },
+          "text": "奥尔德扶住桌沿，等孩子们安静。“今夜用米拉做的铜灯芯。它只能照到井栏，外圈请接手灯。失钢一事，查清一笔我记一笔。谁拿的，今夜还报不出名字。”",
+          "public_statement": [
+            "steel_missing",
+            "substitute_wick_ready"
+          ]
+        },
+        {
+          "if": {
+            "flag": [
+              "wick",
+              "sunsteel"
+            ]
+          },
+          "text": "奥尔德在灯座旁扬起手。“米拉要把锻好的灯芯放进去。昨夜库里的钢出了岔子，这件事点完灯还得对账。没对过的名字，先留白。”"
+        }
+      ],
+      "already": "听过说明的人让开了灯座，没有人再敲桌子。"
+    },
+    "see_wolf_together": {
+      "intent": "履行点灯前到老人那排相见的旧约，由剧团当面给她看纸狼。",
+      "speaker": "kids_troupe",
+      "agreement_only": true,
+      "minutes": 0,
+      "requires": [
+        {
+          "if": {
+            "at": "village_square",
+            "after": 2520,
+            "with_all": [
+              "kids_troupe",
+              "grandmother"
+            ]
+          },
+          "otherwise": "要相见的人还没都到。"
+        }
+      ],
+      "text": "小栀端着狼头绕到奶奶那排，慢慢把头朝她转过来。奶奶抬了抬手。“脸转过来这下我看见了。再往后那双腿，我还认不出。”",
+      "views": [
+        {
+          "if": {
+            "flag": [
+              "front_bench",
+              true
+            ]
+          },
+          "text": "小栀把狼头转向奶奶留好的前排座。奶奶伸手扶住鞠躬的孩子，先认出了他，才看见纸狼尾巴跟着一弯。"
+        }
+      ],
+      "already": "小栀已经把狼头转给奶奶看过了。",
+      "witnesses": [
+        "kids_troupe",
+        "grandmother"
+      ]
+    },
+    "help_elder_sit": {
+      "intent": "在广场扶小栀的奶奶坐稳她自己的凳子，不调换已留座位。",
+      "assist": {
+        "person": "grandmother",
+        "verbs": ["扶","搀","领","帮","陪"],
+        "toward": [
+          "留在最后一排",
+          "坐在最后一排",
+          "坐在后排",
+          "坐好",
+          "坐稳",
+          "坐下",
+          "位置",
+          "矮凳",
+          "凳子"
+        ]
+      },
+      "minutes": 2,
+      "requires": [
+        {
+          "if": {
+            "at": "village_square",
+            "with": "grandmother"
+          },
+          "otherwise": "她还没在广场，凳子先空着。"
+        }
+      ],
+      "repeatable": true,
+      "text": "她把手搭在你的腕上，慢慢坐稳了，自己把裙摆从凳脚底下扯出来。",
+      "views": [
+        {"if":{"after":2520,"flag":["front_bench",true]},"text":"奶奶拍拍留好的前排长凳。“你还站着干什么，坐我旁边。”布幕底下探出两双沾着泥的鞋。"},
+        {"if":{"after":2520},"text":"奶奶往凳子那头挪了半个身位，让你在她身边坐下。小栀把狼头夹在胳膊下，踮着脚看灯座。"}
+      ],
+      "already": "奶奶已经坐稳。",
+      "witnesses": [
+        "grandmother"
+      ],
+      "help": [
+        "grandmother"
+      ]
+    }
+  },
+  "epilogues": [
+    {
+      "if": {"knows":["grandmother","wolf_bow_seen"],"with_all":["grandmother","kids_troupe"]},
+      "text": "散场时小栀摘下狼头，又朝奶奶弯了弯腰。老人坐着给她回了一礼：“没戴狼头我也认得。”"
+    },
+    {
+      "if": {
+        "holder": [
+          "stage_light",
+          "kids_troupe"
+        ]
+      },
+      "text": "台下的人先看到纸狼的两点烛光。小栀举着你带来的铜灯，把外圈的小孩一个个领到台阶上。"
+    },
+    {
+      "if": {
+        "flag": [
+          "made_amends",
+          true
+        ]
+      },
+      "text": "散场时，小栀在你搬稳的长凳旁拍了拍空位。"
+    },
+    {
+      "if": {
+        "flag": [
+          "front_bench",
+          true
+        ]
+      },
+      "text": "散场后，老人扶着画了狼爪的凳子站起来。她认出了台上演后腿的孩子，喊的是他自己的名字。"
+    },
+    {
+      "if": {
+        "flag": [
+          "try_reflector",
+          true
+        ],
+        "holder": [
+          "badge",
+          "kids_troupe"
+        ]
+      },
+      "text": "纸狼转头时，老人先看见狼眼闪了一下。她抬起两根手指，小栀也在狼头底下回了她两下。"
+    },
+    {
+      "if": {
+        "holder": [
+          "stage_light",
+          "grandmother"
+        ]
+      },
+      "text": "人群站起的时候，最后一排先亮了两下。奶奶把铜灯举过肩膀，纸狼转过身，冲她单独鞠了一躬。"
+    },
+    {
+      "if": {
+        "knows": [
+          "merchant_harlan",
+          "record:steel_marks"
+        ]
+      },
+      "text": "散场清点货单时，货名那格写着“日耀钢，侧有三道錾纹”。经手人的格子仍然空着。"
+    },
+    {
+      "if": {
+        "flag": [
+          "ear_visit",
+          true
+        ]
+      },
+      "text": "小栀卸下狼头时，奶奶用两根手指比了比耳朵的折角。后腿的孩子隔着台布叫了一声：“您这回认出我啦！”"
+    }
+  ],
+  "agreements": {
+    "wolf_bench": {
+      "speaker": "kids_troupe",
+      "payment": [
+        "戏灯",
+        "铜灯",
+        "狼眼",
+        "灯筒",
+        "纸狼"
+      ],
+      "benefit": [
+        "留座",
+        "留张凳",
+        "留个座",
+        "留位",
+        "留一张凳",
+        "留个位置",
+        "座位",
+        "留凳"
+      ],
+      "terms": "把做好的戏灯交给小栀，她给看不清戏的老人留头排座。",
+      "quote": "小栀把头排的凳子勾住。“你把灯送来，我让奶奶坐这儿。说定了？”",
+      "accept": "“那我守着凳子等你。”小栀把凳脚踩住。",
+      "rule": "reserve_bench",
+      "expires": 2520,
+      "paid": {
+        "holder": [
+          "stage_light",
+          "kids_troupe"
+        ]
+      },
+      "quotes": [
+        {
+          "if": {
+            "holder": [
+              "stage_light",
+              "kids_troupe"
+            ]
+          },
+          "text": "小栀摸了摸狼头里的戏灯。“你给的灯在这儿了。头排还空着，我现在领奶奶过去坐，成吗？”"
+        }
+      ]
+    },
+    "curtain_visit": {
+      "speaker": "kids_troupe",
+      "benefit": [
+        "狼耳",
+        "纸狼耳朵"
+      ],
+      "payment": [],
+      "terms": "谢幕时，你扶奶奶到台前，孩子们把纸狼低下来让她摸耳朵。",
+      "quote": "小栀往最后一排看了一眼。“谢幕那会儿，您扶她一下？”",
+      "accept": "小栀拍了拍纸狼的后背。“谢幕先别摘狼头。您扶奶奶过来，我把耳朵低给她。”",
+      "on_request": {
+        "subjects": [
+          [
+            "奶奶",
+            "老人"
+          ],
+          [
+            "狼耳",
+            "纸狼的耳",
+            "纸狼耳"
+          ]
+        ],
+        "perform": [
+          "扶",
+          "领",
+          "触碰",
+          "伸手",
+          "兑现",
+          "摸一摸"
+        ]
+      },
+      "rule": "curtain_visit",
+      "expires": 1260,
+      "late": "戏台已经收了，狼头锁进木箱。"
+    },
+    "public_explanation": {
+      "speaker": "village_head",
+      "terms": "点灯前，奥尔德答应当众交代今晚用的灯芯和查到哪一步。",
+      "benefit": [],
+      "payment": [],
+      "accept": "奥尔德在小桌边点点头。“正钟过后，我先把灯芯的事告诉大家。谁动过锁，没凭据，就先不报名。”",
+      "at_close": {
+        "request": [
+          [
+            "奥尔德",
+            "村长"
+          ],
+          [
+            "当众解释",
+            "当面跟大家说",
+            "公开说明",
+            "当众说清"
+          ],
+          [
+            "钢",
+            "刻符",
+            "替代灯",
+            "铜灯芯"
+          ]
+        ],
+        "receipt_of": {
+          "steel_missing": [
+            "钢还没找到",
+            "钢丢了",
+            "失钢",
+            "钢不见了"
+          ],
+          "substitute_wick_ready": [
+            "刻符的来龙去脉",
+            "铜灯芯做好",
+            "铜灯芯备妥",
+            "做成替代灯",
+            "做了替代灯"
+          ]
+        }
+      },
+      "rule": "tell_square_about_wick",
+      "expires": 2521
+    },
+    "watch_with_elder": {
+      "speaker": "kids_troupe",
+      "terms": "灯节点灯前，小栀答应在奶奶那排见你们，好让她亲眼看清纸狼。",
+      "benefit": [],
+      "payment": [],
+      "accept": "小栀看了一眼奶奶常坐的地方。“明晚正钟过后，你来她那排。我把狼头转过来，给她正面看一回。”",
+      "at_close": {
+        "request": [
+          [
+            "小栀",
+            "剧团"
+          ],
+          [
+            "明晚",
+            "明天",
+            "灯节",
+            "点灯"
+          ],
+          [
+            "奶奶",
+            "老人"
+          ],
+          [
+            "陪",
+            "坐到",
+            "同她看",
+            "一起看",
+            "留座"
+          ]
+        ]
+      },
+      "rule": "see_wolf_together",
+      "expires": 2521
+    }
+  },
+  "companions": {
+    "old_guard_tomas": {
+      "forest_edge": {
+        "mentions": [
+          "林边",
+          "铁轮",
+          "轮声"
+        ],
+        "requires": [
+          {
+            "if": {
+              "before": 1485
+            },
+            "otherwise": "托马斯听完，把灯放低。“船都走了。你要去林边我不拦你，我得留下守村口。”"
+          }
+        ],
+        "yes": "托马斯拾起靠在井栏边的提灯。“我陪你走到林口，认完辙我得回岗。”",
+        "arrival": "托马斯和你并肩停在林口，蹲下比了比两道轮辙。",
+        "stay": 12
+      },
+      "chapel": {
+        "mentions": [
+          "礼拜堂"
+        ],
+        "requires": [
+          {
+            "if": {
+              "at": "tavern",
+              "before": 1140
+            },
+            "otherwise": "托马斯晃了晃巡更梆子。“我这会儿得守岗。你想核押，簿子就在酒馆。”"
+          }
+        ],
+        "yes": "托马斯拿起夹在酒账里的巡更簿。“走，咱俩对着堂门看是哪一更。”",
+        "arrival": "托马斯在礼拜堂门槛旁摊开簿子，手指压住漏押那一栏。他等着你来核时辰。",
+        "stay": 12
+      }
+    },
+    "priest_alaric": {
+      "cellar": {
+        "mentions": [
+          "地窖",
+          "楼下"
+        ],
+        "requires": [
+          {
+            "if": {
+              "at": "chapel"
+            },
+            "otherwise": "阿拉里克指了指堂门。“得从祭坛后的木梯下去。”"
+          }
+        ],
+        "yes": "阿拉里克提起灯，把清单翻到背面。“我走头里，最后一级有水。”",
+        "arrival": "灯光在地窖的香盐架下扫了一圈。阿拉里克把灯搁在木梯脚，空出手扶住梯子。",
+        "observation": {
+          "if": {"holder": ["hallow_incense_bundle", "cellar"]},
+          "text": "阿拉里克抬起灯。油布翘起的一角下，露出一截浅黄的干香。",
+          "recall": {"subjects": ["油布", "干香", "香盐架"], "questions": ["看见", "看到", "见过", "记得"]},
+          "testimony": "我举灯的时候，油布角下露出一截干香。"
+        },
+        "tasks": [
+          {"verbs": ["取", "取出", "拿", "拿走"], "objects": ["干香", "净化香束"],
+           "action": {"action": "prepare", "item": "hallow_incense_bundle"}}
+        ],
+        "stay": 8
+      }
+    },
+    "merchant_harlan": {
+      "forge": {
+        "mentions": [
+          "米拉的铺",
+          "铁匠铺",
+          "向米拉解释",
+          "去找米拉"
+        ],
+        "requires": [
+          {
+            "if": {
+              "holder": [
+                "sunsteel_ingot",
+                "player"
+              ]
+            },
+            "otherwise": "哈兰捋平货单。“那车上装的是什么你看过吗？铺子里的账可不能凭个猜字改。”"
+          }
+        ],
+        "yes": "哈兰看见你抱着的钢，把单子折起来。“行，我当着铁匠的面讲。这上头原先写的是盐。”",
+        "arrival": "到铁匠铺门口，哈兰自己把货单摊在砧座的干角上，留下来等米拉看。",
+        "stay": 20
+      }
+    }
+  },
+  "witness_limits": {
+    "cart_identity": {
+      "speaker": "scout_naia",
+      "subject": [
+        "车",
+        "轮印",
+        "铁箍"
+      ],
+      "ask": [
+        "认得",
+        "认识",
+        "谁的",
+        "哪家的",
+        "车主",
+        "是谁"
+      ],
+      "text": "奈娅拿手掌比了比两道辙。“补箍的是右轮，这个我认。赶车人的脸我没见着，哪家车行也说不准。”"
+    },
+    "passage_access": {
+      "speaker": "accomplice_steward",
+      "subject": [
+        "通道",
+        "侧门",
+        "地窖"
+      ],
+      "ask": [
+        "谁能",
+        "谁可以",
+        "哪些人",
+        "谁进",
+        "谁出",
+        "谁有"
+      ],
+      "text": "罗恩拇指压着册子的毛边。“我经手的是库房钥匙。通道没单列一本，凭这本簿子我给不了你一张人名单。”"
+    },
+    "unidentified_key_recipient": {
+      "speaker": "accomplice_steward",
+      "subject": [
+        "领钥匙的人",
+        "借钥匙的人",
+        "领走钥匙的人"
+      ],
+      "ask": [
+        "口信",
+        "捎话",
+        "带话",
+        "传话",
+        "转告"
+      ],
+      "text": "罗恩把领钥簿翻回末行，指腹压在空格上。“这格没名字，我现在找不到人收口信。给具体的人留话可以写下来，送到他手里再算数。”"
+    },
+    "carter_stays": {
+      "speaker": "ferry_carter",
+      "subject": [
+        "同我",
+        "跟我",
+        "陪我"
+      ],
+      "ask": [
+        "米拉",
+        "铁匠铺"
+      ],
+      "append": true,
+      "text": "赶车人没松开缰绳。“我得留车边等人把货点完。你带那张纸去，她要问，来渡口找我。”"
+    }
+  },
+  "confidences": {
+    "old_guard_tomas": {
+      "missing_signature": "托马斯把酒账合上，挪开旁边那张空凳。“空着的押先留在我这儿。你回来时，咱俩翻同一页。”"
+    }
+  },
+  "time_phrases": {
+    "明天傍晚": "vespers",
+    "明日傍晚": "vespers",
+    "次日傍晚": "vespers",
+    "明天晚祷": "vespers",
+    "次日晚祷": "vespers"
+  },
+  "errands": [
+    {
+      "speaker": "old_guard_tomas",
+      "names": [
+        "托马斯",
+        "老卫兵",
+        "卫兵"
+      ],
+      "topics": [
+        "轮声",
+        "铁轮",
+        "车声",
+        "货车",
+        "那辆车"
+      ],
+      "verbs": [
+        "察看",
+        "查看",
+        "查车",
+        "看看",
+        "查一查",
+        "追查",
+        "拦",
+        "截",
+        "看住",
+        "守着",
+        "守住",
+        "看一眼"
+      ],
+      "action": "dispatch"
+    }
+  ],
+  "loans": {
+    "badge": {
+      "aliases": [
+        "铜徽",
+        "灰烬灯铜徽"
+      ],
+      "requests": {
+        "kids_troupe": "try_reflector"
+      }
+    }
+  },
+  "accounts": {
+    "departed_cart": [
+      {
+        "if": {
+          "knows": [
+            "player",
+            "guard_report"
+          ]
+        },
+        "text": "托马斯把那张抄来的货签压在渡口簿里。罗谢货栈的签还在，货名那一栏仍空着。"
+      },
+      {
+        "if": {
+          "knows": [
+            "player",
+            "cart_cargo"
+          ]
+        },
+        "text": "你在车上看见过的三道錾纹没有出现在灯座上。渡口簿合了起来。"
+      },
+      {
+        "if": {
+          "knows": [
+            "player",
+            "ferry_departed"
+          ]
+        },
+        "text": "更夫说的那辆补轮车始终没回来，铺门旁空着一副抬钢的架子。"
+      },
+      {
+        "text": "铺门旁还靠着那副抬钢的架子。灯座前没人来交钢。"
+      }
+    ]
+  },
+  "appointment_actions": [
+    {
+      "if": {"at":"village_square","after":2520,"any":[{"flag":["wick","sunsteel"]},{"flag":["wick","substitute"]}]},
+      "terms": [["点亮","点燃","点起"],["灯芯","节灯","灰烬灯"]]
+    }
+  ],
+  "vehicles": {
+    "freight_cart": {
+      "place":"forest_edge","site":"ferry","operator":"ferry_carter",
+      "mentions":["车灯","车上的人","车停","停车","停马车","赶车人","车夫","铁轮车","货车","车前","车上的货"],
+      "cargo_terms":["货","箱","篷布","钢","金属","布包"],
+      "employer_terms":["谁托","谁雇","谁委托","谁的东西","谁让你们运"],
+      "source_terms":["谁交给你","谁交的","谁装进","谁装上"],
+      "absent":"路边没有赶车人的回应。",
+      "stop":"赶车人踩住刹木，偏头等你说话。",
+      "ride_reply":"“捎不了。渡钱只付了这辆货车，连我也是牵着马上的。”他把篷绳收回自己手里。",
+      "outside_view":"篷布搭着车栏，湿绳垂在外面。隔着布看不清里面装的什么。",
+      "opened_view":"掀开的篷角搭在车栏上，下面的盐袋和木箱一角露在外头。",
+      "employer":{"text":"“罗谢货栈雇我送到渡口。箱里起先装的什么，我可没点过。”","claim":"carter_claim"},
+      "source":{"text":"“我接的是整车货。这块东西是谁放进箱里的，我没见过。”"},
+      "receipt_offer":{"mentions":["留一张","留收条","写收条"],"text":"他朝车栏点了下头。“要给我留条，就写你自己经手的，别替装箱的人落名。”"},
+      "ask":"“你想对哪一笔？有签条的我可以给你对。”",
+      "inspect_rule":"examine_cart_crate"
+    }
+  },
+  "exhibits": {
+    "steel_marks": {
+      "item": "sunsteel_ingot",
+      "review_aliases": ["银亮金属","这块钢"],
+      "mentions": [
+        "日耀钢",
+        "钢锭",
+        "三道錾纹",
+        "三道短纹"
+      ],
+      "label": "银亮金属侧面的三道錾纹",
+      "visible": [
+        {"at":"forge","holder":["sunsteel_ingot","forge"]},
+        {"at":"forge","holder":["sunsteel_ingot","mira_blacksmith"],"with":"mira_blacksmith"},
+        {
+          "at": "forest_edge",
+          "holder": [
+            "sunsteel_ingot",
+            "cart"
+          ],
+          "knows": [
+            "player",
+            "cart_cargo"
+          ],
+          "site": "ferry"
+        },
+        {
+          "holder": [
+            "sunsteel_ingot",
+            "player"
+          ]
+        }
+      ],
+      "witnesses": {
+        "scout_naia": {
+          "yes": "奈娅蹲到箱沿旁。“这三道斜纹我能当面认。谁把钢装进来的，我没见过。”"
+        },
+        "mira_blacksmith": {
+          "yes": "米拉沿着那三道纹摸过去。“第二道吃得深。我打的，这是库里那块日耀钢。”",
+          "confirmation": "米拉认出了她打的第二道錾纹，确认这就是库里丢的日耀钢。"
+        }
+      },
+      "finding": "钢侧面有三道并排的錾纹。",
+      "handoff": {
+        "from": "cart",
+        "to": "player",
+        "text": "钢是你当面从这辆车的箱中取出的。"
+      },
+      "take_rule": "recover_examined_steel",
+      "acknowledgements": {
+        "merchant_harlan": "哈兰低下头，把“日耀钢，侧有三道錾纹”填进货名栏；经手人的空格仍留着。"
+      },
+      "recorded": "货名单已经登记日耀钢与三道錾纹，经手人没有填写。",
+      "reading": {
+        "marks": [
+          "錾纹",
+          "短纹"
+        ],
+        "text": "你挨近了看，三道錾纹并排，第二道凿得最深。纹上没有名字。"
+      },
+      "inscription": {
+        "name": "货签抄条",
+        "mentions": [
+          "货签",
+          "箱签"
+        ],
+        "visible": [
+          {
+            "at": "forest_edge",
+            "site": "ferry",
+            "before": 1485,
+            "after": 1165,
+            "any": [
+              {
+                "holder": [
+                  "sunsteel_ingot",
+                  "cart"
+                ]
+              },
+              {
+                "knows": [
+                  "player",
+                  "cart_cargo"
+                ]
+              },
+              {
+                "knows": [
+                  "player",
+                  "caught"
+                ]
+              }
+            ]
+          }
+        ],
+        "text": "罗谢货栈。货名栏空白。",
+        "rubbing": {
+          "name": "货签拓片",
+          "text": "你把抄录纸压在木签凹进去的商号上，用炭头横擦。"
+        },
+        "compare": {
+          "mira_blacksmith": {
+            "if": {
+              "at": "forge",
+              "knows": [
+                "mira_blacksmith",
+                "payment"
+              ],
+              "holder": [
+                "ember_ritual_ledger",
+                "forge"
+              ]
+            },
+            "finding": "米拉核过铺中账册：拓片商号与预付款栏都是罗谢货栈。",
+            "says": "米拉把拓片压在账册边，只露出商号那列。“字是对得上。同一家货栈。开锁的是谁，这两张纸认不出来。”"
+          }
+        }
+      }
+    },
+    "key_entry": {
+      "item": "key_register_book",
+      "mentions": [
+        "领用簿画押",
+        "罗恩画押的那一行",
+        "领钥簿末行"
+      ],
+      "label": "领钥簿末行",
+      "visible": [
+        {
+          "with": "accomplice_steward",
+          "knows": [
+            "player",
+            "key_receipt"
+          ]
+        }
+      ],
+      "witnesses": {},
+      "finding": "末行只有罗恩的押记。",
+      "inscription": {
+        "name": "领钥簿末行抄条",
+        "document": "key_register_book",
+        "mentions": [
+          "罗恩画押的那一行",
+          "领钥簿末行",
+          "领用簿画押"
+        ],
+        "visible": [
+          {
+            "with": "accomplice_steward",
+            "knows": [
+              "player",
+              "key_receipt"
+            ]
+          }
+        ],
+        "text": "押：罗恩。领用人：空。归还时辰：空。"
+      }
+    },
+    "cord_fibers": {
+      "item": "cellar_cord",
+      "mentions": [
+        "蓝麻绳",
+        "蓝绳头"
+      ],
+      "label": "散股的蓝麻绳",
+      "visible": [
+        {
+          "holder": [
+            "cellar_cord",
+            "player"
+          ]
+        }
+      ],
+      "finding": "绳头是染蓝的粗麻，断口几股长短不一。",
+      "witnesses": {
+        "old_guard_tomas": {
+          "yes": "托马斯用拇指顺了顺断开的麻股。“染蓝的粗麻，渡口绑货也用。你在哪儿捡的，是你看见的。我凭这头绳认不出是谁系的。”"
+        }
+      }
+    }
+  },
+  "meeting_hours": {
+    "mira_blacksmith": {
+      "home": "forge",
+      "places": [
+        "village_square"
+      ],
+      "earliest": 1980,
+      "latest": 2445,
+      "travel": 5,
+      "stay": 15,
+      "periods": {
+        "下午": "三点",
+        "上午": "十点"
+      },
+      "scope": "她摸了摸炉钳：“夜里炉子和库房得两头跑，我只能把自己看见的告诉你。”",
+      "unavailable": "这个钟点赶不过去，得换个时辰。"
+    }
+  },
+  "unidentified_items": {
+    "sunsteel_ingot": {
+      "appearance": "棱边带三道錾纹的银亮金属",
+      "identified": [
+        {
+          "examined_by": [
+            "steel_marks",
+            "mira_blacksmith"
+          ]
+        }
+      ]
+    }
+  },
+  "signal_topics": {
+    "wheels": [
+      "铁轮声",
+      "轮声",
+      "车轮声"
+    ],
+    "midnight": [
+      "米拉提灯",
+      "米拉进林"
+    ]
+  },
+  "visible_departures": {
+    "midnight": {
+      "who": "mira_blacksmith",
+      "to": "forest_edge",
+      "origins": [
+        "forge",
+        "village_square"
+      ],
+      "fresh_for": 30
+    }
+  },
+  "attendance_words": [
+    "灯节",
+    "点灯"
+  ],
+  "facts": {
+    "wolf_bow_seen": {
+      "text": "排练时小栀让纸狼慢慢鞠了一躬，奶奶当面说她看清了。",
+      "knowers": []
+    },
+    "wick_purpose": {
+      "text": "日耀钢是灰烬灯的灯芯材料，不是戏灯。",
+      "knowers": [
+        "mira_blacksmith",
+        "priest_alaric"
+      ]
+    },
+    "stage_independent": {
+      "text": "戏台可以借手灯照纸狼，仪式灯芯要另做。",
+      "knowers": [
+        "mira_blacksmith",
+        "kids_troupe"
+      ]
+    },
+    "carriage_payment": {
+      "text": "赶车人经手的定金用罗谢货栈的签条记账。签条没有付款人的名字。",
+      "knowers": [
+        "ferry_carter"
+      ]
+    }
+  },
+  "traces": [
+    {
+      "location": "forest_edge",
+      "cues": [
+        "车辙",
+        "铁轮声",
+        "车轮声",
+        "轮辙"
+      ],
+      "observation": "cart_mark"
+    }
+  ],
+  "scene_observations": {
+    "sleeves": {
+      "mentions": [
+        "袖口",
+        "袖边",
+        "衣袖"
+      ],
+      "people": {
+        "mira_blacksmith": "米拉的袖口卷到肘下，露出的腕子上粘着几粒黑铁屑。",
+        "scout_naia": "奈娅的护腕用棕皮带扣紧，两只手腕都看得清。",
+        "merchant_harlan": "哈兰的斗篷垂过手背，只偶尔露出两根手指。袖口的系带看不见。"
+      }
+    },
+    "forge_lockbox": {
+      "mentions": [
+        "锁箱",
+        "砧座上的箱子",
+        "铁匠铺的箱子"
+      ],
+      "visible": {
+        "at": "forge"
+      },
+      "unavailable": "米拉的锁箱放在铺子砧座上，这里摸不到锁舌。",
+      "text": "锁舌退出的地方留着一圈旧油。你用指腹沿箱沿摸了一圈，内壁平整，锁眼旁也没有新划痕。",
+      "facts": [
+        "locks"
+      ],
+      "instrument": {
+        "item": "arcane_meter",
+        "verbs": [
+          "扫过",
+          "扫一下",
+          "扫描",
+          "探",
+          "贴",
+          "测一测",
+          "扫一扫"
+        ],
+        "mentions": [
+          "测魔仪"
+        ],
+        "finding": "测魔仪贴着箱底绕到锁眼，指针一直靠在零刻度。",
+        "missing": "你伸手摸了个空，测魔仪没在身上。"
+      },
+      "sketch": {
+        "name": "锁舌素描",
+        "description": "锁舌、内壁和锁眼轮廓，箱沿没有新划痕。",
+        "text": "你把锁舌和箱沿的位置勾在纸上，折起来收好。",
+        "unmarked": "你把纸摊在箱沿上对了对，找不到一道可疑的新痕可画，纸还空着。"
+      }
+    },
+    "loose_cord": {
+      "mentions": [
+        "蓝麻绳",
+        "蓝绳头",
+        "地窖的绳头"
+      ],
+      "visible": {
+        "any": [
+          {
+            "at": "cellar",
+            "knows": [
+              "player",
+              "tunnel"
+            ],
+            "holder": [
+              "cellar_cord",
+              "cellar"
+            ]
+          },
+          {
+            "holder": [
+              "cellar_cord",
+              "player"
+            ]
+          }
+        ]
+      },
+      "unavailable": "你站的这处看不见那截蓝麻绳。",
+      "text": "蓝麻绳只有一掌长，断口的细股分了叉。绳头上没有人名。",
+      "collect": {
+        "item": "cellar_cord",
+        "exhibit": "cord_fibers",
+        "finding": "你在礼拜堂地窖的旧通道捡起一截蓝麻绳。",
+        "text": "你从门轴旁捻起那截蓝麻绳，散开的断头沾了点旧油。",
+        "unavailable": "眼前没有那截散了股的蓝麻绳，你伸出的手仍空着。",
+        "wrap": {
+          "item": "paper",
+          "mentions": [
+            "纸"
+          ],
+          "missing": "手边没有空白抄录纸，绳头还留在原处。",
+          "text": "你用空白抄录纸把绳头包起，只露出一截散开的蓝股，收进怀里。"
+        }
+      }
     }
   }
 }

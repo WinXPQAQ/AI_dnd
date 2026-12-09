@@ -1,407 +1,292 @@
-#!/usr/bin/env python3
-"""轻量级 Flask Web 入口，用于在浏览器中驱动 GameEngine。"""
+"""《灰烬灯节前夜》的本机游戏服务。"""
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import secrets
+import tempfile
 import threading
-from datetime import datetime
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
-from flask import Flask, Response, jsonify, make_response, request, session
+from flask import Flask, Response, jsonify, request, session
+from itsdangerous import BadSignature
 
-from game_engine import GameEngine
+from game_engine import AdventureError, GameEngine, TurnConflict
 
 BASE_DIR = Path(__file__).resolve().parent
-DEFAULT_STORY_ID = os.environ.get("STORY_ID", "emberlight_demo_v1")
-# backend/app/../data/stories -> backend/data/stories
-STORY_DIR = Path(os.environ.get("STORY_PATH") or (BASE_DIR.parent / "data" / "stories" / DEFAULT_STORY_ID)).resolve()
-if not STORY_DIR.exists():
+STORY_DIR = Path(os.environ.get("STORY_PATH") or (
+    BASE_DIR.parent / "data" / "stories" / os.environ.get("STORY_ID", "emberlight_demo_v1")
+)).resolve()
+STATIC_DIR = BASE_DIR.parent.parent / "frontend" / "dist"
+ARCHIVE_PATTERN = re.compile(r"\d{8}_\d{6}(?:_[\w-]+)?")
+TIME_FORMAT = "%Y%m%d_%H%M%S"
+META_NAME = "session_meta.json"
+
+if not STORY_DIR.is_dir():
     raise FileNotFoundError(f"故事目录不存在：{STORY_DIR}")
 
-ARCHIVE_PATTERN = re.compile(r"^\d{8}_\d{6}(?:_.+)?$")
-TIME_FORMAT = "%Y%m%d_%H%M%S"
-TIME_PREFIX_LEN = len("YYYYMMDD_HHMMSS")
-SESSION_META_FILENAME = "session_meta.json"
 
-# Serve static files from React build output (frontend/dist)
-# In development, this might not be used if we run React separately.
-static_dir = (BASE_DIR.parent.parent / "frontend" / "dist").resolve()
-app = Flask(__name__, static_folder=str(static_dir), static_url_path="")
+def _session_secret() -> bytes:
+    configured = os.environ.get("FLASK_SECRET_KEY")
+    if configured:
+        return configured.encode()
+    path = STORY_DIR / ".session-key"
+    if not path.exists():
+        # 与同一存档目录的其他服务进程共用密钥，重启后仍能续读。
+        with tempfile.NamedTemporaryFile(dir=STORY_DIR) as pending:
+            pending.write(secrets.token_bytes(32))
+            pending.flush()
+            try:
+                os.link(pending.name, path)
+            except FileExistsError:
+                pass
+    return path.read_bytes()
 
-# Session configuration
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", secrets.token_hex(32))
 
-# Session-based engine storage: each user gets their own GameEngine
+app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
+app.secret_key = _session_secret()
+# Cookies share a host across ports. A different archive library needs its own bookmark.
+default_library = BASE_DIR.parent / "data" / "stories" / "emberlight_demo_v1"
+if STORY_DIR != default_library:
+    stamp = hashlib.sha256(os.fsencode(STORY_DIR)).hexdigest()[:16]
+    app.config["SESSION_COOKIE_NAME"] = "adventure_" + stamp
+_engines: dict[str, GameEngine] = {}
 _engines_lock = threading.Lock()
-_engines: Dict[str, GameEngine] = {}
 
 
-def _sanitize_session_name(name: str) -> str:
-    slug = re.sub(r"[^0-9a-zA-Z_-]+", "_", name.strip())
-    slug = slug.strip("_")
-    return slug or "session"
+def _valid_archive(identifier: str) -> bool:
+    return bool(ARCHIVE_PATTERN.fullmatch(identifier)) and (
+        (STORY_DIR / identifier).resolve().parent == STORY_DIR
+        and (STORY_DIR / identifier).is_dir()
+    )
 
 
-def _generate_new_conversation_id(custom_name: str) -> str:
-    slug = _sanitize_session_name(custom_name)[:48]
-    time_id = datetime.utcnow().strftime(TIME_FORMAT)
-    candidate = f"{time_id}_{slug}"
-    counter = 1
-    while (STORY_DIR / candidate).exists():
-        candidate = f"{time_id}_{slug}_{counter}"
-        counter += 1
-    return candidate
-
-
-def _parse_created_at(identifier: str) -> Optional[datetime]:
-    prefix = identifier[:TIME_PREFIX_LEN]
-    try:
-        return datetime.strptime(prefix, TIME_FORMAT)
-    except ValueError:
-        return None
-
-
-def _read_session_meta(archive_dir: Path) -> Optional[Dict[str, Any]]:
-    meta_path = archive_dir / SESSION_META_FILENAME
-    if not meta_path.exists():
-        return None
-    try:
-        data = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _write_session_meta(archive_dir: Path, display_name: str, created_at: Optional[datetime] = None) -> None:
-    meta_path = archive_dir / SESSION_META_FILENAME
-    archive_dir.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "name": display_name,
-        "created_at": (created_at or datetime.utcnow()).isoformat()
-    }
-    try:
-        meta_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError:
-        pass
-
-
-def _derive_display_name(identifier: str, meta: Optional[Dict[str, Any]]) -> str:
-    if meta and isinstance(meta.get("name"), str) and meta["name"].strip():
-        return meta["name"].strip()
-    remainder = identifier[TIME_PREFIX_LEN:]
-    remainder = remainder.lstrip("_")
-    return remainder or identifier
-
-
-def _derive_created_at(meta: Optional[Dict[str, Any]], identifier: str, archive_dir: Path) -> datetime:
-    if meta and isinstance(meta.get("created_at"), str):
+@app.before_request
+def restore_previous_bookmark():
+    if app.config["SESSION_COOKIE_NAME"] == "session" or session or not request.path.startswith("/api/"):
+        return
+    previous = request.cookies.get("session")
+    if previous:
         try:
-            return datetime.fromisoformat(meta["created_at"])
-        except ValueError:
-            pass
-    parsed = _parse_created_at(identifier)
-    if parsed:
-        return parsed
-    stat = archive_dir.stat()
-    return datetime.fromtimestamp(stat.st_mtime)
+            data = app.session_interface.get_signing_serializer(app).loads(
+                previous, max_age=int(app.permanent_session_lifetime.total_seconds()))
+        except BadSignature:
+            return
+        bookmark = data.get("game_session_id") if isinstance(data, dict) else None
+        if isinstance(bookmark,str) and _valid_archive(bookmark):
+            session["game_session_id"] = bookmark
+            session.permanent = True
 
 
-def _list_archives() -> List[Dict[str, Any]]:
-    archives: List[Dict[str, Any]] = []
-    if not STORY_DIR.exists():
-        return archives
-    for entry in STORY_DIR.iterdir():
-        if not entry.is_dir():
+def _reader():
+    meta = json.loads((STORY_DIR / "story_seed.json").read_text(encoding="utf-8"))["world_meta"]
+    return {"title":meta["title"], **meta.get("reader",{})}
+
+
+def _new_archive(label: str) -> str:
+    stamp = datetime.now(timezone.utc).strftime(TIME_FORMAT)
+    slug = re.sub(r"[^\w-]+", "_", label).strip("_")[:48] or "session"
+    while True:
+        identifier = f"{stamp}_{slug}_{secrets.token_hex(3)}"
+        folder = STORY_DIR / identifier
+        try:
+            folder.mkdir()
+            break
+        except FileExistsError:
             continue
-        identifier = entry.name
-        if not ARCHIVE_PATTERN.match(identifier):
+    metadata = {"name": label or _reader()["title"], "created_at": datetime.now(timezone.utc).isoformat()}
+    (folder / META_NAME).write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
+    return identifier
+
+
+def _list_archives() -> list:
+    archives = []
+    for folder in STORY_DIR.iterdir():
+        if not _valid_archive(folder.name):
             continue
-        meta = _read_session_meta(entry)
-        created_at = _derive_created_at(meta, identifier, entry)
-        archives.append(
-            {
-                "id": identifier,
-                "name": _derive_display_name(identifier, meta),
-                "created_at": created_at.isoformat(),
-                "created_at_display": created_at.strftime("%Y-%m-%d %H:%M:%S"),
-            }
-        )
-    archives.sort(key=lambda item: item["created_at"], reverse=True)
-    return archives
+        try:
+            meta = json.loads((folder / META_NAME).read_text(encoding="utf-8"))
+            if not isinstance(meta, dict):
+                meta = {}
+        except (OSError, ValueError):
+            meta = {}
+        try:
+            created = datetime.fromisoformat(meta.get("created_at", ""))
+        except (TypeError, ValueError):
+            try:
+                created = datetime.strptime(folder.name[:15], TIME_FORMAT)
+            except ValueError:
+                created = datetime.fromtimestamp(folder.stat().st_mtime, timezone.utc)
+        # 旧版 created_at 以 UTC 写入，不带 offset。
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        archives.append({
+            "id": folder.name,
+            "name": meta.get("name") or folder.name[16:] or _reader()["title"],
+            "created_at": created.astimezone(timezone.utc).isoformat(),
+            "created_at_display": created.astimezone().strftime("%Y-%m-%d %H:%M"),
+        })
+    return sorted(archives, key=lambda item: item["created_at"], reverse=True)
 
 
-def _validate_dialogue_id(dialogue_id: str) -> str:
-    candidate = (dialogue_id or "").strip()
-    if not candidate:
-        raise ValueError("dialogue_id 不能为空")
-    if not ARCHIVE_PATTERN.match(candidate):
-        raise ValueError("非法的 dialogue_id")
-    target = (STORY_DIR / candidate).resolve()
-    if not target.exists() or not target.is_dir():
-        raise ValueError("指定的档案不存在")
-    if STORY_DIR not in target.parents and target != STORY_DIR:
-        raise ValueError("访问越界")
-    return candidate
+def _engine(identifier: str) -> GameEngine:
+    with _engines_lock:
+        if identifier not in _engines:
+            _engines[identifier] = GameEngine(str(STORY_DIR), conversation_id=identifier)
+        return _engines[identifier]
 
 
-def _get_user_session_id() -> Optional[str]:
-    """Get the current user's game session ID from Flask session."""
-    return session.get("game_session_id")
+def _selected_engine():
+    identifier = session.get("game_session_id", "")
+    if not isinstance(identifier, str) or not _valid_archive(identifier):
+        return None
+    return _engine(identifier)
 
 
-def _set_user_session_id(sid: str) -> None:
-    """Set the current user's game session ID in Flask session."""
-    session["game_session_id"] = sid
+def _empty_session() -> dict:
+    return {"initialized": False, "world_view": None, "turn_counter": 0,
+            "session_id": None, "player_name": None, "entries": []}
 
 
-def _create_engine(dialogue_id: Optional[str] = None) -> GameEngine:
-    return GameEngine(str(STORY_DIR), conversation_id=dialogue_id)
+def _client_error(exc: Exception) -> tuple:
+    if isinstance(exc, TurnConflict):
+        return str(exc), 409
+    if isinstance(exc, AdventureError):
+        return str(exc), 503
+    app.logger.error("游戏请求失败 (%s)", type(exc).__name__)
+    return "这一步没能完成。请重新读取存档后再试。", 500
 
 
-def _get_user_engine() -> Optional[GameEngine]:
-    """Get the GameEngine for the current user, if it exists."""
-    sid = _get_user_session_id()
-    if sid and sid in _engines:
-        return _engines[sid]
-    return None
-
-
-def _create_user_engine(dialogue_id: Optional[str] = None, *, session_label: Optional[str] = None) -> tuple[GameEngine, dict]:
-    """Create a new GameEngine for the current user and return engine + payload."""
-    engine = _create_engine(dialogue_id)
-    if session_label:
-        _write_session_meta(engine.conversation_root, session_label)
-    opening = engine.play_opening_scene() or ""
-    
-    # Store in session
-    _set_user_session_id(engine.session_id)
-    _engines[engine.session_id] = engine
-    
-    payload = {
-        "opening": opening,
-        "session_id": engine.session_id,
-        "turn_counter": engine.turn_counter,
-        "player_name": engine.player_display_name,
-        "world_view": engine.get_world_view(),
-    }
-    return engine, payload
-
-
-@app.route("/")
-def index() -> str:
-    return app.send_static_file("index.html")
-
-
-def _corsify(response):
-    response.headers["Access-Control-Allow-Origin"] = request.headers.get("Origin", "*")
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    response.headers["Access-Control-Allow-Methods"] = "GET,POST,OPTIONS"
-    response.headers["Access-Control-Allow-Credentials"] = "true"
-    return response
-
-
-def _preflight_response():
-    return _corsify(make_response(("", 204)))
+@app.errorhandler(AdventureError)
+@app.errorhandler(TurnConflict)
+def _known_error(exc):
+    message, status = _client_error(exc)
+    return jsonify(error=message), status
 
 
 @app.after_request
-def _apply_cors(response):
-    if request.path.startswith("/api/"):
-        return _corsify(response)
+def local_development_origin(response):
+    # The built reader is same-origin. A separately served local reader may
+    # also use the Flask API with its archive cookie.
+    origin = request.headers.get("Origin")
+    if request.path.startswith("/api/") and origin:
+        try:
+            parsed = urlsplit(origin)
+            loopback = parsed.scheme in ("http", "https") and parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        except ValueError:
+            loopback = False
+        if loopback:
+            response.headers.update({
+                "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true",
+                "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+            })
+            response.vary.add("Origin")
     return response
 
 
-@app.route("/api/session", methods=["GET", "OPTIONS"])
+@app.route("/")
+def index():
+    return app.send_static_file("index.html")
+
+
+@app.get("/api/session")
 def session_state():
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    with _engines_lock:
-        engine = _get_user_engine()
-        if engine is None:
-            payload = {
-                "initialized": False,
-                "world_view": None,
-                "turn_counter": 0,
-                "session_id": None,
-                "player_name": None,
-            }
-        else:
-            payload = {
-                "initialized": True,
-                "world_view": engine.get_world_view(),
-                "turn_counter": engine.turn_counter,
-                "session_id": engine.session_id,
-                "player_name": engine.player_display_name,
-            }
-    return jsonify(payload)
+    engine = _selected_engine()
+    return jsonify(**(engine.session_payload() if engine else _empty_session()), reader=_reader())
 
 
-@app.route("/api/session/start", methods=["POST", "OPTIONS"])
+@app.post("/api/session/start")
+@app.post("/api/reset")
 def start_session():
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    payload_json = request.get_json(silent=True) or {}
-    requested_dialogue = (payload_json.get("dialogue_id") or "").strip()
-    session_name = (payload_json.get("session_name") or "").strip()
-    dialogue_id: Optional[str] = None
-    session_label: Optional[str] = None
-    if session_name:
-        dialogue_id = _generate_new_conversation_id(session_name)
-        session_label = session_name
-    elif requested_dialogue:
-        try:
-            dialogue_id = _validate_dialogue_id(requested_dialogue)
-        except ValueError as exc:
-            return jsonify({"error": str(exc)}), 400
-    with _engines_lock:
-        _, payload = _create_user_engine(dialogue_id, session_label=session_label)
-    return jsonify({"message": "session started", **payload})
+    data = request.get_json(silent=True)
+    if data is not None and not isinstance(data, dict):
+        return jsonify(error="存档请求格式无效。"), 400
+    data = data or {}
+    identifier, label = data.get("dialogue_id", ""), data.get("session_name", "")
+    if not isinstance(identifier, str) or not isinstance(label, str):
+        return jsonify(error="存档名称无效。"), 400
+    identifier, label = identifier.strip(), label.strip()
+    if identifier and not label:
+        if not _valid_archive(identifier):
+            return jsonify(error="找不到这个存档。"), 400
+    else:
+        identifier = _new_archive(label)
+    engine = _engine(identifier)
+    opening = engine.play_opening_scene() or ""
+    payload = engine.session_payload()
+    session["game_session_id"] = identifier
+    session.permanent = True
+    return jsonify(**payload, opening=opening, reader=_reader())
 
 
-@app.route("/api/reset", methods=["POST", "OPTIONS"])
-def reset_session():
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    payload_json = request.get_json(silent=True) or {}
-    requested_dialogue = (payload_json.get("dialogue_id") or "").strip()
-    session_name = (payload_json.get("session_name") or "").strip()
-    dialogue_id: Optional[str] = None
-    session_label: Optional[str] = None
-    if session_name:
-        dialogue_id = _generate_new_conversation_id(session_name)
-        session_label = session_name
-    elif requested_dialogue:
-        try:
-            dialogue_id = _validate_dialogue_id(requested_dialogue)
-        except ValueError as exc:
-            return jsonify({"error": str(exc)}), 400
-    with _engines_lock:
-        # Remove old engine if exists
-        old_sid = _get_user_session_id()
-        if old_sid and old_sid in _engines:
-            del _engines[old_sid]
-        _, payload = _create_user_engine(dialogue_id, session_label=session_label)
-    return jsonify(payload)
-
-
-@app.route("/api/session/history", methods=["GET", "OPTIONS"])
+@app.get("/api/session/history")
 def session_history():
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    with _engines_lock:
-        engine = _get_user_engine()
-        if engine is None:
-            return jsonify({"session_id": None, "entries": [], "turn_counter": 0, "player_name": None})
-        entries = engine.get_transcript_entries()
-        payload = {
-            "session_id": engine.session_id,
-            "entries": entries,
-            "turn_counter": engine.turn_counter,
-            "player_name": engine.player_display_name,
-        }
-    return jsonify(payload)
+    engine = _selected_engine()
+    payload = engine.session_payload() if engine else _empty_session()
+    return jsonify({k: payload[k] for k in ("session_id", "entries", "turn_counter", "player_name")})
 
 
-@app.route("/api/session/archives", methods=["GET", "OPTIONS"])
+@app.get("/api/session/archives")
 def session_archives():
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    archives = _list_archives()
-    return jsonify({"archives": archives})
+    return jsonify(archives=_list_archives())
 
 
-@app.route("/api/turn", methods=["POST", "OPTIONS"])
+def _turn_input():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ValueError("请输入想说的话或想做的事。")
+    text = data.get("player_text")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("请输入想说的话或想做的事。")
+    turn = data.get("expected_turn")
+    if turn is not None and (type(turn) is not int or turn < 0):
+        raise ValueError("回合编号无效。")
+    key = data.get("request_id")
+    if key is not None and (not isinstance(key, str) or not 0 < len(key) <= 128):
+        raise ValueError("回合请求标记无效。")
+    bookmark = data.get("session_id")
+    if bookmark is not None and bookmark != session.get("game_session_id"):
+        raise TurnConflict("另一个页面已切换存档。请重新选择要续读的冒险。")
+    return text.strip(), {"expected_turn": turn, "request_id": key}
+
+
+def _sse(event: dict) -> str:
+    return "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+
+
+@app.post("/api/turn")
+@app.post("/api/turn/stream")
 def process_turn():
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    data = request.get_json(silent=True) or {}
-    player_text = (data.get("player_text") or "").strip()
-    if not player_text:
-        return jsonify({"error": "player_text 不能为空"}), 400
+    try:
+        text, options = _turn_input()
+    except TurnConflict as exc:
+        return _known_error(exc)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    engine = _selected_engine()
+    if engine is None:
+        return jsonify(error="请先开始冒险或选择存档。"), 400
+    if request.path == "/api/turn":
+        return jsonify(engine.process_turn(text, **options))
 
-    with _engines_lock:
-        engine = _get_user_engine()
-        if engine is None:
-            return jsonify({"error": "会话尚未开始，请先启动剧本"}), 400
+    def generate():
+        yield _sse({"type": "status", "message": "processing"})
         try:
-            result = engine.process_turn(player_text)
-            result["turn_counter"] = engine.turn_counter
-            result["session_id"] = engine.session_id
-            result["player_name"] = engine.player_display_name
-        except Exception as exc:  # pragma: no cover - 调试信息
-            app.logger.exception("GameEngine 处理失败")
-            return jsonify({"error": str(exc)}), 500
-
-    return jsonify(result)
-
-
-@app.route("/api/turn/stream", methods=["POST", "OPTIONS"])
-def process_turn_stream():
-    """
-    流式处理回合，使用 Server-Sent Events (SSE) 实时推送响应。
-    """
-    if request.method == "OPTIONS":
-        return _preflight_response()
-    
-    data = request.get_json(silent=True) or {}
-    player_text = (data.get("player_text") or "").strip()
-    if not player_text:
-        return jsonify({"error": "player_text 不能为空"}), 400
-
-    # 获取 engine 实例 (最小化锁范围)，必须在请求上下文中进行
-    engine_instance = None
-    with _engines_lock:
-        engine_instance = _get_user_engine()
-
-    def generate(engine):
-        if engine is None:
-            yield f"data: {json.dumps({'type': 'error', 'message': '会话尚未开始，请刷新页面重试'})}\n\n"
-            return
-        
-        try:
-            # 发送开始状态
-            yield f"data: {json.dumps({'type': 'status', 'message': 'processing'})}\n\n"
-
-            # 执行完整回合
-            result = engine.process_turn(player_text)
-
-            narration_text = (result.get("narration") or "").strip()
-            if narration_text:
-                yield f"data: {json.dumps({'type': 'narration', 'text': narration_text})}\n\n"
-
-            for line in result.get("npc_lines", []):
-                if not line:
-                    continue
-                payload = {
-                    "type": "npc_line",
-                    "npc_id": line.get("npc_id"),
-                    "name": line.get("speaker"),
-                    "text": line.get("text"),
-                }
-                yield f"data: {json.dumps(payload)}\n\n"
-
-            # 发送完成事件
-            complete_data = {
-                "type": "complete",
-                "turn_counter": engine.turn_counter,
-                "session_id": engine.session_id,
-                "world_view": engine.get_world_view()
-            }
-            yield f"data: {json.dumps(complete_data)}\n\n"
-
+            with closing(engine.stream_turn(text, **options)) as events:
+                for event in events:
+                    yield _sse(event)
         except Exception as exc:
-            app.logger.exception("GameEngine 处理失败")
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+            message, status = _client_error(exc)
+            yield _sse({"type": "error", "message": message, "status": status})
 
-    response = Response(generate(engine_instance), mimetype="text/event-stream")
-    response.headers["Cache-Control"] = "no-cache"
-    response.headers["X-Accel-Buffering"] = "no"
-    return _corsify(response)
+    return Response(generate(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5087")), threaded=True)

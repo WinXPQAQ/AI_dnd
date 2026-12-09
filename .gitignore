@@ -5,3 +5,6 @@ __pycache__
 .vscode
 *.pyc
 .DS_Store
+backend/data/stories/**/.session-key
+.pytest_cache/
+.venv/
