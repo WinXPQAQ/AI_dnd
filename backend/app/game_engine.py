@@ -314,7 +314,8 @@ class GameEngine:
 
     def _narrate(self, state, trace, entries, registry):
         trace["narrator"] = Narrator(registry).render(
-            state.player_view(), trace["world_diff"]["committed_facts"], "llm"
+            state.player_view(), trace["world_diff"]["committed_facts"], "llm",
+            protected_facts=state.unrevealed_narration_facts(),
         )
         output = trace["narrator"]["output_text"]
         if output:
@@ -419,6 +420,7 @@ class GameEngine:
             if narration:
                 entries.append(_entry("dm", "DM", narration))
                 yield {"type": "narration", "text": narration}
+        prior_windows = len(trace["npcs"])
         for npc_id, name, stream in dialogue.answers(
             state, proposal, ruling, text, cue_traces=trace["dm"]["director_cues"], npc_traces=trace["npcs"]
         ):
@@ -432,9 +434,13 @@ class GameEngine:
             entries.append(_entry("npc", name, line, npc_id=npc_id))
             private = proposal.get("private") or proposal.get("technique") == "message"
             witnesses = ruling["audience"] if private else [p["id"] for p in scene["npcs"]]
-            state.record_dialogue(npc_id, line, list(set(witnesses) | {npc_id}))
+            state.record_dialogue(npc_id, line, list(set(witnesses) | {npc_id}), private=bool(private))
             yield {"type": "npc_line_end", "npc_id": npc_id, "name": name}
+        trace["world_diff"]["committed_facts"].extend(
+            window["committed_text"] for window in trace["npcs"][prior_windows:] if window.get("committed_text")
+        )
         if ending:
+            trace["world_diff"]["committed_facts"].append(ending["text"])
             entries.append(_entry("dm", "DM", ending["text"]))
             yield {"type": "narration", "text": ending["text"]}
 

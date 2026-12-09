@@ -60,14 +60,14 @@ def test_narrator_receives_facts_after_archiving_and_keeps_canonical_text(advent
     initial_narrator = game_engine.Narrator
 
     class InspectingNarrator(initial_narrator):
-        def render(self, public_view, committed_facts, mode):
+        def render(self, public_view, committed_facts, mode, **options):
             if mode == "llm":
                 assert engine.turn_counter == 1
                 assert engine.get_world_view()["location"]["id"] == "forge"
                 assert engine.history_traces()[0]["world_diff"]["committed_facts"] == committed_facts
                 assert "facts" not in public_view and "memories" not in public_view
                 return {"mode": "llm", "input_facts": committed_facts, "output_text": "雨沿着檐角落下来。"}
-            return super().render(public_view, committed_facts, mode)
+            return super().render(public_view, committed_facts, mode, **options)
 
     class Runtime:
         narrator_mode = "llm"
