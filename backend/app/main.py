@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, jsonify, request, session
 from itsdangerous import BadSignature
 
+from debug_auth import require_debug
+from debug_trace import director_trace
 from game_engine import AdventureError, GameEngine, TurnConflict
 from model_runtime import current_runtime, models_api
 
@@ -182,7 +184,7 @@ def _engine(story: Story, identifier: str) -> GameEngine:
     key = identifier if story.path == STORY_DIR else (story.path, identifier)
     with _engines_lock:
         if key not in _engines:
-            _engines[key] = GameEngine(str(story.path), conversation_id=identifier)
+            _engines[key] = GameEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
         return _engines[key]
 
 
@@ -230,7 +232,8 @@ def local_development_origin(response):
         if loopback:
             response.headers.update({
                 "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true",
-                "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, X-Debug-Token",
+                "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
             })
             response.vary.add("Origin")
     return response
@@ -307,6 +310,7 @@ def _include_trace_details() -> bool:
 
 
 @app.get("/api/session/traces")
+@require_debug
 def session_traces():
     _, engine = _selected_game()
     if engine is None:
@@ -314,7 +318,19 @@ def session_traces():
     return jsonify(session_id=engine.session_id, traces=engine.history_traces(include_details=_include_trace_details()))
 
 
+@app.get("/api/dev/sessions/<session_id>/turns/<int:turn_counter>/trace")
+@require_debug
+def turn_trace(session_id, turn_counter):
+    _, engine = _selected_game()
+    if engine is not None and engine.session_id == session_id:
+        trace = next((row for row in engine.history_traces(include_details=True) if row["turn"] == turn_counter), None)
+        if trace is not None:
+            return jsonify(director_trace(session_id, trace))
+    return jsonify(error="当前存档没有这个回合的调试记录。"), 404
+
+
 @app.post("/api/turn/replay")
+@require_debug
 def replay_turn():
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or type(data.get("turn")) is not int or data["turn"] < 1:
@@ -345,7 +361,11 @@ def _turn_input():
     if not isinstance(data, dict):
         raise ValueError("请输入想说的话或想做的事。")
     text = data.get("player_text")
-    if not isinstance(text, str) or not text.strip():
+    action = data.get("action_id")
+    uses_action = "action_id" in data
+    if uses_action and ("player_text" in data or not isinstance(action, str) or not 0 < len(action) <= 128):
+        raise ValueError("请选择单个快捷行动，或输入一条行动。")
+    if not uses_action and (not isinstance(text, str) or not text.strip()):
         raise ValueError("请输入想说的话或想做的事。")
     turn = data.get("expected_turn")
     if turn is not None and (type(turn) is not int or turn < 0):
@@ -354,13 +374,22 @@ def _turn_input():
     if key is not None and (not isinstance(key, str) or not 0 < len(key) <= 128):
         raise ValueError("回合请求标记无效。")
     bookmark = data.get("session_id")
+    if uses_action and (not isinstance(bookmark, str) or not bookmark or turn is None or key is None):
+        raise ValueError("快捷行动缺少存档、回合或请求标记。")
     if bookmark is not None and bookmark != session.get("game_session_id"):
         raise TurnConflict("另一个页面已切换存档。请重新选择要续读的冒险。")
-    return text.strip(), {"expected_turn": turn, "request_id": key}
+    options = {"expected_turn": turn, "request_id": key}
+    if uses_action:
+        options["action_id"] = action
+    return None if uses_action else text.strip(), options
 
 
 def _sse(event: dict) -> str:
     return "data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n\n"
+
+
+def _player_turn(event):
+    return {key: value for key, value in event.items() if key != "trace"}
 
 
 @app.post("/api/turn")
@@ -378,17 +407,16 @@ def process_turn():
     runtime = current_runtime()
     if runtime.configured:
         options["runtime"] = runtime
-    if _include_trace_details():
-        options["include_details"] = True
     if request.path == "/api/turn":
-        return jsonify(engine.process_turn(text, **options))
+        return jsonify(_player_turn(engine.process_turn(text, **options)))
 
     def generate():
         yield _sse({"type": "status", "message": "processing"})
         try:
             with closing(engine.stream_turn(text, **options)) as events:
                 for event in events:
-                    yield _sse(event)
+                    if event["type"] != "trace":
+                        yield _sse(_player_turn(event))
         except Exception as exc:
             message, status = _client_error(exc)
             yield _sse({"type": "error", "message": message, "status": status})
