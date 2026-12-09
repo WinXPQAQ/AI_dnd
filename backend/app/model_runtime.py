@@ -1,91 +1,104 @@
-"""Browser-scoped model routes and connection checks."""
+"""Browser-scoped selection from server-managed model presets."""
 import os
-import re
+from collections import OrderedDict, deque
 from dataclasses import dataclass, replace
 from threading import Lock
 from time import monotonic
 from types import MappingProxyType
 from typing import Mapping
-from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from flask import Blueprint, current_app, jsonify, request, session
 
 from agent_conf import AgentLLMRegistry
-from config import LLMConfig, get_llm_config, get_role_llm_config, llm_provider
+from config import LLMConfig, get_llm_config, get_role_llm_config
+from debug_auth import require_debug
 from llm_client import AdventureError, LLMClient
 
 
 models_api = Blueprint("models", __name__)
 _ROLES = {
-    "dm": ("DM", "dm_agent", 0.1, 450),
-    "narrator": ("NARRATOR", "narrator", 0.55, 220),
-    "npc": ("NPC_SPEAK", "npc_speak", 0.65, 215),
+    "dm": ("DM", "dm_agent", "导演"),
+    "narrator": ("NARRATOR", "narrator", "旁白"),
+    "npc": ("NPC_SPEAK", "npc_speak", "NPC"),
 }
-_PRESETS = (
-    {"id": "ollama_gemma3_27b", "label": "本地 Ollama · Gemma 3 27B", "base_url": "http://127.0.0.1:11434/v1", "model": "gemma3:27b"},
-    {"id": "ollama_gemma3_12b", "label": "本地 Ollama · Gemma 3 12B", "base_url": "http://127.0.0.1:11434/v1", "model": "gemma3:12b"},
-    {"id": "vllm_gemma3_27b", "label": "本地 vLLM · Gemma 3 27B", "base_url": "http://127.0.0.1:8000/v1", "model": "google/gemma-3-27b-it"},
-    {"id": "deepseek_chat", "label": "DeepSeek API (对比基准)", "base_url": "https://api.deepseek.com", "model": "deepseek-chat"},
-)
-_LOCAL_URLS = {
-    f"http://{host}:{port}/v1"
-    for host in ("localhost", "127.0.0.1", "[::1]")
-    for port in (8000, 11434)
-}
+_SESSION_LIMIT = 256
+_PROBE_LIMIT = 8
+_PROBE_WINDOW_SECONDS = 60
+_PROBE_CONCURRENCY = 2
 
 
-def _text(value, label, limit, *, empty=False):
-    if not isinstance(value, str):
-        raise ValueError(f"{label}格式无效。")
-    value = value.strip()
-    if len(value) > limit or (not value and not empty) or any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise ValueError(f"{label}格式无效。")
-    return value
+@dataclass(frozen=True)
+class ModelPreset:
+    label: str
+    route: LLMConfig
 
 
-def _endpoint(value):
-    value = _text(value, "模型端点", 512)
-    try:
-        parts = urlsplit(value)
-        port = parts.port
-    except ValueError:
-        raise ValueError("模型端点须为 HTTP(S) 基础地址。") from None
-    if (
-        parts.scheme not in {"http", "https"}
-        or not re.fullmatch(r"(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(?::[0-9]+)?", parts.netloc)
-        or not re.fullmatch(r"[a-zA-Z0-9._~/-]*", parts.path)
-        or set(parts.path.split("/")).intersection({".", ".."})
-        or "?" in value or "#" in value
-        or port == 0
+def _local_model_presets(shared, routes):
+    family_defaults = {
+        "ollama": "http://127.0.0.1:11434/v1",
+        "vllm": "http://127.0.0.1:8000/v1",
+    }
+    local_families = {
+        family: os.getenv(f"AIDND_{family.upper()}_BASE_URL") or endpoint
+        for family, endpoint in family_defaults.items()
+    }
+    presets = {}
+    for preset_id, label, family, model in (
+        ("ollama_gemma3_27b", "Ollama · Gemma 3 27B", "ollama", "gemma3:27b"),
+        ("ollama_gemma3_12b", "Ollama · Gemma 3 12B", "ollama", "gemma3:12b"),
+        ("ollama_gemma4_e2b", "Ollama · Gemma 4 E2B", "ollama", "gemma4:e2b"),
+        ("vllm_gemma3_27b", "vLLM · Gemma 3 27B", "vllm", "google/gemma-3-27b-it"),
     ):
-        raise ValueError("模型端点须为 HTTP(S) 基础地址。")
-    return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path.rstrip("/"), "", ""))
+        endpoint = local_families[family]
+        provider = "ollama" if family == "ollama" else "openai"
+        key = os.getenv(f"AIDND_{family.upper()}_API_KEY") or _same_endpoint_key(routes, endpoint, provider)
+        presets[preset_id] = ModelPreset(label, LLMConfig(endpoint, key, model, shared.timeout,
+                                                         provider, allow_keyless=True))
+    return presets
+
+
+def _same_endpoint_key(routes, endpoint, provider):
+    keys = {route.api_key for route in routes if route.api_key and route.provider == provider
+            and route.base_url.rstrip("/") == endpoint.rstrip("/")}
+    return keys.pop() if len(keys) == 1 else None
+
+
+def _matches_route(preset, route):
+    candidate = preset.route
+    return (candidate.base_url.rstrip("/"), candidate.api_key, candidate.model_default, candidate.provider) == (
+        route.base_url.rstrip("/"), route.api_key, route.model_default, route.provider,
+    )
 
 
 @dataclass(frozen=True)
 class RuntimeConfig:
     narrator_mode: str
     roles: Mapping[str, LLMConfig]
-    allowed_urls: frozenset
+    bindings: Mapping[str, str]
+    presets: Mapping[str, ModelPreset]
     configured: bool = False
 
     @classmethod
     def defaults(cls):
         shared = get_llm_config()
-        routes = {role: get_role_llm_config(prefix, shared) for role, (prefix, _, _, _) in _ROLES.items()}
-        allowed = {route.base_url for route in routes.values()}
-        allowed.update(os.environ.get("AIDND_MODEL_ALLOWED_URLS", "").split(","))
-        allowed.update({shared.base_url, "https://api.deepseek.com", "https://api.deepseek.com/v1"})
-        return cls("template", MappingProxyType(routes), frozenset({
-            _endpoint(url) for url in allowed if url.strip()
-        } | _LOCAL_URLS))
-
-    def endpoint(self, value):
-        endpoint = _endpoint(value)
-        if endpoint not in self.allowed_urls:
-            raise ValueError("模型端点未列入服务端的允许列表。")
-        return endpoint
+        roles = {role: get_role_llm_config(prefix, shared) for role, (prefix, _, _) in _ROLES.items()}
+        routes = [shared, *roles.values()]
+        presets = _local_model_presets(shared, routes)
+        deepseek_key = os.getenv("DEEPSEEK_API_KEY")
+        if deepseek_key:
+            endpoint = os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com"
+            presets["deepseek_chat"] = ModelPreset(
+                "DeepSeek · 对比基准", LLMConfig(endpoint, deepseek_key, "deepseek-chat", shared.timeout, "deepseek"),
+            )
+        bindings = {}
+        for role, route in roles.items():
+            preset_id = next((key for key, value in presets.items() if _matches_route(value, route)), None)
+            if preset_id is None and route.model_default:
+                preset_id = f"server_{role}"
+                presets[preset_id] = ModelPreset(f"服务端 · {_ROLES[role][2]}", route)
+            bindings[role] = preset_id or ""
+        return cls("template", MappingProxyType(roles), MappingProxyType(bindings), MappingProxyType(presets))
 
     def with_override(self, payload):
         if not isinstance(payload, dict) or set(payload) - {"narrator_mode", "roles"}:
@@ -97,35 +110,13 @@ class RuntimeConfig:
         if not isinstance(patches, dict) or set(patches) - set(_ROLES):
             raise ValueError("模型角色无效。")
         roles = dict(self.roles)
+        bindings = dict(self.bindings)
         for name, patch in patches.items():
-            roles[name] = self._patch_role(roles[name], patch)
-        return replace(self, narrator_mode=mode, roles=MappingProxyType(roles), configured=True)
-
-    def _patch_role(self, route, patch):
-        fields = {"base_url", "api_key", "model", "provider", "temperature", "max_tokens"}
-        if not isinstance(patch, dict) or set(patch) - fields:
-            raise ValueError("角色模型配置无效。")
-        endpoint = self.endpoint(patch.get("base_url", route.base_url))
-        same_endpoint = endpoint == _endpoint(route.base_url)
-        model = patch.get("model", route.model_default if same_endpoint else None)
-        model = _text(model, "模型名称", 256)
-        provider = patch.get("provider", route.provider if same_endpoint else None)
-        if provider not in (None, "openai_compat", "openai", "deepseek", "ollama"):
-            raise ValueError("模型服务类型无效。")
-        if provider == "openai_compat":
-            provider = None
-        key = patch.get("api_key", route.api_key if same_endpoint else None)
-        if key is not None:
-            key = _text(key, "密钥", 4096, empty=True) or None
-        temperature = patch.get("temperature", route.temperature)
-        if temperature is not None and (type(temperature) not in (float, int) or not 0 <= temperature <= 2):
-            raise ValueError("模型温度须介于 0 和 2。")
-        max_tokens = patch.get("max_tokens", route.max_tokens)
-        if max_tokens is not None and (type(max_tokens) is not int or not 1 <= max_tokens <= 8192):
-            raise ValueError("模型输出上限须介于 1 和 8192。")
-        return replace(route, base_url=endpoint, model_default=model, api_key=key,
-                       provider=llm_provider(endpoint, provider), temperature=temperature,
-                       max_tokens=max_tokens, allow_keyless=True)
+            preset_id = _preset_selection(patch)
+            roles[name] = self._preset(preset_id).route
+            bindings[name] = preset_id
+        return replace(self, narrator_mode=mode, roles=MappingProxyType(roles),
+                       bindings=MappingProxyType(bindings), configured=True)
 
     def registry(self, base_registry):
         if not self.configured:
@@ -134,40 +125,68 @@ class RuntimeConfig:
         return AgentLLMRegistry(base_registry.client, routes=routes)
 
     def public_dict(self):
-        roles = {}
-        for name, route in self.roles.items():
-            _, _, temperature, max_tokens = _ROLES[name]
-            roles[name] = {
-                "provider": "openai_compat",
-                "base_url": _endpoint(route.base_url),
-                "model": route.model_default,
-                "temperature": route.temperature if route.temperature is not None else temperature,
-                "max_tokens": route.max_tokens if route.max_tokens is not None else max_tokens,
-                "has_api_key": bool(route.api_key),
-            }
-        return {"narrator_mode": self.narrator_mode, "roles": roles, "presets": _PRESETS}
+        return {
+            "narrator_mode": self.narrator_mode,
+            "roles": {name: {"preset_id": self.bindings[name], "model": route.model_default}
+                      for name, route in self.roles.items()},
+            "presets": [{"id": key, "preset_id": key, "label": value.label, "model": value.route.model_default}
+                        for key, value in self.presets.items()],
+        }
+
+    def _preset(self, preset_id):
+        if preset_id not in self.presets:
+            raise ValueError("找不到这项服务端模型预设。")
+        return self.presets[preset_id]
 
     def probe_route(self, payload):
-        if not isinstance(payload, dict) or set(payload) - {"base_url", "model", "api_key"}:
-            raise ValueError("连通性测试参数无效。")
-        endpoint = self.endpoint(payload.get("base_url"))
-        model = _text(payload.get("model"), "模型名称", 256)
-        key = _text(payload.get("api_key", ""), "密钥", 4096, empty=True)
-        providers = [route for route in self.roles.values() if _endpoint(route.base_url) == endpoint]
-        matching_models = [route for route in providers if route.model_default == model]
-        if not key:
-            keys = {route.api_key for route in (matching_models or providers) if route.api_key}
-            if len(keys) == 1:
-                key = keys.pop()
-        kinds = {route.provider for route in (matching_models or providers)}
-        provider = llm_provider(endpoint, next(iter(kinds)) if len(kinds) == 1 else None)
-        return LLMConfig(endpoint, key or None, model, 6, provider, allow_keyless=True)
+        preset = self._preset(_preset_selection(payload))
+        return replace(preset.route, timeout=6, temperature=None, max_tokens=None)
+
+
+def _preset_selection(payload):
+    if not isinstance(payload, dict) or set(payload) != {"preset_id"}:
+        raise ValueError("模型路由只接收服务端预设 ID。")
+    preset_id = payload["preset_id"]
+    if not isinstance(preset_id, str) or not 1 <= len(preset_id) <= 120:
+        raise ValueError("模型预设 ID 无效。")
+    return preset_id
 
 
 class _RuntimeStore:
     def __init__(self):
-        self.settings = {}
+        self.settings = OrderedDict()
         self.lock = Lock()
+        self.probe_times = deque()
+        self.active_probes = 0
+
+    def lookup(self, identifier):
+        current = self.settings.get(identifier)
+        if current is not None:
+            self.settings.move_to_end(identifier)
+        return current
+
+    def save(self, identifier, runtime):
+        self.settings[identifier] = runtime
+        self.settings.move_to_end(identifier)
+        if len(self.settings) > _SESSION_LIMIT:
+            self.settings.popitem(last=False)
+
+    def start_probe(self):
+        with self.lock:
+            now = monotonic()
+            while self.probe_times and self.probe_times[0] <= now - _PROBE_WINDOW_SECONDS:
+                self.probe_times.popleft()
+            if self.active_probes >= _PROBE_CONCURRENCY:
+                return 1
+            if len(self.probe_times) >= _PROBE_LIMIT:
+                return int(self.probe_times[0] + _PROBE_WINDOW_SECONDS - now) + 1
+            self.probe_times.append(now)
+            self.active_probes += 1
+            return None
+
+    def finish_probe(self):
+        with self.lock:
+            self.active_probes -= 1
 
 
 def _store():
@@ -177,7 +196,7 @@ def _store():
 def current_runtime():
     store = _store()
     with store.lock:
-        current = store.settings.get(session.get("model_runtime_id"))
+        current = store.lookup(session.get("model_runtime_id"))
     return current if current is not None else RuntimeConfig.defaults()
 
 
@@ -187,30 +206,50 @@ def _private_response(response):
     return response
 
 
+@models_api.route("/api/dev/models", methods=["GET", "POST"])
+@require_debug
+def dev_models():
+    return _model_config()
+
+
 @models_api.route("/api/models/config", methods=["GET", "POST"])
+@require_debug(hide_missing=True)
 def model_config():
+    return _model_config()
+
+
+def _model_config():
+    if request.method == "GET":
+        return jsonify(current_runtime().public_dict())
+    payload = request.get_json(silent=True)
+    store = _store()
     try:
-        if request.method == "GET":
-            return jsonify(current_runtime().public_dict())
-        store = _store()
         with store.lock:
             identifier = session.get("model_runtime_id")
-            baseline = store.settings.get(identifier) or RuntimeConfig.defaults()
-            updated = baseline.with_override(request.get_json(silent=True))
+            baseline = store.lookup(identifier) or RuntimeConfig.defaults()
+            updated = baseline.with_override(payload)
             if identifier is None:
                 identifier = uuid4().hex
                 session["model_runtime_id"] = identifier
-            store.settings[identifier] = updated
+            store.save(identifier, updated)
         return jsonify(updated.public_dict())
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
 
 @models_api.post("/api/models/probe")
+@require_debug
 def probe_model():
     try:
         route = current_runtime().probe_route(request.get_json(silent=True))
-        started = monotonic()
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    store = _store()
+    retry_in = store.start_probe()
+    if retry_in is not None:
+        return jsonify(ok=False, error="模型探测过于频繁，请稍后重试。"), 429, {"Retry-After": str(retry_in)}
+    started = monotonic()
+    try:
         client = LLMClient(config=route, max_retries=0, direct_transport=True)
         try:
             reply = client.call([{"role": "user", "content": "请只回复：收到。"}], max_tokens=24, temperature=0)
@@ -219,7 +258,7 @@ def probe_model():
         finally:
             client.close()
         return jsonify(ok=True, latency_ms=elapsed, available_models=models[:50], reply_preview=reply.strip()[:200])
-    except ValueError as exc:
-        return jsonify(ok=False, error=str(exc))
     except AdventureError as exc:
         return jsonify(ok=False, error=str(exc))
+    finally:
+        store.finish_probe()
