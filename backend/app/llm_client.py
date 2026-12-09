@@ -1,9 +1,12 @@
 """Chat completions and incremental prose from the configured model."""
 from typing import Any, Iterator, Optional
 
-from openai import APIConnectionError, APIError, APITimeoutError, AuthenticationError, OpenAI, RateLimitError
+from openai import (
+    APIConnectionError, APIError, APITimeoutError, AuthenticationError, BadRequestError,
+    DefaultHttpxClient, OpenAI, RateLimitError, UnprocessableEntityError,
+)
 
-from config import LLMConfig, get_llm_config, is_loopback, llm_provider
+from config import LLMConfig, get_llm_config, is_loopback, llm_provider, provider_body_defaults
 
 
 class AdventureError(RuntimeError):
@@ -12,7 +15,8 @@ class AdventureError(RuntimeError):
 
 class LLMClient:
     def __init__(self, *, base_url: Optional[str] = None, api_key: Optional[str] = None,
-                 timeout: Optional[float] = None, config: Optional[LLMConfig] = None):
+                 timeout: Optional[float] = None, config: Optional[LLMConfig] = None,
+                 max_retries: int = 1, direct_transport: bool = False):
         config = config or get_llm_config()
         self.base_url = base_url or config.base_url
         self.model = config.model_default
@@ -21,20 +25,29 @@ class LLMClient:
         if self.provider not in {"deepseek", "ollama", "openai"}:
             raise AdventureError("模型服务类型无效。请检查服务端的模型配置。")
         key = api_key or (config.api_key if same_endpoint else None)
-        if not key and self.provider != "deepseek" and is_loopback(self.base_url):
+        if not key and self.provider != "deepseek" and (config.allow_keyless or is_loopback(self.base_url)):
             # Local inference servers can ignore the key that the SDK requires.
             key = "local"
         if not key:
             raise AdventureError("模型服务缺少密钥。请检查服务端的模型配置。")
-        self.client = OpenAI(base_url=self.base_url, api_key=key,
-                             timeout=timeout or config.timeout, max_retries=1)
+        self.temperature = config.temperature
+        self.max_tokens = config.max_tokens
+        self.body_defaults = provider_body_defaults(self.provider)
+        transport = DefaultHttpxClient(
+            follow_redirects=False, trust_env=not (direct_transport or is_loopback(self.base_url)),
+        )
+        self.client = OpenAI(base_url=self.base_url, api_key=key, http_client=transport,
+                             timeout=timeout or config.timeout, max_retries=max_retries)
 
     def _options(self, model: Optional[str], kwargs: dict) -> dict:
         options = {"model": model or self.model, **kwargs}
-        if self.provider == "deepseek":
-            options["extra_body"] = {"thinking": {"type": "disabled"}, **options.get("extra_body", {})}
-        elif self.provider == "ollama" and "reasoning_effort" not in options:
-            options["extra_body"] = {"reasoning_effort": "none", **options.get("extra_body", {})}
+        if self.temperature is not None:
+            options["temperature"] = self.temperature
+        if self.max_tokens is not None:
+            options["max_tokens"] = self.max_tokens
+        defaults = {name: value for name, value in self.body_defaults.items() if name not in options}
+        if defaults:
+            options["extra_body"] = {**defaults, **options.get("extra_body", {})}
         return options
 
     @staticmethod
@@ -49,14 +62,36 @@ class LLMClient:
 
     def call(self, messages: list, model: Optional[str] = None, **kwargs: Any) -> str:
         try:
-            response = self.client.chat.completions.create(
-                messages=messages, stream=False, **self._options(model, kwargs))
+            options = self._options(model, kwargs)
+            try:
+                response = self.client.chat.completions.create(messages=messages, stream=False, **options)
+            except (BadRequestError, UnprocessableEntityError) as exc:
+                # Some compatible endpoints accept JSON instructions but reject this API parameter.
+                complaint = str(exc.message).lower()
+                if "response_format" not in options or not (
+                    exc.param == "response_format" or "response_format" in complaint or "json mode" in complaint
+                ):
+                    raise
+                del options["response_format"]
+                response = self.client.chat.completions.create(messages=messages, stream=False, **options)
             choice = response.choices[0] if response.choices else None
             if not choice or choice.finish_reason != "stop" or not choice.message.content:
                 raise AdventureError("主持人没有完成裁定。请重试本回合。")
             return choice.message.content
         except APIError as exc:
             raise self._describe(exc) from None
+        except (AttributeError, TypeError, ValueError):
+            raise AdventureError("模型服务返回了无法读取的裁定。") from None
+
+    def list_models(self) -> list:
+        try:
+            return [model.id for model in self.client.models.list().data]
+        except (APIError, AttributeError, TypeError, ValueError):
+            # The chat endpoint can work even when a compatible server does not implement /models.
+            return []
+
+    def close(self) -> None:
+        self.client.close()
 
     def call_stream(self, messages: list, model: Optional[str] = None, **kwargs: Any) -> Iterator[str]:
         try:

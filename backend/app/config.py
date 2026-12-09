@@ -1,6 +1,6 @@
 """Configuration for the text adventure's OpenAI-compatible model routes."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -8,10 +8,13 @@ from urllib.parse import urlsplit
 @dataclass(frozen=True)
 class LLMConfig:
     base_url: str
-    api_key: Optional[str]
+    api_key: Optional[str] = field(repr=False)
     model_default: str
     timeout: float
     provider: str
+    temperature: Optional[float] = None
+    max_tokens: Optional[int] = None
+    allow_keyless: bool = False
 
 
 def is_loopback(base_url: str) -> bool:
@@ -27,6 +30,14 @@ def llm_provider(base_url: str, explicit: Optional[str] = None) -> str:
     if is_loopback(base_url) and endpoint.port == 11434:
         return "ollama"
     return "openai"
+
+
+def provider_body_defaults(provider: str) -> dict:
+    if provider == "deepseek":
+        return {"thinking": {"type": "disabled"}}
+    if provider == "ollama":
+        return {"reasoning_effort": "none"}
+    return {}
 
 
 def get_llm_config() -> LLMConfig:
