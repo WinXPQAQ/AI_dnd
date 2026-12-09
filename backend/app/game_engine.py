@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import os
 import re
 import tempfile
 import time
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
@@ -17,8 +19,10 @@ from agent_conf import AgentLLMRegistry
 from agents import DMAgent
 from dialogue_platform import DialoguePlatform, private_audience
 from llm_client import AdventureError
+from narrator import Narrator
 from world_state import WorldState
 from scenario_world import ScenarioWorld
+from turn_trace import player_view, visible_trace, world_diff
 import receipt_signature
 import note_relay
 import exhibit_review
@@ -30,6 +34,9 @@ import desk_visit
 from intent import convoy_invitation
 from intent import separate_addressed_question
 from intent import via_route, handover_then_request, addressed_actor, addressed_lending, loan_with_trial, object_record, request_at_counter, question_to_focus, after_travel, ordered_stages, immediate_question, direct_trip
+
+
+logger = logging.getLogger(__name__)
 
 
 class TurnConflict(ValueError):
@@ -89,7 +96,6 @@ class GameEngine:
         self.conversation_root.mkdir(exist_ok=True)
         self.snapshot_path = self.conversation_root / self.snapshot_filename
         self.registry = AgentLLMRegistry(llm)
-        self.dialogue = DialoguePlatform(self.registry)
         self._opening = None
         with _archive_lock(self.conversation_root):
             if self.snapshot_path.exists():
@@ -149,15 +155,21 @@ class GameEngine:
                     entries.append(_entry(kind, row.get("name") or "DM", row["text"]))
         return entries
 
-    def _load(self):
+    def _snapshot(self):
         snapshot = _read_json(self.snapshot_path)
         if snapshot.get("version") != 1:
             raise AdventureError("这个存档的版本无法读取。原档已保留。")
+        return snapshot
+
+    def _load(self):
+        snapshot = self._snapshot()
         state = self.world_type.from_dict(snapshot["world"], self.seed, self.pc)
         return state, snapshot["entries"], snapshot["turn"]
 
-    def _store(self, state: WorldState, entries: list, turn: int):
+    def _store(self, state: WorldState, entries: list, turn: int, records=None):
         data = {"version": 1, "turn": turn, "world": state.to_dict(), "entries": entries}
+        if records is not None:
+            data["turn_records"] = records
         filename = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", dir=self.conversation_root, prefix=".save-",
@@ -184,7 +196,7 @@ class GameEngine:
         return text
 
     def get_world_view(self) -> dict:
-        return self.world_state.player_view()
+        return player_view(self.world_state)
 
     def get_transcript_entries(self) -> list:
         return self._load()[1]
@@ -192,21 +204,37 @@ class GameEngine:
     def session_payload(self) -> dict:
         world, entries, turn = self._load()
         return {"initialized": True, "session_id": self.session_id, "turn_counter": turn,
-                "player_name": self.player_display_name, "world_view": world.player_view(), "entries": entries}
+                "player_name": self.player_display_name, "world_view": player_view(world), "entries": entries}
 
-    def _complete(self, state: WorldState, entries: list, turn: int) -> dict:
-        return {"type": "complete", "session_id": self.session_id, "turn_counter": turn,
-                "player_name": self.player_display_name, "world_view": state.player_view(),
-                "narration": "\n\n".join(e["text"] for e in entries if e["kind"] == "dm"),
-                "npc_lines": [e for e in entries if e["kind"] == "npc"]}
+    def _complete(self, state, entries, turn, trace, include_details):
+        result = {"type": "complete", "session_id": self.session_id, "turn_counter": turn,
+                  "player_name": self.player_display_name, "world_view": player_view(state),
+                  "narration": "\n\n".join(e["text"] for e in entries if e["kind"] == "dm"),
+                  "npc_lines": [e for e in entries if e["kind"] == "npc"], "turn_entries": entries}
+        if trace is not None:
+            result["trace"] = visible_trace(trace, include_details)
+        return result
+
+    def history_traces(self, *, include_details=False):
+        records = self._snapshot().get("turn_records", {})
+        return [visible_trace(records[key]["trace"], include_details) for key in sorted(records, key=int)]
+
+    def _turn_runtime(self, runtime):
+        if runtime is None:
+            return self.registry, "template"
+        return runtime.registry(self.registry), runtime.narrator_mode
 
     def stream_turn(self, player_text: str, *, request_id: Optional[str] = None,
-                    expected_turn: Optional[int] = None) -> Iterator[dict]:
+                    expected_turn: Optional[int] = None, runtime=None,
+                    include_details=False) -> Iterator[dict]:
         if not isinstance(player_text, str) or not player_text.strip():
             raise ValueError("请先写下你的行动。")
         text = player_text.strip()
         with _archive_lock(self.conversation_root):
-            state, history, turn = self._load()
+            snapshot = self._snapshot()
+            state = self.world_type.from_dict(snapshot["world"], self.seed, self.pc)
+            history, turn = snapshot["entries"], snapshot["turn"]
+            records = snapshot.get("turn_records", {})
             prior = next((i for i, e in enumerate(history) if request_id and e.get("request_id") == request_id), None)
             if prior is not None:
                 if history[prior]["text"] != text or any(e["kind"] == "player" for e in history[prior+1:]):
@@ -216,22 +244,87 @@ class GameEngine:
                         yield {"type": "narration", "text": e["text"]}
                     elif e["kind"] == "npc":
                         yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"]}
-                complete = self._complete(state, history[prior+1:], turn)
+                trace = records.get(str(turn), {}).get("trace")
+                complete = self._complete(state, history[prior:], turn, trace, include_details)
             else:
                 if expected_turn is not None and expected_turn != turn:
                     raise TurnConflict("存档已改变，请同步后再行动。")
                 if state.player_view()["finished"]:
                     raise TurnConflict("这场冒险已结束。可以另开一局。")
-                entries = [_entry("player", self.player_display_name, text, request_id=request_id)]
-                yield from self._resolve(state, history, text, entries, turn + 1)
-                if state.state.get("turn_log"):
-                    state.state["turn_log"][-1]["public_view"] = state.player_view()
-                complete = self._complete(state, entries, turn + 1)
-                self._store(state, history + entries, turn + 1)
+                turn += 1
+                # The legacy audit log is never consulted by rules when adjudicating a new turn.
+                before = deepcopy({name: value for name, value in state.state.items() if name != "turn_log"})
+                registry, mode = self._turn_runtime(runtime)
+                entries, trace = yield from self._run_turn(state, history, text, turn, request_id, registry)
+                records[str(turn)] = {"world_before": before, "entry_count": len(history), "trace": trace}
+                self._store(state, history + entries, turn, records)
+                if mode == "llm":
+                    template = trace["narrator"]
+                    narration = self._narrate(state, trace, entries, registry)
+                    try:
+                        self._store(state, history + entries, turn, records)
+                    except OSError:
+                        logger.warning("The committed turn could not save optional narration", exc_info=True)
+                        trace["narrator"] = template
+                        if narration:
+                            entries.pop()
+                        narration = None
+                    if narration:
+                        yield {"type": "narration", "text": narration}
+                complete = self._complete(state, entries, turn, trace, include_details)
         yield complete
 
-    def _resolve(self, state: WorldState, history: list, text: str, entries: list, turn: int) -> Iterator[dict]:
-        dm = DMAgent(*self.registry.get_agent_runtime("dm_agent"))
+    def replay_turn(self, turn, *, player_text=None, runtime=None, include_details=False):
+        if type(turn) is not int or turn < 1:
+            raise ValueError("回合编号无效。")
+        snapshot = self._snapshot()
+        record = snapshot.get("turn_records", {}).get(str(turn))
+        if record is None:
+            raise ValueError("该回合没有可重放的起点快照。")
+        if player_text is None:
+            player_text = record["trace"]["player_text"]
+        if not isinstance(player_text, str) or not player_text.strip():
+            raise ValueError("请先写下你的行动。")
+        state = self.world_type.from_dict(record["world_before"], self.seed, self.pc)
+        history = snapshot["entries"][:record["entry_count"]]
+        registry, mode = self._turn_runtime(runtime)
+        runner = self._run_turn(state, history, player_text.strip(), turn, None, registry)
+        entries, trace = _consume_turn(runner)
+        if mode == "llm":
+            self._narrate(state, trace, entries, registry)
+        return {"dry_run": True, "turn": turn, "entries": entries,
+                "trace": visible_trace(trace, include_details)}
+
+    def _run_turn(self, state, history, text, turn, request_id, registry):
+        entries = [_entry("player", self.player_display_name, text, request_id=request_id)]
+        before, clock = state.player_view(), state.clock
+        trace = {"turn": turn, "player_text": text,
+                 "dm": {"proposed_steps": [], "director_cues": []},
+                 "npcs": [], "world_diff": {"committed_facts": [], "rejected_actions": []}}
+        if request_id:
+            trace["request_id"] = request_id
+        yield from self._resolve(state, history, text, entries, turn, registry, trace)
+        after = state.player_view()
+        if state.state.get("turn_log"):
+            state.state["turn_log"][-1]["public_view"] = after
+        facts, rejected = trace["world_diff"]["committed_facts"], trace["world_diff"]["rejected_actions"]
+        trace["world_diff"] = world_diff(before, after, state.clock - clock, facts, rejected)
+        trace["narrator"] = Narrator(registry).render(after, trace["world_diff"]["committed_facts"], "template")
+        return entries, trace
+
+    def _narrate(self, state, trace, entries, registry):
+        trace["narrator"] = Narrator(registry).render(
+            state.player_view(), trace["world_diff"]["committed_facts"], "llm"
+        )
+        output = trace["narrator"]["output_text"]
+        if output:
+            entries.append(_entry("dm", "旁白", output))
+        return output
+
+    def _resolve(self, state, history, text, entries, turn, registry, trace):
+        client, model = registry.get_agent_runtime("dm_agent")
+        dm = DMAgent(client, model)
+        dialogue = DialoguePlatform(registry)
         recent = [{key: e[key] for key in ("speaker", "text")} for e in history[-8:]]
         world = state.dm_view()
         followup = separate_addressed_question(world,text)
@@ -280,9 +373,14 @@ class GameEngine:
             if private_audience(words):
                 part = {**part,"private":True}
             before = state.visible_changes()
-            ruling = state.apply({**part,"_rule_text":authorization},words)
-            yield from self._publish(state,entries,part,ruling,words)
-            state.trace_turn(turn,before,part,ruling)
+            action = {key: value for key, value in part.items() if key != "director_cues"}
+            ruling = state.apply({**action,"_rule_text":authorization},words)
+            trace["dm"]["proposed_steps"].append(action["action"])
+            trace["world_diff"]["committed_facts"].extend(beat for beat in ruling["beats"] if beat)
+            if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
+                trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")
+            yield from self._publish(state, entries, part, ruling, words, dialogue, trace)
+            state.trace_turn(turn,before,action,ruling)
             if ruling["finished"]:
                 break
             if ruling.get("interrupted") or ruling["outcome"] in ("blocked","missed","setback"):
@@ -300,7 +398,15 @@ class GameEngine:
                     yield {"type":"narration","text":pending}
                 break
 
-    def _publish(self, state, entries, proposal, ruling, text):
+        if dm.model_calls == 0:
+            source = "rule"
+        elif len(trace["dm"]["proposed_steps"]) > dm.model_calls:
+            source = "hybrid"
+        else:
+            source = "llm"
+        trace["dm"].update(model=model, latency_ms=dm.model_latency_ms, intent_source=source)
+
+    def _publish(self, state, entries, proposal, ruling, text, dialogue, trace):
         scene = state.player_view()
         ending = scene.get("ending") if ruling["finished"] else None
         # The ceremony is an authored settlement of the player's actual choices.
@@ -313,7 +419,9 @@ class GameEngine:
             if narration:
                 entries.append(_entry("dm", "DM", narration))
                 yield {"type": "narration", "text": narration}
-        for npc_id, name, stream in self.dialogue.answers(state, proposal, ruling, text):
+        for npc_id, name, stream in dialogue.answers(
+            state, proposal, ruling, text, cue_traces=trace["dm"]["director_cues"], npc_traces=trace["npcs"]
+        ):
             chunks = []
             for token in stream:
                 chunks.append(token)
@@ -331,8 +439,18 @@ class GameEngine:
             yield {"type": "narration", "text": ending["text"]}
 
     def process_turn(self, player_text: str, *, request_id: Optional[str] = None,
-                     expected_turn: Optional[int] = None) -> dict:
-        for event in self.stream_turn(player_text, request_id=request_id, expected_turn=expected_turn):
+                     expected_turn: Optional[int] = None, runtime=None, include_details=False) -> dict:
+        for event in self.stream_turn(player_text, request_id=request_id, expected_turn=expected_turn,
+                                      runtime=runtime, include_details=include_details):
             if event["type"] == "complete":
                 return {k: v for k, v in event.items() if k != "type"}
         raise AdventureError("本回合没有结束，请重试。")
+
+
+def _consume_turn(events):
+    """Drain provisional stream events and use the generator's final entries and trace."""
+    try:
+        while True:
+            next(events)
+    except StopIteration as done:
+        return done.value
