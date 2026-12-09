@@ -173,6 +173,8 @@ def test_action_ids_require_a_bookmark_revision_and_request(web_library):
     for field in ("session_id", "expected_turn", "request_id"):
         assert client.post("/api/turn", json={key: value for key, value in payload.items() if key != field}).status_code == 400
     assert client.post("/api/turn", json={**payload, "player_text": "去东栈桥"}).status_code == 400
+    assert client.post("/api/turn", json={**payload, "action_id": " "}).status_code == 400
+    assert client.post("/api/turn", json={**payload, "request_id": " "}).status_code == 400
     assert client.post("/api/turn", json={**payload, "session_id": "wrong"}).status_code == 409
     assert client.post("/api/turn", json={**payload, "action_id": "forged"}).status_code == 409
     result = client.post("/api/turn", json=payload)

@@ -363,7 +363,7 @@ def _turn_input():
     text = data.get("player_text")
     action = data.get("action_id")
     uses_action = "action_id" in data
-    if uses_action and ("player_text" in data or not isinstance(action, str) or not 0 < len(action) <= 128):
+    if uses_action and ("player_text" in data or not isinstance(action, str) or not action.strip() or len(action) > 128):
         raise ValueError("请选择单个快捷行动，或输入一条行动。")
     if not uses_action and (not isinstance(text, str) or not text.strip()):
         raise ValueError("请输入想说的话或想做的事。")
@@ -374,7 +374,7 @@ def _turn_input():
     if key is not None and (not isinstance(key, str) or not 0 < len(key) <= 128):
         raise ValueError("回合请求标记无效。")
     bookmark = data.get("session_id")
-    if uses_action and (not isinstance(bookmark, str) or not bookmark or turn is None or key is None):
+    if uses_action and (not isinstance(bookmark, str) or not bookmark or turn is None or key is None or not key.strip()):
         raise ValueError("快捷行动缺少存档、回合或请求标记。")
     if bookmark is not None and bookmark != session.get("game_session_id"):
         raise TurnConflict("另一个页面已切换存档。请重新选择要续读的冒险。")
