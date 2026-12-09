@@ -41,7 +41,7 @@ def test_debug_auth_legacy_fallback_and_disabled_routes(app, monkeypatch):
     wrong = {"X-Debug-Token": "wrong"}
     assert browser.get("/api/models/config", headers=wrong).status_code == 401
     assert browser.get("/api/dev/models", headers=wrong).status_code == 401
-    assert browser.get("/api/models/config", headers=AUTH).json == browser.get("/api/dev/models", headers=AUTH).json
+    assert browser.get("/api/models/config", headers=AUTH).json["roles"]["dm"]["preset_id"] == "deepseek_chat"
     monkeypatch.delenv("AIDND_DEBUG_TOKEN")
     assert browser.get("/api/dev/models", headers=AUTH).status_code == 404
     assert browser.post("/api/models/probe", headers=AUTH, json={"preset_id": "deepseek_chat"}).status_code == 404
@@ -121,6 +121,32 @@ def test_probe_and_config_reject_raw_routes_and_keep_paid_probe_behind_auth(app,
     observer.return_value.close.assert_called_once()
     browser.post("/api/models/probe", json={"preset_id": "deepseek_chat"}, headers=AUTH)
     assert observer.call_args.kwargs["config"].api_key == "test-dm-key"
+
+
+def test_legacy_panel_round_trips_references_without_connecting_to_caller_addresses(app, monkeypatch):
+    endpoint = "http://gemma-box:11998/v1"
+    monkeypatch.setenv("AIDND_OLLAMA_BASE_URL", endpoint)
+    observer = Mock()
+    monkeypatch.setattr(model_runtime, "LLMClient", observer)
+    observer.return_value.call.return_value = "收到。"
+    observer.return_value.list_models.return_value = []
+    browser = app.test_client()
+
+    initial = browser.get("/api/models/config", headers=AUTH).json
+    preset = next(item for item in initial["presets"] if item["id"] == "ollama_gemma4_e2b")
+    selection = {"base_url": preset["base_url"], "model": preset["model"]}
+    updated = browser.post("/api/models/config", headers=AUTH, json={"roles": {"npc": selection}})
+    assert updated.json["roles"]["npc"]["provider"] == "ollama"
+    assert updated.json["roles"]["npc"]["base_url"] == "preset:ollama_gemma4_e2b"
+    assert endpoint not in updated.get_data(as_text=True)
+    for invalid in ({**selection, "base_url": endpoint}, {**selection, "model": "other"}, {**selection, "api_key": "raw"}):
+        assert browser.post("/api/models/config", headers=AUTH, json={"roles": {"npc": invalid}}).status_code == 400
+        assert browser.post("/api/models/probe", headers=AUTH, json=invalid).status_code == 400
+    observer.assert_not_called()
+
+    assert browser.post("/api/models/probe", headers=AUTH, json=selection).json["ok"]
+    assert observer.call_args.kwargs["config"].base_url == endpoint
+    assert observer.call_args.kwargs["config"].provider == "ollama"
 
 
 def test_probe_rate_limit_is_shared_across_browsers(app, monkeypatch):

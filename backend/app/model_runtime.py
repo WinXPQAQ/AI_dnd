@@ -26,6 +26,7 @@ _SESSION_LIMIT = 256
 _PROBE_LIMIT = 8
 _PROBE_WINDOW_SECONDS = 60
 _PROBE_CONCURRENCY = 2
+_LEGACY_PRESET_PREFIX = "preset:"
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ class RuntimeConfig:
             bindings[role] = preset_id or ""
         return cls("template", MappingProxyType(roles), MappingProxyType(bindings), MappingProxyType(presets))
 
-    def with_override(self, payload):
+    def with_override(self, payload, *, legacy=False):
         if not isinstance(payload, dict) or set(payload) - {"narrator_mode", "roles"}:
             raise ValueError("模型配置格式无效。")
         mode = payload.get("narrator_mode", self.narrator_mode)
@@ -112,7 +113,7 @@ class RuntimeConfig:
         roles = dict(self.roles)
         bindings = dict(self.bindings)
         for name, patch in patches.items():
-            preset_id = _preset_selection(patch)
+            preset_id = self._selection(patch, legacy=legacy)
             roles[name] = self._preset(preset_id).route
             bindings[name] = preset_id
         return replace(self, narrator_mode=mode, roles=MappingProxyType(roles),
@@ -133,13 +134,39 @@ class RuntimeConfig:
                         for key, value in self.presets.items()],
         }
 
+    def legacy_dict(self):
+        """Supply the older model panel with references in its address fields."""
+        response = self.public_dict()
+        defaults = {"dm": (0.1, 450), "npc": (0.65, 215), "narrator": (0.55, 220)}
+        for entry in response["presets"]:
+            entry["base_url"] = _LEGACY_PRESET_PREFIX + entry["preset_id"]
+        for name, entry in response["roles"].items():
+            route = self.roles[name]
+            temperature, max_tokens = defaults[name]
+            entry.update(
+                base_url=_LEGACY_PRESET_PREFIX + entry["preset_id"] if entry["preset_id"] else "",
+                provider=route.provider, has_api_key=bool(route.api_key),
+                temperature=route.temperature if route.temperature is not None else temperature,
+                max_tokens=route.max_tokens if route.max_tokens is not None else max_tokens,
+            )
+        return response
+
+    def _selection(self, payload, *, legacy):
+        if legacy and isinstance(payload, dict) and set(payload) == {"base_url", "model"}:
+            reference = payload["base_url"]
+            if isinstance(reference, str) and reference.startswith(_LEGACY_PRESET_PREFIX):
+                preset_id = _preset_selection({"preset_id": reference[len(_LEGACY_PRESET_PREFIX):]})
+                if self._preset(preset_id).route.model_default == payload["model"]:
+                    return preset_id
+        return _preset_selection(payload)
+
     def _preset(self, preset_id):
         if preset_id not in self.presets:
             raise ValueError("找不到这项服务端模型预设。")
         return self.presets[preset_id]
 
     def probe_route(self, payload):
-        preset = self._preset(_preset_selection(payload))
+        preset = self._preset(self._selection(payload, legacy=True))
         return replace(preset.route, timeout=6, temperature=None, max_tokens=None)
 
 
@@ -215,24 +242,25 @@ def dev_models():
 @models_api.route("/api/models/config", methods=["GET", "POST"])
 @require_debug(hide_missing=True)
 def model_config():
-    return _model_config()
+    return _model_config(legacy=True)
 
 
-def _model_config():
+def _model_config(*, legacy=False):
+    project = RuntimeConfig.legacy_dict if legacy else RuntimeConfig.public_dict
     if request.method == "GET":
-        return jsonify(current_runtime().public_dict())
+        return jsonify(project(current_runtime()))
     payload = request.get_json(silent=True)
     store = _store()
     try:
         with store.lock:
             identifier = session.get("model_runtime_id")
             baseline = store.lookup(identifier) or RuntimeConfig.defaults()
-            updated = baseline.with_override(payload)
+            updated = baseline.with_override(payload, legacy=legacy)
             if identifier is None:
                 identifier = uuid4().hex
                 session["model_runtime_id"] = identifier
             store.save(identifier, updated)
-        return jsonify(updated.public_dict())
+        return jsonify(project(updated))
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
