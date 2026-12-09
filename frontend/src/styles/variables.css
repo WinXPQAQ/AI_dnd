@@ -1,14 +1,35 @@
 :root {
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   --serif: "Noto Serif CJK SC", "Songti SC", "Songti TC", "STSong", "SimSun", "Source Han Serif SC", serif;
+  --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Core warm-paper & forest-ink palette (inherited from baseline) */
   --ink: #28372f;
+  --ink-soft: #3c4c42;
   --forest: #172d28;
+  --forest-mid: #233f32;
+  --forest-btn: #345443;
   --muted: #626b60;
   --paper: #f6f3e9;
+  --paper-bright: #fcf9ef;
+  --paper-bar: #f1eee2;
   --cream: #edeadc;
+  --sidebar-bg: #eae8d8;
   --line: #cfcebb;
+  --line-soft: #dcd9c8;
   --rust: #924624;
+  --rust-soft: #f5e6dd;
   --gold: #e7ba71;
+  --gold-soft: #f6ebd4;
+  --sage: #385944;
+  --sage-soft: #e3ece2;
+  --amber: #8a5e1a;
+  --amber-soft: #f5ecd8;
+
+  /* Elevation */
+  --shadow-drawer: -12px 0 32px rgba(23, 45, 40, 0.11);
+  --shadow-card: 0 1px 2px rgba(23, 45, 40, 0.05);
+
   color: var(--ink);
   background: var(--paper);
   font-synthesis: none;
