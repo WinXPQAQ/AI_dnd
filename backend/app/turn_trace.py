@@ -2,24 +2,6 @@
 from copy import deepcopy
 
 
-def player_view(world):
-    view = world.player_view()
-    if view["finished"]:
-        return view
-    actions = [
-        {"label": f"去{place['name']}", "text": f"我去{place['name']}。", "kind": "move"}
-        for place in view["location"]["connections"]
-    ]
-    actions.extend(
-        {"label": f"和{npc['name']}搭话", "text": f"我想和{npc['name']}聊聊。", "kind": "talk"}
-        for npc in view["npcs"]
-    )
-    appointment = view.get("appointment")
-    if appointment and appointment.get("action"):
-        actions.append({"label": appointment["label"], "text": appointment["action"], "kind": "appointment"})
-    return {**view, "suggested_actions": actions}
-
-
 def world_diff(before, after, minutes, facts, rejected):
     def added(field, earlier, later, label="name"):
         known = {row["id"] for row in earlier[field]}

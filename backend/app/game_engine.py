@@ -22,7 +22,7 @@ from llm_client import AdventureError
 from narrator import Narrator
 from world_state import WorldState
 from scenario_world import ScenarioWorld
-from turn_trace import player_view, visible_trace, world_diff
+from turn_trace import visible_trace, world_diff
 import receipt_signature
 import note_relay
 import exhibit_review
@@ -196,7 +196,7 @@ class GameEngine:
         return text
 
     def get_world_view(self) -> dict:
-        return player_view(self.world_state)
+        return self.world_state.player_view()
 
     def get_transcript_entries(self) -> list:
         return self._load()[1]
@@ -204,11 +204,11 @@ class GameEngine:
     def session_payload(self) -> dict:
         world, entries, turn = self._load()
         return {"initialized": True, "session_id": self.session_id, "turn_counter": turn,
-                "player_name": self.player_display_name, "world_view": player_view(world), "entries": entries}
+                "player_name": self.player_display_name, "world_view": world.player_view(), "entries": entries}
 
     def _complete(self, state, entries, turn, trace, include_details):
         result = {"type": "complete", "session_id": self.session_id, "turn_counter": turn,
-                  "player_name": self.player_display_name, "world_view": player_view(state),
+                  "player_name": self.player_display_name, "world_view": state.player_view(),
                   "narration": "\n\n".join(e["text"] for e in entries if e["kind"] == "dm"),
                   "npc_lines": [e for e in entries if e["kind"] == "npc"], "turn_entries": entries}
         if trace is not None:
