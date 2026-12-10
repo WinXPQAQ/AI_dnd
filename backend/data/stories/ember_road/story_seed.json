@@ -523,8 +523,7 @@
         "requires": {"flag": ["heard_echo", true], "not": {"flag": ["echo_released", true]}},
         "victory_flag": "echo_won"
       }
-    },
-    "defeat": {"title": "雾留在山上", "text": "车队的人把灯抬高了一遍又一遍。上面没有灯回他们，那条夜路也没有亮起来。"}
+    }
   },
   "scenario": {
     "start": 160,

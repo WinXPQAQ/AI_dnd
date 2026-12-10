@@ -73,3 +73,35 @@ def test_ember_road_authored_journey_survives_reload_and_has_distinct_endings(em
     final = choose(reloaded, "appointment", "peak")["world_view"]
     assert final["finished"] and final["ending"]["title"] == title
     assert final["ending"]["afterword"]["label"] == "后来"
+
+
+def fight(engine, target, rounds):
+    for _ in range(rounds):
+        current = choose(engine, "combat_attack", target)["world_view"]["combat"]
+    assert current["encounter"] is None
+    assert target not in {encounter["id"] for encounter in current["available_encounters"]}
+    return current
+
+
+def test_ember_road_three_encounters_level_and_finish_a_second_route(ember_road):
+    actions(ember_road, ("inspect", "take_lamp"), ("move", "bridge"))
+    first = fight(ember_road, "ash_wolf", 2)
+    assert (first["hp"], first["xp"], first["level"], first["unspent_points"]) == (14, 6, 2, 1)
+    actions(ember_road, ("combat_upgrade", "attack"), ("move", "forest"),
+            ("inspect", "inspect_staff"), ("inspect", "clear_forest"),
+            ("move", "mirror"), ("inspect", "inspect_sluice"), ("inspect", "open_sluice"),
+            ("move", "archive"), ("inspect", "read_note"), ("inspect", "take_gate_key"),
+            ("move", "workshop"))
+    second = fight(ember_road, "oath_guard", 3)
+    assert (second["hp"], second["xp"], second["level"], second["unspent_points"]) == (8, 14, 3, 1)
+    actions(ember_road, ("combat_upgrade", "attack"), ("inspect", "open_shutter"),
+            ("move", "under_tower"), ("inspect", "inspect_winch"), ("inspect", "release_winch"),
+            ("move", "tower"), ("inspect", "hear_echo"))
+    last = fight(ember_road, "bell_echo", 3)
+    assert (last["hp"], last["xp"], last["level"], last["unspent_points"]) == (2, 26, 4, 1)
+    actions(ember_road, ("combat_upgrade", "hp"), ("move", "peak"), ("inspect", "mark_trail"))
+    assert "release_bell" not in {row["target_id"] for row in ember_road.get_world_view()["action_options"]}
+    choose(ember_road, "inspect", "bind_bell")
+    final = choose(ember_road, "appointment", "peak")["world_view"]
+    assert final["finished"] and final["ending"]["title"] == "钟声还会响"
+    assert (final["combat"]["hp"], final["combat"]["max_hp"]) == (6, 20)
