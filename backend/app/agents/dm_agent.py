@@ -310,6 +310,10 @@ def _local_scene_question(world, words, recent=()):
     if not (tail.endswith(("?", "？")) or _SPOKEN_QUESTION.search(tail)):
         return None
     target = _scenario_addressee(world, words, allow_approach=False)
+    for followup in re.split(r"[。！？!?；;]\s*", words)[1:]:
+        addressed = _scenario_addressee(world, followup, allow_approach=False)
+        if addressed and addressed != target:
+            return None
     if target and len(re.findall(r"[？?]", words)) > 1:
         return _spoken_question({}, target, words)
     places = (label for place, name in world["locations"].items()

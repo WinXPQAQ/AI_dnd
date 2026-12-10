@@ -3,6 +3,7 @@ import json
 import pytest
 
 from agents import DMAgent
+from agents.dm_agent import _local_scene_question
 from llm_client import AdventureError
 from test_actor_boundaries import SceneModel
 from test_director_prompt import tidepost_at
@@ -85,6 +86,14 @@ def test_named_exclamation_is_spoken_to_the_present_character():
     words = "乔姐太好了，终于到对岸了！"
     dm = DMAgent(SceneModel(reply=""), "gemma")
     assert dm.propose(world.dm_view(), [], words) == {"action": "talk", "target": "qiao", "utterance": words}
+
+
+def test_local_question_shortcut_does_not_combine_two_different_addressees():
+    world = tidepost_at("pier")
+    world.state["relocations"] = {"tong": "pier"}
+    question = "乔姐，旧石堤上有什么？阿佟，你那边的情况呢？"
+
+    assert _local_scene_question(world.dm_view(), question) is None
 
 
 @pytest.mark.parametrize("words", [
