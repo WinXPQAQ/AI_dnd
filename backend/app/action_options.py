@@ -44,7 +44,7 @@ class ActionOptions:
             yield self._option(turn, "move", place, f"前往{name}", f"我前往{name}。",
                                {"action": "move", "destination": place["id"]})
         for person in world_view["npcs"]:
-            yield self._talk(turn, person, scene, contextual=authored is not None)
+            yield self._talk(turn, person, scene, world=world, contextual=authored is not None)
         if world_view["npcs"]:
             for item in world_view["inventory"]:
                 if authored is not None and item["id"] not in scene.get("show", []):
@@ -53,9 +53,10 @@ class ActionOptions:
                 yield self._option(turn, "show", item, f"出示{name}", f"我出示{name}。",
                                    {"action": "show_carried", "item": item["id"]})
 
-    def _talk(self, turn, person, scene, *, contextual):
+    def _talk(self, turn, person, scene, *, world, contextual):
         name = person["name"]
         topic = scene.get("talk", {}).get(person["id"], {})
+        topic = next((view for view in topic.get("views", []) if world.matches(view["if"])), topic)
         prompt = topic.get("question", "眼下有什么需要留意的？" if contextual else "你好。")
         prefix = f"我问{name}" if contextual else f"我向{name}说"
         label = topic.get("label", f"与{name}搭话")
@@ -65,6 +66,8 @@ class ActionOptions:
 
     def _inspections(self, world, scene, turn):
         for entry in scene.get("inspect", []):
+            if not world.matches(entry.get("if", {})):
+                continue
             key = entry["rule"]
             rule = world.seed["rules"].get(key)
             if not rule or not all(world.matches(check["if"]) for check in rule.get("requires", [])):

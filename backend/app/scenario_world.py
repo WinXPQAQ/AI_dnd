@@ -72,6 +72,15 @@ class ScenarioWorld(WorldLedger):
         landing = self.state.get("follow_through")
         return landing["until"] if landing else self.seed["scenario"]["deadline"]
 
+    def _passage_to(self, destination):
+        ends = {self.location, destination}
+        return next((row for row in self.seed.get("passages", []) if ends == set(row["ends"])), None)
+
+    def _crossing_blocker(self, passage):
+        if passage is None:
+            return None
+        return next((check for check in passage["requires"] if not self.matches(check["if"])), None)
+
     def player_view(self):
         seed = self.seed
         story = seed["scenario"]
@@ -84,7 +93,8 @@ class ScenarioWorld(WorldLedger):
             "minute":minute,"time":f"{phase} · {minute//60:02d}:{minute%60:02d}",
             "weather":story.get("weather",""), "appointment":None if self.state["ending"] else appointment,
             "location":{"id":self.location,"name":self.location_name(),"connections":[
-                {"id":k,"name":seed["locations"][k]["name"]} for k in place["connections"]]},
+                {"id":k,"name":seed["locations"][k]["name"]} for k in place["connections"]
+                if self._crossing_blocker(self._passage_to(k)) is None]},
             "npcs":[{"id":k,"name":self.name(k)} for k in self.present],
             "meetings":meetings.notes(self), "witnesses":self.witness_notes(), "receipts":list(self.state.get("receipts",{}).values()), "agreements":self.agreement_notes(), "inventory":self.inventory_view(),
             "clues":self.facts_for("player"), "finished":bool(self.state["ending"]),
@@ -372,17 +382,15 @@ class ScenarioWorld(WorldLedger):
                 beats.append("从这里没有路过去。")
                 return ruling
             for step in self._route(dest):
-                edge = next((row for row in self.seed.get("passages",[])
-                             if {self.location,step} == set(row["ends"])),None)
+                edge = self._passage_to(step)
+                blocker = self._crossing_blocker(edge)
+                if blocker is not None:
+                    ruling["outcome"] = "blocked"
+                    beats.append(blocker["otherwise"])
+                    return ruling
                 minutes = edge["minutes"] if edge else story["travel"]
-                if edge:
-                    for check in edge["requires"]:
-                        if not self.matches(check["if"]):
-                            ruling["outcome"] = "blocked"
-                            beats.append(check["otherwise"])
-                            return ruling
-                    if self.clock + minutes <= self.time_limit():
-                        beats.append(edge["crossing"])
+                if edge and self.clock + minutes <= self.time_limit():
+                    beats.append(edge["crossing"])
                 if self.clock + minutes <= self.time_limit():
                     self.state.pop("site",None)
                     self.leave_observers()

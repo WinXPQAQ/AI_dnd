@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from game_engine import GameEngine, TurnConflict
-from turn_trace import player_changes
+from turn_trace import player_changes, world_diff
 
 
 class GreetingModel:
@@ -83,6 +83,63 @@ def test_bound_scene_inspections_use_authored_rules_without_taking_or_repairing(
     assert engine.snapshot_path.read_bytes() == archived
 
 
+def test_repaired_cart_replaces_repair_shortcuts_with_delivery_question(tidepost):
+    engine, _ = tidepost
+    engine.process_turn(action_id=option_id(engine, "move", "shed"), expected_turn=0, request_id="arrive")
+    old_inspection = option_id(engine, "inspect", "repair_inspect")
+    old_question = option_id(engine, "talk", "tong")
+    world = engine.world_state
+    repair = world.apply({"action": "story_rule", "rule": "repair"}, "我帮阿佟修好推车。")
+    assert repair["outcome"] == "success"
+    engine._store(world, engine.get_transcript_entries(), 1)
+    options = engine.get_world_view()["action_options"]
+    assert all(option["target_id"] != "repair_inspect" for option in options)
+    talk = next(option for option in options if option["kind"] == "talk")
+    assert talk["target_id"] == "tong"
+    assert talk["label"] == "问阿佟修好的车怎么运货"
+    assert talk["id"] != old_question
+    for stale in (old_question, old_inspection):
+        with pytest.raises(TurnConflict, match="不可用"):
+            engine.process_turn(action_id=stale, expected_turn=1, request_id="stale")
+
+    result = engine.process_turn(action_id=talk["id"], expected_turn=1, request_id="talk")
+    assert result["turn_entries"][0]["text"] == '我问阿佟：“车修好了，两件货有没有办法都送到？”'
+    inspected = world.apply({"action": "story_rule", "rule": "repair_inspect"}, "我看看推车。")
+    assert "轮销已经打稳了" in inspected["beats"][0]
+
+
+@pytest.mark.parametrize(("place", "target", "clock", "carrying_meds", "refusal"), [
+    ("wall", "opposite", 995, False, "第二级台阶已经进水"),
+    ("opposite", "wall", 995, False, "第二级台阶已经进水"),
+    ("wall", "opposite", 994, True, "这筐药得用车"),
+])
+def test_blocked_passage_is_removed_from_connections_and_rejects_old_option(
+    tidepost, place, target, clock, carrying_meds, refusal,
+):
+    engine, _ = tidepost
+    world = engine.world_state
+    world.state.update(location=place, clock=994)
+    engine._store(world, engine.get_transcript_entries(), 0)
+    old_crossing = option_id(engine, "move", target)
+
+    world.state["clock"] = clock
+    if carrying_meds:
+        world._give("meds", "player")
+    engine._store(world, engine.get_transcript_entries(), 0)
+    blocked = engine.get_world_view()
+    before = engine.snapshot_path.read_bytes()
+    assert all(row["id"] != target for row in blocked["location"]["connections"])
+    assert all(row["target_id"] != target for row in blocked["action_options"])
+    with pytest.raises(TurnConflict, match="不可用"):
+        engine.process_turn(action_id=old_crossing, expected_turn=0, request_id="blocked")
+    assert engine.snapshot_path.read_bytes() == before
+
+    ruling = world.apply({"action": "move", "destination": target}, "我走过旧石堤。")
+    assert ruling["outcome"] == "blocked"
+    assert refusal in ruling["beats"][0]
+    assert (world.location, world.clock) == (place, clock)
+
+
 def test_forged_cross_archive_and_stale_options_leave_no_dirty_write(tidepost):
     engine, model = tidepost
     move = option_id(engine, "move", "shed")
@@ -102,6 +159,8 @@ def test_forged_cross_archive_and_stale_options_leave_no_dirty_write(tidepost):
     assert result["world_view"]["location"]["id"] == "shed"
     assert {"kind": "location", "op": "update", "id": "shed", "label": "移步至帆布棚"} in result["changes"]
     assert any(change["kind"] == "time" for change in result["changes"])
+    assert all(change["kind"] != "npc" for change in result["changes"])
+    assert result["trace"]["world_diff"]["npcs_entered"] == result["trace"]["world_diff"]["npcs_left"] == []
     for turn in (0, 1):
         with pytest.raises(TurnConflict):
             engine.process_turn(action_id=move, expected_turn=turn, request_id="stale")
@@ -161,3 +220,16 @@ def test_changes_keep_public_object_ids_and_stable_labels():
         {"kind": "clue", "op": "update", "id": "whistle", "label": "短哨来自东岸"},
         {"kind": "agreement", "op": "update", "id": "delivery", "label": "约定：已兑现"},
     ]
+
+
+def test_same_scene_npc_arrival_and_departure_are_reported():
+    before = {"time": "早潮", "location": {"id": "pier", "name": "栈桥"},
+              "inventory": [], "clues": [], "npcs": [{"id": "qiao", "name": "乔姐"}]}
+    after = {**before, "npcs": [{"id": "tong", "name": "阿佟"}]}
+    assert player_changes(before, after, 0) == [
+        {"kind": "npc", "op": "add", "id": "tong", "label": "阿佟到场"},
+        {"kind": "npc", "op": "remove", "id": "qiao", "label": "乔姐离开"},
+    ]
+    diff = world_diff(before, after, 0, [], [])
+    assert diff["npcs_entered"] == ["阿佟"]
+    assert diff["npcs_left"] == ["乔姐"]

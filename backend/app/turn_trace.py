@@ -7,12 +7,15 @@ def player_changes(before, after, minutes):
     if minutes or before["time"] != after["time"]:
         elapsed = f"（+{minutes}分）" if minutes > 0 else ""
         changes.append({"kind": "time", "op": "update", "label": after["time"] + elapsed})
-    if before["location"]["id"] != after["location"]["id"]:
+    stayed = before["location"]["id"] == after["location"]["id"]
+    if not stayed:
         place = after["location"]
         changes.append({"kind": "location", "op": "update", "id": place["id"], "label": f"移步至{place['name']}"})
 
     for field, kind, label in (("npcs", "npc", "name"), ("inventory", "inventory", "name"),
                                ("clues", "clue", "text"), ("agreements", "agreement", "status")):
+        if field == "npcs" and not stayed:
+            continue
         earlier = {item["id"]: item for item in before.get(field, ())}
         later = {item["id"]: item for item in after.get(field, ())}
         for identifier, item in later.items():
@@ -39,6 +42,7 @@ def world_diff(before, after, minutes, facts, rejected):
         known = {row["id"] for row in earlier[field]}
         return [row[label] for row in later[field] if row["id"] not in known]
 
+    stayed = before["location"]["id"] == after["location"]["id"]
     return {
         "time_from": before["time"],
         "time_to": after["time"],
@@ -50,8 +54,8 @@ def world_diff(before, after, minutes, facts, rejected):
         "items_added": added("inventory", before, after),
         "items_removed": added("inventory", after, before),
         "clues_added": added("clues", before, after, "text"),
-        "npcs_entered": added("npcs", before, after),
-        "npcs_left": added("npcs", after, before),
+        "npcs_entered": added("npcs", before, after) if stayed else [],
+        "npcs_left": added("npcs", after, before) if stayed else [],
     }
 
 

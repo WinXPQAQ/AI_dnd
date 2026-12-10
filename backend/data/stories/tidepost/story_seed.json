@@ -39,11 +39,17 @@
     },
     "shed": {
       "talk": {
-        "tong": {"label": "问阿佟推车怎么了", "question": "这辆推车卡在哪儿，还能用吗？"}
+        "tong": {
+          "label": "问阿佟推车怎么了",
+          "question": "这辆推车卡在哪儿，还能用吗？",
+          "views": [
+            {"if": {"helped": "tong"}, "label": "问阿佟修好的车怎么运货", "question": "车修好了，两件货有没有办法都送到？"}
+          ]
+        }
       },
       "inspect": [
         {"label": "看两张货签", "text": "我查看两张货签。", "rule": "labels"},
-        {"label": "查看推车哪里卡住了", "text": "我看看推车哪里卡住了。", "rule": "repair_inspect"}
+        {"label": "查看推车哪里卡住了", "text": "我看看推车哪里卡住了。", "rule": "repair_inspect", "if": {"not": {"helped": "tong"}}}
       ],
       "show": ["meds", "mail"]
     },
