@@ -37,6 +37,19 @@ def test_legacy_story_does_not_project_combat():
     assert explicit_intent(world, "攻击") is None
 
 
+@pytest.mark.parametrize("words", ["攻击石像守卫", "攻击陌生影子"])
+def test_named_unavailable_target_blocks_with_no_hint_or_world_change(words, world):
+    before = world.to_dict()
+    proposal = explicit_intent(world, words)
+    assert proposal == {"action": "combat_attack", "target": None}
+    ruling = world.apply(proposal, words)
+    assert ruling["outcome"] == "blocked"
+    assert words[2:] not in "".join(ruling["beats"])
+    assert world.to_dict() == before
+    assert explicit_intent(world, "如果攻击余烬妖呢？") is None
+    assert explicit_intent(world, "攻击余烬妖会怎样？") is None
+
+
 def test_rounds_and_retries_use_ledger_custody(world):
     clock = world.clock
     assert stats(world)["available_encounters"] == [

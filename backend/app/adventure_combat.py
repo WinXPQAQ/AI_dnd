@@ -69,9 +69,10 @@ def explicit_intent(world, text):
         return {"action": "combat_attack", "target": available[0] if len(available) == 1 else None}
     if words.startswith("攻击"):
         name = words[2:].strip()
-        matches = [key for key in _available(world) if _enemy_view(world, key)["name"] == name]
-        if len(matches) == 1:
-            return {"action": "combat_attack", "target": matches[0]}
+        enemies = world.seed["combat"]["encounters"]
+        matches = [key for key in _available(world) if enemies[key]["name"] == name]
+        if matches or re.fullmatch(r"[\w·-]{1,16}", name):
+            return {"action": "combat_attack", "target": matches[0] if len(matches) == 1 else None}
     return None
 
 
