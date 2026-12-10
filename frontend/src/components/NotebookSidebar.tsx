@@ -28,6 +28,8 @@ export function NotebookSidebar({
   onExecuteAction,
 }: NotebookSidebarProps) {
   const interactive = !world.finished && !busy;
+  const inCombat = Boolean(world.combat?.encounter);
+  const explorationInteractive = interactive && !inCombat;
   const actionOptions = world.action_options ?? [];
 
   const findOption = (kind: string, targetId: string): ActionOption | undefined =>
@@ -74,7 +76,8 @@ export function NotebookSidebar({
           <button
             type="button"
             className={styles.linkBtn}
-            disabled={!interactive}
+            disabled={!explorationInteractive}
+            title={inCombat ? '交战中暂不可赴会' : undefined}
             onClick={() => onPrefillAction(world.appointment!.action)}
           >
             把赴会写入行动
@@ -103,7 +106,11 @@ export function NotebookSidebar({
           </h3>
           {interactive && world.location.connections.length > 0 && (
             <span className={styles.hint}>
-              {hasMoveOptions ? '点击直达' : '点选填入 / 箭头直行'}
+              {inCombat
+                ? '交战中暂不可离开'
+                : hasMoveOptions
+                  ? '点击直达'
+                  : '点选填入 / 箭头直行'}
             </span>
           )}
         </div>
@@ -117,8 +124,8 @@ export function NotebookSidebar({
                     key={place.id}
                     type="button"
                     className={styles.boundPlaceChip}
-                    disabled={!interactive}
-                    title={`快捷直达：${moveOpt.label}`}
+                    disabled={!explorationInteractive}
+                    title={inCombat ? '交战中暂不可离开' : `快捷直达：${moveOpt.label}`}
                     onClick={() =>
                       onExecuteAction({
                         action_id: moveOpt.id,
@@ -139,8 +146,8 @@ export function NotebookSidebar({
                   <button
                     type="button"
                     className={styles.chipMain}
-                    disabled={!interactive}
-                    title={`填入：前往${place.name}`}
+                    disabled={!explorationInteractive}
+                    title={inCombat ? '交战中暂不可离开' : `填入：前往${place.name}`}
                     onClick={() => onPrefillAction(`前往${place.name}`)}
                   >
                     <span>{place.name}</span>
@@ -149,9 +156,9 @@ export function NotebookSidebar({
                     <button
                       type="button"
                       className={styles.chipGo}
-                      disabled={!interactive}
+                      disabled={!explorationInteractive}
                       aria-label={`直接前往${place.name}`}
-                      title={`直接前往${place.name}`}
+                      title={inCombat ? '交战中暂不可离开' : `直接前往${place.name}`}
                       onClick={() => onExecuteAction({ player_text: `前往${place.name}` })}
                     >
                       <ArrowRight size={12} />
@@ -173,7 +180,9 @@ export function NotebookSidebar({
             {world.finished ? '收场时在场' : '眼前的人'}
           </h3>
           {interactive && world.npcs.length > 0 && (
-            <span className={styles.hint}>{hasTalkOptions ? '点击直聊' : '点击搭话'}</span>
+            <span className={styles.hint}>
+              {inCombat ? '交战中暂不可交谈' : hasTalkOptions ? '点击直聊' : '点击搭话'}
+            </span>
           )}
         </div>
         {world.npcs.length > 0 ? (
@@ -186,8 +195,8 @@ export function NotebookSidebar({
                     key={npc.id}
                     type="button"
                     className={`${styles.npcChip} ${styles.npcBoundChip}`}
-                    disabled={!interactive}
-                    title={`快捷直聊：${talkOpt.label}`}
+                    disabled={!explorationInteractive}
+                    title={inCombat ? '交战中暂不可交谈' : `快捷直聊：${talkOpt.label}`}
                     onClick={() =>
                       onExecuteAction({
                         action_id: talkOpt.id,
@@ -209,8 +218,8 @@ export function NotebookSidebar({
                   key={npc.id}
                   type="button"
                   className={styles.npcChip}
-                  disabled={!interactive}
-                  title={`向${npc.name}询问…`}
+                  disabled={!explorationInteractive}
+                  title={inCombat ? '交战中暂不可交谈' : `向${npc.name}询问…`}
                   onClick={() => onPrefillAction(`向${npc.name}询问：`)}
                 >
                   <MessageSquare size={12} />
@@ -243,8 +252,8 @@ export function NotebookSidebar({
                       <button
                         type="button"
                         className={styles.microBtn}
-                        disabled={!interactive}
-                        title={`查看${item.name}`}
+                        disabled={!explorationInteractive}
+                        title={inCombat ? '交战中暂不可查看物品' : `查看${item.name}`}
                         onClick={() => onPrefillAction(`仔细查看${item.name}`)}
                       >
                         <Eye size={11} />
@@ -254,8 +263,8 @@ export function NotebookSidebar({
                         <button
                           type="button"
                           className={`${styles.microBtn} ${styles.microBtnDirect}`}
-                          disabled={!interactive}
-                          title={`快捷出示：${showOpt.label}`}
+                          disabled={!explorationInteractive}
+                          title={inCombat ? '交战中暂不可出示物品' : `快捷出示：${showOpt.label}`}
                           onClick={() =>
                             onExecuteAction({
                               action_id: showOpt.id,
@@ -271,8 +280,8 @@ export function NotebookSidebar({
                         <button
                           type="button"
                           className={styles.microBtn}
-                          disabled={!interactive}
-                          title={`出示${item.name}`}
+                          disabled={!explorationInteractive}
+                          title={inCombat ? '交战中暂不可出示物品' : `出示${item.name}`}
                           onClick={() => onPrefillAction(`出示${item.name}给眼前的人看`)}
                         >
                           <Hand size={11} />

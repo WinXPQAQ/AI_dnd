@@ -289,6 +289,16 @@
   color: var(--sage);
 }
 
+.boundPlaceChip:disabled,
+.chipMain:disabled,
+.chipGo:disabled,
+.npcChip:disabled,
+.microBtn:disabled,
+.linkBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 /* Clues & archival lists */
 .clues {
   margin: 0;
