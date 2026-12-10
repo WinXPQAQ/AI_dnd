@@ -1,0 +1,561 @@
+{
+  "world_meta": {
+    "campaign_id": "ember_road",
+    "title": "灰炬驿路",
+    "summary": "一场冷雾截断山路。你得赶在天亮前登上旧钟台，让等在山口的九个人走出这条路。",
+    "reader": {
+      "place": "灰炬山口",
+      "premise": "向导失踪，山路被雾封死。天亮之前，你得让山顶的白钟再响一次。",
+      "chapter": "雾进了山口",
+      "finale": "山路的去向",
+      "restart": "重回灰炬驿站"
+    },
+    "orientation": {
+      "role": "押送九名旅人过山的护路人",
+      "goals": {"白钟引路": "九名旅人还在山口等你。去白钟台恢复引路的钟声，赶在{when}前把他们带离冷雾。"},
+      "stakes": {"白钟引路": "太阳出来时，冻雾会漫过驿站。"},
+      "first_step": {
+        "appointment": "白钟引路",
+        "from": "post",
+        "destination": "bridge",
+        "hide_after_facts": ["bridge_report"],
+        "text": "先从布林手边领一盏灰玻璃灯。过桥前，可以问他桥面发生了什么。"
+      }
+    },
+    "opening": {
+      "scene_text": "你叫洛岑，是这趟车队的护路人。九个人堵在灰炬驿站，路上的冷雾已经没过车轴。\n\n半精灵向导芮娜先一步上山，至今没回来。炉边的矮人布林往火里塞了最后一块柴：“过了断桥，上山认白钟。它一响，驿路才露得出来。六点以前得办成，天一亮，这屋也挡不住雾。”\n\n他的灰玻璃灯就放在手边。领了灯，你就能从断桥上山。"
+    }
+  },
+  "npc_public_anchors": [
+    "灰炬驿站的矮人布林负责接应车队。他是最后一个看见芮娜上山的人。",
+    "芮娜是熟悉旧山路的半精灵向导。炭棚是巡山人平时避风的地方。",
+    "旧档室是石匠塔任守护的地方。他认得旧工坊的标记。",
+    "山顶白钟曾经为过山的队伍引路。现在钟沉寂了。"
+  ],
+  "scene_actions": {
+    "post": {
+      "talk": {"brin": {"label": "问布林桥上出了什么事", "question": "你最后看见芮娜时，断桥上出了什么事？"}},
+      "inspect": [
+        {"label": "领走灰玻璃灯", "text": "领走灰玻璃灯。", "rule": "take_lamp"},
+        {"label": "看车队点名册", "text": "看车队点名册。", "rule": "read_roster"}
+      ]
+    },
+    "bridge": {
+      "inspect": [
+        {"label": "查看桥钉上的红绳", "text": "查看桥钉上的红绳。", "rule": "inspect_bridge"},
+        {"label": "沿桥底的旧绳绕过断口", "text": "沿桥底的旧绳绕过断口。", "rule": "bypass_bridge"}
+      ]
+    },
+    "forest": {
+      "inspect": [
+        {"label": "辨认砍断的向导杖", "text": "辨认砍断的向导杖。", "rule": "inspect_staff"},
+        {"label": "循灯下的路标清理落枝", "text": "循灯下的路标清理落枝。", "rule": "clear_forest"}
+      ]
+    },
+    "camp": {
+      "talk": {"nira": {"label": "问芮娜为什么没能回驿站", "question": "你为什么没能回驿站？是谁从雾里把你救出来的？"}},
+      "inspect": [{"label": "替芮娜处理冻伤", "text": "替芮娜处理冻伤。", "rule": "tend_scout"}]
+    },
+    "mirror": {
+      "inspect": [
+        {"label": "查看倒水渠边的灯座", "text": "查看倒水渠边的灯座。", "rule": "inspect_sluice"},
+        {"label": "把灰灯扣进灯座打开水门", "text": "把灰灯扣进灯座打开水门。", "rule": "open_sluice"}
+      ]
+    },
+    "archive": {
+      "talk": {"taren": {"label": "问塔任工坊旧誓怎么说", "question": "工坊旧誓怎么说？守门的石甲认得什么？"}},
+      "inspect": [
+        {"label": "查刻有白钟的旧账页", "text": "查刻有白钟的旧账页。", "rule": "read_note"},
+        {"label": "取下墙上的升闸钥匙", "text": "取下墙上的升闸钥匙。", "rule": "take_gate_key"}
+      ]
+    },
+    "workshop": {
+      "inspect": [
+        {"label": "查看石甲胸口的停工刻印", "text": "查看石甲胸口的停工刻印。", "rule": "inspect_guard"},
+        {"label": "念出旧誓，请石甲让路", "text": "念出旧誓，请石甲让路。", "rule": "pass_guard"},
+        {"label": "用升闸钥匙打开工坊铁闸", "text": "用升闸钥匙打开工坊铁闸。", "rule": "open_shutter"}
+      ]
+    },
+    "under_tower": {
+      "inspect": [
+        {"label": "查仍在运转的牵引轴", "text": "查仍在运转的牵引轴。", "rule": "inspect_winch"},
+        {"label": "卸下牵引轴受力的反扣", "text": "卸下牵引轴受力的反扣。", "rule": "release_winch"}
+      ]
+    },
+    "tower": {
+      "inspect": [
+        {"label": "伏在白钟裂口旁听回声", "text": "伏在白钟裂口旁听回声。", "rule": "hear_echo"},
+        {"label": "叫出守钟者的名字，替她松绳", "text": "叫出守钟者的名字，替她松绳。", "rule": "calm_echo"}
+      ]
+    },
+    "peak": {
+      "inspect": [
+        {"label": "在石阶上摆出车队信号", "text": "在石阶上摆出车队信号。", "rule": "mark_trail"},
+        {"label": "敲最后一响，放守钟者离开", "text": "敲最后一响，放守钟者离开。", "rule": "release_bell"},
+        {"label": "重新系好白钟，保住这条山路", "text": "重新系好白钟，保住这条山路。", "rule": "bind_bell"}
+      ],
+      "close": "接应车队，走下山"
+    }
+  },
+  "locations": {
+    "post": {"name": "灰炬驿站", "arrival": "最后一把柴烧得正旺。靠火近一点，能听见等你的人在用脚跟互相让位。布林正把灰玻璃灯擦干。", "connections": ["bridge"]},
+    "bridge": {
+      "name": "断梁桥",
+      "arrival": "两块桥板垂进溪里。桥钉上缠着红绳，一只灰脊狼站在完整的板面上，盯着从你袖口漏出的灯光。",
+      "connections": ["post", "forest"],
+      "views": [
+        {"if": {"flag": ["wolf_won", true]}, "text": "断桥上只剩湿漉漉的爪印。你踩过那段仍牢靠的桥板。"},
+        {"if": {"flag": ["bridge_bypassed", true]}, "text": "桥面上还走着那只狼。你放下的旧绳在桥底晃，那里有能落脚的石头。"}
+      ]
+    },
+    "forest": {
+      "name": "杉影林",
+      "arrival": "最后一截桥板在身后响了一下。前面分两条路，左手有炭棚的屋顶，右手那条被落枝堵住。树根间压着半截向导杖。",
+      "connections": ["bridge", "camp", "mirror"]
+    },
+    "camp": {"name": "炭棚", "arrival": "帘子一动，里面的人立刻攥住一把短刀。认出灰玻璃灯后，芮娜才把刀放在膝上。她的靴沿已经冻硬。", "connections": ["forest"]},
+    "mirror": {
+      "name": "镜水渠",
+      "arrival": "山壁退开，露出一面黑得发亮的水。石渠拐角有个空灯座，断掉的石桥在水下若隐若现。",
+      "connections": ["forest", "archive"],
+      "views": [{"if": {"flag": ["sluice_open", true]}, "text": "石渠里的流水降到脚背，露出一列方石。渠那头是旧档室。"}]
+    },
+    "archive": {
+      "name": "石匠档室",
+      "arrival": "门缝里透着油灯。塔任把半块饼掰给你，腾出墙边的位置。那里挂着账页和一把生铁钥匙。",
+      "connections": ["mirror", "workshop"]
+    },
+    "workshop": {
+      "name": "旧炉工坊",
+      "arrival": "铁闸后的牵引轴还在转，但炉子早熄了。一具石甲从灰里抬头，胸口露出一枚停工刻印。",
+      "connections": ["archive", "under_tower"],
+      "views": [{"if": {"flag": ["shutter_raised", true]}, "text": "铁闸挂在头顶，旧炉吹出一口冷风。顺着牵引轴的声音，就能走到塔下。"}]
+    },
+    "under_tower": {
+      "name": "塔下绞盘",
+      "arrival": "三圈旧绳挂在绞盘上，最细的一股还紧绷着。每响一次空轮，楼上就落下一层石粉。",
+      "connections": ["workshop", "tower"]
+    },
+    "tower": {
+      "name": "白钟廊",
+      "arrival": "白钟倒悬在木梁下，裂口里透出青白色的光。有个声音刚说到一半，就被拉紧的钟绳吞回去了。",
+      "connections": ["under_tower", "peak"],
+      "views": [
+        {
+          "if": {"any": [{"flag": ["echo_won", true]}, {"flag": ["echo_released", true]}]},
+          "text": "白钟不再自行颤动。上方的石阶空了出来，雾在栏杆下像水一样缓缓流。"
+        }
+      ]
+    },
+    "peak": {
+      "name": "山顶引路台",
+      "arrival": "往下望，九盏车灯挤在驿站门外，像一把四散的火星。脚边有摆信号的石阶，白钟最后一根绳垂在栏杆旁。",
+      "connections": ["tower"]
+    }
+  },
+  "npcs": {
+    "brin": {"name": "布林", "aliases": ["老布林"], "location": "post", "voice": "上了年纪的矮人驿长，说话干脆，有事先交代做法。"},
+    "nira": {"name": "芮娜", "aliases": ["向导芮娜"], "location": "camp", "voice": "半精灵向导，习惯先核对细节，再主动说别人漏掉的事。"},
+    "taren": {"name": "塔任", "aliases": ["石匠塔任"], "location": "archive", "voice": "安静的老石匠，话少，宁愿指给人看。要他谈自己的往事才会停顿。"}
+  },
+  "special_items": {},
+  "facts": {
+    "mission": {"text": "有人堵在灰炬驿站，请你在六点前让白钟响起来引路。", "knowers": ["player", "brin", "nira"]},
+    "bridge_report": {"text": "布林亲眼看见芮娜从旧绳走了桥底，灰脊狼一直没离开过桥面。", "knowers": ["brin"]},
+    "rope_mark": {"text": "桥钉上的红绳是一条旧检修线，背风一面的石槽仍能落脚。", "knowers": []},
+    "roster": {"text": "车队原本有九人。有人把老人和孩子留在火边，准备等到你返回。", "knowers": []},
+    "staff_mark": {"text": "向导杖尖划出的三道记号指向右侧林路。", "knowers": []},
+    "rescuer": {"text": "芮娜称在雾里听见白钟守钟者黛薇引路。黛薇要芮娜转告后来人，断绳处要先叫她的名字。", "knowers": ["nira"]},
+    "sluice_mark": {"text": "镜水渠的灯座会认灰玻璃灯的火，槽口可插入整盏灯。", "knowers": []},
+    "oath": {"text": "工坊守门石甲认得旧誓末句「术火已歇，给归家人让路」。", "knowers": ["taren"]},
+    "keeper_record": {"text": "白钟不是废物：当年镇里为了保住驿路，让守钟人黛薇的魂绑在钟上。", "knowers": []},
+    "guard_stamp": {"text": "石甲胸前的刻印标着停工用的接口，与旧档里的誓句相配。", "knowers": []},
+    "winch_plan": {"text": "从下方卸去反扣能松开楼上白钟的绳，不能从上头硬拽。", "knowers": []},
+    "echo_name": {"text": "裂口里的女声只来得及说出「让我走」。她在等熟悉的人叫出她的名字。", "knowers": []}
+  },
+  "questions": {
+    "bridge_report": {
+      "mentions": ["断桥上出了什么事", "芮娜从哪过桥", "怎么避开灰脊狼"],
+      "disclosure_mentions": ["断桥上出了什么事", "芮娜从哪过桥", "怎么避开灰脊狼"],
+      "testimony": {"brin": "芮娜没和那只狼打。桥钉上有条红绳，她把灯往桥下照，踩背风那几块石头过去了。"}
+    },
+    "rescuer": {
+      "mentions": ["从雾里把你救出来", "谁救了你", "谁在钟里"],
+      "disclosure_mentions": ["从雾里把你救出来", "谁救了你", "谁在钟里"],
+      "testimony": {"nira": "是黛薇。雾里我什么都看不见，她喊着给我指了炭棚。她说，如果你看见断绳，先叫她的名字。"}
+    },
+    "oath": {
+      "mentions": ["工坊旧誓怎么说", "石甲认得什么", "停工的誓句"],
+      "disclosure_mentions": ["工坊旧誓怎么说", "石甲认得什么", "停工的誓句"],
+      "testimony": {"taren": "就一句，术火已歇，给归家人让路。先去找它胸口那枚停工刻印。是干过活的人才认得的地方。"}
+    }
+  },
+  "rules": {
+    "take_lamp": {
+      "intent": "从布林手边领一盏灰玻璃灯",
+      "requires": [{"if": {"at": "post"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "布林把灰玻璃灯往你手里一塞。罩子摸着不烫，里面那簇火连一点烟都没有。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "produce": {"grey_lamp": {"name": "灰玻璃灯", "aliases": ["灰灯"], "holder": "player", "portable": true}}
+    },
+    "read_roster": {
+      "intent": "翻看车队点名册，弄清还等着几个旅人",
+      "requires": [{"if": {"at": "post"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "名单最后原本有一笔勾掉了。布林把它补上：“他走得慢，就更不能漏算。九个人都在这儿，一个也不能丢。”",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "roster", "亲手查看车队点名册"]]
+    },
+    "inspect_bridge": {
+      "intent": "查看桥钉上的红绳和能落脚的地方",
+      "requires": [{"if": {"at": "bridge"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "你低举提灯，照出桥底一条旧检修线。三块石背还露着，沿绳能从狼看不见的地方绕开断口。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "rope_mark", "亲眼照亮桥底"]]
+    },
+    "bypass_bridge": {
+      "intent": "踩背风石槽，沿旧绳绕过断桥",
+      "requires": [
+        {"if": {"at": "bridge"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "rope_mark"]}, "otherwise": "看清桥下落脚处再走。"},
+        {
+          "if": {"not": {"any": [{"flag": ["wolf_won", true]}, {"flag": ["bridge_bypassed", true]}]}},
+          "otherwise": "通往杉影林的路已经能走。"
+        }
+      ],
+      "minutes": 7,
+      "text": "你套住绳子往下蹭，脚尖顶上三块石背。桥上的狼跟了几步，却没看到桥下的你。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"bridge_bypassed": true}
+    },
+    "inspect_staff": {
+      "intent": "辨认半截向导杖上的路标",
+      "requires": [{"if": {"at": "forest"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "杖折处满是新木刺，上面划着三道短记号。芮娜用它标记过右侧通往镜水渠的林路。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "staff_mark", "辨认向导杖上的刻痕"]]
+    },
+    "clear_forest": {
+      "intent": "照向导杖指向移开盖住右侧林路的落枝",
+      "requires": [
+        {"if": {"at": "forest"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "staff_mark"]}, "otherwise": "还看不清哪一侧才是旧林路。"}
+      ],
+      "minutes": 3,
+      "text": "你扯下一根绊在树上的松枝。后面的石路还在，右侧有流水声。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"forest_open": true}
+    },
+    "tend_scout": {
+      "intent": "用炭棚的干布替芮娜处理冻伤",
+      "requires": [{"if": {"at": "camp"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "你拿炭棚剩下的干布把芮娜的脚踝裹实。她慢慢站起来：“你上山。我沿桥底回去接那九个人。看见引路信号就带他们走。”",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"scout_ready": true},
+      "help": ["nira"],
+      "witnesses": ["nira"]
+    },
+    "inspect_sluice": {
+      "intent": "顺镜水渠找到给水门用的灯座",
+      "requires": [
+        {"if": {"at": "mirror"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"holder": ["grey_lamp", "player"]}, "otherwise": "这里没有光，看不清灯座的构造。"}
+      ],
+      "minutes": 3,
+      "text": "你把灯移到石座上方，里面传出闩扣松动的一声。空灯座里恰好留有灯罩底部的槽。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "sluice_mark", "亲眼看清水渠灯座"]]
+    },
+    "open_sluice": {
+      "intent": "把灰玻璃灯扣进石灯座，开启水门",
+      "requires": [
+        {"if": {"at": "mirror"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "sluice_mark"]}, "otherwise": "先确认灯座是水门的一部分。"},
+        {"if": {"holder": ["grey_lamp", "player"]}, "otherwise": "灯要在你手边。"}
+      ],
+      "minutes": 3,
+      "text": "灰灯刚卡进去，水就从暗口一股股落下去。等那列方石露出来，你把灯从座上解下来。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"sluice_open": true}
+    },
+    "read_note": {
+      "intent": "读刻有白钟图样的旧账页",
+      "requires": [{"if": {"at": "archive"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "账页先写铸钟耗用的铁，再写活人的姓名。最后一行是黛薇。墨边有一条后来添的注记：‘取出反扣，还她名字。’塔任低头添了一盏油灯。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "keeper_record", "读到旧档室中原始账页"]],
+      "witnesses": ["taren"]
+    },
+    "take_gate_key": {
+      "intent": "拿走挂在账页旁边的升闸钥匙",
+      "requires": [
+        {"if": {"at": "archive"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "keeper_record"]}, "otherwise": "塔任请你先读白钟的账页。"}
+      ],
+      "minutes": 3,
+      "text": "塔任把生铁钥匙放在你手心：“石甲愿意停工时再开铁闸。闸开着，塔下有人走动，我就在这儿看得见。”",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "produce": {"keep_key": {"name": "升闸钥匙", "holder": "player", "portable": true}},
+      "witnesses": ["taren"]
+    },
+    "inspect_guard": {
+      "intent": "看清石甲胸口随旧炉停工的刻印",
+      "requires": [{"if": {"at": "workshop"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "灰下面露出一行打孔标记。石甲只是盯住你的手，没有靠近。这里可以念旧誓，也可以迎战。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "guard_stamp", "亲眼辨认石甲停工刻印"]]
+    },
+    "pass_guard": {
+      "intent": "读出石匠教的旧誓，叫守门的石甲退开",
+      "requires": [
+        {"if": {"at": "workshop"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "oath"]}, "otherwise": "你还没从档室问到完整誓句。"},
+        {"if": {"knows": ["player", "guard_stamp"]}, "otherwise": "找到了停工刻印，石甲才会听这一句。"},
+        {"if": {"flag": ["guard_won", false]}, "otherwise": "石甲已经倒下。"}
+      ],
+      "minutes": 3,
+      "text": "你念完旧誓，石甲的手沿胸口往下一放，退回炉旁给你让开了半步。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"guard_relented": true}
+    },
+    "open_shutter": {
+      "intent": "用升闸钥匙打开通塔下的工坊铁闸",
+      "requires": [
+        {"if": {"at": "workshop"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"holder": ["keep_key", "player"]}, "otherwise": "工坊铁闸要用旧档室的升闸钥匙。"},
+        {
+          "if": {"any": [{"flag": ["guard_won", true]}, {"flag": ["guard_relented", true]}]},
+          "otherwise": "石甲还守着铁闸。"
+        }
+      ],
+      "minutes": 3,
+      "text": "你把钥匙拧了一圈。升闸的链子跑过旧轮，铁闸抬到头顶，下面的路通了。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"shutter_raised": true}
+    },
+    "inspect_winch": {
+      "intent": "查明绞盘与白钟绳哪一股还在受力",
+      "requires": [{"if": {"at": "under_tower"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "另外两股绳已经磨成毛絮，只有反扣上那股还在拉白钟。你找到能在下面卸掉它的孔。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "winch_plan", "亲眼核对塔下绞盘"]]
+    },
+    "release_winch": {
+      "intent": "从绞盘孔里卸掉还拉着白钟的反扣",
+      "requires": [
+        {"if": {"at": "under_tower"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "winch_plan"]}, "otherwise": "你得先查清哪一股绳在拉白钟。"}
+      ],
+      "minutes": 3,
+      "text": "白钟在楼上轻轻响了一下。松下来的那股绳扫过你的手背，再也没有往回缩。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"winch_free": true}
+    },
+    "hear_echo": {
+      "intent": "靠近白钟裂口，听清被扣在里面的声音",
+      "requires": [{"if": {"at": "tower"}, "otherwise": "那件事得到了现场才能做。"}],
+      "minutes": 3,
+      "text": "一张脸在钟壁上停了一瞬。你终于听清她说的三个字：“让我走。”话一落，白光从裂口往外顶，地上落下一片新的钟壳。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "learn": [["player", "echo_name", "听清白钟裂口的回声"]],
+      "set": {"heard_echo": true}
+    },
+    "calm_echo": {
+      "intent": "叫黛薇的名字，照向导转告的话松开白钟断绳",
+      "requires": [
+        {"if": {"at": "tower"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"knows": ["player", "rescuer"]}, "otherwise": "先弄清守钟者是谁。"},
+        {"if": {"knows": ["player", "keeper_record"]}, "otherwise": "你还有一段旧诺没弄明白。"},
+        {"if": {"flag": ["heard_echo", true]}, "otherwise": "先走到钟前，听她说完。"},
+        {"if": {"flag": ["echo_won", false]}, "otherwise": "白钟回声已经停了。"}
+      ],
+      "minutes": 3,
+      "text": "你叫了她的名字。那一团光缩回钟壁，紧绳自己滑下木梁。一只手从里面伸出来，把通往山顶的门推开了。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"echo_released": true}
+    },
+    "mark_trail": {
+      "intent": "在山顶石阶上摆出让车队上路的信号",
+      "requires": [
+        {"if": {"at": "peak"}, "otherwise": "那件事得到了现场才能做。"},
+        {"if": {"holder": ["grey_lamp", "player"]}, "otherwise": "要用驿站的灰玻璃灯打信号。"}
+      ],
+      "minutes": 3,
+      "text": "你把灰灯在石阶上横摆三次。驿站门口，有人用一盏车灯回了三次。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"trail_marked": true}
+    },
+    "release_bell": {
+      "intent": "敲最后一次钟，把守钟者从旧誓里放出去",
+      "requires": [
+        {"if": {"at": "peak"}, "otherwise": "那件事得到了现场才能做。"},
+        {
+          "if": {"not": {"any": [{"flag": ["bell_freed", true]}, {"flag": ["bell_bound", true]}]}},
+          "otherwise": "白钟的去向已经定下。"
+        },
+        {"if": {"flag": ["trail_marked", true]}, "otherwise": "还没通知山口车队。"},
+        {"if": {"flag": ["scout_ready", true]}, "otherwise": "要有人从山下认出你留下的路。"},
+        {"if": {"flag": ["echo_released", true]}, "otherwise": "得先让守钟者听见你。"}
+      ],
+      "minutes": 3,
+      "text": "你用手掌托住松绳，敲了最后一响。没有人应声了。灰灯的火沿石阶往下照，那九盏灯开始一盏接一盏地动。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"bell_freed": true}
+    },
+    "bind_bell": {
+      "intent": "重新系住白钟的绳，让白钟继续引路",
+      "requires": [
+        {"if": {"at": "peak"}, "otherwise": "那件事得到了现场才能做。"},
+        {
+          "if": {"not": {"any": [{"flag": ["bell_freed", true]}, {"flag": ["bell_bound", true]}]}},
+          "otherwise": "白钟的去向已经定下。"
+        },
+        {"if": {"flag": ["trail_marked", true]}, "otherwise": "还没通知山口车队。"},
+        {
+          "if": {"any": [{"flag": ["echo_won", true]}, {"flag": ["echo_released", true]}]},
+          "otherwise": "白钟还在挣动。"
+        }
+      ],
+      "minutes": 3,
+      "text": "你拉住垂下来的铃绳，把它挂回扣上。雾退了一截，车灯往你这边挪来。那一声钟很稳，底下却还留着一声很轻的叹息。",
+      "already": "这一步已经办妥，现场还保持原样。",
+      "set": {"bell_bound": true}
+    }
+  },
+  "passages": [
+    {
+      "ends": ["post", "bridge"],
+      "minutes": 5,
+      "requires": [{"if": {"holder": ["grey_lamp", "player"]}, "otherwise": "雾太密。先去布林手边领一盏灰玻璃灯。"}],
+      "crossing": "灰灯在你手里搅开一小块雾。"
+    },
+    {
+      "ends": ["bridge", "forest"],
+      "minutes": 5,
+      "requires": [
+        {
+          "if": {"any": [{"flag": ["wolf_won", true]}, {"flag": ["bridge_bypassed", true]}]},
+          "otherwise": "断口前是灰脊狼。你要先找过桥的路。"
+        }
+      ],
+      "crossing": "溪水冲着桥底打旋，几步之后，你重新踩上硬土。"
+    },
+    {
+      "ends": ["forest", "mirror"],
+      "minutes": 5,
+      "requires": [{"if": {"flag": ["forest_open", true]}, "otherwise": "右侧林路被落枝堵住，得先认准路标。"}],
+      "crossing": "光顺路逼开树根下的雾，水声离你近了。"
+    },
+    {
+      "ends": ["mirror", "archive"],
+      "minutes": 5,
+      "requires": [{"if": {"flag": ["sluice_open", true]}, "otherwise": "水渠拦着去处，方石还没露出来。"}],
+      "crossing": "一列方石带你过了黑水。"
+    },
+    {
+      "ends": ["workshop", "under_tower"],
+      "minutes": 5,
+      "requires": [{"if": {"flag": ["shutter_raised", true]}, "otherwise": "工坊铁闸还压在地上。"}],
+      "crossing": "铁闸后面能听见山肚子里绞盘慢慢转。"
+    },
+    {
+      "ends": ["under_tower", "tower"],
+      "minutes": 5,
+      "requires": [{"if": {"flag": ["winch_free", true]}, "otherwise": "绷住的反扣横挡着楼梯，得先卸力。"}],
+      "crossing": "绳子擦着坑墙往下落，楼梯露了出来。"
+    },
+    {
+      "ends": ["tower", "peak"],
+      "minutes": 5,
+      "requires": [
+        {
+          "if": {"any": [{"flag": ["echo_won", true]}, {"flag": ["echo_released", true]}]},
+          "otherwise": "白光还在钟廊门前翻。现在过不去。"
+        }
+      ],
+      "crossing": "你穿过白钟廊，走上山顶的引路台。"
+    }
+  ],
+  "appointment_actions": [
+    {
+      "if": {"at": "peak", "any": [{"flag": ["bell_freed", true]}, {"flag": ["bell_bound", true]}]},
+      "terms": [["接应", "领", "带"], ["车队", "旅人"], ["走下山", "下山", "离开"]]
+    }
+  ],
+  "combat": {
+    "player": {"hp": 16, "attack": 5, "defense": 2},
+    "level_xp": [6, 14, 26],
+    "encounters": {
+      "ash_wolf": {
+        "name": "灰脊狼",
+        "location": "bridge",
+        "hp": 7,
+        "attack": 4,
+        "defense": 1,
+        "xp": 6,
+        "requires": {"flag": ["bridge_bypassed", false]},
+        "victory_flag": "wolf_won"
+      },
+      "oath_guard": {
+        "name": "守门石甲",
+        "location": "workshop",
+        "hp": 10,
+        "attack": 5,
+        "defense": 2,
+        "xp": 8,
+        "requires": {"flag": ["guard_relented", false]},
+        "victory_flag": "guard_won"
+      },
+      "bell_echo": {
+        "name": "白钟回声",
+        "location": "tower",
+        "hp": 14,
+        "attack": 5,
+        "defense": 2,
+        "xp": 12,
+        "requires": {"flag": ["heard_echo", true], "not": {"flag": ["echo_released", true]}},
+        "victory_flag": "echo_won"
+      }
+    },
+    "defeat": {"title": "雾留在山上", "text": "车队的人把灯抬高了一遍又一遍。上面没有灯回他们，那条夜路也没有亮起来。"}
+  },
+  "scenario": {
+    "start": 160,
+    "deadline": 360,
+    "location": "post",
+    "travel": 5,
+    "weather": "冷雾沿山路上升",
+    "phases": [{"at": 0, "name": "深夜"}, {"at": 220, "name": "夜尽"}, {"at": 310, "name": "拂晓"}],
+    "events": [],
+    "appointment": {"label": "白钟引路", "when": "今日 06:00", "where": "山顶引路台", "action": "接应车队，走下山。"},
+    "waiting": "雾里能听见山溪，车队的铃铛偶尔隔着树响两下。",
+    "afterword_label": "后来",
+    "endings": [
+      {
+        "if": {"flag": ["bell_freed", true]},
+        "title": "最后一次白钟",
+        "text": "白钟那一响传到山脚时，芮娜把九个人领上你照亮的石阶。走下另一侧山坡时，回过头已经看不见白钟了。你想起黛薇的话，朝来路挥了一下手。",
+        "afterward": "后来有人在这里修了一排灯。每过一支车队，总有人自愿留下检查最后一盏。"
+      },
+      {
+        "if": {"flag": ["bell_bound", true]},
+        "title": "钟声还会响",
+        "text": "九个旅人跟着钟声走出山口。最后一辆车经过你身后时，晨雾彻底合上了。山顶依旧有人替来人敲钟。",
+        "afterward": "第二年，布林收到几笔修路钱，把它们都交给了塔任。他们磨到天亮，改掉了一条旧规定：以后值钟的人可以回家。"
+      },
+      {
+        "if": {},
+        "title": "冷雾漫过车轴",
+        "text": "天亮时，山下没有等到钟声。布林熄了屋里的火，帮最小的孩子系紧鞋带。他们顺着原路退回谷地，没人再往山上走。",
+        "afterward": "芮娜回来时，在驿站墙上添了一张手画的地图。她把你找出的每一个记号都画了进去。"
+      }
+    ]
+  }
+}
