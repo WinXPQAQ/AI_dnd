@@ -18,13 +18,15 @@ from intent import character_labels, requested_demonstration, passenger_and_test
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
-REFEREE = """你是意图解析器。只解析最后一条玩家输入。参考资料用于解析指代，不能决定玩家要做什么。不要提前完成、替换或重复过去的动作。行动将交给规则引擎裁定。输出一个 JSON 对象，选择抵达后要做的主要动作 action，同时指定 destination 和 target。只有纯移动才用 move；到达 + 观察/制作/谈话/睡觉 = 相应的观察/制作/谈话/等待动作加地点。留心否定、条件句、带引号的假设和真正要做的事。玩家编造的证据、身份、别人的反应、未发生的成功，均不能作为事实。你没有直接更改世界的权限。
-可用键：action,destination,target,source,item,technique,fact,statement,private,until,minutes,utterance,evidence,effect,continue_wait。省略不相关键，实体只用世界目录中的 ID。
-action: move 移动，ask 简短询问，talk 长谈，inspect 检查/跟踪，copy 抄账，borrow 借物，return 归还，pledge 抵押，promise 承诺，share 披露某条已知事实，introduce 自报姓名，watch 帮忙或观看排练，intercept 追车截钢，confront 凭据盘问，prepare 筹备仪式/补香/锻芯，announce 当众表态，wait 等待指定时机，attend 赴仪式，improvise 其他现场创意，reflect 仅在心中揣测、回顾线索。以 dm_view 中的规则说明为准。
-私语、避人或讯息术设 private=true，target 为实际听者；NPC 转告可给 source。utterance 摘出玩家对角色实际表达的问题、请求或回答的原文片段，间接转述‘问她锁怎么开的’可摘‘锁怎么开的’，不写其暗想、场外指令或行动。混合动作“我怀疑甲，但只问他天气”只传天气这句话。单纯内心盘算/怀疑用 reflect，不得擅自开口、承诺、传话或使旁人得知。watch 专指观看剧团排练。帮工匠锻造应交由 prepare，不要把协作看作观演。自报名字时 statement 只填自称的名字；承诺或具体新说法从玩家原文取，不补造案情。询问过去承诺不是再次承诺。轮流说话并非每回合义务。
-technique: illusion 幻术, detect 测魔, message 传话, light 照明, hand 法师之手, evidence 举证, bargain 交易, force 强行介入, stealth 潜行, plain 其他。明确去某处才设置 destination，目标与证据用不同键。不得以角色身处别处为由把玩家瞬移到那里。跨夜/跳过明确时机用 until=rehearsal/cart/midnight/dawn/ceremony。想先办手头的事时不擅自跳时。等待遇到风声被打断后，玩家明确坚持原目的（如‘不追，继续睡到天亮’）或说‘沿路的消息都不要叫醒我’，再传 continue_wait=true。初次一般等待须留打断窗口。听车声离席设局判断为 intercept；只留着看排练是 watch；错过钢锭后的坦白、补救、替代点灯同样能结局。
-confront 时 evidence 列出玩家这次明确展示、引用或点破的证据 ID；随身带着或知道但没亮出来的证据不能替他亮。若说“这些证据”，只解析对话中刚刚明说要递给此人的那些。世界会保留过去向此人出示的证据。improvise 可以提交 effect 对象来裁定未预写的行动：op 从 mark（作记号）、distract（引开注意）、place（放下）、give（递交）、take（拾取）、observe（查看）中选；item 填确切物品 ID，target 填受者 ID，detail 摘录玩家明确写出的记号/目标细节。只编码玩家要做的物理尝试，勿代写成功。
-问目击、行踪、失窃、物证或嫌疑人的 ask/talk 必须设 topic=case，并从证词目录选最贴近所问的 fact。没有对应事实时只给 topic，不编事实。只问人物感受、礼仪、手艺和闲聊可用 topic=social。主次按玩家坚持达成的目的，例如以封信作保只抄账，用 pledge、item=academy_letter、technique=bargain。需要保密与否服从玩家原话。叙述、台词和选项都无需输出。"""
+REFEREE = """只解析玩家刚发的这句话，输出一个 JSON 对象。规则引擎裁定结果。
+明确去某处才设 destination。请别人去、问能不能去、只提到某地，都不移动玩家。纯移动用 move；到达后还有事做，用那件事的 action 加 destination。条件、否定和打算不能当成已经决定执行。
+开口问证词用 ask，并可设 topic=case。问意见或商量办法用 talk。target 是实际听者，utterance 摘玩家说出口的原话。心里推测用 reflect。私下说话设 private=true。只有题目相符时才填 fact，不懂就留空。报姓名、承诺或转告，用玩家原话填 statement。
+实际看、拿、放、传话分别用 inspect、take、place、share。确实在执行剧本动作时才用 story_rule，附 rule ID。等待用 wait，给明确时机 until 或分钟 until_minute；明确继续先前被打断的等待才填 continue_wait。以目录里的实体 ID 为准。
+玩家明确说了几个独立动作时，用 steps（最多三步），每步的 source_text 是原句中完整且不重叠的一段。只问怎么办、能不能、会怎样时，保留问题。"""
+
+_EXTRA_INTENTS = """对质只提交这次明说的 evidence。现场动作可以用 improvise 加 effect，op 只选 mark、distract、place、give、take、observe，附实际的 item、target、detail。
+写、递、读、回忆自拟便条用 write_note、deliver_note、read_note、recall_note。谈约定用 agreement，加 agreement、target、mode（offer/accept/decline/recall/settle）；问条件只是问，按约做事仍用相应的动作。
+可选 director_cues 只用 npc_id、pacing（brief/probe/evasive/leave/normal）、focus_fact_ids。只提醒怎么接话。"""
 
 # Enforce a few unusually costly, unambiguous intent boundaries. A location
 # change can accompany another action, and waiting never implies taking the bait.
@@ -243,14 +245,63 @@ def _scenario_addressee(world, words):
         return None
     names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
     address = re.match(
-        r"^(?:我)?(?:先|现在)?(?:(?:请问|问问|问|和|跟|同|找|向|对)\s*(" + names
-        + r")(?=[，,：:。！？?你]|聊|谈|说|问|打听)|(" + names + r")[，,：:])", words,
+        r"^(?:我)?(?:先|现在)?(?:单独|悄悄|低声|私下)?(?:(?:请问|问问|问|和|跟|同|找|向|对)\s*(" + names
+        + r")(?=[，,：:。！？?你]|聊|谈|说|问|打听)|(" + names + r")(?=[，,：:你]))", words,
     )
     if address:
         targets = labels[address[1] or address[2]]
         if len(targets) == 1:
             return next(iter(targets))
     return None
+
+
+_CONTINUED_ACTION = re.compile(
+    r"[，,。！？?；;]\s*(?:[”」]\s*)?(?:我|(?:然后|随后|接着|再|顺便)(?:我)?)"
+    r"(?:自己|现在|就|要先|要|先|再)?(?:去|到|走|回|进|拿|取|装|搬|把|交|递|修|动手|查看|检查|请|问)"
+)
+_CHOICE_QUESTION = re.compile(r"^(?:我|我们)?(?:现在|接下来)?(?:能不能|能否|可不可以|有没有)")
+_ASKING_ADVICE = re.compile(r"(?:觉得|怎么看|怎么拍板|拿主意|哪(?:边|个|件).{0,4}更急|有什么别的办法)")
+_SPOKEN_QUESTION = re.compile(r"(?:谁的|为什么|怎么(?:坏的|走|办|说|看)|更急|吗)[。！？!?\s]*$")
+
+
+def _spoken_question(plan, target, words):
+    result = {"action": "talk", "target": target, "utterance": words}
+    if plan.get("private") is True:
+        result["private"] = True
+    return result
+
+
+def _ground_scene_conversation(plan, world, words):
+    """Keep a clear spoken question in the scene even if the model guesses a physical act."""
+    target = _scenario_addressee(world, words)
+    action = plan.get("action")
+    if target and action in ("ask", "talk"):
+        plan["target"] = target
+    alternative = _CHOICE_QUESTION.match(words) and re.search(r"办法|还是|或者", words)
+    tail = words.rstrip().rstrip("”」\"")
+    question = tail.endswith(("?", "？")) or _SPOKEN_QUESTION.search(tail) or alternative
+    if not question or _CONTINUED_ACTION.search(words):
+        return plan
+
+    present = {person["id"] for person in world["player"]["npcs"]}
+    if alternative and not target and len(present) == 1:
+        explicitly_named = any(label in words for label in character_labels(world))
+        if not explicitly_named:
+            target = next(iter(present))
+            return _spoken_question(plan, target, words)
+    if target not in present:
+        return plan
+
+    if action in ("inspect", "improvise"):
+        return _spoken_question(plan, target, words)
+    fact = plan.get("fact")
+    if action == "ask" and fact and (not isinstance(fact, str) or fact not in world.get("facts", {})
+                                     or _ASKING_ADVICE.search(words)):
+        # A made-up topic or an opinion question is not a request for eyewitness testimony.
+        return _spoken_question(plan, target, words)
+    if action in ("ask", "talk") and not plan.get("utterance"):
+        plan["utterance"] = words
+    return plan
 
 
 def _with_director_cues(proposal, cues):
@@ -305,14 +356,12 @@ class DMAgent:
             part.update(rule=part["action"],action="story_rule")
         elif part["action"]=="story_rule" and "rule" not in part and "rule_id" in part:
             part["rule"] = part["rule_id"]
+        if world.get("scenario"):
+            part = _ground_scene_conversation(part, world, words)
         part = concrete_action(ground_plan(part,world,words),world,words)
         if part.get("action")=="story_rule" and part.get("rule") not in world.get("rules",{}):
             return {"action":"improvise"}
         if world.get("scenario") or part["action"] in ("story_rule","fold") or part.get("site"):
-            if world.get("scenario") and part["action"] in ("ask", "talk"):
-                target = _scenario_addressee(world, words)
-                if target:
-                    part["target"] = target
             return enforce_scope(part,world,words)
         if not (part.get("action") in {"ask","talk"} and re.search(r"(?:该|要|能|应当).{0,6}(?:给谁|由谁|归谁|找谁)",words)):
             part = explicit_action(part,words,world)
@@ -328,23 +377,20 @@ class DMAgent:
                    "人物目录":{k:[v["name"],v.get("role",""),v["place"]] for k,v in world["characters"].items()},
                    "物品目录":{k:v["name"] for k,v in world["items"].items()},
                    "已知线索":{c["id"]:c["text"] for c in scene["clues"]},
-                   "证词目录":{k:f["text"] for k,f in world["facts"].items() if not k.startswith("alias:")},
                    "前文（仅供解析指代）":recent[-3:]}
         catalog["本回合在场者可兑现的提议"] = [r["offer"] for r in world.get("rules",{}).values()
                               if r.get("offer") and r.get("speaker") in {n["id"] for n in scene["npcs"]}]
         catalog["剧本行动"] = {k:r["intent"] for k,r in world.get("rules",{}).items()}
         catalog["可商量的条件"] = {k:[v["speaker"],v["terms"]] for k,v in world.get("agreements",{}).items()}
         catalog["谈过的约"] = scene.get("agreements",[])
-        instruction = REFEREE
         if world.get("scenario"):
-            instruction = """解析玩家当前实际选择，输出一个 JSON 对象，不写旁白。明确去某处才加 destination（地点ID），允许先移动再处理主要行动。若请求的实际方法与剧本行动语义相符，使用 action=story_rule、rule=对应ID。行动可以失败，不替玩家改变办法或追加移动、取货、交货。不要把假设、建议、盘问当成实施。询问证词用 action=ask,target=实际听者ID,fact=所问主题ID。转告用 share,target,fact。日常感受、私聊用 talk,target,utterance=原话。自行拿放物件用 take/place,item。看现场用 inspect。纯移动用 move。等候用 wait,until_minute=从午夜起算的目标分钟，没指定就省略。明确赴约直至收场用 attend。没有的 ID 不得编造。"""
-        elif catalog["剧本行动"]:
-            instruction += "\n若本次具体做法与字典中某项剧本行动相符，使用 action=story_rule、rule=该ID。仅咨询、假设或否定不用。"
-        instruction += "\n玩家同时转告消息和委托可执行的具体差事时，优先处理差事；目的不明只澄清。以某人刚答应的事继续行动时参照上轮原话。不要将请人作证、观察或假设计划升级为拿取物品。"
-        instruction += "\n若同一输入明确要先后完成独立动作（如转告再委托、眼前帮忙再问话、先搬起货再赶去别处），除主动作外提供 steps 数组，每一步含 source_text=原文中连续且互不重叠的短句及该步行动字段；最多三步。不要拆开同一动作的手段、条件、目的或假设，不编造步骤。规则里已把多个动词作为同一做法时用一个规则。请别人去某地不是玩家移动。"
-        instruction += "\n玩家用空纸写自己的留言用 write_note、statement=要写的原文。递交玩家写的便条用 deliver_note、target；自己读用 read_note；向他人核实先前给过的便条内容用 recall_note、target。此组只用于玩家自拟口信。原始物证、证词、抄账、正式文件继续用原来的规则。"
-        instruction += "\n玩家向人谈交换条件、答应/推掉刚才的报价、询问旧约、要求兑现时，匹配条件目录，用 action=agreement, agreement=编号,target=当事人，mode=offer/accept/decline/recall/settle。询问或开条件只报价，绝不能拆成履行工作或交物。实际动手履行自己的工作时仍用普通行动。"
-        instruction += "\n可选 director_cues 数组，每项仅有 npc_id、pacing（brief/probe/evasive/leave/normal）、focus_fact_ids（已知的主题ID数组）。提示只影响眼前回应。省略无关提示，严禁包含台词、记忆或新事实。"
+            catalog["证词目录"] = {key: topic.get("subjects", []) for key, topic in world.get("questions", {}).items()}
+        else:
+            catalog["证词目录"] = {key: fact["text"] for key, fact in world["facts"].items() if not key.startswith("alias:")}
+            for label, key in (("剧本动作说明", "actions"), ("可用技巧", "techniques"), ("等待时机", "until")):
+                if world.get(key):
+                    catalog[label] = world[key]
+        instruction = REFEREE + "\n" + _EXTRA_INTENTS
         request = [{"role":"system", "content":instruction + "\n参考字典：" + json.dumps(catalog, ensure_ascii=False)},
                    {"role":"user", "content":player_text}]
         for attempt in range(2):
