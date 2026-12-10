@@ -15,6 +15,7 @@ import pickup_receipt
 import vehicle_encounter
 import scene_observation
 from intent import character_labels, direct_trip, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
+from intent import asks_for_recollection, rendezvous_request
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -238,14 +239,14 @@ def messages(instruction: str, payload: dict) -> list:
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}]
 
 
-def _scenario_addressee(world, words):
+def _scenario_addressee(world, words, *, allow_approach=True):
     """Recover a uniquely named conversational target from direct address."""
     labels = character_labels(world)
     if not labels or re.search(r"如果|假如|不问|别问|心想", words):
         return None
     # A named visit can include the actual question in the same clause.
     trip = re.match(r"^(.+?)[，,\s]*(?=找|请问|问|跟|和|向|对)", words)
-    if trip and direct_trip(trip[1].strip(), world):
+    if allow_approach and trip and direct_trip(trip[1].strip(), world):
         words = words[trip.end():]
     names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
     address = re.match(
@@ -279,6 +280,7 @@ _SOCIAL_ACTION = re.compile(
     r"[，,。！？!?；;]\s*(?:我|先|再|然后|随后|接着|现在|就)*"
     r"(?:去|到|回|进|走|前往|赶往|把|拿|取|装|搬|交给|递给|修|查看|检查|请|麻烦|帮我|替我|托|等|登船|上船)"
 )
+_PAST_QUESTION = re.compile(r"刚才|先前|此前|之前|(?:停电|断电|开车)前|当时|曾经|昨[天晚夜]|谁(?:刚|曾)?(?:去|来|进|到|走)过")
 
 
 def _spoken_question(plan, target, words):
@@ -286,6 +288,45 @@ def _spoken_question(plan, target, words):
     if plan.get("private") is True:
         result["private"] = True
     return result
+
+
+def _recent_targets(recent, present):
+    targets = set()
+    for entry in reversed(recent):
+        if entry.get("kind") == "player":
+            break
+        if entry.get("npc_id"):
+            targets.add(entry["npc_id"])
+    return targets or present
+
+
+def _local_scene_question(world, words, recent=()):
+    """Keep a named speaker's local question separate from its subject's location."""
+    if not world.get("scenario") or _CONTINUED_ACTION.search(words) or _SOCIAL_ACTION.search(words):
+        return None
+    if re.search(r"如果|假如|心想|不问|别问", words):
+        return None
+    tail = words.rstrip().rstrip("”」\"")
+    if not (tail.endswith(("?", "？")) or _SPOKEN_QUESTION.search(tail)):
+        return None
+    target = _scenario_addressee(world, words, allow_approach=False)
+    if target and len(re.findall(r"[？?]", words)) > 1:
+        return _spoken_question({}, target, words)
+    places = (label for place, name in world["locations"].items()
+              for label in (name, *world.get("place_aliases", {}).get(place, ())))
+    if not any(label in words for label in places):
+        return None
+    if target:
+        return _spoken_question({}, target, words)
+    if not (_PAST_QUESTION.search(words) or asks_for_recollection(words)):
+        return None
+    if not re.match(r"(?:刚才|先前|此前|之前|当时|(?:停电|断电|开车)前|昨[天晚夜]|(?:到底)?谁)", words):
+        return None
+    present = {person["id"] for person in world["player"]["npcs"]}
+    targets = _recent_targets(recent, present)
+    if len(targets) != 1 or not targets.issubset(present):
+        return None
+    return _spoken_question({}, next(iter(targets)), words)
 
 
 def _social_intent(world, recent, words):
@@ -322,13 +363,7 @@ def _social_intent(world, recent, words):
         return None
     else:
         # Carry a single speaker forward from the immediately preceding turn only.
-        targets = set()
-        for entry in reversed(recent):
-            if entry.get("kind") == "player":
-                break
-            if entry.get("npc_id"):
-                targets.add(entry["npc_id"])
-        targets = targets or present
+        targets = _recent_targets(recent, present)
     if len(targets) != 1 or not targets.issubset(present):
         return None
     return _spoken_question({}, next(iter(targets)), utterance)
@@ -396,7 +431,7 @@ class DMAgent:
         resolvers = (station_visit, passenger_and_testimony, pickup_receipt.recall, note_relay.request, receipt_signature.intent, document_custody.resolve, exhibit_review.request, scene_observation.resolve, take_and_read, inspect_receipts, quoted_acceptance, clock_wait, meeting_intent, approach_container, attend_event, closing_request,
                      vehicle_encounter.intent, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group,
                      request_at_counter, show_inscription_copy, object_record, exhibit_intent, inspect_contents, requested_demonstration, favor_intent, addressed_question, addressed_handover,
-                     addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, perform_inspected_work, load_at_station, passenger_intent, pickup_after_travel, carrying_trip, travel_inquiry, route_question,
+                     addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, perform_inspected_work, load_at_station, passenger_intent, pickup_after_travel, carrying_trip, travel_inquiry, route_question, rendezvous_request,
                      relay_receipt)
         for resolve in resolvers:
             intent = resolve(world,player_text)
@@ -412,6 +447,9 @@ class DMAgent:
         explicit = self.explicit_intent(world,words)
         if explicit:
             return explicit
+        local_question = _local_scene_question(world, words)
+        if local_question:
+            return local_question
         part = {k:v for k,v in proposal.items() if not k.startswith("_") and k != "director_cues"}
         if part["action"]=="sequence":
             return {"action":"improvise"}
@@ -435,6 +473,9 @@ class DMAgent:
         if explicit:
             return explicit
         if world.get("scenario"):
+            local_question = _local_scene_question(world, player_text.strip(), recent)
+            if local_question:
+                return local_question
             social = _social_intent(world, recent, player_text.strip())
             if social:
                 return social

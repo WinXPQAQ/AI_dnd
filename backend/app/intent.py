@@ -1160,6 +1160,33 @@ def direct_trip(words, world):
     return None
 
 
+def rendezvous_request(world, words):
+    """Resolve an NPC's requested destination without moving the player first."""
+    if not world.get("scenario"):
+        return None
+    labels = character_labels(world)
+    if not labels:
+        return None
+    names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
+    request = re.fullmatch(
+        r"(?:我)?(?P<private>低声|小声|悄悄|私下)?(?P<request>邀请|约|请|叫|示意)(?P<person>" + names
+        + r")[，, ]*(?:先)?(?P<trip>(?:回到|返回|前往|回|去|到|进)[^，,。！？?；;“”「」]+?)(?:私聊|单独(?:聊聊?|谈谈?|说话))?[。！!]?",
+        words.strip(),
+    )
+    if not request or len(labels[request["person"]]) != 1:
+        return None
+    destination = direct_trip(request["trip"], world)
+    if destination is None:
+        return None
+    target = next(iter(labels[request["person"]]))
+    candidates = [key for key, rule in world.get("rules", {}).items()
+                  if rule.get("speaker") == target and rule.get("relocate", {}).get(target) == destination
+                  and request["request"] in rule.get("verbs", ())]
+    if len(candidates) == 1:
+        return {"action": "story_rule", "rule": candidates[0]}
+    return {"action": "talk", "target": target, "utterance": words, "private": bool(request["private"])}
+
+
 def quoted_acceptance(world, words):
     quote = re.fullmatch(r"我(?:答应|同意)([^：:“「]{1,12})[：:]?[“「]([^”」]+)[”」][。！]?",words.strip())
     if not quote or re.search(r"如果|要是|除非|不答应|不同意|不成交",quote[2]):

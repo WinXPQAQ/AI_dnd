@@ -124,3 +124,62 @@ def test_witness_discloses_to_player_privately_without_teaching_bystander(train)
     for fact in ("f_shen_witness_plant", "f_shen_film"):
         assert train.world_state.knows("player", fact)
         assert not train.world_state.knows("zhao", fact)
+
+
+@pytest.mark.parametrize("question", [
+    "老陈，你刚才巡厢记了什么？断电前到底谁去过三号包厢？",
+    "老陈，刚才你巡厢的时候看到什么没有？3号包厢的门是谁锁的，断电前走廊里还有谁走动过？",
+    "断电前到底谁去过三号包厢？",
+])
+def test_past_room_questions_stay_with_the_witness(train, question):
+    move(train, "corridor")
+    result = train.process_turn(question, include_details=True)
+
+    assert result["trace"]["dm"]["proposed_steps"] == ["talk"]
+    assert result["world_view"]["location"]["id"] == "corridor"
+    assert [line["npc_id"] for line in result["npc_lines"]] == ["chen"]
+    assert train.world_state.knows("player", "f_patrol_0130")
+
+
+def test_explicit_trip_and_past_room_question_are_separate(train):
+    words = "我去软卧走廊，问老陈：断电前到底谁去过三号包厢？"
+    result = train.process_turn(words, include_details=True)
+
+    assert result["trace"]["dm"]["proposed_steps"] == ["move", "talk"]
+    assert result["world_view"]["location"]["id"] == "corridor"
+    assert train.world_state.knows("player", "f_patrol_0130")
+
+
+def test_named_single_question_about_a_room_does_not_move(train):
+    move(train, "corridor")
+    result = train.process_turn("老陈，三号包厢里有什么？", include_details=True)
+
+    assert result["trace"]["dm"]["proposed_steps"] == ["talk"]
+    assert result["world_view"]["location"]["id"] == "corridor"
+    assert [line["npc_id"] for line in result["npc_lines"]] == ["chen"]
+
+
+@pytest.mark.parametrize("invitation", [
+    "低声约沈微回2号包厢私聊",
+    "请沈微去二号包厢单独谈谈。",
+])
+def test_spoken_rendezvous_moves_only_the_invitee(train, invitation):
+    move(train, "corridor")
+    move(train, "dining_link")
+    result = train.process_turn(invitation, include_details=True)
+
+    assert result["trace"]["dm"]["proposed_steps"] == ["story_rule"]
+    assert not result["trace"]["world_diff"]["rejected_actions"]
+    assert result["world_view"]["location"]["id"] == "dining_link"
+    assert train.world_state.positions()["shen"] == "cabin_2"
+    assert not train.world_state.knows("zhao", "f_shen_witness_plant")
+
+
+def test_spoken_rendezvous_cannot_reach_a_remote_invitee(train):
+    move(train, "corridor")
+    result = train.process_turn("低声约沈微回2号包厢私聊", include_details=True)
+
+    assert result["trace"]["world_diff"]["rejected_actions"] == ["story_rule (blocked)"]
+    assert result["world_view"]["location"]["id"] == "corridor"
+    assert train.world_state.positions()["shen"] == "dining_link"
+    assert not result["npc_lines"]

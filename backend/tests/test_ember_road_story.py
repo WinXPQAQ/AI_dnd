@@ -51,6 +51,21 @@ def test_ember_road_free_dialogue_does_not_require_a_passenger_service(ember_roa
     assert [(line["npc_id"], line["text"]) for line in turn["npc_lines"]] == [("brin", "还行。你先暖暖手。")]
 
 
+def test_dual_questions_can_stay_with_the_named_npc_without_dm_json(ember_road):
+    class BrinReply(NoStoryModel):
+        def call_stream(self, messages, model, **kwargs):
+            yield "我看到芮娜从桥底过去了。名单我得看看才知道。"
+
+    engine = GameEngine(str(ember_road.story_dir), conversation_id=ember_road.session_id,
+                        llm=BrinReply(), action_secret="ember-road-test")
+    turn = engine.process_turn("布林，你刚说芮娜嘱咐留意断桥那头——桥上到底出什么事了？还有，名单上那个走得慢的是谁？",
+                               include_details=True)
+
+    assert turn["trace"]["dm"]["proposed_steps"] == ["talk"]
+    assert turn["world_view"]["location"]["id"] == "post"
+    assert [line["npc_id"] for line in turn["npc_lines"]] == ["brin"]
+
+
 def reach_the_peak_without_combat(engine):
     opening = engine.get_world_view()
     assert opening["location"]["id"] == "post"
