@@ -126,6 +126,9 @@ class DialoguePlatform:
             heard = words if npc_id in audience else ""
             if not heard and not cues:
                 continue
+            if typed and ruling.get("shortcut_reply") and npc_id in audience:
+                yield npc_id, present[npc_id], (ruling["shortcut_reply"],)
+                continue
             if proposal.get("inquiry") == "directions" and not cues and not authored_question:
                 yield npc_id, present[npc_id], ("这段路我说不准，不敢给你乱指。",)
                 continue
@@ -261,7 +264,7 @@ def _scene_reply(chunks, protected, heard, voice, prior_reply, *, stale_claims=(
         for clause in re.split(r"[，。！？,!?、；;]", raw)
         for pattern in stale_claims for match in re.finditer(pattern, clause)
     ):
-        raise _OutdatedTimeClaim("台词把已经过去的收缆时刻说成了接下来才会发生。")
+        raise _OutdatedTimeClaim("台词与当前时刻的场景状态不符。")
     if _STUTTER.search(raw):
         raise ValueError("台词出现了重复卡顿。")
     reply = _speech_key(raw)
@@ -317,7 +320,9 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                         if row.get("speaker") == name), "")
     voice = view.get("voice", "")
     timing = world.seed.get("npc_clock_context", {}) if view.get("current_stage") else {}
-    stale_claims = timing.get("stale_claims", ())
+    stale_claims = list(timing.get("stale_claims", ()))
+    if timing and view.get("current_phase") == timing.get("rising_phase"):
+        stale_claims.extend(timing.get("low_tide_claims", ()))
     try:
         for token in agent.speak(view, visible_action, heard, cues, director_cue=packet):
             if first_text_ms is None and token.strip():

@@ -128,6 +128,29 @@ def test_landing_close_shortcut_is_bound_and_only_available_after_arrival(tidepo
     assert "合上交班簿" in result["narration"] and model.heard == []
 
 
+@pytest.mark.parametrize(("reviewed", "answer"), [
+    (False, "已经到岸了。要对收件时辰，就翻翻值班员桌上的交班簿。"),
+    (True, "交班簿查过了，合上就能收工。这趟辛苦你了。"),
+])
+def test_signed_landing_talk_uses_current_receipt_progress_without_a_model(tidepost, reviewed, answer):
+    engine, model = tidepost
+    world = engine.world_state
+    world.state.update(location="opposite", clock=1018)
+    world.apply({"action": "wait", "until_minute": 1020}, "等到十七点。")
+    if reviewed:
+        world.apply({"action": "inspect_receipts"}, "核对桌上的交班簿。")
+    engine._store(world, [], 0)
+    previous_clues = engine.get_world_view()["clues"]
+
+    result = engine.process_turn(action_id=option_id(engine, "talk", "qiao"), expected_turn=0, request_id="landing-talk")
+
+    line, = result["npc_lines"]
+    assert line["npc_id"] == "qiao" and line["text"] == answer
+    assert result["world_view"]["clues"] == previous_clues
+    assert result["trace"]["dm"]["intent_source"] == "rule" and not result["trace"]["stalled"]
+    assert result["trace"]["npcs"] == [] and model.heard == []
+
+
 @pytest.mark.parametrize(("place", "target", "clock", "carrying_meds", "refusal"), [
     ("wall", "opposite", 995, False, "第二级台阶已经进水"),
     ("opposite", "wall", 995, False, "第二级台阶已经进水"),

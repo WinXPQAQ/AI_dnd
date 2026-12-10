@@ -103,6 +103,16 @@ class ScenarioWorld(WorldLedger):
                 return {**appointment, "reviewed": True}
         return appointment
 
+    def _landing_shortcut_reply(self, who, words):
+        if not self.state.get("follow_through") or who not in self.present:
+            return None
+        scene = self.seed.get("scene_actions", {}).get(self.location, {})
+        topic = scene.get("talk", {}).get(who, {})
+        if topic.get("question") == words and topic.get("landing_replies"):
+            stage = "reviewed" if self._appointment().get("reviewed") else "unreviewed"
+            return topic["landing_replies"].get(stage)
+        return None
+
     def player_view(self):
         seed = self.seed
         place = seed["locations"][self.location]
@@ -135,6 +145,7 @@ class ScenarioWorld(WorldLedger):
             "name": self.name(who),
             "voice": self.seed["npcs"][who]["voice"],
             "current_location": place.get("name"),
+            "current_phase": time["phase"],
             "current_time": self.clock,
             "current_time_label": time["time"] if time["day"] == 1 else f"第{time['day']}天 · {time['time']}",
             "known_cast_and_places": list(self.seed.get("npc_public_anchors", ())),
@@ -568,17 +579,21 @@ class ScenarioWorld(WorldLedger):
             if not who and len(self.present) == 1:
                 who = self.present[0]
             conversation = action in ("talk", "ask")
+            shortcut_reply = self._landing_shortcut_reply(who, text) if typed and action == "talk" else None
             # Authored conversational questions must go through the listener gate,
             # even when the DM supplies a different fact ID for the same sentence.
-            requested = conversation and who in self.present and self.speech_disclosures(
+            requested = conversation and not shortcut_reply and who in self.present and self.speech_disclosures(
                 who, [who], self.npc_view(who)["allowed_facts"], text, requested_only=True,
             )
             if requested:
                 ruling["authored_question"] = True
-            reply = self.topical_reply(who,text,p.get("question_group")) if conversation and not requested else None
+            reply = self.topical_reply(who,text,p.get("question_group")) if conversation and not requested and not shortcut_reply else None
             if action == "share" and p.get("private"):
                 reply = self.receive_confidence(who,fact,text)
-            if reply:
+            if shortcut_reply:
+                ruling["audience"] = ruling["speakers"] = [who]
+                ruling["shortcut_reply"] = shortcut_reply
+            elif reply:
                 beats.append(reply)
                 ruling["audience"] = [who]
                 ruling["voiced"] = True

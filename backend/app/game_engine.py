@@ -483,6 +483,8 @@ class GameEngine:
         trace["dm"]["proposed_steps"].append(action["action"])
         if action["action"] == "story_rule" and ruling["outcome"] == "success":
             trace["dm"]["completed_story_rule"] = True
+        if ruling.get("shortcut_reply"):
+            trace["dm"]["published_shortcut_reply"] = True
         trace["world_diff"]["committed_facts"].extend(beat for beat in ruling["beats"] if beat)
         if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")

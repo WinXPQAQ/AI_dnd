@@ -61,7 +61,7 @@ def orientation_text(player_name, view, public_setup, *, include_stakes=False):
 
 
 def scene_stalled(before, after, changes, trace):
-    if (after["finished"] or trace["dm"].get("completed_story_rule")
+    if (after["finished"] or trace["dm"].get("completed_story_rule") or trace["dm"].get("published_shortcut_reply")
             or any(change["kind"] != "time" for change in changes)):
         return False
     for field in ("location", "appointment", "meetings", "witnesses", "receipts"):

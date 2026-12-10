@@ -54,8 +54,9 @@ def landed_tidepost():
 @pytest.mark.parametrize("stale", [
     "潮门要合了，十七点之后就没船了。你问这儿？就是别耽搁，快走。",
     "十七点潮门就合了，再耽搁可就过不来了。",
+    "潮水退了，这会儿就别想着过河了。码头那边阿佟正忙着收推车，帆布棚也快要关了。你要是还有东西要送，得等明早涨潮。",
 ])
-def test_after_landing_future_cutoff_is_retried_then_replaced(landed_tidepost, stale):
+def test_after_landing_time_or_tide_hallucination_is_retried_then_replaced(landed_tidepost, stale):
     cutoff = landed_tidepost.state["facts"]["cutoff"]["text"]
     model = SceneModel(voices=[[stale], [stale]])
 
