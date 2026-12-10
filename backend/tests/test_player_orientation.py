@@ -90,7 +90,8 @@ def test_confusion_in_playtest_gets_a_recap_and_the_stakes(tmp_path):
         assert result["trace"]["orientation"] == "requested"
         assert not result["changes"]
         assert all(detail in result["narration"] for detail in ("林舟", "潮尺邮所", "17:00", "货签"))
-    assert "赶不上" in result["narration"] and "过岸" in result["narration"]
+    stakes = engine.seed["world_meta"]["orientation"]["stakes"]["末船收缆"]
+    assert stakes in result["narration"]
     engine.registry.get_agent_runtime.assert_not_called()
 
 

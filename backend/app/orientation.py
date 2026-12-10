@@ -63,5 +63,9 @@ def scene_stalled(before, after, changes, trace):
     for field in ("location", "appointment", "meetings", "witnesses", "receipts"):
         if before.get(field) != after.get(field):
             return False
+    usable_reply = any(window.get("guardrail", {}).get("status") in {"passed", "retried"}
+                       and window.get("raw_output", "").strip() for window in trace["npcs"])
+    if usable_reply:
+        return False
     deliberate_wait = any(step in {"wait", "attend"} for step in trace["dm"]["proposed_steps"])
     return not deliberate_wait or bool(trace["world_diff"]["rejected_actions"])
