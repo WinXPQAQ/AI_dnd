@@ -426,8 +426,12 @@ def addressed_handover(world, words):
     for key,rule,hand in hand_rules:
         item_ids = rule.get("accept_items",[]) if hand["item"]=="@item" else [hand["item"]]
         for item in item_ids:
-            stock = world["items"].get(item,{})
-            if not any(n and n in instruction for n in [stock.get("name"),*stock.get("aliases",[])]):
+            stock = world["items"].get(item, {})
+            # The story can name an unmade item or add aliases after a save was created.
+            original = next((source["produce"][item] for source in world["rules"].values()
+                             if item in source.get("produce", {})), {})
+            names = (stock.get("name") or original.get("name"), *stock.get("aliases", ()), *original.get("aliases", ()))
+            if not any(name and name in instruction for name in names):
                 continue
             if hand.get("purpose") and not any(term in words for term in hand["purpose"]):
                 continue
