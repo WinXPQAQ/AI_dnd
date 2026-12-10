@@ -1,9 +1,16 @@
+import json
 from pathlib import Path
 from shutil import copy2
 
 import pytest
 
 from game_engine import GameEngine
+
+
+SHEN_EVIDENCE_QUESTION = (
+    "沈微，门关好了，这里没外人。我把匿名信、半张旧合影，还有从窗扣取下的酒红丝绒线头全摊开给你看——"
+    "你袖口的勾丝对得上，说实话吧，刚才到底发生了什么？"
+)
 
 
 @pytest.fixture
@@ -20,6 +27,20 @@ class TrainModel:
 
     def call_stream(self, *args, **kwargs):
         yield "我现在无话可说。"
+
+
+def ask_witness(engine, actor, words, *, npc_reply=None):
+    class WitnessModel:
+        def call(self, *args, **kwargs):
+            return json.dumps({"action": "ask", "target": actor}, ensure_ascii=False)
+
+        def call_stream(self, *args, **kwargs):
+            if npc_reply is None:
+                pytest.fail("This authored testimony should not call the NPC provider")
+            yield npc_reply
+
+    engine.registry.client = WitnessModel()
+    return engine.process_turn(words, include_details=True)
 
 
 def choose(engine, kind, target):
@@ -124,6 +145,34 @@ def test_witness_discloses_to_player_privately_without_teaching_bystander(train)
     for fact in ("f_shen_witness_plant", "f_shen_film"):
         assert train.world_state.knows("player", fact)
         assert not train.world_state.knows("zhao", fact)
+
+
+@pytest.mark.parametrize("number", ["3", "三"])
+def test_asking_for_the_named_keys_whereabouts_uses_authored_testimony(train, number):
+    move(train, "corridor")
+    answer = ask_witness(train, "chen", f"问老陈{number}号钥匙的下落")
+
+    assert "备用钥匙锁在我值班室里" in answer["npc_lines"][0]["text"]
+    assert train.world_state.knows("player", "f_key_missing")
+
+
+@pytest.mark.parametrize(("proof", "public"), [(True, False), (False, False), (True, True)])
+def test_shen_cuff_comparison_respects_proof_and_listeners(train, proof, public):
+    if proof:
+        inspect(train, "inspect_letter")
+    move(train, "corridor")
+    move(train, "dining_link")
+    if not public:
+        inspect(train, "invite_shen_cabin2")
+        move(train, "corridor")
+        move(train, "cabin_2")
+    answer = ask_witness(train, "shen", SHEN_EVIDENCE_QUESTION,
+                         npc_reply="这儿人多，改天说吧。" if public else None)
+
+    assert not train.world_state.knows("zhao", "f_shen_film")
+    assert train.world_state.knows("player", "f_shen_film") == (proof and not public)
+    assert train.world_state.knows("player", "testimony:shen_guards_film") == (not proof and not public)
+    assert ("劣药底片已经在我身上" in answer["npc_lines"][0]["text"]) == (proof and not public)
 
 
 @pytest.mark.parametrize("question", [

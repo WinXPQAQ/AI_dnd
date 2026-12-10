@@ -56,6 +56,10 @@ def test_protocol_fragments_are_rejected_instead_of_used_as_speech(tail):
 def test_captured_blood_key_reply_commits_authorized_testimony(speaker, location, heard, raw, fact, canon):
     world = new_world("blood_key")
     world.state.update(location=location, relocations={speaker: location})
+    topic = world.seed["questions"][fact]
+    # Use the exact captured output while forcing the reply through the model
+    # path. Authored recognition of the input is exercised separately.
+    topic["disclosure_mentions"] = [term for term in topic["disclosure_mentions"] if term not in heard]
     if speaker == "shen":
         world.learn("f_letter_linmu", "player", "看过匿名信")
     model = SceneModel(voices=[[raw[:40], raw[40:]]])
