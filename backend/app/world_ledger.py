@@ -133,7 +133,7 @@ class WorldLedger:
             if any(self.observed_fact(who, key, fact["text"]) != fact["text"] for who in audience):
                 continue
             topic = self.seed.get("questions", {}).get(key, {})
-            terms = (*topic.get("subjects", ()), *topic.get("mentions", ()))
+            terms = (*topic.get("subjects", ()), *topic.get("mentions", ()), *topic.get("disclosure_mentions", ()))
             if not asks_for_help and not any(term in words for term in terms):
                 continue
             variants = topic.get("testimony_views", {}).get(npc_id, [])

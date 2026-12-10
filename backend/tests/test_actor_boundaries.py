@@ -256,3 +256,46 @@ def test_small_talk_keeps_new_clues_out_of_prompt_and_rejects_profile_recital():
     assert windows[0]["guardrail"]["status"] == "retried"
     assert "disclosures" not in model.requests[0][-1]["content"]
     assert not world.knows("player", "mail_address")
+
+
+def test_two_cargo_question_uses_current_causeway_testimony_when_model_repeats_itself(tmp_path):
+    source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
+    for file in source.glob("*.json"):
+        shutil.copy(file, tmp_path)
+    model = SceneModel(reply='{"action":"ask","target":"qiao","destination":"pier","fact":"packet"}',
+                       voices=[["那车是有点小毛病，扶一下轮子能弄回去。"]])
+    game = GameEngine(str(tmp_path), llm=model)
+    world = game.world_state
+    world.apply({"action": "move", "destination": "shed"}, "去帆布棚")
+    items = {key: row["holder"] for key, row in world.state["items"].items()}
+    game._store(world, [{"kind": "npc", "npc_id": "tong", "speaker": "阿佟",
+                         "text": "这车是有点小毛病，扶一下轮子能弄回去。"}], 0)
+
+    result = game.process_turn("我能不能想办法两样都带走，或者找别人借条小船？", include_details=True)
+
+    assert result["npc_lines"][0]["npc_id"] == "tong"
+    assert "旧石堤外沿有路" in result["npc_lines"][0]["text"]
+    assert "小船" not in result["npc_lines"][0]["text"]
+    assert result["trace"]["npcs"][0]["context_summary"]["disclosure_options"] == ["path"]
+    world = game.world_state
+    assert world.state["facts"]["path"]["sources"]["player"]["source"] == "阿佟当面答复"
+    assert world.location == "shed" and {key: row["holder"] for key, row in world.state["items"].items()} == items
+
+
+def test_alternative_route_disclosure_uses_closure_and_respects_ambient_listeners():
+    world = new_world("tidepost")
+    world.apply({"action": "move", "destination": "shed"}, "去帆布棚")
+    world.state["clock"] = 995
+    world.state["relocations"] = {"yu": "shed"}
+    proposal = {"action": "talk", "target": "tong"}
+    question = "阿佟，两件都送走有办法吗？"
+    model = SceneModel(voices=[["我没法帮你拿主意。"], ["可以试试。"]])
+
+    lines, _, windows = answer(world, model, proposal, question)
+    assert lines == ["我没法帮你拿主意。"]
+    assert "disclosure_options" not in windows[0]["context_summary"]
+    assert not world.knows("player", "path") and not world.knows("yu", "path")
+
+    lines, _, _ = answer(world, model, {**proposal, "private": True}, question)
+    assert "已经贴上石脊" in lines[0] and "不接过堤的货" in lines[0]
+    assert world.knows("player", "path") and not world.knows("yu", "path")
