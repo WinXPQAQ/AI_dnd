@@ -1,7 +1,10 @@
 import json
+from pathlib import Path
+import shutil
 
 from agents import DMAgent
 from dialogue_platform import DialoguePlatform
+from game_engine import GameEngine
 from narrator import Narrator
 from test_scenario_framework import new_world
 
@@ -194,3 +197,62 @@ def test_narrator_modes_use_only_visible_committed_facts():
     assert payload["刚落账的可见事实"] == facts and SECRET not in str(payload)
     model.reply = SECRET
     assert narrator.render(projection, facts, "llm", protected_facts=[SECRET])["output_text"] == ""
+
+
+def test_tidepost_colloquial_mail_question_commits_grounded_answer_after_echo(tmp_path):
+    source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
+    for file in source.glob("*.json"):
+        shutil.copy(file, tmp_path)
+    model = SceneModel(reply='{"action":"talk","target":"yu"}', voices=[["邮袋又是谁的。"]])
+    game = GameEngine(str(tmp_path), llm=model)
+    result = game.process_turn("小余你别光说半截话，把前因后果给我讲清楚，药筐是谁的，邮袋又是谁的？",
+                               include_details=True)
+
+    assert result["npc_lines"][0]["npc_id"] == "yu"
+    assert "青岬招考处" in result["npc_lines"][0]["text"]
+    assert {clue["id"] for clue in result["world_view"]["clues"]} == {"cutoff", "mail_address"}
+    assert game.world_state.state["facts"]["mail_address"]["sources"]["player"]["source"] == "小余当面答复"
+    window = result["trace"]["npcs"][0]
+    assert window["guardrail"]["status"] == "fallback"
+    assert "mail_address" in window["context_summary"]["disclosure_options"]
+    assert "青岬招考处" not in model.requests[-1][-1]["content"]
+
+
+def test_first_disclosure_keeps_partial_testimony_separate_from_underlying_fact():
+    world = new_world("tidepost")
+    model = SceneModel(voices=[[json.dumps({"proposed_action": {"action": "testify", "fact_ids": ["exam"]}})]])
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，有什么能先告诉我？")
+
+    assert "六封回执" in lines[0]
+    assert world.knows("player", "testimony:six_receipts") and not world.knows("player", "exam")
+    assert windows[0]["proposed_action"] == "testify"
+    assert "今晚最后一戳" not in model.requests[0][-1]["content"]
+
+
+def test_first_disclosure_stays_out_of_a_bystander_window_and_rejects_forged_ids():
+    world = new_world("tidepost")
+    world.state["relocations"] = {"tong": "office"}
+    action = {"proposed_action": {"action": "testify", "fact_ids": ["mail_address", "forged"]}}
+    model = SceneModel(voices=[[json.dumps(action)], ["我还在整理邮戳。"],
+                              [json.dumps(action)], ["我再核对一下。"]])
+    proposal = {"action": "talk", "target": "yu"}
+    lines, _, windows = answer(world, model, proposal, "小余，有什么能先告诉我？")
+    assert lines == ["我还在整理邮戳。"]
+    assert "mail_address" not in windows[0]["context_summary"].get("disclosure_options", [])
+    assert not world.knows("player", "mail_address") and not world.knows("tong", "mail_address")
+
+    lines, _, windows = answer(world, model, {**proposal, "private": True}, "小余，有什么能先告诉我？")
+    assert lines == ["我再核对一下。"]
+    assert "mail_address" in windows[0]["context_summary"]["disclosure_options"]
+    assert not world.knows("player", "mail_address") and "forged" not in world.state["facts"]
+
+
+def test_small_talk_keeps_new_clues_out_of_prompt_and_rejects_profile_recital():
+    world = new_world("tidepost")
+    model = SceneModel(voices=[["我就是分拣邮差，总用蓝铅笔在日期下面画线。"], ["来杯热水就好。"]])
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，你平时爱喝什么？")
+
+    assert lines == ["来杯热水就好。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+    assert "disclosures" not in model.requests[0][-1]["content"]
+    assert not world.knows("player", "mail_address")

@@ -5,7 +5,7 @@ from typing import Iterator
 
 from agents import NPCSpeakAgent
 from agents.model_output import model_object
-from intent import asks_for_recollection
+from intent import asks_for_recollection, mentions_topic
 from llm_client import AdventureError
 
 
@@ -76,9 +76,10 @@ class DialoguePlatform:
         audience = set(ruling["audience"])
         private = bool(proposal.get("private") or proposal.get("technique") == "message")
         listeners = audience if private else set(world.present)
+        words = audible_words(proposal, player_text)
         accepted = {}
         for candidate in proposal.get("director_cues", ()):
-            packet, trace = world.gate_director_cue(candidate, ruling, listeners)
+            packet, trace = world.gate_director_cue(candidate, ruling, listeners, words)
             npc_id = trace["npc_id"]
             if packet is not None:
                 if npc_id in accepted:
@@ -87,7 +88,6 @@ class DialoguePlatform:
                     accepted[npc_id] = (packet, trace)
             if cue_traces is not None:
                 cue_traces.append(trace)
-        words = audible_words(proposal, player_text)
         if words:
             action = proposal["action"]
             source = "当面听到"
@@ -131,7 +131,8 @@ class DialoguePlatform:
                 if not cues:
                     yield npc_id, present[npc_id], ("我说不准，不能给你作证。",)
                 continue
-            view, protected = _speech_projection(world, npc_id, listeners, world.npc_view(npc_id))
+            private_view = world.npc_view(npc_id)
+            view, protected = _speech_projection(world, npc_id, listeners, private_view)
             cues = [cue for cue in cues if not _mentions_protected(cue, protected)]
             if not heard and not cues:
                 continue
@@ -140,10 +141,16 @@ class DialoguePlatform:
             offers = world.npc_agreement_offers(npc_id, ruling, heard)
             if offers:
                 view = {**view, "available_actions": offers}
+            defaults = []
+            if heard and proposal["action"] in {"ask", "talk"} and ruling["outcome"] == "success" and not ruling["finished"]:
+                cards = world.speech_disclosures(npc_id, listeners, private_view["allowed_facts"], heard)
+                if cards:
+                    defaults = _asked_disclosures(world.seed.get("questions", {}), cards, heard)
+                    view["disclosures"] = [{"id": key, "topics": cards[key]["topics"]} for key in defaults or cards]
             packet, cue_trace = accepted.get(npc_id, (None, None))
             yield npc_id, present[npc_id], _checked_reply(
                 world, ruling, npc_id, present[npc_id], agent, view, visible_action, heard,
-                cues, protected, packet, cue_trace, npc_traces,
+                cues, protected, packet, cue_trace, npc_traces, listeners, defaults,
             )
 
 
@@ -160,6 +167,18 @@ def _speech_key(text):
 def _mentions_protected(text, protected):
     normalized = _speech_key(text)
     return any(term in normalized for term in protected)
+
+
+def _asked_disclosures(topics, cards, words):
+    # A delivery question often says “又是谁的” instead of “收件人是谁”.
+    if re.search(r"如果|假如|要是|不问|别问", words):
+        return []
+    for question in (words, re.sub(r"(?:又)?是谁的|归谁的", "谁收", words),
+                     re.sub(r"(?:又)?是谁的|归谁的", "送给谁", words)):
+        matches = [key for key in cards if mentions_topic(question, topics.get(key, {}))]
+        if matches:
+            return matches[:2]
+    return []
 
 
 def _speech_projection(world, npc_id, listeners, view):
@@ -180,7 +199,7 @@ def _speech_projection(world, npc_id, listeners, view):
     return projected, protected
 
 
-def _scene_reply(chunks, protected):
+def _scene_reply(chunks, protected, heard, voice):
     raw = "".join(chunks).strip()
     action = None
     if raw.startswith(("{", "```")):
@@ -195,11 +214,16 @@ def _scene_reply(chunks, protected):
         raise ValueError("台词包含本轮无法披露的事实或私语。")
     if _CLAIMED_ACTION.search(raw):
         raise ValueError("台词声称执行了未经裁定的动作。")
+    reply = _speech_key(raw)
+    if reply and any(reply == _speech_key(part) for part in re.split(r"[，。！？,!?]", heard) if len(_speech_key(part)) >= 4):
+        raise ValueError("台词重复了玩家的话。")
+    if any(phrase in reply for phrase in (_speech_key(part) for part in re.split(r"[，。；,;]", voice)) if len(phrase) >= 8):
+        raise ValueError("台词复述了角色档案。")
     return chunks, action
 
 
 def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, heard, cues,
-                   protected, packet, cue_trace, traces):
+                   protected, packet, cue_trace, traces, listeners, defaults):
     # Validate short replies before publishing any of their tokens.
     started = monotonic()
     first_text_ms = None
@@ -209,26 +233,42 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
             first_text_ms = round((monotonic() - started) * 1000)
         chunks.append(token)
     raw_output = "".join(chunks)
+    action = None
     proposed_action = None
     committed_text = ""
     guardrail = {"status": "passed"}
     try:
-        reply, action = _scene_reply(chunks, protected)
+        reply, action = _scene_reply(chunks, protected, heard, view.get("voice", ""))
         if action is not None:
             proposed_action = action.get("action") if isinstance(action.get("action"), str) else None
-            committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
-            if committed_text:
-                reply = (committed_text,)
+            if proposed_action == "testify" and set(action) == {"action", "fact_ids"} and view.get("disclosures"):
+                requested = action["fact_ids"]
+                offered = [row["id"] for row in view["disclosures"]]
+                if not isinstance(requested, list) or any(key not in offered for key in requested):
+                    raise ValueError("台词引用了本轮未授权的证词。")
+                committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, requested)
+            else:
+                committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
+        elif defaults:
+            proposed_action = "testify"
+            committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, defaults)
     except ValueError as exc:
         guardrail = {"status": "retried", "reason": str(exc)}
-        try:
-            replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
-            reply, action = _scene_reply(replacement, protected)
-            if action is not None or not "".join(reply).strip():
-                raise ValueError("重试没有给出可公布的普通回应。")
-        except (AdventureError, ValueError):
+        if defaults and action is None:
+            proposed_action = "testify"
+            committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, defaults)
             guardrail["status"] = "fallback"
-            reply = ("这我说不准。",)
+        else:
+            try:
+                replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
+                reply, action = _scene_reply(replacement, protected, heard, view.get("voice", ""))
+                if action is not None or not "".join(reply).strip():
+                    raise ValueError("重试没有给出可公布的普通回应。")
+            except (AdventureError, ValueError):
+                guardrail["status"] = "fallback"
+                reply = ("这件事我说不准。你想具体问哪一桩？",)
+    if committed_text:
+        reply = (committed_text,)
     if traces is not None:
         agreements = [row.get("text", "") for row in view.get("agreements", [])]
         relationship = view.get("relationship")
@@ -236,6 +276,8 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                    "memory_tail": [row["text"] for row in view.get("memory", ())],
                    "allowed_facts": [row["id"] for row in view["allowed_facts"]],
                    "agreements": agreements}
+        if view.get("disclosures"):
+            context["disclosure_options"] = [row["id"] for row in view["disclosures"]]
         if isinstance(relationship, str):
             context["relationship"] = relationship
         record = {"npc_id": npc_id, "npc_name": name, "model": agent.model,

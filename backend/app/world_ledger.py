@@ -1,4 +1,6 @@
 """State primitives shared by authored adventures and their saved games."""
+import re
+
 import document_custody
 import exhibit_review
 import pickup_receipt
@@ -105,7 +107,7 @@ class WorldLedger:
             self.state["facts"][fact]["sources"].setdefault(who, {"source": source, "at": self.clock})
 
     def disclosable_speech_facts(self, npc_id, listeners, candidates):
-        """Facts available to the speaker in the form known by every listener."""
+        """Facts that can already be repeated freely to this audience."""
         audience = {"player", npc_id, *listeners}
         available = set()
         for candidate in candidates:
@@ -117,7 +119,55 @@ class WorldLedger:
                     available.add(key)
         return available
 
-    def gate_director_cue(self, raw, ruling, listeners):
+    def speech_disclosures(self, npc_id, listeners, candidates, words):
+        """Offer authored first disclosures without projecting the underlying private record."""
+        audience = {npc_id, *listeners} - {"player"}
+        asks_for_help = re.search(r"有什么.{0,6}(?:告诉|线索|消息)|知道什么|知道些啥|给个提示|还有别的办法|"
+                                  r"(?:两样|两件)都(?:带|送|运)走", words)
+        cards = {}
+        for candidate in candidates:
+            key = candidate["id"]
+            fact = self.state["facts"].get(key)
+            if not fact or self.knows("player", key) or not audience.issubset(fact["sources"]):
+                continue
+            if any(self.observed_fact(who, key, fact["text"]) != fact["text"] for who in audience):
+                continue
+            topic = self.seed.get("questions", {}).get(key, {})
+            terms = (*topic.get("subjects", ()), *topic.get("mentions", ()))
+            if not asks_for_help and not any(term in words for term in terms):
+                continue
+            variants = topic.get("testimony_views", {}).get(npc_id, [])
+            authored = self.seed.get("facts", {}).get(key, {}).get("lines", {}).get(npc_id)
+            line = next((row["text"] for row in variants if self.matches(row["if"])
+                         and (not row.get("when_words") or any(hint in words for hint in row["when_words"]))),
+                        topic.get("testimony", {}).get(npc_id, authored))
+            if not line:
+                continue
+            # A partial statement already heard is a normal known fact, not a fresh lead.
+            if isinstance(line, dict) and self.knows("player", "testimony:" + line["excerpt"]):
+                continue
+            context = (*topic.get("subjects", ())[:2], *topic.get("mentions", ())[:1], *topic.get("questions", ())[:2])
+            cards[key] = {"line": line, "topics": list(context) or [key]}
+        return cards
+
+    def disclose_in_speech(self, npc_id, ruling, listeners, words, requested):
+        """Apply a spoken first disclosure only after checking the whole proposal."""
+        if (npc_id not in self.present or npc_id not in ruling["speakers"] or npc_id not in ruling["audience"]
+                or ruling["finished"] or ruling["outcome"] != "success"
+                or not isinstance(requested, list) or not 1 <= len(requested) <= 2
+                or not all(isinstance(key, str) for key in requested)):
+            raise ValueError("这条证词现在说不出口。")
+        cards = self.speech_disclosures(npc_id, listeners, self.npc_view(npc_id)["allowed_facts"], words)
+        if any(key not in cards for key in requested):
+            raise ValueError("这条证词超出了说话人或听众掌握的范围。")
+        lines = []
+        for key in dict.fromkeys(requested):
+            line = self.hear_testimony(key, npc_id, cards[key]["line"])
+            quotes = re.findall(r"“([^”]+)”", line)
+            lines.append("".join(quotes) if quotes else line)
+        return "\n".join(dict.fromkeys(lines))
+
+    def gate_director_cue(self, raw, ruling, listeners, words=""):
         """An acting direction never expands either knowledge or permission to tell."""
         cue = cue_candidate(raw)
         npc_id = cue.get("npc_id", "")
@@ -132,7 +182,10 @@ class WorldLedger:
                 or ruling["outcome"] in ("blocked", "unconfirmed", "missed", "setback")):
             trace["gate_reason"] = "该角色不在本轮获准发言的范围内。"
             return None, trace
-        visible_facts = self.disclosable_speech_facts(npc_id, listeners, self.npc_view(npc_id)["allowed_facts"])
+        candidates = self.npc_view(npc_id)["allowed_facts"]
+        visible_facts = self.disclosable_speech_facts(npc_id, listeners, candidates)
+        if npc_id in ruling["audience"]:
+            visible_facts.update(self.speech_disclosures(npc_id, listeners, candidates, words))
         blocked = [fact for fact in cue.get("focus_fact_ids", ()) if fact not in visible_facts]
         if blocked:
             trace.update(blocked_fact_ids=blocked, gate_reason="角色未知该事实，或本轮听者无权获知。")
@@ -154,11 +207,13 @@ class WorldLedger:
         for fact, value in self.state["facts"].items():
             if fact not in allowed_facts:
                 authored = self.seed.get("facts", {}).get(fact, {})
+                topic = self.seed.get("questions", {}).get(fact, {})
                 source = self.observed_fact(npc_id, fact, value["text"])
                 terms.update((value["text"], source))
-                for line in authored.get("lines", {}).values():
+                variants = (row["text"] for rows in topic.get("testimony_views", {}).values() for row in rows)
+                for line in (*authored.get("lines", {}).values(), *topic.get("testimony", {}).values(), *variants):
                     if isinstance(line, dict):
-                        terms.update(line[key] for key in ("says", "excerpt") if isinstance(line.get(key), str))
+                        terms.update(line[key] for key in ("says", "note") if isinstance(line.get(key), str))
                     elif isinstance(line, str):
                         terms.add(line)
         if set(listeners) - {"player", npc_id}:
