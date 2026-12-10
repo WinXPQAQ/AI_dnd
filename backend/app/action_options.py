@@ -39,6 +39,12 @@ class ActionOptions:
         scene = authored.get(world_view["location"]["id"], {}) if authored is not None else {}
         if authored is not None:
             yield from self._inspections(world, scene, turn)
+            appointment = world_view.get("appointment")
+            if scene.get("close") and appointment and world.available_closings():
+                text = appointment["action"]
+                place = world_view["location"]
+                yield self._option(turn, "appointment", place, scene["close"], text,
+                                   {"action": "attend", "destination": place["id"]}, subject=text)
         for place in world_view["location"]["connections"]:
             name = place["name"]
             yield self._option(turn, "move", place, f"前往{name}", f"我前往{name}。",

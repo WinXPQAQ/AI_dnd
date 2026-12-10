@@ -110,6 +110,24 @@ def test_repaired_cart_replaces_repair_shortcuts_with_delivery_question(tidepost
     assert "轮销已经打稳了" in inspected["beats"][0]
 
 
+def test_landing_close_shortcut_is_bound_and_only_available_after_arrival(tidepost):
+    engine, model = tidepost
+    world = engine.world_state
+    world.state.update(location="opposite", clock=1018)
+    engine._store(world, [], 0)
+    assert all(option["kind"] != "appointment" for option in engine.get_world_view()["action_options"])
+
+    world.apply({"action": "wait", "until_minute": 1020}, "等到十七点。")
+    engine._store(world, [], 0)
+    option, = [item for item in engine.get_world_view()["action_options"] if item["kind"] == "appointment"]
+    assert option["label"] == "合上交班簿收工" and option["target_id"] == "opposite"
+    result = engine.process_turn(action_id=option["id"], expected_turn=0, request_id="close")
+    assert result["trace"]["dm"]["intent_source"] == "rule"
+    assert result["world_view"]["finished"] and not result["world_view"]["action_options"]
+    assert result["world_view"]["ending"]["title"] == "空舱过潮门"
+    assert "合上交班簿" in result["narration"] and model.heard == []
+
+
 @pytest.mark.parametrize(("place", "target", "clock", "carrying_meds", "refusal"), [
     ("wall", "opposite", 995, False, "第二级台阶已经进水"),
     ("opposite", "wall", 995, False, "第二级台阶已经进水"),

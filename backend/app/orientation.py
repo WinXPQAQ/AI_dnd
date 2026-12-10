@@ -31,9 +31,12 @@ def orientation_text(player_name, view, public_setup, *, include_stakes=False):
     paragraphs = [f"{identity}。现在是{day}{hour:02d}:{minute:02d}，你在{view['location']['name']}。"]
 
     appointment = view.get("appointment")
+    reviewed_goal = None
     if appointment:
         label = appointment["label"]
-        goal = public_setup.get("goals", {}).get(label, "记得在{when}前到{where}，留意{label}。")
+        if appointment.get("reviewed"):
+            reviewed_goal = public_setup.get("reviewed_goals", {}).get(label)
+        goal = reviewed_goal or public_setup.get("goals", {}).get(label, "记得在{when}前到{where}，留意{label}。")
         when = appointment["when"].replace(" ", "").replace("今日", "今天")
         paragraph = goal.format(when=when, where=appointment["where"], label=label)
         if include_stakes:
@@ -48,7 +51,7 @@ def orientation_text(player_name, view, public_setup, *, include_stakes=False):
             and any(place["id"] == step["destination"] for place in connections)
             and not known_facts.intersection(step.get("hide_after_facts", ()))):
         paragraphs.append(step["text"])
-    elif view["npcs"]:
+    elif view["npcs"] and not reviewed_goal:
         paragraphs.append(f"{view['npcs'][0]['name']}就在你面前。你可以先问问眼下的情况。")
     elif connections:
         nearby = "、".join(place["name"] for place in connections[:2])
@@ -58,13 +61,15 @@ def orientation_text(player_name, view, public_setup, *, include_stakes=False):
 
 
 def scene_stalled(before, after, changes, trace):
-    if after["finished"] or any(change["kind"] != "time" for change in changes):
+    if (after["finished"] or trace["dm"].get("completed_story_rule")
+            or any(change["kind"] != "time" for change in changes)):
         return False
     for field in ("location", "appointment", "meetings", "witnesses", "receipts"):
         if before.get(field) != after.get(field):
             return False
     usable_reply = any(window.get("guardrail", {}).get("status") in {"passed", "retried"}
-                       and window.get("raw_output", "").strip() for window in trace["npcs"])
+                       and (window.get("committed_text") or window.get("raw_output", "")).strip()
+                       for window in trace["npcs"])
     if usable_reply:
         return False
     deliberate_wait = any(step in {"wait", "attend"} for step in trace["dm"]["proposed_steps"])

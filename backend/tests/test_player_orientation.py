@@ -73,6 +73,43 @@ def test_recap_keeps_priorities_current_after_the_last_boat_arrives(tmp_path):
     assert "先去帆布棚" not in result["narration"]
 
 
+def test_recap_points_to_closing_after_all_register_receipts_are_checked(tmp_path):
+    from test_landing import split_delivery
+
+    engine = adventure(tmp_path)
+    world = split_delivery()
+    world.apply({"action": "wait", "until_minute": 1020}, "等到十七点。")
+    check = {"action": "inspect_receipts", "item": "meds"}
+    world.apply(check, "我在窗口翻开交班簿，查看药筐的收件章。")
+    engine._store(world, [], 0)
+    partial = engine.process_turn("我现在该做什么？")
+    assert "你可以查交班簿" in partial["narration"]
+
+    world.apply({"action": "inspect_receipts", "item": "mail"}, "我翻交班簿核对邮袋的签收记录。")
+    engine._store(world, [], 0)
+    complete = engine.process_turn("我现在该做什么？")
+    assert "可以合上簿子，结束今晚值班" in complete["narration"]
+    assert "你可以查交班簿" not in complete["narration"]
+
+
+def test_successful_cart_repair_breaks_a_stalled_turn_sequence(tmp_path):
+    engine = adventure(tmp_path)
+    model = Mock()
+    model.call.side_effect = ['{"action":"inspect"}', '{"action":"story_rule","rule":"repair"}']
+    engine.registry.get_agent_runtime.side_effect = None
+    engine.registry.get_agent_runtime.return_value = (model, "unit-test")
+    world = engine.world_state
+    world.state["location"] = "shed"
+    engine._store(world, [], 0)
+    first = engine.process_turn("看看四周。")
+    assert first["trace"]["stalled"]
+
+    repaired = engine.process_turn("来，我帮着搭把手，把你这推车扶正、把轮子修好吧！")
+    assert engine.world_state.flags["cart"]
+    assert not repaired["trace"]["stalled"] and "orientation" not in repaired["trace"]
+    assert not any(change["kind"] != "time" for change in repaired["changes"])
+
+
 def test_emberlight_orientation_uses_its_own_assignment_and_respects_actual_actions(tmp_path):
     engine = adventure(tmp_path, "emberlight_demo_v1")
     result = engine.process_turn("我想知道我是谁、我为什么来这里")

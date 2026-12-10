@@ -481,6 +481,8 @@ class GameEngine:
         spoken = action.get("utterance", words) if typed else words
         ruling = state.apply({**action, "_rule_text": authorization}, spoken, typed=typed)
         trace["dm"]["proposed_steps"].append(action["action"])
+        if action["action"] == "story_rule" and ruling["outcome"] == "success":
+            trace["dm"]["completed_story_rule"] = True
         trace["world_diff"]["committed_facts"].extend(beat for beat in ruling["beats"] if beat)
         if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")

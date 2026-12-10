@@ -125,6 +125,43 @@ def test_natural_close_uses_the_second_story_appointment_on_the_receiving_bank()
     assert w.apply(close,words)["finished"] and w.clock == 1040
 
 
+def test_receiving_bank_clock_distinguishes_a_scheduled_departure_from_an_arrival():
+    w = split_delivery()
+    w.state.update(clock=1018, location="opposite")
+    before = w.npc_view("qiao")
+    assert before["current_time"] == 1018 and "16:58" in before["current_time_label"]
+    assert before["current_location"] == "东栈桥" and "current_stage" not in before
+
+    w.state["clock"] = 1020
+    cutoff = w.npc_view("qiao")
+    assert "17:00 已过" in cutoff["current_stage"] and "靠岸" not in cutoff["current_stage"]
+    w.state["clock"] -= 2
+    act(w, "wait", until_minute=1020)
+    w.apply({"action": "inspect_receipts"}, "核对桌上的交班簿。")
+    act(w, "talk", target="qiao")
+    arrival = w.npc_view("qiao")
+    assert arrival["current_time"] == 1032 and "17:12" in arrival["current_time_label"]
+    assert arrival["current_location"] == "对岸收件处" and "已经在对岸收件处靠岸" in arrival["current_stage"]
+    assert "靠岸" not in w.npc_view("yu")["current_stage"]
+
+
+def test_waiting_for_the_clerk_to_close_finishes_without_deliveries():
+    w = new_world("tidepost")
+    w.state.update(location="opposite", clock=1018)
+    words = "等值班员收簿结束今晚班次"
+    assert DMAgent.explicit_intent(w.dm_view(), words) is None
+    act(w, "wait", until_minute=1020)
+    for hypothetical in ("我不等值班员收簿结束今晚班次。", "等值班员收簿结束今晚班次吗？"):
+        assert DMAgent.explicit_intent(w.dm_view(), hypothetical) is None
+    assert not w._appointment().get("reviewed")
+    result = w.apply({"action": "inspect_receipts"}, "核对桌上的交班簿。")
+    assert result["outcome"] == "unconfirmed"
+    assert w._appointment()["reviewed"]
+    close = DMAgent.explicit_intent(w.dm_view(), words)
+    assert close == {"action": "attend", "destination": "opposite"}
+    assert w.apply(close, words)["finished"] and w.player_view()["ending"]["title"] == "空舱过潮门"
+
+
 def test_named_waypoint_does_not_bypass_a_closed_tidal_passage():
     from intent import via_route
     w = new_world("tidepost")

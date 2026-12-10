@@ -81,17 +81,35 @@ class ScenarioWorld(WorldLedger):
             return None
         return next((check for check in passage["requires"] if not self.matches(check["if"])), None)
 
+    def _time_view(self):
+        day, minute = divmod(self.clock, 1440)
+        phase = next(v["name"] for v in reversed(self.seed["scenario"]["phases"]) if v["at"] <= self.clock)
+        return {"phase": phase, "day": day + 1, "minute": minute,
+                "time": f"{phase} · {minute // 60:02d}:{minute % 60:02d}"}
+
+    def _appointment(self):
+        story = self.seed["scenario"]
+        stage = self.state.get("follow_through")
+        if not stage:
+            return story["appointment"]
+        landing = story["follow_through"]
+        appointment = landing["appointment"]
+        desk = landing.get("receipt_desk")
+        if desk:
+            records = dict(self._desk_receipts(desk))
+            reviewed = (all(fact + "/register" in stage["checked"] for fact in records) if records
+                        else stage.get("reviewed_empty_register"))
+            if reviewed:
+                return {**appointment, "reviewed": True}
+        return appointment
+
     def player_view(self):
         seed = self.seed
-        story = seed["scenario"]
         place = seed["locations"][self.location]
-        minute = self.clock % 1440
-        phase = next(v["name"] for v in reversed(story["phases"]) if v["at"] <= self.clock)
-        appointment = story["follow_through"]["appointment"] if self.state.get("follow_through") else story["appointment"]
         return {
-            "title":seed["world_meta"]["title"], "phase":phase, "day":1+self.clock//1440,
-            "minute":minute,"time":f"{phase} · {minute//60:02d}:{minute%60:02d}",
-            "weather":story.get("weather",""), "appointment":None if self.state["ending"] else appointment,
+            "title":seed["world_meta"]["title"], **self._time_view(),
+            "weather":seed["scenario"].get("weather",""),
+            "appointment":None if self.state["ending"] else self._appointment(),
             "location":{"id":self.location,"name":self.location_name(),"connections":[
                 {"id":k,"name":seed["locations"][k]["name"]} for k in place["connections"]
                 if self._crossing_blocker(self._passage_to(k)) is None]},
@@ -110,11 +128,15 @@ class ScenarioWorld(WorldLedger):
                 "items":self.state["items"],"facts":self.state["facts"]}
 
     def npc_view(self, who):
-        place = self.seed["locations"].get(self.positions()[who], {})
-        return {
+        place_id = self.positions()[who]
+        place = self.seed["locations"].get(place_id, {})
+        time = self._time_view()
+        view = {
             "name": self.name(who),
             "voice": self.seed["npcs"][who]["voice"],
             "current_location": place.get("name"),
+            "current_time": self.clock,
+            "current_time_label": time["time"] if time["day"] == 1 else f"第{time['day']}天 · {time['time']}",
             "known_cast_and_places": list(self.seed.get("npc_public_anchors", ())),
             "allowed_facts": self.facts_for(who),
             "available_work": self.available_work(who),
@@ -122,6 +144,12 @@ class ScenarioWorld(WorldLedger):
             "memory": self.state["memories"][who][-14:],
             "relationship": self.state["relationships"][who],
         }
+        timing = self.seed.get("npc_clock_context")
+        if timing and self.clock >= self.seed["scenario"]["deadline"]:
+            landed_here = (place_id == timing["landed_place"] and self.state.get("departed_at") is not None
+                           and self.state.get("settled"))
+            view["current_stage"] = timing["landed"] if landed_here else timing["after_cutoff"]
+        return view
 
     def description(self):
         place = self.seed["locations"][self.location]
@@ -181,6 +209,20 @@ class ScenarioWorld(WorldLedger):
         if agreement and self.agreement_status(agreement)=="in_transit":
             self.state["agreements"][agreement] = {"status":"settled","at":receipt["at"],"confirmed_at":self.clock}
 
+    def _desk_receipts(self, desk):
+        records = dict(self.state.get("arrival_receipts", {}))
+        for fact, entry in desk.get("entries", {}).items():
+            witness = self.state["facts"].get(fact, {}).get("sources", {}).get(entry["speaker"])
+            if witness:
+                records[fact] = {**entry, "place": desk["place"], "at": witness["at"]}
+        for fact, receipt in records.items():
+            # Old saves from before the landing scene can contain a signed land receipt.
+            rule, _, old_item = fact.removeprefix("arrival:").partition("/")
+            route = self.seed["rules"].get(rule, {}).get("arrival", {})
+            if receipt.get("place", route.get("place")) == desk["place"]:
+                yield fact, {**receipt, "item": receipt.get("item", old_item),
+                             "speaker": receipt.get("speaker", route.get("speaker"))}
+
     def inspect_receipts(self, proposal):
         stage = self.state.get("follow_through")
         desk = self.seed["scenario"].get("follow_through",{}).get("receipt_desk")
@@ -194,20 +236,10 @@ class ScenarioWorld(WorldLedger):
         if requested.difference(desk["items"]):
             return "这项不在交班簿的货目里。","blocked"
         lines = []
-        records = dict(self.state.get("arrival_receipts",{}))
-        for fact, entry in desk.get("entries",{}).items():
-            witness = self.state["facts"].get(fact,{}).get("sources",{}).get(entry["speaker"])
-            if witness:
-                records[fact] = {**entry,"place":desk["place"],"at":witness["at"]}
-        for fact, receipt in records.items():
-            # Old saves from before the landing scene can contain a signed land receipt.
-            rule, _, old_item = fact.removeprefix("arrival:").partition("/")
-            route = self.seed["rules"].get(rule,{}).get("arrival",{})
-            if receipt.get("place",route.get("place")) != self.location:
+        for fact, receipt in self._desk_receipts(desk):
+            if requested and receipt["item"] not in requested:
                 continue
-            if requested and receipt.get("item",old_item) not in requested:
-                continue
-            if who and who != receipt.get("speaker",route.get("speaker")):
+            if who and who != receipt["speaker"]:
                 continue
             source = self.name(who)+"当面确认自己交的货" if who else desk["source"]
             self.confirm_delivery(fact,source)
@@ -228,6 +260,8 @@ class ScenarioWorld(WorldLedger):
             lines.append(line)
         if lines:
             return "\n".join(lines),"success"
+        if not who and not requested:
+            stage["reviewed_empty_register"] = True
         return (self.name(who)+"摇头。“这笔我没有能给你看的签收联。你可以查交班簿。”" if who else desk["empty"]), "unconfirmed"
 
     def _advance(self, minutes, beats, destination=None, stop_at_meeting=False, shore_help=None):
