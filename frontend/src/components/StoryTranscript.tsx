@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import type { RefObject } from 'react';
 import {
   ArrowDown,
+  Award,
   BookOpen,
   Clock,
   Feather,
@@ -11,6 +12,7 @@ import {
   Package,
   ScanEye,
   Sparkles,
+  Swords,
   Users,
 } from 'lucide-react';
 import type {
@@ -53,6 +55,10 @@ function badgeIcon(kind: TurnDiffBadge['kind']) {
       return <Users size={11} />;
     case 'agreement':
       return <Handshake size={11} />;
+    case 'combat':
+      return <Swords size={11} />;
+    case 'upgrade':
+      return <Award size={11} />;
   }
 }
 

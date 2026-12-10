@@ -11,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ActionOption, TurnActionInput, WorldView } from '../types';
+import { CombatPanel } from './CombatPanel';
 import styles from './NotebookSidebar.module.css';
 
 interface NotebookSidebarProps {
@@ -53,6 +54,16 @@ export function NotebookSidebar({
           </p>
         )}
       </div>
+
+      {world.combat && (
+        <CombatPanel
+          combat={world.combat}
+          actionOptions={actionOptions}
+          interactive={interactive}
+          finished={world.finished}
+          onExecuteAction={onExecuteAction}
+        />
+      )}
 
       {world.appointment && (
         <section className={styles.appointmentBox}>

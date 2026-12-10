@@ -10,6 +10,8 @@ import {
   MessageSquare,
   Package,
   Send,
+  Sparkles,
+  Swords,
   Zap,
 } from 'lucide-react';
 import type { ReaderMeta, SuggestedAction, TurnActionInput, WorldView } from '../types';
@@ -34,6 +36,10 @@ interface ActionComposerProps {
 
 function suggestionIcon(kind?: SuggestedAction['kind']) {
   switch (kind) {
+    case 'combat_attack':
+      return <Swords size={12} />;
+    case 'combat_upgrade':
+      return <Sparkles size={12} />;
     case 'move':
       return <Compass size={12} />;
     case 'talk':
@@ -67,6 +73,17 @@ export function ActionComposer({
   reader,
 }: ActionComposerProps) {
   const hasBoundOptions = suggestions.some((item) => Boolean(item.actionId));
+  const inCombat = Boolean(world.combat?.encounter);
+
+  const boundChipClass = (kind?: SuggestedAction['kind']) => {
+    if (kind === 'combat_attack') {
+      return `${styles.boundChip} ${styles.boundChipAttack}`;
+    }
+    if (kind === 'combat_upgrade') {
+      return `${styles.boundChip} ${styles.boundChipUpgrade}`;
+    }
+    return styles.boundChip;
+  };
 
   return (
     <footer className={styles.composer}>
@@ -108,7 +125,7 @@ export function ActionComposer({
                   <button
                     key={`${item.actionId}-${idx}`}
                     type="button"
-                    className={styles.boundChip}
+                    className={boundChipClass(item.kind)}
                     disabled={busy || archiveChanged}
                     title={`快捷直发：${item.label}`}
                     onClick={() =>
@@ -161,7 +178,11 @@ export function ActionComposer({
                 id="action"
                 rows={2}
                 value={draft}
-                placeholder="写下你想说的话，或要做的事…（Enter 发送，Shift+Enter 换行）"
+                placeholder={
+                  inCombat
+                    ? '战斗进行中：点击上方攻击，或输入“攻击” / “查看属性”'
+                    : '写下你想说的话，或要做的事…（Enter 发送，Shift+Enter 换行）'
+                }
                 onChange={(e) => onDraftChange(e.target.value)}
                 readOnly={busy}
                 onKeyDown={(e) => {

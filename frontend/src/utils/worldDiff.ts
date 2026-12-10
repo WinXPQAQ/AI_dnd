@@ -15,6 +15,10 @@ function mapChangeKind(kind: string): TurnDiffBadge['kind'] {
       return 'npc';
     case 'agreement':
       return 'agreement';
+    case 'combat':
+      return 'combat';
+    case 'upgrade':
+      return 'upgrade';
     default:
       return 'clue';
   }
@@ -60,6 +64,89 @@ export function computeDiffFromChanges(
     });
   }
   return badges.length > 0 ? { turn, badges } : null;
+}
+
+export function computeCombatDiffBadges(
+  prev: WorldView | null | undefined,
+  next: WorldView,
+): TurnDiffBadge[] {
+  const prevCombat = prev?.combat;
+  const nextCombat = next.combat;
+  if (!prevCombat || !nextCombat) return [];
+
+  const badges: TurnDiffBadge[] = [];
+  const sameLocation = prev.location.id === next.location.id;
+  const nextAvailableIds = new Set(nextCombat.available_encounters.map((enemy) => enemy.id));
+  if (nextCombat.encounter) {
+    nextAvailableIds.add(nextCombat.encounter.id);
+  }
+
+  // 1. Defeated opponents
+  const defeatedNames: string[] = [];
+  const seenDefeated = new Set<string>();
+  if (
+    prevCombat.encounter &&
+    nextCombat.encounter?.id !== prevCombat.encounter.id &&
+    !nextAvailableIds.has(prevCombat.encounter.id) &&
+    nextCombat.hp > 0 &&
+    (sameLocation || nextCombat.xp > prevCombat.xp)
+  ) {
+    defeatedNames.push(prevCombat.encounter.name);
+    seenDefeated.add(prevCombat.encounter.id);
+  }
+  if (sameLocation && nextCombat.xp > prevCombat.xp) {
+    for (const enemy of prevCombat.available_encounters) {
+      if (!seenDefeated.has(enemy.id) && !nextAvailableIds.has(enemy.id)) {
+        defeatedNames.push(enemy.name);
+        seenDefeated.add(enemy.id);
+      }
+    }
+  }
+  if (defeatedNames.length > 0) {
+    badges.push({ kind: 'combat', text: `击败${defeatedNames.join('、')}` });
+  }
+
+  // 2. Stat upgrades (attack / defense / max_hp)
+  const atkDelta = nextCombat.attack - prevCombat.attack;
+  const defDelta = nextCombat.defense - prevCombat.defense;
+  const maxHpDelta = nextCombat.max_hp - prevCombat.max_hp;
+  if (atkDelta > 0) {
+    badges.push({ kind: 'upgrade', text: `攻击 +${atkDelta}` });
+  }
+  if (defDelta > 0) {
+    badges.push({ kind: 'upgrade', text: `防御 +${defDelta}` });
+  }
+  if (maxHpDelta > 0) {
+    badges.push({ kind: 'upgrade', text: `生命上限 +${maxHpDelta}` });
+  }
+
+  // 3. HP changes (skip pure max_hp upgrade mirror when hp rose solely by maxHpDelta)
+  const hpDelta = nextCombat.hp - prevCombat.hp;
+  if (hpDelta !== 0 && !(maxHpDelta > 0 && hpDelta === maxHpDelta)) {
+    const sign = hpDelta > 0 ? '+' : '';
+    badges.push({
+      kind: 'combat',
+      text: `生命 ${sign}${hpDelta}（${nextCombat.hp}/${nextCombat.max_hp}）`,
+    });
+  }
+
+  // 4. XP gained
+  const xpDelta = nextCombat.xp - prevCombat.xp;
+  if (xpDelta > 0) {
+    badges.push({ kind: 'combat', text: `经验 +${xpDelta}` });
+  }
+
+  // 5. Level up
+  if (nextCombat.level > prevCombat.level) {
+    const ptsSuffix =
+      nextCombat.unspent_points > 0 ? `（可加点 ${nextCombat.unspent_points}）` : '';
+    badges.push({
+      kind: 'upgrade',
+      text: `升至 Lv.${nextCombat.level}${ptsSuffix}`,
+    });
+  }
+
+  return badges;
 }
 
 export function computeWorldDiff(
@@ -134,6 +221,8 @@ export function computeWorldDiff(
     }
   }
 
+  badges.push(...computeCombatDiffBadges(prev, next));
+
   return badges.length > 0 ? { turn, badges } : null;
 }
 
@@ -144,6 +233,22 @@ export function computeTurnDiff(
   serverChanges?: TurnChange[] | null,
 ): TurnDiffSummary | null {
   const fromServer = computeDiffFromChanges(turn, serverChanges);
-  if (fromServer) return fromServer;
-  return computeWorldDiff(turn, prev, next);
+  if (!fromServer) return computeWorldDiff(turn, prev, next);
+
+  const combatBadges = computeCombatDiffBadges(prev, next);
+  if (combatBadges.length === 0) return fromServer;
+
+  const serverKinds = new Set(fromServer.badges.map((badge) => badge.kind));
+  const seenTexts = new Set(fromServer.badges.map((badge) => badge.text));
+  const merged = [...fromServer.badges];
+
+  for (const badge of combatBadges) {
+    if (serverKinds.has(badge.kind) || seenTexts.has(badge.text)) {
+      continue;
+    }
+    merged.push(badge);
+    seenTexts.add(badge.text);
+  }
+
+  return merged.length > 0 ? { turn, badges: merged } : null;
 }

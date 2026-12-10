@@ -12,10 +12,32 @@ export interface NamedThing {
   name: string;
 }
 
+export interface CombatEnemy {
+  id: string;
+  name: string;
+  hp: number;
+  max_hp: number;
+  attack: number;
+  defense: number;
+}
+
+export interface CombatState {
+  level: number;
+  hp: number;
+  max_hp: number;
+  attack: number;
+  defense: number;
+  xp: number;
+  next_level_xp: number | null;
+  unspent_points: number;
+  encounter: CombatEnemy | null;
+  available_encounters: CombatEnemy[];
+}
+
 export interface ActionOption {
   id: string;
   label: string;
-  kind: 'move' | 'talk' | 'show' | string;
+  kind: 'move' | 'talk' | 'show' | 'inspect' | 'appointment' | 'combat_attack' | 'combat_upgrade' | string;
   target_id?: string;
 }
 
@@ -26,7 +48,16 @@ export type TurnActionInput =
 export interface SuggestedAction {
   label: string;
   text: string;
-  kind?: 'move' | 'talk' | 'show' | 'inspect' | 'item' | 'appointment' | string;
+  kind?:
+    | 'move'
+    | 'talk'
+    | 'show'
+    | 'inspect'
+    | 'item'
+    | 'appointment'
+    | 'combat_attack'
+    | 'combat_upgrade'
+    | string;
   actionId?: string;
   targetId?: string;
 }
@@ -49,6 +80,7 @@ export interface WorldView {
   clues: { id: string; text: string }[];
   ending: { title: string; text: string; scene?: string; afterword?: { label: string; text: string } } | null;
   finished: boolean;
+  combat?: CombatState | null;
   action_options?: ActionOption[];
   suggested_actions?: SuggestedAction[];
 }
@@ -96,14 +128,14 @@ export interface StoryInfo {
 /* ---------- SSE Complete Incremental Changes (v1) ---------- */
 
 export interface TurnChange {
-  kind: 'time' | 'location' | 'npc' | 'inventory' | 'clue' | 'agreement' | string;
+  kind: 'time' | 'location' | 'npc' | 'inventory' | 'clue' | 'agreement' | 'combat' | 'upgrade' | string;
   op: 'add' | 'remove' | 'update' | string;
   label: string;
   id?: string;
 }
 
 export interface TurnDiffBadge {
-  kind: 'time' | 'location' | 'item' | 'clue' | 'npc' | 'agreement';
+  kind: 'time' | 'location' | 'item' | 'clue' | 'npc' | 'agreement' | 'combat' | 'upgrade';
   text: string;
 }
 

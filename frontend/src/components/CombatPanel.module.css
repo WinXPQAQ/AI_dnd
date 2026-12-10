@@ -1,0 +1,444 @@
+.combatSection {
+  border-top: 1px solid #c7c8b5;
+  padding: 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+/* Adventurer status ledger card */
+.heroCard {
+  background: var(--paper-bright);
+  border: 1px solid #c8c6b1;
+  border-radius: 3px;
+  padding: 11px 12px 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #45583e;
+  letter-spacing: 0.08em;
+  margin: 0 !important;
+}
+
+.levelSeal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: var(--forest);
+  color: #f4ebd3;
+  border: 1px solid rgba(231, 186, 113, 0.45);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.meterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meterRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.meterLabels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.meterName {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  color: #546254;
+}
+
+.meterValue {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.meterTrack {
+  height: 6px;
+  border-radius: 2px;
+  background: #e4e1d1;
+  border: 1px solid #d1ceba;
+  overflow: hidden;
+}
+
+.meterFill {
+  height: 100%;
+  border-radius: 1px;
+  transition: width 240ms ease, background-color 240ms ease;
+}
+
+.hpFillHealthy {
+  background: var(--sage);
+}
+
+.hpFillCaution {
+  background: var(--amber);
+}
+
+.hpFillCritical {
+  background: var(--rust);
+}
+
+.xpFill {
+  background: linear-gradient(90deg, #b5883e 0%, #d4a657 100%);
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.statCell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 2px;
+  background: #f3f0e2;
+  border: 1px solid #d6d3be;
+}
+
+.statLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #536052;
+  white-space: nowrap;
+}
+
+.statLabel svg {
+  color: var(--rust);
+  flex: none;
+}
+
+.statNumber {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--forest);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Warm-gold level-up allocation highlight card */
+.upgradeCard {
+  background: linear-gradient(180deg, #fbf4e3 0%, #f5ebd2 100%);
+  border: 1px solid #cca054;
+  border-radius: 3px;
+  padding: 11px 12px;
+  box-shadow: inset 3px 0 0 #b88433, var(--shadow-card);
+}
+
+.upgradeHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #6d4710;
+  letter-spacing: 0.03em;
+}
+
+.upgradeHead svg {
+  color: #b27b25;
+  flex: none;
+}
+
+.upgradeNote {
+  margin: 4px 0 9px;
+  font: 12.5px/1.55 var(--serif) !important;
+  color: #6b5636 !important;
+}
+
+.upgradeGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upgradeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 3px;
+  border: 1px solid #c59648;
+  background: #fdf9ef;
+  color: #5b3b0e;
+  font: 600 13px/1.3 var(--serif);
+  letter-spacing: 0.03em;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.upgradeBtn svg {
+  color: #a6711e;
+  flex: none;
+}
+
+.upgradeBtn:hover:not(:disabled) {
+  background: #8c5d19;
+  border-color: #774d12;
+  color: #fdf7ea;
+  box-shadow: 0 2px 6px rgba(111, 73, 18, 0.16);
+}
+
+.upgradeBtn:hover:not(:disabled) svg {
+  color: #f6d591;
+}
+
+/* Encounter cards */
+.encounterBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subHint {
+  font-size: 11px;
+  color: #778072;
+}
+
+.enemyList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.enemyCard {
+  background: var(--paper-bright);
+  border: 1px solid #cbbda9;
+  border-radius: 3px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.enemyCardEngaged {
+  background: #fcf3ed;
+  border: 1.5px solid var(--rust);
+  box-shadow: inset 3px 0 0 var(--rust), 0 2px 8px rgba(146, 70, 36, 0.1);
+}
+
+.enemyHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.enemyName {
+  font: 700 15px/1.35 var(--serif);
+  color: var(--forest);
+}
+
+.enemyCardEngaged .enemyName {
+  color: #6b2b14;
+}
+
+.engagedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--rust);
+  color: #fdf6ee;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  flex: none;
+}
+
+.readyBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: #ede9da;
+  border: 1px solid #cfcbb7;
+  color: #5d6658;
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: none;
+}
+
+.enemyMeter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.enemyHpLabel {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 650;
+  color: #7c4c39;
+}
+
+.enemyHpFill {
+  background: #a54829;
+}
+
+.enemyStatsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: #545d52;
+  font-variant-numeric: tabular-nums;
+}
+
+.enemyStatsRow strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.dotSep {
+  color: #a9a794;
+}
+
+.exchangeHint {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: 11px;
+  color: #72796c;
+}
+
+/* Deterministic MoTa forecast seal */
+.forecastSeal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastSeal svg {
+  flex: none;
+}
+
+.forecastSafe {
+  background: var(--sage-soft);
+  border: 1px solid #bfd0bd;
+  color: var(--sage);
+}
+
+.forecastHeavy {
+  background: var(--amber-soft);
+  border: 1px solid #dcc495;
+  color: #764f14;
+}
+
+.forecastDanger {
+  background: #f8e4dc;
+  border: 1px solid #c56a4e;
+  color: #8b2d15;
+  font-weight: 700;
+}
+
+/* One-click attack action button */
+.attackBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 3px;
+  border: 1px solid #bd7552;
+  background: #fdf6f0;
+  color: var(--rust);
+  font: 600 13px/1.3 var(--serif);
+  letter-spacing: 0.03em;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.attackBtn:hover:not(:disabled) {
+  background: var(--rust);
+  border-color: #7a3719;
+  color: #fdf6ee;
+}
+
+.attackBtnEngaged {
+  background: var(--rust);
+  border-color: #7a3719;
+  color: #fdf6ee;
+  font-weight: 700;
+}
+
+.attackBtnEngaged:hover:not(:disabled) {
+  background: #7b3719;
+  border-color: #632a11;
+}
+
+.attackBolt {
+  opacity: 0.85;
+}
+
+@media (max-width: 760px) {
+  .upgradeBtn,
+  .attackBtn {
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+}

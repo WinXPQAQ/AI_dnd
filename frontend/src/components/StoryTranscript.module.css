@@ -209,6 +209,19 @@
   color: #2f543f;
 }
 
+.diff_combat {
+  border-color: #d2a891;
+  background: #f8ece5;
+  color: #7d361a;
+}
+
+.diff_upgrade {
+  border-color: #d4ad64;
+  background: #faf1da;
+  color: #6f4912;
+  font-weight: 600;
+}
+
 .waiting {
   font-size: 13px;
   color: var(--muted);

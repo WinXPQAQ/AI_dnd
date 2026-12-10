@@ -253,6 +253,15 @@
   }
 }
 
+@media (max-width: 1040px) {
+  .readerLayout {
+    grid-template-columns: minmax(0, 1fr) minmax(276px, 32%);
+  }
+  .sidebar {
+    padding: 20px 16px;
+  }
+}
+
 @media (max-width: 980px) {
   .modelPill {
     display: none;

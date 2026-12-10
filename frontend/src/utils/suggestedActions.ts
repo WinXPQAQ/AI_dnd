@@ -4,7 +4,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
   if (!world || world.finished) return [];
 
   if (Array.isArray(world.action_options) && world.action_options.length > 0) {
-    return world.action_options.slice(0, 6).map((opt) => ({
+    const limit = world.combat ? 8 : 6;
+    return world.action_options.slice(0, limit).map((opt) => ({
       label: opt.label,
       text: opt.label,
       kind: opt.kind,

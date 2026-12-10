@@ -74,6 +74,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  max-width: 100%;
+  text-align: left;
   border: 1px solid #b8bda5;
   border-radius: 3px;
   background: #f6f3e6;
@@ -102,6 +104,56 @@
 
 .boundChip:hover:not(:disabled) svg {
   color: var(--gold);
+}
+
+.boundChipAttack {
+  border-color: #c27858;
+  background: #fbf0e9;
+  color: #7a2f15;
+  font-weight: 600;
+}
+
+.boundChipAttack svg:first-child {
+  color: var(--rust);
+}
+
+.boundChipAttack .boundBolt {
+  color: #a65736;
+}
+
+.boundChipAttack:hover:not(:disabled) {
+  border-color: #7d3618;
+  background: var(--rust);
+  color: #fdf6ee;
+}
+
+.boundChipAttack:hover:not(:disabled) svg {
+  color: #f6d39c;
+}
+
+.boundChipUpgrade {
+  border-color: #cfa155;
+  background: #fbf3de;
+  color: #6b4611;
+  font-weight: 600;
+}
+
+.boundChipUpgrade svg:first-child {
+  color: #b07a22;
+}
+
+.boundChipUpgrade .boundBolt {
+  color: #9e6d1c;
+}
+
+.boundChipUpgrade:hover:not(:disabled) {
+  border-color: #7a5013;
+  background: #8c5d19;
+  color: #fdf7ea;
+}
+
+.boundChipUpgrade:hover:not(:disabled) svg {
+  color: #f6d591;
 }
 
 .actionLabel {
@@ -190,6 +242,13 @@
   color: inherit;
   text-decoration: underline;
   padding: 0 4px;
+}
+
+@media (max-width: 960px) {
+  .boundChip {
+    min-height: 34px;
+    padding: 5px 10px;
+  }
 }
 
 @media (max-width: 760px) {
