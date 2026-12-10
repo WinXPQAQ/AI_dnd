@@ -181,3 +181,105 @@ def test_action_ids_require_a_bookmark_revision_and_request(web_library):
     assert result.status_code == 200 and result.json["world_view"]["location"]["id"] == action["target_id"]
     assert any(row["kind"] == "location" for row in result.json["changes"])
     assert "trace" not in result.json
+
+
+def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_library, monkeypatch):
+    import agent_conf
+
+    main, client = web_library
+    token = {"X-Debug-Token": "test-debug-token"}
+    monkeypatch.setenv("AIDND_DEBUG_TOKEN", token["X-Debug-Token"])
+    monkeypatch.setenv("AIDND_TRACE_DETAILS", "1")
+    replies = {
+        "gemma4:e2b": "您好，请进。",
+        "gemma3:12b": "您来了，请坐。",
+        "google/gemma-3-27b-it": "来得正好。",
+    }
+    calls = []
+
+    class ScriptedModel:
+        def __init__(self, *, config, direct_transport):
+            self.route = config
+
+        def call(self, messages, model, **options):
+            pytest.fail("Signed actions should not call the DM or template narrator")
+
+        def call_stream(self, messages, model, **options):
+            assert self.route.model_default == model
+            calls.append((self.route.provider, model, json.loads(messages[-1]["content"])))
+            yield replies[model]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(agent_conf, "LLMClient", ScriptedModel)
+    assert client.get("/api/dev/models").status_code == 401
+    initial = client.post("/api/models/config", headers=token, json={
+        "narrator_mode": "template", "roles": {"npc": {"preset_id": "ollama_gemma4_e2b"}},
+    })
+    assert initial.status_code == 200
+
+    start = client.post("/api/session/start", json={"story_id": "tidepost", "session_name": "重放验收"}).json
+    archive = start["session_id"]
+    talk = next(option for option in start["world_view"]["action_options"]
+                if option["kind"] == "talk" and option["target_id"] == "yu")
+    opening = {"session_id": archive, "expected_turn": 0, "request_id": "greeting", "action_id": talk["id"]}
+    streamed = client.post("/api/turn/stream", json=opening)
+    events = [json.loads(line[6:]) for line in streamed.get_data(as_text=True).splitlines() if line.startswith("data: ")]
+    assert streamed.status_code == 200
+    assert all("trace" not in event and event["type"] != "trace" for event in events)
+    assert [event["npc_id"] for event in events if event["type"] == "npc_chunk"] == ["yu"]
+    complete = events[-1]
+    assert complete["type"] == "complete" and complete["turn_counter"] == 1
+    retry = client.post("/api/turn", json=opening, headers=token)
+    assert retry.status_code == 200
+    assert retry.json == {key: value for key, value in complete.items() if key != "type"}
+
+    leave = next(option for option in complete["world_view"]["action_options"]
+                 if option["kind"] == "move" and option["target_id"] == "shed")
+    moved = client.post("/api/turn", json={
+        "session_id": archive, "expected_turn": 1, "request_id": "leave", "action_id": leave["id"],
+    })
+    assert moved.status_code == 200 and moved.json["turn_counter"] == 2
+    assert "trace" not in moved.json
+    assert any(change["kind"] == "location" and change["id"] == "shed" for change in moved.json["changes"])
+    assert len(calls) == 1
+
+    snapshot = main.STORY_LIBRARY / "tidepost" / archive / "adventure.json"
+    archived = snapshot.read_bytes()
+    main._engines.clear()
+    trace_url = f"/api/dev/sessions/{archive}/turns/1/trace"
+    assert client.get(trace_url).status_code == 401
+    trace = client.get(trace_url, headers=token)
+    assert trace.status_code == 200 and trace.headers["Cache-Control"] == "no-store"
+    assert trace.json["session_id"] == archive and trace.json["turn_counter"] == 1
+    call, = trace.json["model_calls"]
+    original_projection = calls[0][2]["角色视角"]
+    assert (call["role"], call["actor_id"], call["model"]) == ("npc", "yu", "gemma4:e2b")
+    assert call["allowed_fact_ids"] == [fact["id"] for fact in original_projection["allowed_facts"]]
+    assert "cutoff" in call["allowed_fact_ids"] and "exam" not in call["allowed_fact_ids"]
+    assert type(call["first_text_ms"]) is int and 0 <= call["first_text_ms"] <= call["duration_ms"]
+    assert client.post("/api/turn/replay", json={"session_id": archive, "turn": 1}).status_code == 401
+
+    for preset, provider, model in (
+        ("ollama_gemma3_12b", "ollama", "gemma3:12b"),
+        ("vllm_gemma3_27b", "openai", "google/gemma-3-27b-it"),
+    ):
+        payload = {"session_id": archive, "turn": 1, "override_config": {
+            "narrator_mode": "template", "roles": {"npc": {"preset_id": preset}},
+        }}
+        replay = client.post("/api/turn/replay", headers=token, json=payload)
+        assert replay.status_code == 200 and replay.json["dry_run"] is True and replay.json["turn"] == 1
+        npc, = [entry for entry in replay.json["entries"] if entry["kind"] == "npc"]
+        assert npc["npc_id"] == "yu" and npc["text"] == replies[model]
+        window, = replay.json["trace"]["npcs"]
+        assert window["npc_id"] == "yu" and window["model"] == model
+        assert calls[-1][:2] == (provider, model)
+        assert calls[-1][2]["角色视角"] == original_projection
+        assert snapshot.read_bytes() == archived
+
+    assert len(calls) == 3
+    assert client.get("/api/models/config", headers=token).json == initial.json
+    session = client.get("/api/session").json
+    assert session["turn_counter"] == 2 and session["world_view"] == moved.json["world_view"]
+    assert client.get(trace_url, headers=token).json == trace.json
