@@ -190,12 +190,14 @@ def _echoes_question(reply, heard):
 
 def _asked_disclosures(topics, cards, words):
     # A delivery question often says “又是谁的” instead of “收件人是谁”.
-    if re.search(r"如果|假如|要是|不问|别问", words):
+    if re.search(r"不问|别问", words):
         return []
     indirect = [key for key in cards
                 if any(term in words for term in topics.get(key, {}).get("disclosure_mentions", ()))]
     if indirect:
         return indirect[:2]
+    if re.search(r"如果|假如|要是", words):
+        return []
     for question in (words, re.sub(r"(?:又)?是谁的|归谁的", "谁收", words),
                      re.sub(r"(?:又)?是谁的|归谁的", "送给谁", words)):
         matches = [key for key in cards if mentions_topic(question, topics.get(key, {}))]
