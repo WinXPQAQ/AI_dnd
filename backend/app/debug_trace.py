@@ -44,6 +44,12 @@ def _model_call(role, entry, **details):
             "first_text_ms": entry.get("first_text_ms"), "allowed_fact_ids": [], **details}
 
 
+def trace_with_model_windows(trace):
+    if "npcs" not in trace:
+        return trace
+    return {**trace, "npcs": [npc for npc in trace["npcs"] if npc.get("source") != "authored_testimony"]}
+
+
 def director_trace(session_id, trace):
     dm = trace["dm"]
     narrator = trace["narrator"]

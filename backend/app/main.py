@@ -18,7 +18,7 @@ from flask import Flask, Response, jsonify, request, session
 from itsdangerous import BadSignature
 
 from debug_auth import require_debug
-from debug_trace import director_trace
+from debug_trace import director_trace, trace_with_model_windows
 from game_engine import AdventureError, GameEngine, TurnConflict
 from model_runtime import current_runtime, models_api
 
@@ -315,7 +315,8 @@ def session_traces():
     _, engine = _selected_game()
     if engine is None:
         return jsonify(session_id=None, traces=[])
-    return jsonify(session_id=engine.session_id, traces=engine.history_traces(include_details=_include_trace_details()))
+    traces = engine.history_traces(include_details=_include_trace_details())
+    return jsonify(session_id=engine.session_id, traces=[trace_with_model_windows(trace) for trace in traces])
 
 
 @app.get("/api/dev/sessions/<session_id>/turns/<int:turn_counter>/trace")
@@ -353,6 +354,7 @@ def replay_turn():
                                      include_details=_include_trace_details())
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+    payload["trace"] = trace_with_model_windows(payload["trace"])
     return jsonify(payload)
 
 

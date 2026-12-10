@@ -307,3 +307,9 @@ def test_director_trace_records_authored_testimony_without_a_model_call(web_libr
     trace = client.get(f"/api/dev/sessions/{archive}/turns/1/trace", headers=token).json
     assert trace["model_calls"] == []
     assert any(event["kind"] == "fact_committed" and "六封回执" in event["text"] for event in trace["events"])
+    legacy = client.get("/api/session/traces", headers=token).json["traces"][0]
+    replay = client.post("/api/turn/replay", headers=token, json={"session_id": archive, "turn": 1})
+    assert replay.status_code == 200
+    for read_model in (legacy, replay.json["trace"]):
+        assert read_model["npcs"] == []
+        assert any("六封回执" in text for text in read_model["world_diff"]["committed_facts"])
