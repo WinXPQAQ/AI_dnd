@@ -76,7 +76,8 @@ class DialoguePlatform:
         audience = set(ruling["audience"])
         private = bool(proposal.get("private") or proposal.get("technique") == "message")
         listeners = audience if private else set(world.present)
-        words = audible_words(proposal, player_text)
+        authored_question = ruling.get("authored_question")
+        words = spoken_source(player_text) if authored_question else audible_words(proposal, player_text)
         accepted = {}
         for candidate in proposal.get("director_cues", ()):
             packet, trace = world.gate_director_cue(candidate, ruling, listeners, words)
@@ -110,7 +111,8 @@ class DialoguePlatform:
             return
         if proposal["action"] == "share" and proposal.get("target") == "village_head" and proposal.get("fact") in ("caught","confession") and ruling["outcome"] == "success":
             return
-        if proposal.get("action") in {"ask","talk"} and proposal.get("fact") and ruling["beats"] and ruling["outcome"] == "success":
+        if (not authored_question and proposal.get("action") in {"ask", "talk"} and proposal.get("fact")
+                and ruling["beats"] and ruling["outcome"] == "success"):
             return
         if proposal["action"] in {"promise", "confront"} and ruling.get("npc_cues"):
             return
@@ -124,7 +126,7 @@ class DialoguePlatform:
             heard = words if npc_id in audience else ""
             if not heard and not cues:
                 continue
-            if proposal.get("inquiry")=="directions" and not cues:
+            if proposal.get("inquiry") == "directions" and not cues and not authored_question:
                 yield npc_id, present[npc_id], ("这段路我说不准，不敢给你乱指。",)
                 continue
             if proposal["action"] in {"ask","talk"} and asks_for_recollection(heard):
@@ -158,6 +160,9 @@ _CLAIMED_ACTION = re.compile(
     r"我(?:现在就|这就|当场|已经|早已|替你|已)?(?:答应你|保证|立约|把.{1,16}(?:递给|交给|还给)你)"
     r"|(?:钥匙|货物|东西|信件|物品)(?:已经|已)?(?:给你了|交给你了|归你了)"
 )
+_STUTTER = re.compile(r"都{2,}|只{3,}|(?<![每各这那一二两三四五六七八九十几船舰])只{2}")
+_ECHO_LEAD = re.compile(r"^(?:嗯|呃|哦|我听到了|我听明白了|你问的是|你是想问|你的意思是|你想知道){1,4}")
+_UNSURE = ("这件事我说不准。你想具体问哪一桩？",)
 
 
 def _speech_key(text):
@@ -167,6 +172,20 @@ def _speech_key(text):
 def _mentions_protected(text, protected):
     normalized = _speech_key(text)
     return any(term in normalized for term in protected)
+
+
+def _trigram_overlap(reply, source, numerator, denominator):
+    source_trigrams = {source[i:i + 3] for i in range(len(source) - 2)}
+    overlap = sum(reply[i:i + 3] in source_trigrams for i in range(len(reply) - 2))
+    return overlap >= 8 and overlap * denominator >= (len(reply) - 2) * numerator
+
+
+def _echoes_question(reply, heard):
+    parts = (_speech_key(part) for part in re.split(r"[，。！？,!?、；;]", heard))
+    if any(reply == part for part in parts if len(part) >= 4):
+        return True
+    body = _ECHO_LEAD.sub("", reply)
+    return len(body) >= 12 and _trigram_overlap(body, _speech_key(heard), 2, 3)
 
 
 def _asked_disclosures(topics, cards, words):
@@ -203,7 +222,7 @@ def _speech_projection(world, npc_id, listeners, view):
     return projected, protected
 
 
-def _scene_reply(chunks, protected, heard, voice):
+def _scene_reply(chunks, protected, heard, voice, prior_reply):
     raw = "".join(chunks).strip()
     action = None
     if raw.startswith(("{", "```")):
@@ -218,9 +237,13 @@ def _scene_reply(chunks, protected, heard, voice):
         raise ValueError("台词包含本轮无法披露的事实或私语。")
     if _CLAIMED_ACTION.search(raw):
         raise ValueError("台词声称执行了未经裁定的动作。")
+    if _STUTTER.search(raw):
+        raise ValueError("台词出现了重复卡顿。")
     reply = _speech_key(raw)
-    if reply and any(reply == _speech_key(part) for part in re.split(r"[，。！？,!?]", heard) if len(_speech_key(part)) >= 4):
+    if _echoes_question(reply, heard):
         raise ValueError("台词重复了玩家的话。")
+    if len(reply) >= 12 and _trigram_overlap(reply, prior_reply, 5, 6):
+        raise ValueError("台词重复了角色的上一句。")
     if any(phrase in reply for phrase in (_speech_key(part) for part in re.split(r"[，。；,;]", voice)) if len(phrase) >= 8):
         raise ValueError("台词复述了角色档案。")
     return chunks, action
@@ -232,18 +255,24 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
     started = monotonic()
     first_text_ms = None
     chunks = []
-    for token in agent.speak(view, visible_action, heard, cues, director_cue=packet):
-        if first_text_ms is None and token.strip():
-            first_text_ms = round((monotonic() - started) * 1000)
-        chunks.append(token)
-    raw_output = "".join(chunks)
-    action = None
     proposed_action = None
     committed_text = ""
     guardrail = {"status": "passed"}
+    prior_reply = next((_speech_key(row["text"]) for row in reversed(view.get("memory", ()))
+                        if row.get("speaker") == name), "")
+    voice = view.get("voice", "")
     try:
-        reply, action = _scene_reply(chunks, protected, heard, view.get("voice", ""))
-        if action is not None:
+        for token in agent.speak(view, visible_action, heard, cues, director_cue=packet):
+            if first_text_ms is None and token.strip():
+                first_text_ms = round((monotonic() - started) * 1000)
+            chunks.append(token)
+        reply, action = _scene_reply(chunks, protected, heard, voice, prior_reply)
+        if defaults:
+            if action is not None and action != {"action": "testify", "fact_ids": defaults}:
+                raise ValueError("台词没有回答本轮有明确证词的问题。")
+            if action is None and not "".join(reply).strip():
+                raise ValueError("台词没有内容。")
+        elif action is not None:
             proposed_action = action.get("action") if isinstance(action.get("action"), str) else None
             if proposed_action == "testify" and set(action) == {"action", "fact_ids"} and view.get("disclosures"):
                 requested = action["fact_ids"]
@@ -253,24 +282,28 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                 committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, requested)
             else:
                 committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
-        elif defaults:
-            proposed_action = "testify"
-            committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, defaults)
-    except ValueError as exc:
+    except (AdventureError, ValueError) as exc:
+        if isinstance(exc, AdventureError) and not defaults:
+            raise
         guardrail = {"status": "retried", "reason": str(exc)}
-        if defaults and action is None:
-            proposed_action = "testify"
-            committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, defaults)
+        if defaults:
             guardrail["status"] = "fallback"
         else:
             try:
                 replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
-                reply, action = _scene_reply(replacement, protected, heard, view.get("voice", ""))
+                reply, action = _scene_reply(replacement, protected, heard, voice, prior_reply)
                 if action is not None or not "".join(reply).strip():
                     raise ValueError("重试没有给出可公布的普通回应。")
             except (AdventureError, ValueError):
                 guardrail["status"] = "fallback"
-                reply = ("这件事我说不准。你想具体问哪一桩？",)
+                reply = _UNSURE
+    if defaults:
+        proposed_action = "testify"
+        try:
+            committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, defaults)
+        except ValueError as exc:
+            guardrail = {"status": "fallback", "reason": str(exc)}
+        reply = _UNSURE
     if committed_text:
         reply = (committed_text,)
     if traces is not None:
@@ -287,7 +320,7 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
         record = {"npc_id": npc_id, "npc_name": name, "model": agent.model,
                   "latency_ms": round((monotonic() - started) * 1000),
                   "first_text_ms": first_text_ms,
-                  "received_cue": cue_trace, "context_summary": context, "raw_output": raw_output,
+                  "received_cue": cue_trace, "context_summary": context, "raw_output": "".join(chunks),
                   "proposed_action": proposed_action, "guardrail": guardrail}
         if committed_text:
             record["committed_text"] = committed_text
