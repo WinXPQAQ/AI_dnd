@@ -166,7 +166,12 @@ _CLAIMED_ACTION = re.compile(
 )
 _STUTTER = re.compile(r"都{2,}|只{3,}|(?<![每各这那一二两三四五六七八九十几船舰])只{2}")
 _ECHO_LEAD = re.compile(r"^(?:嗯|呃|哦|我听到了|我听明白了|你问的是|你是想问|你的意思是|你想知道){1,4}")
+_PAST_FRAME = re.compile(r"刚才|方才|刚刚|先前|早些时候|之前|彼时|那(?:时|会儿)|出发前|还没靠岸时|本来")
 _UNSURE = ("这件事我说不准。你想具体问哪一桩？",)
+
+
+class _OutdatedTimeClaim(ValueError):
+    pass
 
 
 def _speech_key(text):
@@ -220,6 +225,14 @@ def _speech_projection(world, npc_id, listeners, view):
     memory = [row for row in view["memory"]
               if not (bystanders and world.is_private_memory(row))
               and not _mentions_protected(row["text"], protected)]
+    if view.get("current_stage"):
+        past_facts = world.seed.get("npc_clock_context", {}).get("past_facts", {})
+        authored = world.seed.get("facts", {})
+        facts = [
+            {**row, "text": past_facts[row["id"]]}
+            if row["id"] in past_facts and row["text"] == authored.get(row["id"], {}).get("text") else row
+            for row in facts
+        ]
     projected = {**view, "memory": memory, "allowed_facts": facts}
     if bystanders:
         # Knowledge of the same fact does not disclose its source or private promises.
@@ -228,7 +241,7 @@ def _speech_projection(world, npc_id, listeners, view):
     return projected, protected
 
 
-def _scene_reply(chunks, protected, heard, voice, prior_reply):
+def _scene_reply(chunks, protected, heard, voice, prior_reply, *, stale_claims=()):
     raw = "".join(chunks).strip()
     action = None
     if raw.startswith(("{", "```")):
@@ -243,6 +256,12 @@ def _scene_reply(chunks, protected, heard, voice, prior_reply):
         raise ValueError("台词包含本轮无法披露的事实或私语。")
     if _CLAIMED_ACTION.search(raw):
         raise ValueError("台词声称执行了未经裁定的动作。")
+    if stale_claims and any(
+        not _PAST_FRAME.search(clause[:match.start()])
+        for clause in re.split(r"[，。！？,!?、；;]", raw)
+        for pattern in stale_claims for match in re.finditer(pattern, clause)
+    ):
+        raise _OutdatedTimeClaim("台词把已经过去的收缆时刻说成了接下来才会发生。")
     if _STUTTER.search(raw):
         raise ValueError("台词出现了重复卡顿。")
     reply = _speech_key(raw)
@@ -297,12 +316,14 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
     prior_reply = next((_speech_key(row["text"]) for row in reversed(view.get("memory", ()))
                         if row.get("speaker") == name), "")
     voice = view.get("voice", "")
+    timing = world.seed.get("npc_clock_context", {}) if view.get("current_stage") else {}
+    stale_claims = timing.get("stale_claims", ())
     try:
         for token in agent.speak(view, visible_action, heard, cues, director_cue=packet):
             if first_text_ms is None and token.strip():
                 first_text_ms = round((monotonic() - started) * 1000)
             chunks.append(token)
-        reply, action = _scene_reply(chunks, protected, heard, voice, prior_reply)
+        reply, action = _scene_reply(chunks, protected, heard, voice, prior_reply, stale_claims=stale_claims)
         if action is not None:
             proposed_action = action.get("action") if isinstance(action.get("action"), str) else None
             if proposed_action == "testify" and set(action) == {"action", "fact_ids"} and view.get("disclosures"):
@@ -317,12 +338,16 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
         guardrail = {"status": "retried", "reason": str(exc)}
         try:
             replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
-            reply, action = _scene_reply(replacement, protected, heard, voice, prior_reply)
+            reply, action = _scene_reply(replacement, protected, heard, voice, prior_reply, stale_claims=stale_claims)
             if action is not None or not "".join(reply).strip():
                 raise ValueError("重试没有给出可公布的普通回应。")
-        except (AdventureError, ValueError):
+        except (AdventureError, ValueError) as retry_error:
             guardrail["status"] = "fallback"
             reply = _UNSURE
+            if isinstance(exc, _OutdatedTimeClaim) or isinstance(retry_error, _OutdatedTimeClaim):
+                key = "landed_reply" if view["current_stage"] == timing.get("landed") else "after_cutoff_reply"
+                if timing.get(key):
+                    reply = (timing[key],)
     if committed_text:
         reply = (committed_text,)
     if traces is not None:

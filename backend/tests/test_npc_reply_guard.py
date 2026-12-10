@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from shutil import copy
 
@@ -39,6 +40,53 @@ def test_prior_npc_line_is_retried_before_publishing():
     assert windows[0]["guardrail"] == {"status": "retried", "reason": "台词重复了角色的上一句。"}
     assert len(model.requests) == 2
     assert world.state["facts"] == before_facts
+
+
+@pytest.fixture
+def landed_tidepost():
+    world = new_world("tidepost")
+    world.state.update(location="opposite", clock=1018)
+    world.apply({"action": "wait", "until_minute": 1020}, "等到十七点。")
+    assert world.clock == 1028
+    return world
+
+
+@pytest.mark.parametrize("stale", [
+    "潮门要合了，十七点之后就没船了。你问这儿？就是别耽搁，快走。",
+    "十七点潮门就合了，再耽搁可就过不来了。",
+])
+def test_after_landing_future_cutoff_is_retried_then_replaced(landed_tidepost, stale):
+    cutoff = landed_tidepost.state["facts"]["cutoff"]["text"]
+    model = SceneModel(voices=[[stale], [stale]])
+
+    lines, _, windows = answer(landed_tidepost, model, {"action": "talk", "target": "qiao"}, "眼下有什么需要留意的？")
+
+    assert lines == ["船已经靠岸了。今晚这趟算是走完了。"]
+    assert windows[0]["guardrail"]["status"] == "fallback"
+    assert len(model.requests) == 2
+    view = json.loads(model.requests[0][-1]["content"])["角色视角"]
+    fact = next(row for row in view["allowed_facts"] if row["id"] == "cutoff")
+    assert "十七点已经过了" in fact["text"] and fact["text"] != cutoff
+    assert landed_tidepost.state["facts"]["cutoff"]["text"] == cutoff
+
+
+def test_a_historical_cutoff_stays_publishable_after_landing(landed_tidepost):
+    history = "刚才十七点潮门就合了。船已经靠岸，别着急。"
+    model = SceneModel(voices=[[history]])
+
+    lines, _, windows = answer(landed_tidepost, model, {"action": "talk", "target": "qiao"}, "眼下有什么需要留意的？")
+
+    assert lines == [history] and windows[0]["guardrail"]["status"] == "passed"
+
+
+def test_past_fact_rewording_respects_the_current_audience(landed_tidepost):
+    landed_tidepost.state["relocations"]["tong"] = "opposite"
+    model = SceneModel(voices=[["都到岸了，好好歇一歇。"]])
+
+    answer(landed_tidepost, model, {"action": "talk", "target": "qiao"}, "眼下有什么需要留意的？")
+
+    view = json.loads(model.requests[0][-1]["content"])["角色视角"]
+    assert all(row["id"] != "cutoff" for row in view["allowed_facts"])
 
 
 def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path):
