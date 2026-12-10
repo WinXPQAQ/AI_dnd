@@ -138,21 +138,25 @@ class DialoguePlatform:
             cues = [cue for cue in cues if not _mentions_protected(cue, protected)]
             if not heard and not cues:
                 continue
-            agent = NPCSpeakAgent(*self.registry.get_agent_runtime("npc_speak"))
-            visible_action = proposal["action"] if npc_id in audience else "场景变化"
-            offers = world.npc_agreement_offers(npc_id, ruling, heard)
-            if offers:
-                view = {**view, "available_actions": offers}
-            defaults = []
             if heard and proposal["action"] in {"ask", "talk"} and ruling["outcome"] == "success" and not ruling["finished"]:
                 cards = world.speech_disclosures(npc_id, listeners, private_view["allowed_facts"], heard)
                 if cards:
-                    defaults = _asked_disclosures(world.seed.get("questions", {}), cards, heard)
-                    view["disclosures"] = [{"id": key, "topics": cards[key]["topics"]} for key in defaults or cards]
+                    requested = _asked_disclosures(world.seed.get("questions", {}), cards, heard)
+                    view["disclosures"] = [{"id": key, "topics": cards[key]["topics"]} for key in requested or cards]
+                    if requested:
+                        yield npc_id, present[npc_id], _authored_reply(
+                            world, ruling, npc_id, present[npc_id], view, heard, listeners, requested, npc_traces,
+                        )
+                        continue
+            offers = world.npc_agreement_offers(npc_id, ruling, heard)
+            if offers:
+                view = {**view, "available_actions": offers}
+            agent = NPCSpeakAgent(*self.registry.get_agent_runtime("npc_speak"))
+            visible_action = proposal["action"] if npc_id in audience else "场景变化"
             packet, cue_trace = accepted.get(npc_id, (None, None))
             yield npc_id, present[npc_id], _checked_reply(
                 world, ruling, npc_id, present[npc_id], agent, view, visible_action, heard,
-                cues, protected, packet, cue_trace, npc_traces, listeners, defaults,
+                cues, protected, packet, cue_trace, npc_traces, listeners,
             )
 
 
@@ -251,8 +255,38 @@ def _scene_reply(chunks, protected, heard, voice, prior_reply):
     return chunks, action
 
 
+def _npc_context(view):
+    context = {"memory_count": len(view.get("memory", ())),
+               "memory_tail": [row["text"] for row in view.get("memory", ())],
+               "allowed_facts": [row["id"] for row in view["allowed_facts"]],
+               "agreements": [row.get("text", "") for row in view.get("agreements", [])]}
+    if view.get("disclosures"):
+        context["disclosure_options"] = [row["id"] for row in view["disclosures"]]
+    if isinstance(view.get("relationship"), str):
+        context["relationship"] = view["relationship"]
+    return context
+
+
+def _authored_reply(world, ruling, npc_id, name, view, heard, listeners, requested, traces):
+    try:
+        text = world.disclose_in_speech(npc_id, ruling, listeners, heard, requested)
+        guardrail = {"status": "passed"}
+    except ValueError as exc:
+        text = ""
+        guardrail = {"status": "fallback", "reason": str(exc)}
+    if traces is not None:
+        record = {"npc_id": npc_id, "npc_name": name, "source": "authored_testimony", "model": None,
+                  "latency_ms": 0, "first_text_ms": None, "received_cue": None,
+                  "context_summary": _npc_context(view), "raw_output": "", "proposed_action": None,
+                  "guardrail": guardrail}
+        if text:
+            record["committed_text"] = text
+        traces.append(record)
+    return (text,) if text else _UNSURE
+
+
 def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, heard, cues,
-                   protected, packet, cue_trace, traces, listeners, defaults):
+                   protected, packet, cue_trace, traces, listeners):
     # Validate short replies before publishing any of their tokens.
     started = monotonic()
     first_text_ms = None
@@ -269,12 +303,7 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                 first_text_ms = round((monotonic() - started) * 1000)
             chunks.append(token)
         reply, action = _scene_reply(chunks, protected, heard, voice, prior_reply)
-        if defaults:
-            if action is not None and action != {"action": "testify", "fact_ids": defaults}:
-                raise ValueError("台词没有回答本轮有明确证词的问题。")
-            if action is None and not "".join(reply).strip():
-                raise ValueError("台词没有内容。")
-        elif action is not None:
+        if action is not None:
             proposed_action = action.get("action") if isinstance(action.get("action"), str) else None
             if proposed_action == "testify" and set(action) == {"action", "fact_ids"} and view.get("disclosures"):
                 requested = action["fact_ids"]
@@ -284,45 +313,23 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                 committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, requested)
             else:
                 committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
-    except (AdventureError, ValueError) as exc:
-        if isinstance(exc, AdventureError) and not defaults:
-            raise
+    except ValueError as exc:
         guardrail = {"status": "retried", "reason": str(exc)}
-        if defaults:
-            guardrail["status"] = "fallback"
-        else:
-            try:
-                replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
-                reply, action = _scene_reply(replacement, protected, heard, voice, prior_reply)
-                if action is not None or not "".join(reply).strip():
-                    raise ValueError("重试没有给出可公布的普通回应。")
-            except (AdventureError, ValueError):
-                guardrail["status"] = "fallback"
-                reply = _UNSURE
-    if defaults:
-        proposed_action = "testify"
         try:
-            committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, defaults)
-        except ValueError as exc:
-            guardrail = {"status": "fallback", "reason": str(exc)}
-        reply = _UNSURE
+            replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
+            reply, action = _scene_reply(replacement, protected, heard, voice, prior_reply)
+            if action is not None or not "".join(reply).strip():
+                raise ValueError("重试没有给出可公布的普通回应。")
+        except (AdventureError, ValueError):
+            guardrail["status"] = "fallback"
+            reply = _UNSURE
     if committed_text:
         reply = (committed_text,)
     if traces is not None:
-        agreements = [row.get("text", "") for row in view.get("agreements", [])]
-        relationship = view.get("relationship")
-        context = {"memory_count": len(view.get("memory", ())),
-                   "memory_tail": [row["text"] for row in view.get("memory", ())],
-                   "allowed_facts": [row["id"] for row in view["allowed_facts"]],
-                   "agreements": agreements}
-        if view.get("disclosures"):
-            context["disclosure_options"] = [row["id"] for row in view["disclosures"]]
-        if isinstance(relationship, str):
-            context["relationship"] = relationship
         record = {"npc_id": npc_id, "npc_name": name, "model": agent.model,
                   "latency_ms": round((monotonic() - started) * 1000),
                   "first_text_ms": first_text_ms,
-                  "received_cue": cue_trace, "context_summary": context, "raw_output": "".join(chunks),
+                  "received_cue": cue_trace, "context_summary": _npc_context(view), "raw_output": "".join(chunks),
                   "proposed_action": proposed_action, "guardrail": guardrail}
         if committed_text:
             record["committed_text"] = committed_text

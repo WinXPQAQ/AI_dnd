@@ -219,6 +219,10 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     })
     assert initial.status_code == 200
 
+    seed_path = main.STORY_LIBRARY / "tidepost" / "story_seed.json"
+    seed = json.loads(seed_path.read_text())
+    seed["scene_actions"]["office"]["talk"]["yu"]["question"] = "你今天忙得过来吗？"
+    seed_path.write_text(json.dumps(seed, ensure_ascii=False))
     start = client.post("/api/session/start", json={"story_id": "tidepost", "session_name": "重放验收"}).json
     archive = start["session_id"]
     talk = next(option for option in start["world_view"]["action_options"]
@@ -231,8 +235,8 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     assert [event["npc_id"] for event in events if event["type"] == "npc_chunk"] == ["yu"]
     complete = events[-1]
     assert complete["type"] == "complete" and complete["turn_counter"] == 1
-    testimony, = [entry for entry in complete["turn_entries"] if entry["kind"] == "npc"]
-    assert "六封回执" in testimony["text"] and "青岬招考处" in testimony["text"]
+    greeting, = [entry for entry in complete["turn_entries"] if entry["kind"] == "npc"]
+    assert greeting["text"] == replies["gemma4:e2b"]
     retry = client.post("/api/turn", json=opening, headers=token)
     assert retry.status_code == 200
     assert retry.json == {key: value for key, value in complete.items() if key != "type"}
@@ -273,7 +277,7 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
         replay = client.post("/api/turn/replay", headers=token, json=payload)
         assert replay.status_code == 200 and replay.json["dry_run"] is True and replay.json["turn"] == 1
         npc, = [entry for entry in replay.json["entries"] if entry["kind"] == "npc"]
-        assert npc["npc_id"] == "yu" and npc["text"] == testimony["text"]
+        assert npc["npc_id"] == "yu" and npc["text"] == replies[model]
         window, = replay.json["trace"]["npcs"]
         assert window["npc_id"] == "yu" and window["model"] == model
         assert calls[-1][:2] == (provider, model)
@@ -285,3 +289,21 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     session = client.get("/api/session").json
     assert session["turn_counter"] == 2 and session["world_view"] == moved.json["world_view"]
     assert client.get(trace_url, headers=token).json == trace.json
+
+
+def test_director_trace_records_authored_testimony_without_a_model_call(web_library, monkeypatch):
+    _, client = web_library
+    token = {"X-Debug-Token": "test-debug-token"}
+    monkeypatch.setenv("AIDND_DEBUG_TOKEN", token["X-Debug-Token"])
+    start = client.post("/api/session/start", json={"story_id": "tidepost"}).json
+    archive = start["session_id"]
+    talk = next(option for option in start["world_view"]["action_options"] if option["kind"] == "talk")
+    response = client.post("/api/turn", json={
+        "session_id": archive, "expected_turn": 0, "request_id": "testimony", "action_id": talk["id"],
+    })
+
+    assert response.status_code == 200 and "trace" not in response.json
+    assert "六封回执" in response.json["npc_lines"][0]["text"]
+    trace = client.get(f"/api/dev/sessions/{archive}/turns/1/trace", headers=token).json
+    assert trace["model_calls"] == []
+    assert any(event["kind"] == "fact_committed" and "六封回执" in event["text"] for event in trace["events"])

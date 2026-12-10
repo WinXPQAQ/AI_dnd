@@ -35,7 +35,7 @@ def option_id(engine, kind, target_id=None):
                 if option["kind"] == kind and (target_id is None or option["target_id"] == target_id))
 
 
-def test_bound_talk_targets_onstage_npc_with_a_scene_question_and_no_dm(tidepost):
+def test_bound_talk_targets_onstage_npc_with_a_scene_question_and_authored_reply(tidepost):
     engine, model = tidepost
     identifier = option_id(engine, "talk", "yu")
     available = engine.get_world_view()["action_options"]
@@ -46,11 +46,13 @@ def test_bound_talk_targets_onstage_npc_with_a_scene_question_and_no_dm(tidepost
 
     assert result["turn_counter"] == 1
     assert result["trace"]["dm"]["intent_source"] == "rule"
-    assert result["trace"]["npcs"][0]["npc_id"] == "yu"
+    window, = result["trace"]["npcs"]
+    assert window["npc_id"] == "yu" and window["source"] == "authored_testimony"
     assert result["turn_entries"][0]["text"] == '我问小余：“这趟该先送哪件？”'
     assert result["npc_lines"][0]["npc_id"] == "yu"
-    assert model.heard[0]["角色视角"]["name"] == "小余"
-    assert model.heard[0]["听见的原话"] == "这趟该先送哪件"
+    assert "六封回执" in result["npc_lines"][0]["text"]
+    assert any(row["text"] == "这趟该先送哪件" for row in engine.world_state.npc_view("yu")["memory"])
+    assert model.heard == []
     assert option_id(engine, "talk", "yu") != identifier
 
 

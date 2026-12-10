@@ -51,6 +51,8 @@ def director_trace(session_id, trace):
     if dm.get("model") and dm.get("intent_source") != "rule":
         calls.append(_model_call("dm", dm, intent_source=dm.get("intent_source")))
     for npc in trace["npcs"]:
+        if not npc.get("model"):
+            continue
         context, guardrail = npc["context_summary"], npc["guardrail"]
         calls.append(_model_call("npc", npc, actor_id=npc["npc_id"], actor_name=npc["npc_name"],
                                  allowed_fact_ids=context["allowed_facts"], memory_count=context["memory_count"],

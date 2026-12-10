@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from shutil import copy
 
@@ -6,7 +5,6 @@ import pytest
 
 from dialogue_platform import DialoguePlatform, _scene_reply
 from game_engine import GameEngine
-from llm_client import AdventureError
 from test_actor_boundaries import SceneModel, answer, ruling_for
 from test_scenario_framework import new_world
 
@@ -61,48 +59,46 @@ def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path):
     assert engine.world_state.to_dict()["facts"] == facts
 
 
-def test_wrong_model_action_cannot_discard_the_requested_authored_testimony():
+def test_requested_authored_testimony_does_not_initialize_the_npc_model():
+    class UnavailableModel:
+        def get_agent_runtime(self, name):
+            pytest.fail(f"Authored testimony must not initialize {name}")
+
     world = new_world("tidepost")
-    model = SceneModel(voices=[[json.dumps({"proposed_action": {"action": "testify", "fact_ids": ["forged"]}})]])
     items = world.state["items"].copy()
 
-    lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，邮袋又是谁的？")
+    lines, _, windows = answer(world, UnavailableModel(), {"action": "talk", "target": "yu"}, "小余，邮袋又是谁的？")
 
     assert "青岬招考处" in lines[0]
-    assert world.knows("player", "mail_address") and "forged" not in world.state["facts"]
+    assert world.knows("player", "mail_address")
     assert world.state["items"] == items
-    assert windows[0]["guardrail"]["status"] == "fallback"
-    assert len(model.requests) == 1
+    assert windows[0]["source"] == "authored_testimony" and windows[0]["model"] is None
 
 
-def test_partial_provider_failure_keeps_only_the_authored_testimony():
-    class InterruptedModel(SceneModel):
-        def call_stream(self, messages, model, **options):
-            yield "我还没说完"
-            raise AdventureError("模型暂时断开。")
-
+def test_authored_testimony_checks_the_audience_again_before_committing(monkeypatch):
     world = new_world("tidepost")
-    lines, _, windows = answer(world, InterruptedModel(), {"action": "talk", "target": "yu"},
-                               "小余，邮袋又是谁的？")
+    world.state["relocations"] = {"tong": "office"}
+    world.learn("mail_address", "tong", "验看邮袋")
+    permitted = world.speech_disclosures
 
-    assert "青岬招考处" in lines[0] and "我还没说完" not in lines[0]
-    assert world.knows("player", "mail_address")
-    assert windows[0]["guardrail"]["status"] == "fallback"
+    def changing_audience(npc, listeners, candidates, words):
+        cards = permitted(npc, listeners, candidates, words)
+        world.state["facts"]["mail_address"]["sources"].pop("tong", None)
+        return cards
 
-
-def test_empty_reply_does_not_discard_the_requested_authored_testimony():
-    world = new_world("tidepost")
-    model = SceneModel(voices=[[]])
+    monkeypatch.setattr(world, "speech_disclosures", changing_audience)
+    model = SceneModel()
     lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，邮袋又是谁的？")
 
-    assert "青岬招考处" in lines[0]
-    assert world.knows("player", "mail_address")
+    assert "青岬招考处" not in lines[0]
+    assert not world.knows("player", "mail_address") and not world.knows("tong", "mail_address")
+    assert model.requests == []
     assert windows[0]["guardrail"]["status"] == "fallback"
 
 
 def test_confirmed_authored_question_keeps_later_clauses_after_a_scene_beat():
     world = new_world("tidepost")
-    model = SceneModel(voices=[[]])
+    model = SceneModel()
     ruling = {**ruling_for("yu"), "authored_question": True, "beats": ["门外传来汽笛声。"]}
     proposal = {"action": "ask", "target": "yu", "fact": "mail_address", "inquiry": "directions",
                 "utterance": "今早是不是刚换班"}
@@ -112,5 +108,6 @@ def test_confirmed_authored_question_keeps_later_clauses_after_a_scene_beat():
 
     assert "青岬招考处" in "".join(replies[0][2])
     assert world.knows("player", "mail_address")
-    visible_text = model.requests[0][-1]["content"]
+    visible_text = world.npc_view("yu")["memory"][-1]["text"]
     assert "邮袋又是谁的" in visible_text and "我在怀疑他" not in visible_text
+    assert model.requests == []

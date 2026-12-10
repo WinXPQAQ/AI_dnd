@@ -221,11 +221,11 @@ def test_narrator_modes_use_only_visible_committed_facts():
     assert narrator.render(projection, facts, "llm", protected_facts=[SECRET])["output_text"] == ""
 
 
-def test_tidepost_colloquial_mail_question_commits_grounded_answer_after_echo(tmp_path):
+def test_tidepost_colloquial_mail_question_commits_grounded_answer_without_model(tmp_path):
     source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
     for file in source.glob("*.json"):
         shutil.copy(file, tmp_path)
-    model = SceneModel(reply='{"action":"talk","target":"yu"}', voices=[["邮袋又是谁的。"]])
+    model = SceneModel(reply='{"action":"talk","target":"yu"}')
     game = GameEngine(str(tmp_path), llm=model)
     result = game.process_turn("小余你别光说半截话，把前因后果给我讲清楚，药筐是谁的，邮袋又是谁的？",
                                include_details=True)
@@ -235,9 +235,9 @@ def test_tidepost_colloquial_mail_question_commits_grounded_answer_after_echo(tm
     assert {clue["id"] for clue in result["world_view"]["clues"]} == {"cutoff", "mail_address"}
     assert game.world_state.state["facts"]["mail_address"]["sources"]["player"]["source"] == "小余当面答复"
     window = result["trace"]["npcs"][0]
-    assert window["guardrail"]["status"] == "fallback"
+    assert window["source"] == "authored_testimony" and window["model"] is None
     assert "mail_address" in window["context_summary"]["disclosure_options"]
-    assert "青岬招考处" not in model.requests[-1][-1]["content"]
+    assert len(model.requests) == 1
 
 
 def test_first_disclosure_keeps_partial_testimony_separate_from_underlying_fact():
@@ -280,12 +280,11 @@ def test_small_talk_keeps_new_clues_out_of_prompt_and_rejects_profile_recital():
     assert not world.knows("player", "mail_address")
 
 
-def test_two_cargo_question_uses_current_causeway_testimony_when_model_repeats_itself(tmp_path):
+def test_two_cargo_question_uses_current_causeway_testimony(tmp_path):
     source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
     for file in source.glob("*.json"):
         shutil.copy(file, tmp_path)
-    model = SceneModel(reply='{"action":"ask","target":"qiao","destination":"pier","fact":"packet"}',
-                       voices=[["那车是有点小毛病，扶一下轮子能弄回去。"]])
+    model = SceneModel(reply='{"action":"ask","target":"qiao","destination":"pier","fact":"packet"}')
     game = GameEngine(str(tmp_path), llm=model)
     world = game.world_state
     world.apply({"action": "move", "destination": "shed"}, "去帆布棚")
