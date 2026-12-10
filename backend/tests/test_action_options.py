@@ -35,7 +35,7 @@ def option_id(engine, kind, target_id=None):
                 if option["kind"] == kind and (target_id is None or option["target_id"] == target_id))
 
 
-def test_bound_talk_targets_onstage_npc_with_actual_greeting_and_no_dm(tidepost):
+def test_bound_talk_targets_onstage_npc_with_a_scene_question_and_no_dm(tidepost):
     engine, model = tidepost
     identifier = option_id(engine, "talk", "yu")
     available = engine.get_world_view()["action_options"]
@@ -47,10 +47,40 @@ def test_bound_talk_targets_onstage_npc_with_actual_greeting_and_no_dm(tidepost)
     assert result["turn_counter"] == 1
     assert result["trace"]["dm"]["intent_source"] == "rule"
     assert result["trace"]["npcs"][0]["npc_id"] == "yu"
-    assert result["turn_entries"][0]["text"] == '我向小余说：“你好。”'
+    assert result["turn_entries"][0]["text"] == '我问小余：“这趟该先送哪件？”'
     assert result["npc_lines"][0]["npc_id"] == "yu"
     assert model.heard[0]["角色视角"]["name"] == "小余"
+    assert model.heard[0]["听见的原话"] == "这趟该先送哪件"
     assert option_id(engine, "talk", "yu") != identifier
+
+
+def test_bound_scene_inspections_use_authored_rules_without_taking_or_repairing(tidepost):
+    engine, model = tidepost
+    opening = engine.get_world_view()["action_options"]
+    assert all(option["kind"] not in ("inspect", "show") for option in opening)
+
+    arrived = engine.process_turn(action_id=option_id(engine, "move", "shed"), expected_turn=0, request_id="arrive")
+    assert "棚柱上。眼前放着" in arrived["narration"]
+    inspections = {(option["target_id"], option["label"]) for option in arrived["world_view"]["action_options"]
+                   if option["kind"] == "inspect"}
+    assert inspections == {("labels", "看两张货签"), ("repair_inspect", "查看推车哪里卡住了")}
+
+    cart = engine.process_turn(action_id=option_id(engine, "inspect", "repair_inspect"), expected_turn=1, request_id="cart")
+    assert "轮销露出半截" in cart["narration"]
+    assert engine.world_state.flags.get("cart", False) is False
+    assert not engine.world_state.state["relationships"]["tong"]["helped"]
+
+    labels = engine.process_turn(action_id=option_id(engine, "inspect", "labels"), expected_turn=2, request_id="labels")
+    assert labels["trace"]["dm"]["proposed_steps"] == ["story_rule"]
+    assert labels["trace"]["world_diff"]["time_delta_min"] == 4
+    assert {row["id"] for row in labels["world_view"]["clues"]} >= {"cutoff", "clinic", "exam", "postmark"}
+    assert engine.world_state._holder("mail") == engine.world_state._holder("meds") == "shed"
+    assert all(row["target_id"] != "labels" for row in labels["world_view"]["action_options"])
+    assert model.heard == []
+    archived = engine.snapshot_path.read_bytes()
+    replay = engine.replay_turn(3)
+    assert replay["trace"]["world_diff"]["clues_added"] == labels["trace"]["world_diff"]["clues_added"]
+    assert engine.snapshot_path.read_bytes() == archived
 
 
 def test_forged_cross_archive_and_stale_options_leave_no_dirty_write(tidepost):

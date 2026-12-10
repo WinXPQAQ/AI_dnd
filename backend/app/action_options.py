@@ -23,25 +23,53 @@ class ActionOptions:
         self.secret = secret.encode() if isinstance(secret, str) else secret
         self.scope = (story_scope, session_id)
 
-    def _option(self, turn, kind, entity, label, text, proposal):
+    def _option(self, turn, kind, entity, label, text, proposal, *, subject=None):
         target = entity["id"]
-        message = json.dumps(["aidnd-action-v1", *self.scope, turn, kind, target], separators=(",", ":")).encode()
+        binding = ["aidnd-action-v1", *self.scope, turn, kind, target]
+        if subject is not None:
+            binding.append(subject)
+        message = json.dumps(binding, separators=(",", ":")).encode()
         identifier = hmac.digest(self.secret, message, "sha256").hex()
         return ActionOption(identifier, label, kind, target, text, proposal)
 
-    def available(self, world_view, turn):
+    def available(self, world_view, turn, *, world=None):
         if world_view["finished"]:
             return
+        authored = world.seed.get("scene_actions") if world is not None else None
+        scene = authored.get(world_view["location"]["id"], {}) if authored is not None else {}
+        if authored is not None:
+            yield from self._inspections(world, scene, turn)
         for place in world_view["location"]["connections"]:
             name = place["name"]
             yield self._option(turn, "move", place, f"前往{name}", f"我前往{name}。",
                                {"action": "move", "destination": place["id"]})
         for person in world_view["npcs"]:
-            name = person["name"]
-            yield self._option(turn, "talk", person, f"与{name}搭话", f"我向{name}说：“你好。”",
-                               {"action": "talk", "target": person["id"], "utterance": "你好。"})
+            yield self._talk(turn, person, scene, contextual=authored is not None)
         if world_view["npcs"]:
             for item in world_view["inventory"]:
+                if authored is not None and item["id"] not in scene.get("show", []):
+                    continue
                 name = item["name"]
                 yield self._option(turn, "show", item, f"出示{name}", f"我出示{name}。",
                                    {"action": "show_carried", "item": item["id"]})
+
+    def _talk(self, turn, person, scene, *, contextual):
+        name = person["name"]
+        topic = scene.get("talk", {}).get(person["id"], {})
+        prompt = topic.get("question", "眼下有什么需要留意的？" if contextual else "你好。")
+        prefix = f"我问{name}" if contextual else f"我向{name}说"
+        label = topic.get("label", f"与{name}搭话")
+        return self._option(turn, "talk", person, label, f"{prefix}：“{prompt}”",
+                            {"action": "talk", "target": person["id"], "utterance": prompt},
+                            subject=prompt if contextual else None)
+
+    def _inspections(self, world, scene, turn):
+        for entry in scene.get("inspect", []):
+            key = entry["rule"]
+            rule = world.seed["rules"].get(key)
+            if not rule or not all(world.matches(check["if"]) for check in rule.get("requires", [])):
+                continue
+            if not rule.get("repeatable") and key in world.state.get("completed_rules", []):
+                continue
+            yield self._option(turn, "inspect", {"id": key}, entry["label"], entry["text"],
+                               {"action": "story_rule", "rule": key})

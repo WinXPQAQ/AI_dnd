@@ -108,7 +108,7 @@ class ScenarioWorld(WorldLedger):
         place = self.seed["locations"][self.location]
         text = next((row["text"] for row in place.get("views",[]) if self.matches(row["if"])),place["arrival"])
         things = [v["name"] for v in self.state["items"].values() if v["holder"] == self.location]
-        return text + (" 眼前放着" + "、".join(things) + "。" if things else "")
+        return text + ("眼前放着" + "、".join(things) + "。" if things else "")
 
     def settle(self, *, register=False):
         if self.state.get("settled"):
