@@ -56,6 +56,9 @@ function App() {
     archiveError,
     archivesLoading,
     refreshArchives,
+    stories,
+    selectedStoryId,
+    setSelectedStoryId,
     turnDiffs,
     sseTraces,
     startSession,
@@ -183,12 +186,16 @@ function App() {
     }
   };
 
-  const selectArchiveOrStart = async (dialogueId?: string) => {
+  const selectArchiveOrStart = async (dialogueId?: string, storyIdOverride?: string) => {
+    const targetStoryId = storyIdOverride || selectedStoryId || undefined;
+    const activeStory = stories.find((s) => s.id === targetStoryId);
+    const defaultLabel = activeStory?.title || place;
     const ok = await startSession(
       dialogueId
         ? { dialogue_id: dialogueId }
         : {
-            session_name: customName.trim() || archiveName(place),
+            session_name: customName.trim() || archiveName(defaultLabel),
+            ...(targetStoryId ? { story_id: targetStoryId } : {}),
           },
     );
     if (ok) {
@@ -240,6 +247,22 @@ function App() {
         }}
       >
         <label htmlFor="archive-name">另开一局</label>
+        {stories.length > 1 && (
+          <div className={styles.storySelectRow}>
+            <span>选择剧本</span>
+            <select
+              aria-label="选择剧本"
+              value={selectedStoryId || stories[0]?.id || ''}
+              onChange={(e) => setSelectedStoryId(e.target.value)}
+            >
+              {stories.map((story) => (
+                <option key={story.id} value={story.id}>
+                  {story.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className={styles.newArchiveRow}>
           <input
             id="archive-name"
@@ -288,6 +311,9 @@ function App() {
       <>
         <LandingView
           reader={reader}
+          stories={stories}
+          selectedStoryId={selectedStoryId}
+          onSelectStory={setSelectedStoryId}
           loading={loading}
           busy={busy}
           error={error}
@@ -295,8 +321,8 @@ function App() {
           archivesLoading={archivesLoading}
           archiveError={archiveError}
           currentSessionId={session?.session_id}
-          onStartNew={() => {
-            void selectArchiveOrStart();
+          onStartNew={(storyId) => {
+            void selectArchiveOrStart(undefined, storyId);
           }}
           onOpenArchive={(id) => {
             void selectArchiveOrStart(id);
@@ -434,12 +460,16 @@ function App() {
               selectedTurn={selectedInspectTurn}
               onSelectTurn={setSelectedInspectTurn}
               world={world}
+              messages={messages}
               turnCounter={session.turn_counter}
               sseTraces={sseTraces}
               debugToken={debugToken}
               onSaveDebugToken={setDebugToken}
               onClearDebugToken={clearDebugToken}
               onObservedModelCalls={handleObservedModelCalls}
+              modelConfigData={modelConfig.data}
+              modelConfigLoading={modelConfig.loading}
+              onRefreshModelConfig={modelConfig.refresh}
             />
           </div>
         )}

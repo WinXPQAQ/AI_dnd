@@ -1,17 +1,23 @@
 import type {
   ArchiveInfo,
+  BackendTurnReplayResponse,
   BackendTurnTrace,
   DevModelsResponse,
   DevModelsUpdatePayload,
   DialogueLine,
   ModelProbePayload,
   ModelProbeResponse,
+  ModelRoleKey,
+  ReplayNpcLine,
   SessionState,
   StoryInfo,
   TraceCueItem,
   TraceEventItem,
   TraceModelCallItem,
   TurnChange,
+  TurnReplayOverrideConfig,
+  TurnReplayPayload,
+  TurnReplayResult,
   TurnTraceV1,
   WorldView,
 } from '../types';
@@ -58,6 +64,15 @@ export class ApiAuthError extends Error {
   }
 }
 
+export class ApiHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+  }
+}
+
 function debugHeaders(debugToken: string, extra?: Record<string, string>): HeadersInit {
   const headers: Record<string, string> = { ...(extra ?? {}) };
   if (debugToken.trim()) {
@@ -81,7 +96,8 @@ export async function apiJson<T>(url: string, options?: RequestInit): Promise<T>
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(
+    throw new ApiHttpError(
+      response.status,
       (body as { error?: string; message?: string }).error ||
         (body as { message?: string }).message ||
         `请求失败（${response.status}）`,
@@ -191,10 +207,10 @@ export function normalizeBackendTrace(
     }));
 
   const modelCalls: TraceModelCallItem[] = [];
-  if (raw.dm) {
+  if (raw.dm?.model && raw.dm.intent_source !== 'rule') {
     modelCalls.push({
       role: 'dm',
-      model: raw.dm.model || 'rule-engine',
+      model: raw.dm.model,
       duration_ms: Math.round(raw.dm.latency_ms ?? 0),
       first_text_ms:
         typeof raw.dm.first_text_ms === 'number' ? Math.round(raw.dm.first_text_ms) : null,
@@ -221,10 +237,10 @@ export function normalizeBackendTrace(
     });
   }
 
-  if (raw.narrator) {
+  if (raw.narrator?.model) {
     modelCalls.push({
       role: 'narrator',
-      model: raw.narrator.model || raw.narrator.mode || 'template',
+      model: raw.narrator.model,
       duration_ms: Math.round(raw.narrator.latency_ms ?? 0),
       first_text_ms:
         typeof raw.narrator.first_text_ms === 'number'
@@ -241,6 +257,7 @@ export function normalizeBackendTrace(
     turn_counter: raw.turn,
     request_id: raw.request_id,
     player_text: raw.player_text,
+    narrator_mode: raw.narrator?.mode,
     source_endpoint: sourceEndpoint,
     events,
     cues,
@@ -265,18 +282,69 @@ export async function fetchSessionTraces(
   return { session_id: data.session_id, traces: list };
 }
 
+async function fetchDevTurnTrace(
+  sessionId: string,
+  turnCounter: number,
+  debugToken: string,
+): Promise<TurnTraceV1> {
+  const url = `/api/dev/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(String(turnCounter))}/trace`;
+  const data = await apiJson<TurnTraceV1>(url, {
+    method: 'GET',
+    headers: debugHeaders(debugToken),
+  });
+  return {
+    session_id: data.session_id || sessionId,
+    turn_counter: typeof data.turn_counter === 'number' ? data.turn_counter : turnCounter,
+    request_id: data.request_id,
+    player_text: data.player_text,
+    source_endpoint: '/api/dev/trace',
+    events: Array.isArray(data.events) ? data.events : [],
+    cues: Array.isArray(data.cues) ? data.cues : [],
+    model_calls: Array.isArray(data.model_calls) ? data.model_calls : [],
+  };
+}
+
 export async function fetchTurnTrace(
   sessionId: string,
   turnCounter: number,
   debugToken: string,
 ): Promise<TurnTraceV1> {
-  // Prefer the real M1 /api/session/traces endpoint (avoids 404 console noise when deployed).
+  const hasToken = Boolean(debugToken.trim());
+
+  // When both sessionId and debugToken are present, prefer /api/dev/sessions/:id/turns/:n/trace
+  // which always returns full include_details=True events/cues/model_calls/allowed_fact_ids.
+  // Fallback to /api/session/traces only on 404.
+  if (sessionId && hasToken) {
+    try {
+      return await fetchDevTurnTrace(sessionId, turnCounter, debugToken);
+    } catch (err) {
+      if (!(err instanceof ApiNotAvailableError && err.status === 404)) {
+        throw err;
+      }
+    }
+
+    const res = await fetchSessionTraces(debugToken);
+    if (!res.session_id || res.session_id === sessionId) {
+      const match = res.traces.find((t) => t.turn_counter === turnCounter);
+      if (match) return match;
+      return {
+        session_id: sessionId,
+        turn_counter: turnCounter,
+        source_endpoint: '/api/session/traces',
+        events: [],
+        cues: [],
+        model_calls: [],
+      };
+    }
+    throw new ApiNotAvailableError(404, '当前存档没有这个回合的调试记录。');
+  }
+
+  // Without debugToken, try /api/session/traces first and fallback to /api/dev/.../trace on 404.
   try {
     const res = await fetchSessionTraces(debugToken);
     if (!res.session_id || res.session_id === sessionId) {
       const match = res.traces.find((t) => t.turn_counter === turnCounter);
       if (match) return match;
-      // Endpoint is available, just no trace recorded for this turn yet.
       return {
         session_id: sessionId,
         turn_counter: turnCounter,
@@ -292,20 +360,91 @@ export async function fetchTurnTrace(
     }
   }
 
-  // Fallback to turn-contract-v1 /api/dev/sessions/:id/turns/:n/trace
-  const url = `/api/dev/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(String(turnCounter))}/trace`;
-  const data = await apiJson<TurnTraceV1>(url, {
-    method: 'GET',
-    headers: debugHeaders(debugToken),
+  return fetchDevTurnTrace(sessionId, turnCounter, debugToken);
+}
+
+function sanitizeOverrideConfig(
+  override?: TurnReplayOverrideConfig,
+): TurnReplayOverrideConfig | undefined {
+  if (!override) return undefined;
+  const clean: TurnReplayOverrideConfig = {};
+  if (override.narrator_mode === 'template' || override.narrator_mode === 'llm') {
+    clean.narrator_mode = override.narrator_mode;
+  }
+  if (override.roles) {
+    const cleanRoles: Partial<Record<ModelRoleKey, { preset_id: string }>> = {};
+    const allowedRoles: ModelRoleKey[] = ['dm', 'npc', 'narrator'];
+    for (const role of allowedRoles) {
+      const presetId = override.roles[role]?.preset_id?.trim();
+      if (presetId) {
+        cleanRoles[role] = { preset_id: presetId };
+      }
+    }
+    if (Object.keys(cleanRoles).length > 0) {
+      clean.roles = cleanRoles;
+    }
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined;
+}
+
+export async function replayTurn(
+  payload: TurnReplayPayload,
+  debugToken: string,
+): Promise<TurnReplayResult> {
+  const body: Record<string, unknown> = {
+    turn: payload.turn,
+  };
+  if (payload.session_id) {
+    body.session_id = payload.session_id;
+  }
+  const trimmedText = payload.player_text?.trim();
+  if (trimmedText) {
+    body.player_text = trimmedText;
+  }
+  const safeOverride = sanitizeOverrideConfig(payload.override_config);
+  if (safeOverride) {
+    body.override_config = safeOverride;
+  }
+
+  const data = await apiJson<BackendTurnReplayResponse>('/api/turn/replay', {
+    method: 'POST',
+    headers: debugHeaders(debugToken, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
   });
+
+  const entries: DialogueLine[] = Array.isArray(data.entries) ? data.entries : [];
+  const narrationParts = entries
+    .filter((entry) => entry.kind === 'dm' && entry.text)
+    .map((entry) => entry.text.trim())
+    .filter(Boolean);
+  const npcLines: ReplayNpcLine[] = entries
+    .filter((entry) => entry.kind === 'npc' && entry.text)
+    .map((entry) => ({
+      npc_id: entry.npc_id,
+      speaker: entry.speaker || entry.npc_id || 'NPC',
+      text: entry.text.trim(),
+    }));
+  const playerEntry = entries.find((entry) => entry.kind === 'player');
+  const sid = payload.session_id || '';
+  const normalizedTrace = data.trace
+    ? normalizeBackendTrace(sid, data.trace, '/api/turn/replay')
+    : {
+        session_id: sid,
+        turn_counter: data.turn ?? payload.turn,
+        source_endpoint: '/api/turn/replay' as const,
+        events: [],
+        cues: [],
+        model_calls: [],
+      };
+
   return {
-    session_id: data.session_id || sessionId,
-    turn_counter: typeof data.turn_counter === 'number' ? data.turn_counter : turnCounter,
-    request_id: data.request_id,
-    source_endpoint: '/api/dev/trace',
-    events: Array.isArray(data.events) ? data.events : [],
-    cues: Array.isArray(data.cues) ? data.cues : [],
-    model_calls: Array.isArray(data.model_calls) ? data.model_calls : [],
+    dry_run: Boolean(data.dry_run),
+    turn: typeof data.turn === 'number' ? data.turn : payload.turn,
+    entries,
+    player_text: playerEntry?.text || normalizedTrace.player_text || trimmedText || '',
+    narration: narrationParts.join('\n\n'),
+    npc_lines: npcLines,
+    trace: normalizedTrace,
   };
 }
 

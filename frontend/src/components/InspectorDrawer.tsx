@@ -8,10 +8,12 @@ import {
   Clock,
   Cpu,
   Eye,
+  GitCompareArrows,
   KeyRound,
   Layers,
   Loader2,
   MapPin,
+  Play,
   RefreshCw,
   ScanEye,
   ShieldAlert,
@@ -20,18 +22,31 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ApiAuthError, ApiNotAvailableError, fetchTurnTrace, readableError } from '../api/client';
+import {
+  ApiAuthError,
+  ApiHttpError,
+  ApiNotAvailableError,
+  fetchTurnTrace,
+  readableError,
+  replayTurn,
+} from '../api/client';
+import { resolveRolePresetId } from '../hooks/useModelConfig';
 import type {
+  DevModelsResponse,
+  DialogueLine,
+  ModelRoleKey,
+  NarratorMode,
   TraceCueItem,
   TraceEventItem,
   TraceModelCallItem,
+  TurnReplayResult,
   TurnTraceV1,
   WorldView,
 } from '../types';
 import { createSampleV1Trace } from '../utils/defaultPresets';
 import styles from './InspectorDrawer.module.css';
 
-type SectionFilter = 'all' | 'events' | 'cues' | 'model_calls';
+type SectionFilter = 'all' | 'events' | 'cues' | 'model_calls' | 'replay';
 type FetchStatus = 'idle' | 'loading' | 'live' | 'auth_error' | 'unavailable' | 'error';
 
 interface InspectorDrawerProps {
@@ -41,12 +56,16 @@ interface InspectorDrawerProps {
   selectedTurn: number | null;
   onSelectTurn: (turn: number) => void;
   world: WorldView;
+  messages: DialogueLine[];
   turnCounter: number;
   sseTraces: Record<number, TurnTraceV1>;
   debugToken: string;
   onSaveDebugToken: (token: string) => void;
   onClearDebugToken: () => void;
   onObservedModelCalls: (calls: TraceModelCallItem[]) => void;
+  modelConfigData: DevModelsResponse | null;
+  modelConfigLoading: boolean;
+  onRefreshModelConfig: (debugToken: string) => Promise<DevModelsResponse | null>;
 }
 
 const KNOWN_EVENT_LABELS: Record<string, string> = {
@@ -96,6 +115,112 @@ function extraEventFields(item: TraceEventItem): [string, string][] {
   return result;
 }
 
+const REPLAY_ROLE_LABELS: { key: ModelRoleKey; label: string }[] = [
+  { key: 'dm', label: 'DM 导演' },
+  { key: 'npc', label: 'NPC 对白' },
+  { key: 'narrator', label: '旁白 Narrator' },
+];
+
+interface ExtractedTurnContent {
+  playerText: string;
+  narrationLines: DialogueLine[];
+  npcLines: DialogueLine[];
+}
+
+function extractTurnContent(messages: DialogueLine[], turn: number | null): ExtractedTurnContent {
+  if (!turn || turn < 1) {
+    return { playerText: '', narrationLines: [], npcLines: [] };
+  }
+  let current = 0;
+  let playerText = '';
+  const narrationLines: DialogueLine[] = [];
+  const npcLines: DialogueLine[] = [];
+
+  for (const line of messages) {
+    if (line.kind === 'player') {
+      current += 1;
+      if (current === turn) {
+        playerText = line.text;
+      } else if (current > turn) {
+        break;
+      }
+      continue;
+    }
+    if (current === turn) {
+      if (line.kind === 'dm') {
+        narrationLines.push(line);
+      } else if (line.kind === 'npc') {
+        npcLines.push(line);
+      }
+    }
+  }
+  return { playerText, narrationLines, npcLines };
+}
+
+interface TraceMetricsSummary {
+  modelsLabel: string;
+  totalDurationMs: number;
+  firstTextMs: number | null;
+  cuesTotal: number;
+  cuesRejected: number;
+  guardrailLabel: string;
+  guardrailAlert: boolean;
+}
+
+function summarizeTraceMetrics(trace: TurnTraceV1 | null): TraceMetricsSummary | null {
+  if (!trace) return null;
+  const calls = trace.model_calls;
+  const totalDurationMs = calls.reduce((sum, c) => sum + (c.duration_ms || 0), 0);
+
+  const activeModels = calls
+    .filter((c) => c.model && c.model !== 'rule-engine')
+    .map((c) => `${c.role}:${c.model}`);
+  const uniqueModels = Array.from(new Set(activeModels));
+  const modelsLabel =
+    uniqueModels.length > 0
+      ? uniqueModels.join(' / ')
+      : calls.length > 0
+        ? calls.map((c) => `${c.role}:${c.model}`).join(' / ')
+        : 'rule-engine';
+
+  const firstTextCandidates = calls
+    .map((c) => c.first_text_ms)
+    .filter((v): v is number => typeof v === 'number');
+  const firstTextMs =
+    firstTextCandidates.length > 0 ? Math.min(...firstTextCandidates) : null;
+
+  const cuesTotal = trace.cues.length;
+  const cuesRejected = trace.cues.filter((c) => c.decision === 'rejected').length;
+
+  const guardrailStatuses = calls
+    .map((c) => c.guardrail_status)
+    .filter((s): s is string => Boolean(s));
+  const guardrailAlert = guardrailStatuses.some(
+    (s) => s !== 'passed' && s !== 'pass' && s !== 'ok' && s !== 'clean',
+  );
+  const guardrailLabel =
+    guardrailStatuses.length > 0
+      ? Array.from(new Set(guardrailStatuses)).join(' / ')
+      : '无 NPC 护栏';
+
+  return {
+    modelsLabel,
+    totalDurationMs,
+    firstTextMs,
+    cuesTotal,
+    cuesRejected,
+    guardrailLabel,
+    guardrailAlert,
+  };
+}
+
+function formatDeltaMs(baseMs: number | null | undefined, nextMs: number | null | undefined): string {
+  if (typeof baseMs !== 'number' || typeof nextMs !== 'number') return '';
+  const diff = nextMs - baseMs;
+  if (diff === 0) return ' (±0 ms)';
+  return diff > 0 ? ` (+${diff} ms)` : ` (${diff} ms)`;
+}
+
 function cueReasonText(reason?: string): string {
   if (!reason) return '未提供具体拒绝原因';
   return KNOWN_CUE_REASONS[reason] || reason;
@@ -108,12 +233,16 @@ export function InspectorDrawer({
   selectedTurn,
   onSelectTurn,
   world,
+  messages,
   turnCounter,
   sseTraces,
   debugToken,
   onSaveDebugToken,
   onClearDebugToken,
   onObservedModelCalls,
+  modelConfigData,
+  modelConfigLoading,
+  onRefreshModelConfig,
 }: InspectorDrawerProps) {
   const [tokenInput, setTokenInput] = useState(debugToken);
   const [filter, setFilter] = useState<SectionFilter>('all');
@@ -123,6 +252,23 @@ export function InspectorDrawer({
   const [fetchStatus, setFetchStatus] = useState<FetchStatus>('idle');
   const [fetchMessage, setFetchMessage] = useState('');
   const requestSeq = useRef(0);
+  const tokenInputRef = useRef<HTMLInputElement>(null);
+
+  // Replay panel state
+  const [replayCustomText, setReplayCustomText] = useState('');
+  const [replayNarratorMode, setReplayNarratorMode] = useState<NarratorMode>('template');
+  const [replayRoles, setReplayRoles] = useState<Record<ModelRoleKey, string>>({
+    dm: '',
+    npc: '',
+    narrator: '',
+  });
+  const [replayConfigDirty, setReplayConfigDirty] = useState(false);
+  const [replayRunning, setReplayRunning] = useState(false);
+  const [replayError, setReplayError] = useState('');
+  const [replayResults, setReplayResults] = useState<
+    Record<string, { result: TurnReplayResult; customUsed: boolean; narratorMode: NarratorMode }>
+  >({});
+  const fetchedModelsForToken = useRef<string | null>(null);
 
   useEffect(() => {
     setTokenInput(debugToken);
@@ -187,7 +333,7 @@ export function InspectorDrawer({
 
   useEffect(() => {
     if (!open) return;
-    if (!sessionId || !effectiveTurn) {
+    if (!sessionId || !effectiveTurn || !debugToken.trim()) {
       setFetchStatus('idle');
       setFetchMessage('');
       return;
@@ -195,8 +341,41 @@ export function InspectorDrawer({
     void loadTrace(sessionId, effectiveTurn, debugToken);
   }, [open, sessionId, effectiveTurn, debugToken, loadTrace]);
 
+  // Auto-load server whitelist model presets when entering Replay tab with a valid token
+  useEffect(() => {
+    if (!open || filter !== 'replay') return;
+    const cleaned = debugToken.trim();
+    if (!cleaned || modelConfigData || modelConfigLoading) return;
+    if (fetchedModelsForToken.current === cleaned) return;
+    fetchedModelsForToken.current = cleaned;
+    void onRefreshModelConfig(cleaned);
+  }, [open, filter, debugToken, modelConfigData, modelConfigLoading, onRefreshModelConfig]);
+
+  // Initialize replay dropdowns from loaded server presets unless user already customized them
+  useEffect(() => {
+    if (!modelConfigData || replayConfigDirty) return;
+    setReplayNarratorMode(modelConfigData.narrator_mode);
+    setReplayRoles({
+      dm: resolveRolePresetId(modelConfigData, 'dm'),
+      npc: resolveRolePresetId(modelConfigData, 'npc'),
+      narrator: resolveRolePresetId(modelConfigData, 'narrator'),
+    });
+  }, [modelConfigData, replayConfigDirty]);
+
+  // Clear custom prompt input & error when switching turn or archive
+  useEffect(() => {
+    setReplayCustomText('');
+    setReplayError('');
+  }, [sessionId, effectiveTurn]);
+
+  const originalTurn = useMemo(
+    () => extractTurnContent(messages, effectiveTurn),
+    [messages, effectiveTurn],
+  );
+
   if (!open) return null;
 
+  const hasDebugToken = Boolean(debugToken.trim());
   const canShowSampleToggle = !liveTrace;
   const showingSample = canShowSampleToggle && sampleMode;
   const displayedTrace: TurnTraceV1 | null = liveTrace
@@ -204,6 +383,61 @@ export function InspectorDrawer({
     : showingSample
       ? createSampleV1Trace(sessionId, effectiveTurn ?? turnCounter)
       : null;
+
+  const showFilterTabs = Boolean(displayedTrace || availableTurns.length > 0);
+  const currentReplayEntry = cacheKey ? replayResults[cacheKey] ?? null : null;
+  const originalMetrics = summarizeTraceMetrics(liveTrace);
+  const replayMetrics = summarizeTraceMetrics(currentReplayEntry?.result.trace ?? null);
+
+  const handleRunReplay = async () => {
+    if (!sessionId || !effectiveTurn || !hasDebugToken || replayRunning) return;
+    setReplayRunning(true);
+    setReplayError('');
+    const rolesOverride: Partial<Record<ModelRoleKey, { preset_id: string }>> = {};
+    for (const roleKey of ['dm', 'npc', 'narrator'] as ModelRoleKey[]) {
+      const presetId = replayRoles[roleKey]?.trim();
+      if (presetId) {
+        rolesOverride[roleKey] = { preset_id: presetId };
+      }
+    }
+    const trimmedCustom = replayCustomText.trim();
+    try {
+      const result = await replayTurn(
+        {
+          turn: effectiveTurn,
+          session_id: sessionId,
+          ...(trimmedCustom ? { player_text: trimmedCustom } : {}),
+          override_config: {
+            narrator_mode: replayNarratorMode,
+            ...(Object.keys(rolesOverride).length > 0 ? { roles: rolesOverride } : {}),
+          },
+        },
+        debugToken,
+      );
+      setReplayResults((prev) => ({
+        ...prev,
+        [`${sessionId}:${effectiveTurn}`]: {
+          result,
+          customUsed: Boolean(trimmedCustom),
+          narratorMode: replayNarratorMode,
+        },
+      }));
+    } catch (err) {
+      if (err instanceof ApiAuthError) {
+        setReplayError(`调试凭证无效或已失效（HTTP ${err.status}）：${err.message}`);
+      } else if (err instanceof ApiHttpError && err.status === 409) {
+        setReplayError(`存档状态冲突（HTTP 409）：${err.message}`);
+      } else if (err instanceof ApiHttpError && err.status === 400) {
+        setReplayError(`重放请求校验未通过（HTTP 400）：${err.message}`);
+      } else if (err instanceof ApiNotAvailableError) {
+        setReplayError('当前后端尚未部署 POST /api/turn/replay 接口。');
+      } else {
+        setReplayError(readableError(err));
+      }
+    } finally {
+      setReplayRunning(false);
+    }
+  };
 
   const handleTokenSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -221,6 +455,9 @@ export function InspectorDrawer({
     setTokenInput('');
     onClearDebugToken();
     setTraceCache({});
+    setReplayResults({});
+    setReplayError('');
+    fetchedModelsForToken.current = null;
     setFetchStatus('idle');
     setFetchMessage('');
   };
@@ -260,6 +497,7 @@ export function InspectorDrawer({
           <span>调试凭证</span>
         </label>
         <input
+          ref={tokenInputRef}
           id="inspector-debug-token"
           type="password"
           className={styles.tokenInput}
@@ -366,85 +604,513 @@ export function InspectorDrawer({
 
       {/* Trace Metadata Strip + Section Filter */}
       {displayedTrace && (
-        <>
-          <div className={styles.metaStrip}>
-            <div className={styles.metaCell}>
-              <span>来源</span>
-              <strong className={showingSample ? styles.metaSample : styles.metaLive}>
-                {showingSample
-                  ? 'v1 契约样例'
+        <div className={styles.metaStrip}>
+          <div className={styles.metaCell}>
+            <span>来源</span>
+            <strong className={showingSample ? styles.metaSample : styles.metaLive}>
+              {showingSample
+                ? 'v1 契约样例'
+                : displayedTrace.source_endpoint === '/api/dev/trace'
+                  ? '实时 Trace · /api/dev/.../trace'
                   : displayedTrace.source_endpoint === '/api/session/traces'
                     ? '实时 Trace · /api/session/traces'
                     : displayedTrace.source_endpoint === 'sse_complete'
                       ? '实时 Trace · SSE complete'
                       : '受控实时 Trace'}
-              </strong>
-            </div>
-            <div className={styles.metaCell}>
-              <span>回合 / 总耗时</span>
-              <strong className={styles.monoStrong}>
-                #{displayedTrace.turn_counter} · {totalDurationMs} ms
-              </strong>
-            </div>
-            {displayedTrace.request_id && (
-              <div className={styles.metaCellWide}>
-                <span>request_id</span>
-                <code className={styles.reqCode}>{displayedTrace.request_id}</code>
-              </div>
-            )}
+            </strong>
           </div>
+          <div className={styles.metaCell}>
+            <span>回合 / 总耗时</span>
+            <strong className={styles.monoStrong}>
+              #{displayedTrace.turn_counter} · {totalDurationMs} ms
+            </strong>
+          </div>
+          {displayedTrace.request_id && (
+            <div className={styles.metaCellWide}>
+              <span>request_id</span>
+              <code className={styles.reqCode}>{displayedTrace.request_id}</code>
+            </div>
+          )}
+        </div>
+      )}
 
-          <nav className={styles.filterTabs} role="tablist" aria-label="Trace 契约分段">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'all'}
-              className={`${styles.filterBtn} ${filter === 'all' ? styles.filterActive : ''}`}
-              onClick={() => setFilter('all')}
-            >
-              全部
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'events'}
-              className={`${styles.filterBtn} ${filter === 'events' ? styles.filterActive : ''}`}
-              onClick={() => setFilter('events')}
-            >
-              events
-              <em className={styles.countDot}>{displayedTrace.events.length}</em>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'cues'}
-              className={`${styles.filterBtn} ${filter === 'cues' ? styles.filterActive : ''}`}
-              onClick={() => setFilter('cues')}
-            >
-              cues
+      {showFilterTabs && (
+        <nav className={styles.filterTabs} role="tablist" aria-label="Trace 契约分段与重放对比">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'all'}
+            className={`${styles.filterBtn} ${filter === 'all' ? styles.filterActive : ''}`}
+            onClick={() => setFilter('all')}
+          >
+            全部
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'events'}
+            className={`${styles.filterBtn} ${filter === 'events' ? styles.filterActive : ''}`}
+            onClick={() => setFilter('events')}
+          >
+            events
+            {displayedTrace && <em className={styles.countDot}>{displayedTrace.events.length}</em>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'cues'}
+            className={`${styles.filterBtn} ${filter === 'cues' ? styles.filterActive : ''}`}
+            onClick={() => setFilter('cues')}
+          >
+            cues
+            {displayedTrace && (
               <em
                 className={`${styles.countDot} ${rejectedCount > 0 ? styles.countDotAlert : ''}`}
               >
                 {displayedTrace.cues.length}
               </em>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'model_calls'}
-              className={`${styles.filterBtn} ${filter === 'model_calls' ? styles.filterActive : ''}`}
-              onClick={() => setFilter('model_calls')}
-            >
-              model_calls
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'model_calls'}
+            className={`${styles.filterBtn} ${filter === 'model_calls' ? styles.filterActive : ''}`}
+            onClick={() => setFilter('model_calls')}
+          >
+            model_calls
+            {displayedTrace && (
               <em className={styles.countDot}>{displayedTrace.model_calls.length}</em>
-            </button>
-          </nav>
-        </>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === 'replay'}
+            className={`${styles.filterBtn} ${styles.filterReplayBtn} ${
+              filter === 'replay' ? styles.filterActive : ''
+            }`}
+            onClick={() => setFilter('replay')}
+          >
+            <GitCompareArrows size={12} />
+            重放对比
+          </button>
+        </nav>
       )}
 
       {/* Main Scrollable Body */}
       <div className={styles.body}>
-        {displayedTrace ? (
+        {filter === 'replay' ? (
+          <div className={styles.replayPanel}>
+            {!hasDebugToken ? (
+              <div className={styles.emptyTraceBox}>
+                <KeyRound size={16} />
+                <div>
+                  <strong>需要调试凭证才能执行干跑重放</strong>
+                  <p>
+                    单回合模型 A/B 对比重放对接服务端受控接口 <code>POST /api/turn/replay</code>
+                    ，需先在顶部密码框输入 <code>X-Debug-Token</code>。重放仅在内存快照执行，绝不修改正式存档。
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.focusTokenBtn}
+                    onClick={() => tokenInputRef.current?.focus()}
+                  >
+                    <KeyRound size={12} />
+                    输入顶部调试凭证
+                  </button>
+                </div>
+              </div>
+            ) : !effectiveTurn ? (
+              <div className={styles.sectionCard}>
+                <p className={styles.quiet}>
+                  当前存档尚未发生行动回合。请先推进至少 1 个回合，再选择历史回合执行模型对比重放。
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Replay Parameters Card */}
+                <section className={styles.sectionCard} aria-label="干跑重放参数">
+                  <div className={styles.cardHead}>
+                    <h3>
+                      <GitCompareArrows size={14} className={styles.iconRust} />
+                      回合 #{effectiveTurn} 重放参数（Dry-Run）
+                    </h3>
+                    <button
+                      type="button"
+                      className={styles.iconMiniBtn}
+                      title="刷新服务端白名单模型预设"
+                      disabled={modelConfigLoading}
+                      onClick={() => {
+                        setReplayConfigDirty(false);
+                        void onRefreshModelConfig(debugToken);
+                      }}
+                    >
+                      <RefreshCw size={12} className={modelConfigLoading ? styles.spin : ''} />
+                    </button>
+                  </div>
+
+                  <div className={styles.replayOrigPrompt}>
+                    <span className={styles.subLabel}>原回合输入</span>
+                    <p>{originalTurn.playerText || liveTrace?.player_text || '（复用存档快照行动）'}</p>
+                  </div>
+
+                  <div className={styles.replayField}>
+                    <label className={styles.subLabel} htmlFor="replay-custom-text">
+                      微调测试输入（留空则复用原行动）
+                    </label>
+                    <textarea
+                      id="replay-custom-text"
+                      className={styles.replayTextarea}
+                      rows={2}
+                      value={replayCustomText}
+                      onChange={(e) => setReplayCustomText(e.target.value)}
+                      placeholder="留空即严格复用原回合行动与绑定快捷意图；输入新文本可测试不同问法…"
+                    />
+                  </div>
+
+                  <div className={styles.replayField}>
+                    <span className={styles.subLabel}>旁白模式（narrator_mode）</span>
+                    <div className={styles.modeSwitchRow} role="radiogroup" aria-label="重放旁白模式">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={replayNarratorMode === 'template'}
+                        className={`${styles.modeSwitchBtn} ${
+                          replayNarratorMode === 'template' ? styles.modeSwitchActive : ''
+                        }`}
+                        onClick={() => {
+                          setReplayNarratorMode('template');
+                          setReplayConfigDirty(true);
+                        }}
+                      >
+                        template · 模板旁白
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={replayNarratorMode === 'llm'}
+                        className={`${styles.modeSwitchBtn} ${
+                          replayNarratorMode === 'llm' ? styles.modeSwitchActive : ''
+                        }`}
+                        onClick={() => {
+                          setReplayNarratorMode('llm');
+                          setReplayConfigDirty(true);
+                        }}
+                      >
+                        llm · 模型旁白
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={styles.replayField}>
+                    <div className={styles.presetHeadRow}>
+                      <span className={styles.subLabel}>角色白名单预设（仅传 preset_id）</span>
+                      {modelConfigLoading && (
+                        <span className={styles.monoCount}>读取预设中…</span>
+                      )}
+                    </div>
+                    <div className={styles.roleSelectGrid}>
+                      {REPLAY_ROLE_LABELS.map(({ key, label }) => (
+                        <label key={key} className={styles.roleSelectItem}>
+                          <span>{label}</span>
+                          <select
+                            aria-label={`${label}重放模型预设`}
+                            value={replayRoles[key]}
+                            disabled={modelConfigLoading}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              setReplayRoles((prev) => ({ ...prev, [key]: value }));
+                              setReplayConfigDirty(true);
+                            }}
+                          >
+                            <option value="">保持当前会话默认</option>
+                            {(modelConfigData?.presets ?? []).map((preset) => (
+                              <option key={preset.preset_id} value={preset.preset_id}>
+                                {preset.label}
+                                {preset.model ? ` (${preset.model})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className={styles.replayActionRow}>
+                    <button
+                      type="button"
+                      className={styles.replaySubmitBtn}
+                      disabled={replayRunning}
+                      onClick={() => void handleRunReplay()}
+                    >
+                      {replayRunning ? (
+                        <>
+                          <Loader2 size={14} className={styles.spin} />
+                          正在干跑推演（不改动存档）…
+                        </>
+                      ) : (
+                        <>
+                          <Play size={14} />
+                          干跑重放（不修改存档）
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {replayError && (
+                    <div className={styles.replayErrorBox} role="alert">
+                      <ShieldAlert size={14} />
+                      <span>{replayError}</span>
+                    </div>
+                  )}
+                </section>
+
+                {/* A/B Comparison Result Section */}
+                {currentReplayEntry && (
+                  <section className={styles.compareSection} aria-label="A/B 重放对照结果">
+                    <div className={styles.dryRunStamp} role="status">
+                      <ShieldCheck size={15} />
+                      <span>
+                        干跑完成 · 正式存档未改动（dry_run）
+                      </span>
+                      <code>
+                        #{currentReplayEntry.result.turn} · {currentReplayEntry.narratorMode}
+                      </code>
+                    </div>
+
+                    {/* Metrics Comparison Table */}
+                    <div className={styles.sectionCard}>
+                      <div className={styles.cardHead}>
+                        <h3>
+                          <Activity size={14} className={styles.iconSage} />
+                          性能与门禁指标对照
+                        </h3>
+                        <span className={styles.monoCount}>原回合 vs 重放</span>
+                      </div>
+
+                      <div className={styles.metricsTable}>
+                        <div className={styles.metricsHeader}>
+                          <span>指标</span>
+                          <span>原回合实录</span>
+                          <span>重放输出</span>
+                        </div>
+                        <div className={styles.metricsLine}>
+                          <span className={styles.metricsKey}>模型</span>
+                          <code className={styles.metricsVal}>
+                            {originalMetrics?.modelsLabel ?? '—'}
+                          </code>
+                          <code className={styles.metricsVal}>
+                            {replayMetrics?.modelsLabel ?? '—'}
+                          </code>
+                        </div>
+                        <div className={styles.metricsLine}>
+                          <span className={styles.metricsKey}>总耗时</span>
+                          <strong className={styles.metricsNum}>
+                            {originalMetrics ? `${originalMetrics.totalDurationMs} ms` : '—'}
+                          </strong>
+                          <strong className={styles.metricsNum}>
+                            {replayMetrics ? `${replayMetrics.totalDurationMs} ms` : '—'}
+                            <em className={styles.deltaNote}>
+                              {formatDeltaMs(
+                                originalMetrics?.totalDurationMs,
+                                replayMetrics?.totalDurationMs,
+                              )}
+                            </em>
+                          </strong>
+                        </div>
+                        <div className={styles.metricsLine}>
+                          <span className={styles.metricsKey}>首字耗时</span>
+                          <strong className={styles.metricsNum}>
+                            {originalMetrics && originalMetrics.firstTextMs !== null
+                              ? `${originalMetrics.firstTextMs} ms`
+                              : 'null'}
+                          </strong>
+                          <strong className={styles.metricsNum}>
+                            {replayMetrics && replayMetrics.firstTextMs !== null
+                              ? `${replayMetrics.firstTextMs} ms`
+                              : 'null'}
+                          </strong>
+                        </div>
+                        <div className={styles.metricsLine}>
+                          <span className={styles.metricsKey}>cues 拦截</span>
+                          <span
+                            className={
+                              originalMetrics && originalMetrics.cuesRejected > 0
+                                ? styles.metricsWarn
+                                : styles.metricsNormal
+                            }
+                          >
+                            {originalMetrics
+                              ? `${originalMetrics.cuesRejected} / ${originalMetrics.cuesTotal}`
+                              : '—'}
+                          </span>
+                          <span
+                            className={
+                              replayMetrics && replayMetrics.cuesRejected > 0
+                                ? styles.metricsWarn
+                                : styles.metricsNormal
+                            }
+                          >
+                            {replayMetrics
+                              ? `${replayMetrics.cuesRejected} / ${replayMetrics.cuesTotal}`
+                              : '—'}
+                          </span>
+                        </div>
+                        <div className={styles.metricsLine}>
+                          <span className={styles.metricsKey}>guardrail</span>
+                          <span
+                            className={
+                              originalMetrics?.guardrailAlert
+                                ? styles.metricsWarn
+                                : styles.metricsOk
+                            }
+                          >
+                            {originalMetrics?.guardrailLabel ?? '—'}
+                          </span>
+                          <span
+                            className={
+                              replayMetrics?.guardrailAlert
+                                ? styles.metricsWarn
+                                : styles.metricsOk
+                            }
+                          >
+                            {replayMetrics?.guardrailLabel ?? '—'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Side-by-side Text Comparison */}
+                    <div className={styles.abGrid}>
+                      <article className={styles.abCard}>
+                        <header className={styles.abCardHead}>
+                          <strong>原回合实录</strong>
+                          <span className={styles.abTagOrig}>已存档</span>
+                        </header>
+                        <div className={styles.abBody}>
+                          <div className={styles.abBlock}>
+                            <span className={styles.abBlockLabel}>旁白 / 裁定</span>
+                            {originalTurn.narrationLines.length > 0 ? (
+                              originalTurn.narrationLines.map((line, i) => (
+                                <p key={`orig-dm-${i}`} className={styles.abNarration}>
+                                  {line.text}
+                                </p>
+                              ))
+                            ) : (
+                              <p className={styles.quiet}>本回合无独立旁白段落。</p>
+                            )}
+                          </div>
+                          <div className={styles.abBlock}>
+                            <span className={styles.abBlockLabel}>NPC 台词</span>
+                            {originalTurn.npcLines.length > 0 ? (
+                              originalTurn.npcLines.map((line, i) => (
+                                <div key={`orig-npc-${i}`} className={styles.abNpcQuote}>
+                                  <strong>{line.speaker || 'NPC'}</strong>
+                                  <p>{line.text}</p>
+                                </div>
+                              ))
+                            ) : (
+                              <p className={styles.quiet}>本回合无 NPC 发言。</p>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+
+                      <article className={`${styles.abCard} ${styles.abCardReplay}`}>
+                        <header className={styles.abCardHead}>
+                          <strong>重放输出</strong>
+                          <div className={styles.abTagGroup}>
+                            {currentReplayEntry.customUsed && (
+                              <span className={styles.abTagCustom}>已微调输入</span>
+                            )}
+                            <span className={styles.abTagReplay}>Dry-Run</span>
+                          </div>
+                        </header>
+                        <div className={styles.abBody}>
+                          {currentReplayEntry.customUsed && (
+                            <p className={styles.abCustomInputNote}>
+                              测试输入：{currentReplayEntry.result.player_text}
+                            </p>
+                          )}
+                          <div className={styles.abBlock}>
+                            <span className={styles.abBlockLabel}>旁白 / 裁定</span>
+                            {currentReplayEntry.result.narration ? (
+                              <p className={styles.abNarration}>
+                                {currentReplayEntry.result.narration}
+                              </p>
+                            ) : (
+                              <p className={styles.quiet}>重放未输出独立旁白段落。</p>
+                            )}
+                          </div>
+                          <div className={styles.abBlock}>
+                            <span className={styles.abBlockLabel}>NPC 台词</span>
+                            {currentReplayEntry.result.npc_lines.length > 0 ? (
+                              currentReplayEntry.result.npc_lines.map((line, i) => (
+                                <div key={`rep-npc-${i}`} className={styles.abNpcQuote}>
+                                  <strong>{line.speaker}</strong>
+                                  <p>{line.text}</p>
+                                </div>
+                              ))
+                            ) : (
+                              <p className={styles.quiet}>重放无 NPC 发言。</p>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    </div>
+
+                    {/* Replay Model Calls Breakdown */}
+                    {currentReplayEntry.result.trace.model_calls.length > 0 && (
+                      <div className={styles.sectionCard}>
+                        <div className={styles.cardHead}>
+                          <h3>
+                            <Cpu size={14} className={styles.iconAmber} />
+                            重放模型调用明细
+                          </h3>
+                          <span className={styles.monoCount}>
+                            {currentReplayEntry.result.trace.model_calls.length} 次
+                          </span>
+                        </div>
+                        <div className={styles.replayCallsList}>
+                          {currentReplayEntry.result.trace.model_calls.map((call, idx) => {
+                            const roleInfo = roleBadgeInfo(call.role);
+                            return (
+                              <div
+                                key={`rep-call-${call.role}-${idx}`}
+                                className={styles.replayCallRow}
+                              >
+                                <div className={styles.callIdentity}>
+                                  <span className={`${styles.rolePill} ${roleInfo.className}`}>
+                                    {roleInfo.label}
+                                  </span>
+                                  {call.actor_name && (
+                                    <code className={styles.actorPill}>{call.actor_name}</code>
+                                  )}
+                                  <code className={styles.modelTag}>{call.model}</code>
+                                </div>
+                                <div className={styles.replayCallStats}>
+                                  <span>{call.duration_ms} ms</span>
+                                  <span>
+                                    TTFT:{' '}
+                                    {call.first_text_ms === null ? 'null' : `${call.first_text_ms} ms`}
+                                  </span>
+                                  {call.guardrail_status && (
+                                    <span>guardrail: {call.guardrail_status}</span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        ) : displayedTrace ? (
           <>
             {/* 1. EVENTS */}
             {(filter === 'all' || filter === 'events') && (

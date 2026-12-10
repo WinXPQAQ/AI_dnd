@@ -3,6 +3,7 @@ import {
   consumeTurnStream,
   fetchArchives,
   fetchSession,
+  fetchStories,
   normalizeBackendTrace,
   readableError,
 } from '../api/client';
@@ -10,6 +11,7 @@ import type { SavedSession, StartOptions } from '../api/client';
 import type {
   ArchiveInfo,
   DialogueLine,
+  StoryInfo,
   TurnActionInput,
   TurnDiffSummary,
   TurnTraceV1,
@@ -37,6 +39,9 @@ export function useGameEngine() {
   const [archives, setArchives] = useState<ArchiveInfo[]>([]);
   const [archiveError, setArchiveError] = useState('');
   const [archivesLoading, setArchivesLoading] = useState(false);
+
+  const [stories, setStories] = useState<StoryInfo[]>([]);
+  const [selectedStoryId, setSelectedStoryId] = useState('');
 
   const [turnDiffs, setTurnDiffs] = useState<Record<number, TurnDiffSummary>>({});
   const [sseTraces, setSseTraces] = useState<Record<number, TurnTraceV1>>({});
@@ -70,12 +75,26 @@ export function useGameEngine() {
       .then((data) => {
         if (!live) return;
         setSession(data);
+        if (data.story_id) {
+          setSelectedStoryId((curr) => curr || data.story_id || '');
+        }
       })
       .catch((e) => {
         if (live) setError(readableError(e));
       })
       .finally(() => {
         if (live) setLoading(false);
+      });
+    fetchStories()
+      .then((catalog) => {
+        if (!live) return;
+        setStories(Array.isArray(catalog.stories) ? catalog.stories : []);
+        if (catalog.current_story_id) {
+          setSelectedStoryId((curr) => curr || catalog.current_story_id);
+        }
+      })
+      .catch(() => {
+        // Older single-story backends may not expose /api/stories; keep graceful empty list.
       });
     void refreshArchives();
     return () => {
@@ -95,6 +114,9 @@ export function useGameEngine() {
       retry.current = null;
       setArchiveChanged(false);
       setSession(saved);
+      if (saved.story_id) {
+        setSelectedStoryId(saved.story_id);
+      }
       setPreview(null);
       setTurnDiffs({});
       setSseTraces({});
@@ -337,6 +359,9 @@ export function useGameEngine() {
     archiveError,
     archivesLoading,
     refreshArchives,
+    stories,
+    selectedStoryId,
+    setSelectedStoryId,
     turnDiffs,
     sseTraces,
     startSession,

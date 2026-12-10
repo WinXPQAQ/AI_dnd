@@ -2,6 +2,7 @@ export interface DialogueLine {
   kind: 'dm' | 'player' | 'npc' | 'system' | 'note';
   text: string;
   speaker?: string;
+  npc_id?: string;
   timestamp?: number;
   request_id?: string;
 }
@@ -264,8 +265,51 @@ export interface TurnTraceV1 {
   turn_counter: number;
   request_id?: string;
   player_text?: string;
-  source_endpoint?: '/api/session/traces' | '/api/dev/trace' | 'sse_complete' | 'sample';
+  narrator_mode?: NarratorMode | string;
+  source_endpoint?:
+    | '/api/session/traces'
+    | '/api/dev/trace'
+    | '/api/turn/replay'
+    | 'sse_complete'
+    | 'sample';
   events: TraceEventItem[];
   cues: TraceCueItem[];
   model_calls: TraceModelCallItem[];
+}
+
+/* ---------- Turn Dry-Run Replay (POST /api/turn/replay) ---------- */
+
+export interface TurnReplayOverrideConfig {
+  narrator_mode?: NarratorMode;
+  roles?: Partial<Record<ModelRoleKey, { preset_id: string }>>;
+}
+
+export interface TurnReplayPayload {
+  turn: number;
+  session_id?: string;
+  player_text?: string;
+  override_config?: TurnReplayOverrideConfig;
+}
+
+export interface BackendTurnReplayResponse {
+  dry_run: boolean;
+  turn: number;
+  entries: DialogueLine[];
+  trace: BackendTurnTrace;
+}
+
+export interface ReplayNpcLine {
+  npc_id?: string;
+  speaker: string;
+  text: string;
+}
+
+export interface TurnReplayResult {
+  dry_run: boolean;
+  turn: number;
+  entries: DialogueLine[];
+  player_text: string;
+  narration: string;
+  npc_lines: ReplayNpcLine[];
+  trace: TurnTraceV1;
 }
