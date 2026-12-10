@@ -1,6 +1,7 @@
 """Run a story described by locations, facts, affordances and a timed settlement."""
 from copy import deepcopy
 
+import adventure_combat
 from intent import accompanies_carrier, inspect_receipts, shore_departure
 import desk_visit
 import scene_observation
@@ -24,6 +25,7 @@ class ScenarioWorld(WorldLedger):
         }
         world = cls(seed,pc,state)
         world.seed_initial_facts(story["start"])
+        adventure_combat.initialize(world)
         return world
 
     @classmethod
@@ -32,6 +34,7 @@ class ScenarioWorld(WorldLedger):
             raise ValueError("存档与剧本不符")
         world = cls(seed,pc,deepcopy(data))
         world.seed_initial_facts(seed["scenario"]["start"])
+        adventure_combat.initialize(world)
         world.restore_delivery_places()
         if world.state.get("ending") and not world.state.get("settled"):
             world.settle()
@@ -118,6 +121,7 @@ class ScenarioWorld(WorldLedger):
         place = seed["locations"][self.location]
         return {
             "title":seed["world_meta"]["title"], **self._time_view(),
+            **({"combat": adventure_combat.player_view(self)} if "combat" in seed else {}),
             "weather":seed["scenario"].get("weather",""),
             "appointment":None if self.state["ending"] else self._appointment(),
             "location":{"id":self.location,"name":self.location_name(),"connections":[
@@ -373,6 +377,8 @@ class ScenarioWorld(WorldLedger):
         story = self.seed["scenario"]
         beats = []
         ruling = {"beats":beats,"audience":[],"speakers":[],"npc_cues":{},"finished":False,"outcome":"success"}
+        if adventure_combat.apply(self, p, text, ruling, typed=typed):
+            return ruling
         source = p.get("_rule_text",text)
         aid_event = None
         if p.get("shore_help"):
