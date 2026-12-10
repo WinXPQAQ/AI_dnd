@@ -10,6 +10,80 @@ from test_actor_boundaries import SceneModel, answer, ruling_for
 from test_scenario_framework import new_world
 
 
+@pytest.mark.parametrize("fence", ["{payload}", "```json\n{payload}\n```"])
+def test_terminal_reply_object_preserves_only_the_decoded_dialogue(fence):
+    action = {"action": "decline"}
+    payload = json.dumps({"text": "改天再谈。", "proposed_action": action}, ensure_ascii=False)
+    raw = f"我想想。\n{fence.format(payload=payload)}"
+
+    assert _scene_reply([raw], set(), "要答应吗？", "", "") == (("改天再谈。",), action)
+    ordinary = "纸条上抄着：{左舷}。"
+    assert _scene_reply([ordinary], set(), "纸上写了什么？", "", "") == ([ordinary], None)
+
+
+@pytest.mark.parametrize("tail", [
+    '{"text":"可以","proposed_action":{"action":"testify","fact_ids":["exam"]}',
+    '{"text":"可以","proposed_action":null,"proposed_action":{"action":"decline"}}',
+    '{"text":"可以"}\n{"proposed_action":{"action":"decline"}}',
+    '```json\n{"text":"可以"}\n```\n下面还有一句。',
+    '{"text":"可以。你的fact_ids已经更新。"}',
+    '答复：proposed_action = testify',
+    '"text":"我有事说"',
+])
+def test_protocol_fragments_are_rejected_instead_of_used_as_speech(tail):
+    with pytest.raises(ValueError):
+        _scene_reply(["我得想想。\n", tail], set(), "要答应吗？", "", "")
+
+
+@pytest.mark.parametrize(("speaker", "location", "heard", "raw", "fact", "canon"), [
+    ("chen", "corridor", "问老陈3号钥匙的下落",
+     '这钥匙……我记得挺清楚的。咱们车上备用钥匙都归值班长保管，他一般放在软卧段的巡检记录本里。'
+     '但现在值班长不在，我没看见记录本，钥匙也找不着。\n\n'
+     '{"text":"备用钥匙通常由值班长保管，但现在记录本和钥匙都不在。",'
+     '"proposed_action":{"action":"testify","fact_ids":["f_key_missing"]}}',
+     "f_key_missing", "备用钥匙锁在我值班室里"),
+    ("shen", "cabin_2",
+     "沈微，门关好了，这里没外人。我把匿名信、半张旧合影，还有从窗扣取下的酒红丝绒线头全摊开给你看——"
+     "你袖口的勾丝对得上，说实话吧，刚才到底发生了什么？",
+     '你找上我，还真有点意思。这些东西…看来你比我想象中更上心了。\n\n'
+     '好吧，既然你都这么说了，我告诉你实话。刚才在餐车，我和赵明远聊了几句，他想从我这儿打探点消息，我没给他。'
+     '然后我就回了包厢，没再注意那边的事。\n\n'
+     '不过说起来，林牧那家伙…当年办康宁医药那案子，得罪了不少人。现在想想，这事儿没那么简单。\n\n'
+     '对了，你手里的底片，是关于什么的？\n'
+     '{"text":"","proposed_action":{"action":"testify","fact_ids":["f_shen_film"]}}',
+     "f_shen_film", "那卷劣药底片已经在我身上"),
+])
+def test_captured_blood_key_reply_commits_authorized_testimony(speaker, location, heard, raw, fact, canon):
+    world = new_world("blood_key")
+    world.state.update(location=location, relocations={speaker: location})
+    if speaker == "shen":
+        world.learn("f_letter_linmu", "player", "看过匿名信")
+    model = SceneModel(voices=[[raw[:40], raw[40:]]])
+    proposal = {"action": "talk", "target": speaker, "utterance": heard}
+
+    lines, _, windows = answer(world, model, proposal, heard)
+
+    assert len(lines) == 1 and canon in lines[0]
+    assert "proposed_action" not in lines[0] and fact not in lines[0]
+    assert world.knows("player", fact) and not world.knows("zhao", fact)
+    assert windows[0]["raw_output"] == raw and windows[0]["proposed_action"] == "testify"
+    assert windows[0]["guardrail"]["status"] == "passed"
+
+
+def test_mixed_reply_cannot_disclose_testimony_in_front_of_a_bystander():
+    world = new_world("blood_key")
+    world.state.update(location="dining_link", relocations={"shen": "dining_link"})
+    world.learn("f_letter_linmu", "player", "看过匿名信")
+    raw = '我有消息。\n{"text":"","proposed_action":{"action":"testify","fact_ids":["f_shen_film"]}}'
+    model = SceneModel(voices=[[raw], ["这事我不便说。"]])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "shen"}, "沈微，有什么能告诉我？")
+
+    assert lines == ["这事我不便说。"]
+    assert not world.knows("player", "f_shen_film") and not world.knows("zhao", "f_shen_film")
+    assert windows[0]["guardrail"]["status"] == "retried"
+
+
 def test_padded_player_echo_is_not_an_answer():
     heard = "到底药和信哪边更急、是谁寄的、为什么船上只能上一件啊？"
     echo = "嗯，我听到了，你问的是药和信哪个更急，是谁寄的，以及为什么船上只能上一件。"
@@ -90,12 +164,15 @@ def test_past_fact_rewording_respects_the_current_audience(landed_tidepost):
     assert all(row["id"] != "cutoff" for row in view["allowed_facts"])
 
 
-def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path):
+@pytest.mark.parametrize("voices", [
+    [["我只", "只能说不知道。"], ["这事我都", "都都没听见过。"]],
+    [["有消息。\n{\"proposed_", "action\":{\"action\":\"testify\"}"], ["里面的fact_ids不能说。"]],
+])
+def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path, voices):
     source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
     for file in source.glob("*.json"):
         copy(file, tmp_path)
-    model = SceneModel(reply='{"action":"talk","target":"yu"}',
-                       voices=[["我只", "只能说不知道。"], ["这事我都", "都都没听见过。"]])
+    model = SceneModel(reply='{"action":"talk","target":"yu"}', voices=voices)
     engine = GameEngine(tmp_path, llm=model)
     facts = engine.world_state.to_dict()["facts"]
 
@@ -103,6 +180,8 @@ def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path):
     chunks = [event["text"] for event in streamed if event["type"] == "npc_chunk"]
 
     assert chunks == ["这件事我说不准。你想具体问哪一桩？"]
+    assert streamed[-1]["npc_lines"][0]["text"] == chunks[0]
+    assert engine.session_payload()["entries"][-1]["text"] == chunks[0]
     assert streamed[-1]["trace"]["npcs"][0]["guardrail"]["status"] == "fallback"
     assert len(model.requests) == 3
     assert engine.world_state.to_dict()["facts"] == facts

@@ -1,10 +1,10 @@
 """Attribute speech only to people the world says were able to hear it."""
+import json
 import re
 from time import monotonic
 from typing import Iterator
 
 from agents import NPCSpeakAgent
-from agents.model_output import model_object
 from intent import asks_for_recollection, mentions_topic
 from llm_client import AdventureError
 
@@ -174,6 +174,13 @@ _CLAIMED_ACTION = re.compile(
 _STUTTER = re.compile(r"都{2,}|只{3,}|(?<![每各这那一二两三四五六七八九十几船舰])只{2}")
 _ECHO_LEAD = re.compile(r"^(?:嗯|呃|哦|我听到了|我听明白了|你问的是|你是想问|你的意思是|你想知道){1,4}")
 _PAST_FRAME = re.compile(r"刚才|方才|刚刚|先前|早些时候|之前|彼时|那(?:时|会儿)|出发前|还没靠岸时|本来")
+_REPLY_PAYLOAD = re.compile(r"```|\{\s*[\"']|\[\s*\{")
+_REPLY_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.IGNORECASE | re.DOTALL)
+_PROTOCOL_KEY = re.compile(
+    r"(?<![A-Za-z0-9_])(?:proposed_action|fact_ids|agreement_id)(?![A-Za-z0-9_])"
+    r"|[\"'](?:text|action)[\"']\s*[:：]",
+    re.IGNORECASE,
+)
 _UNSURE = ("这件事我说不准。你想具体问哪一桩？",)
 
 
@@ -248,17 +255,47 @@ def _speech_projection(world, npc_id, listeners, view):
     return projected, protected
 
 
+def _unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("回复包含多次给出的字段。")
+    return result
+
+
+def _structured_reply(raw):
+    # Some NPCs give a spoken preamble, then append the API response. Only a
+    # single terminal object is accepted. A second object or trailing prose
+    # makes the proposed action ambiguous.
+    opening = _REPLY_PAYLOAD.search(raw)
+    if opening is None and not raw.startswith("{"):
+        return None
+    start = 0 if raw.startswith("{") else opening.start()
+    preamble, payload = raw[:start].strip(), raw[start:]
+    fence = _REPLY_FENCE.fullmatch(payload)
+    try:
+        response = json.loads(fence[1] if fence else payload, object_pairs_hook=_unique_object)
+    except json.JSONDecodeError:
+        raise ValueError("回复包含不完整或多余的协议内容。") from None
+    if not isinstance(response, dict) or response.keys() - {"text", "proposed_action"}:
+        raise ValueError("回复使用了不支持的结构。")
+    text = response.get("text", "")
+    action = response.get("proposed_action")
+    if not isinstance(text, str) or (action is not None and not isinstance(action, dict)):
+        raise ValueError("回复使用了不支持的结构。")
+    if _PROTOCOL_KEY.search(preamble):
+        raise ValueError("台词包含内部协议字段。")
+    return text.strip() or preamble, action
+
+
 def _scene_reply(chunks, protected, heard, voice, prior_reply, *, stale_claims=()):
     raw = "".join(chunks).strip()
     action = None
-    if raw.startswith(("{", "```")):
-        response = model_object(raw)
-        raw = response.get("text", "")
-        action = response.get("proposed_action")
-        if (response.keys() - {"text", "proposed_action"}
-                or not isinstance(raw, str) or (action is not None and not isinstance(action, dict))):
-            raise ValueError("回复使用了不支持的结构。")
+    structured = _structured_reply(raw)
+    if structured is not None:
+        raw, action = structured
         chunks = (raw,) if raw else ()
+    if _PROTOCOL_KEY.search(raw) or _REPLY_PAYLOAD.search(raw):
+        raise ValueError("台词包含内部协议字段。")
     if _mentions_protected(raw, protected):
         raise ValueError("台词包含本轮无法披露的事实或私语。")
     if _CLAIMED_ACTION.search(raw):
