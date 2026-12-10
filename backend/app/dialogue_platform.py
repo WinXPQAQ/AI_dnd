@@ -72,12 +72,12 @@ class DialoguePlatform:
         self.registry = registry
 
     def answers(self, world, proposal: dict, ruling: dict, player_text: str, *,
-                cue_traces=None, npc_traces=None) -> Iterator[tuple]:
+                typed=False, cue_traces=None, npc_traces=None) -> Iterator[tuple]:
         audience = set(ruling["audience"])
         private = bool(proposal.get("private") or proposal.get("technique") == "message")
         listeners = audience if private else set(world.present)
         authored_question = ruling.get("authored_question")
-        words = spoken_source(player_text) if authored_question else audible_words(proposal, player_text)
+        words = spoken_source(player_text) if authored_question and not typed else audible_words(proposal, player_text)
         accepted = {}
         for candidate in proposal.get("director_cues", ()):
             packet, trace = world.gate_director_cue(candidate, ruling, listeners, words)

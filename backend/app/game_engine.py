@@ -484,11 +484,11 @@ class GameEngine:
         trace["world_diff"]["committed_facts"].extend(beat for beat in ruling["beats"] if beat)
         if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")
-        yield from self._publish(state, entries, proposal, ruling, words, dialogue, trace)
+        yield from self._publish(state, entries, proposal, ruling, words, dialogue, trace, typed=typed)
         state.trace_turn(turn, before, action, ruling)
         return ruling
 
-    def _publish(self, state, entries, proposal, ruling, text, dialogue, trace):
+    def _publish(self, state, entries, proposal, ruling, text, dialogue, trace, *, typed=False):
         scene = state.player_view()
         ending = scene.get("ending") if ruling["finished"] else None
         # The ceremony is an authored settlement of the player's actual choices.
@@ -503,7 +503,8 @@ class GameEngine:
                 yield {"type": "narration", "text": narration}
         prior_windows = len(trace["npcs"])
         for npc_id, name, stream in dialogue.answers(
-            state, proposal, ruling, text, cue_traces=trace["dm"]["director_cues"], npc_traces=trace["npcs"]
+            state, proposal, ruling, text, typed=typed,
+            cue_traces=trace["dm"]["director_cues"], npc_traces=trace["npcs"]
         ):
             chunks = []
             for token in stream:
