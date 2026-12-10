@@ -161,6 +161,28 @@ def test_shared_fact_id_does_not_disclose_a_witness_specific_annotation():
     assert SECRET not in model.requests[0][-1]["content"]
 
 
+def test_tidepost_npc_prompt_knows_its_location_and_only_public_remote_context():
+    world = new_world("tidepost")
+    world.apply({"action": "move", "destination": "pier"}, "我前往东栈桥。")
+    world.state["relocations"] = {"tong": "office", "yu": "opposite"}
+    world.testimony_fact("sealed_mark", SECRET, "yu", "亲眼见到")
+    model = SceneModel(voices=[["我手上还拉着缆绳。"]])
+
+    lines, _, _ = answer(world, model, {"action": "talk", "target": "qiao"}, "乔姐，你现在忙吗？")
+
+    assert lines == ["我手上还拉着缆绳。"]
+    system, user = model.requests[0]
+    assert "账本" not in system["content"]
+    payload = json.loads(user["content"])["角色视角"]
+    assert payload["current_location"] == "东栈桥"
+    office, shed, pier = payload["known_cast_and_places"]
+    assert "潮尺邮所" in office and "小余" in office
+    assert all(word in shed for word in ("帆布棚", "阿佟", "货签"))
+    assert all(word in pier for word in ("东栈桥", "乔姐", "末班船", "一件大货"))
+    assert "对岸收件处" not in user["content"] and SECRET not in user["content"]
+    assert world.npc_view("yu")["current_location"] == "对岸收件处"
+
+
 def test_npc_offer_commits_authored_terms_and_other_action_cannot_transfer_item():
     world = new_world("tidepost")
     world.apply({"action": "move", "destination": "shed"}, "去帆布棚")

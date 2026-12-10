@@ -110,9 +110,18 @@ class ScenarioWorld(WorldLedger):
                 "items":self.state["items"],"facts":self.state["facts"]}
 
     def npc_view(self, who):
-        return {"name":self.name(who),"voice":self.seed["npcs"][who]["voice"],
-                "allowed_facts":self.facts_for(who),"available_work":self.available_work(who),"agreements":self.agreement_notes(who),"memory":self.state["memories"][who][-14:],
-                "relationship":self.state["relationships"][who]}
+        place = self.seed["locations"].get(self.positions()[who], {})
+        return {
+            "name": self.name(who),
+            "voice": self.seed["npcs"][who]["voice"],
+            "current_location": place.get("name"),
+            "known_cast_and_places": list(self.seed.get("npc_public_anchors", ())),
+            "allowed_facts": self.facts_for(who),
+            "available_work": self.available_work(who),
+            "agreements": self.agreement_notes(who),
+            "memory": self.state["memories"][who][-14:],
+            "relationship": self.state["relationships"][who],
+        }
 
     def description(self):
         place = self.seed["locations"][self.location]
