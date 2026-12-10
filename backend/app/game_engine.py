@@ -402,7 +402,7 @@ class GameEngine:
         client, model = registry.get_agent_runtime("dm_agent")
         dm = DMAgent(client, model)
         dialogue = DialoguePlatform(registry)
-        recent = [{key: e[key] for key in ("speaker", "text")} for e in history[-8:]]
+        recent = history[-8:]
         world = state.dm_view()
         followup = separate_addressed_question(world,text)
         if followup:
@@ -432,7 +432,7 @@ class GameEngine:
             if bound:
                 part = bound
             elif part is None:
-                recent = [{"speaker":e["speaker"],"text":e["text"]} for e in (history+entries)[-6:]]
+                recent = (history+entries)[-6:]
                 part = dm.propose(world,recent,words)
             while part["action"] == "sequence" or part.get("_model_hint"):
                 if part.get("_model_hint"):

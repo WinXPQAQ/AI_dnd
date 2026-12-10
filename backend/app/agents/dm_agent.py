@@ -266,6 +266,19 @@ _CONTINUED_ACTION = re.compile(
 _CHOICE_QUESTION = re.compile(r"^(?:我|我们)?(?:现在|接下来)?(?:能不能|能否|可不可以|有没有)")
 _ASKING_ADVICE = re.compile(r"(?:觉得|怎么看|怎么拍板|拿主意|哪(?:边|个|件).{0,4}更急|有什么别的办法)")
 _SPOKEN_QUESTION = re.compile(r"(?:谁的|为什么|怎么(?:坏的|走|办|说|看)|更急|吗)[。！？!?\s]*$")
+_COURTESY = re.compile(
+    r"^(?:(?:今天|刚才|这回|这一路)[，,]?\s*)?"
+    r"(?:(?:真是|真的|实在)?(?:太)?(?:谢谢|多谢|感谢)(?:你|您)?(?:了|啦|啊|呀)?"
+    r"|辛苦(?:你|您)?了|多亏(?:你|您)|太好了|真不容易)(?=[，,。！？!?；;…\s]|$)"
+)
+_FOLLOWUP_QUESTION = re.compile(
+    r"^(?:(?:一件|另一件|这件|那件)是[^，,。！？?；;\n]+[，,]\s*)*"
+    r"(?:(?:那(?:么)?|另外)[，,]?\s*)?(?:还有|还能|还可以|再问)[^。！？?；;\n]+[？?]$"
+)
+_SOCIAL_ACTION = re.compile(
+    r"[，,。！？!?；;]\s*(?:我|先|再|然后|随后|接着|现在|就)*"
+    r"(?:去|到|回|进|走|前往|赶往|把|拿|取|装|搬|交给|递给|修|查看|检查|请|麻烦|帮我|替我|托|等|登船|上船)"
+)
 
 
 def _spoken_question(plan, target, words):
@@ -273,6 +286,52 @@ def _spoken_question(plan, target, words):
     if plan.get("private") is True:
         result["private"] = True
     return result
+
+
+def _social_intent(world, recent, words):
+    """Resolve unambiguous social speech without depending on a referee response."""
+    present = {person["id"] for person in world["player"]["npcs"]}
+    if not present or _SOCIAL_ACTION.search(words) or _CONTINUED_ACTION.search(words):
+        return None
+    labels = character_labels(world)
+    if not labels:
+        return None
+    names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
+    addressed, utterance, body = None, words, words
+    quotation = re.fullmatch(r"(?:我)?(?:跟|对|向|和)(" + names + r")(?:说|道)[：:]?\s*"
+                             r"(?:“([^”]+)”|「([^」]+)」)[。！]?", words)
+    if quotation:
+        addressed, utterance = quotation[1], quotation[2] or quotation[3]
+        body = utterance
+    vocative = re.match(r"^(" + names + r")[，,：:]?\s*(.+)", body)
+    thanks = re.match(r"^((?:谢谢|多谢|感谢)(?:你|您)?)(" + names + r")(?=[，,。！？!?；;…]|$)", body)
+    name = None
+    if vocative:
+        name, body = vocative[1], vocative[2]
+    elif thanks:
+        name, body = thanks[2], thanks[1]
+    if addressed and name and labels[addressed] != labels[name]:
+        return None
+    addressed = addressed or name
+    if not (_COURTESY.match(body) or _FOLLOWUP_QUESTION.fullmatch(body)):
+        return None
+    if addressed:
+        targets = labels[addressed]
+    elif any(label in words for label in labels):
+        # Names not recognized as a direct address are not a signal to pick a different person.
+        return None
+    else:
+        # Carry a single speaker forward from the immediately preceding turn only.
+        targets = set()
+        for entry in reversed(recent):
+            if entry.get("kind") == "player":
+                break
+            if entry.get("npc_id"):
+                targets.add(entry["npc_id"])
+        targets = targets or present
+    if len(targets) != 1 or not targets.issubset(present):
+        return None
+    return _spoken_question({}, next(iter(targets)), utterance)
 
 
 def _ground_scene_conversation(plan, world, words):
@@ -375,13 +434,18 @@ class DMAgent:
         explicit = self.explicit_intent(world,player_text)
         if explicit:
             return explicit
+        if world.get("scenario"):
+            social = _social_intent(world, recent, player_text.strip())
+            if social:
+                return social
         scene = world["player"]
         catalog = {"时间":scene["time"], "地点":scene["location"]["id"], "在场":scene["npcs"],
                    "地点目录":world["locations"],
                    "人物目录":{k:[v["name"],v.get("role",""),v["place"]] for k,v in world["characters"].items()},
                    "物品目录":{k:v["name"] for k,v in world["items"].items()},
                    "已知线索":{c["id"]:c["text"] for c in scene["clues"]},
-                   "前文（仅供解析指代）":recent[-3:]}
+                   "前文（仅供解析指代）":[{key: entry[key] for key in ("speaker", "text")}
+                                     for entry in recent[-3:]]}
         catalog["本回合在场者可兑现的提议"] = [r["offer"] for r in world.get("rules",{}).values()
                               if r.get("offer") and r.get("speaker") in {n["id"] for n in scene["npcs"]}]
         catalog["剧本行动"] = {k:r["intent"] for k,r in world.get("rules",{}).items()}
