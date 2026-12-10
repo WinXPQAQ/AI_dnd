@@ -55,6 +55,7 @@ export interface WorldView {
 
 export interface ReaderMeta {
   title: string;
+  theme?: 'emberlight' | 'tidepost' | 'night_train' | string;
   place?: string;
   cover?: string;
   cover_title?: string;
@@ -89,6 +90,7 @@ export interface StoryInfo {
   title: string;
   engine: string;
   summary: string;
+  theme?: 'emberlight' | 'tidepost' | 'night_train' | string;
 }
 
 /* ---------- SSE Complete Incremental Changes (v1) ---------- */

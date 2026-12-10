@@ -26,6 +26,30 @@
   --amber: #8a5e1a;
   --amber-soft: #f5ecd8;
 
+  /* Masthead & Hero semantic defaults (preserve baseline warm-paper & forest-ink) */
+  --masthead-border: #0e1e1a;
+  --masthead-accent: transparent;
+  --masthead-pill-bg: rgba(242, 236, 216, 0.1);
+  --masthead-pill-border: rgba(231, 186, 113, 0.28);
+  --masthead-pill-ink: #dfd3b5;
+  --hero-bg: #192c27;
+  --hero-fade: linear-gradient(
+    90deg,
+    #192c27 7%,
+    rgba(25, 44, 39, 0.97) 21%,
+    rgba(25, 44, 39, 0.78) 33%,
+    rgba(25, 44, 39, 0.2) 55%,
+    transparent 74%
+  );
+  --hero-accent-line: transparent;
+  --hero-genre: #e5c99b;
+  --hero-btn-bg: #e9be7c;
+  --hero-btn-hover: #f4cf98;
+  --hero-btn-ink: #222e26;
+  --side-title-ink: #445642;
+  --side-title-rule: #849079;
+  --card-active-bg: #f4f1e2;
+
   /* Elevation */
   --shadow-drawer: -12px 0 32px rgba(23, 45, 40, 0.11);
   --shadow-card: 0 1px 2px rgba(23, 45, 40, 0.05);
@@ -35,4 +59,58 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Night Train theme: deep ink-blue carriage + emergency copper-red / warm amber,
+   with eye-friendly slightly cool parchment reading canvas */
+[data-story-theme='night_train'] {
+  --ink: #1e2a35;
+  --ink-soft: #364553;
+  --forest: #15202b;
+  --forest-mid: #1f3041;
+  --forest-btn: #24384c;
+  --muted: #5a6773;
+  --paper: #f4f3ee;
+  --paper-bright: #faf9f5;
+  --paper-bar: #ecebe4;
+  --cream: #e8e7df;
+  --sidebar-bg: #e7e8e3;
+  --line: #c9ccd0;
+  --line-soft: #dadcd8;
+  --rust: #c85a32;
+  --rust-soft: #f6e7e1;
+  --gold: #e2a856;
+  --gold-soft: #f5ebd7;
+  --sage: #2b4558;
+  --sage-soft: #e4ebf0;
+  --amber: #965e1f;
+  --amber-soft: #f5ecdc;
+
+  --masthead-border: #0c141d;
+  --masthead-accent: rgba(200, 90, 50, 0.62);
+  --masthead-pill-bg: rgba(200, 90, 50, 0.16);
+  --masthead-pill-border: rgba(226, 168, 86, 0.34);
+  --masthead-pill-ink: #e8d5b8;
+  --hero-bg: #15202b;
+  --hero-fade: linear-gradient(
+    108deg,
+    #15202b 12%,
+    rgba(21, 32, 43, 0.96) 44%,
+    rgba(30, 44, 58, 0.88) 72%,
+    rgba(78, 35, 25, 0.64) 100%
+  );
+  --hero-accent-line: rgba(200, 90, 50, 0.72);
+  --hero-genre: #e2a856;
+  --hero-btn-bg: #c85a32;
+  --hero-btn-hover: #d8673e;
+  --hero-btn-ink: #fbf6ee;
+  --side-title-ink: #2c3e4f;
+  --side-title-rule: #6c7f90;
+  --card-active-bg: #ecebe4;
+
+  --shadow-drawer: -12px 0 32px rgba(21, 32, 43, 0.14);
+  --shadow-card: 0 1px 2px rgba(21, 32, 43, 0.06);
+
+  color: var(--ink);
+  background: var(--paper);
 }

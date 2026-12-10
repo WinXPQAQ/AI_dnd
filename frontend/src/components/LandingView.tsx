@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Library,
   SlidersHorizontal,
+  TrainFront,
 } from 'lucide-react';
 import type { ArchiveInfo, ReaderMeta, StoryInfo } from '../types';
 import { ArchivesList } from './ArchivesList';
@@ -13,6 +14,7 @@ import styles from './LandingView.module.css';
 
 interface LandingViewProps {
   reader?: ReaderMeta;
+  storyTheme?: string;
   stories: StoryInfo[];
   selectedStoryId: string;
   onSelectStory: (storyId: string) => void;
@@ -32,6 +34,7 @@ interface LandingViewProps {
 
 export function LandingView({
   reader,
+  storyTheme,
   stories,
   selectedStoryId,
   onSelectStory,
@@ -48,8 +51,16 @@ export function LandingView({
   onOpenArchivesModal,
   onOpenModelsModal,
 }: LandingViewProps) {
+  const isNightTrain = storyTheme === 'night_train';
+  const effectiveThemeAttr =
+    storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost'
+      ? storyTheme
+      : undefined;
   const activeStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
-  const place = reader?.place || activeStory?.title || '冒险';
+  const place =
+    stories.length > 1 && activeStory && activeStory.title !== reader?.title
+      ? activeStory.title
+      : reader?.place || activeStory?.title || '冒险';
   const heroTitle =
     stories.length > 1 && activeStory
       ? activeStory.title
@@ -58,12 +69,17 @@ export function LandingView({
     stories.length > 1 && activeStory
       ? activeStory.summary
       : reader?.premise || '用自己的话推进一场强世界状态约束的多角色中文文字冒险。';
+  const showCoverArt = Boolean(reader?.cover) && !isNightTrain;
 
   return (
-    <div className={styles.landing}>
+    <div className={styles.landing} data-story-theme={effectiveThemeAttr}>
       <header className={styles.landingHead}>
         <span className={styles.brand}>
-          <FlameKindling className={styles.brandIcon} size={23} />
+          {isNightTrain ? (
+            <TrainFront className={styles.brandIcon} size={23} />
+          ) : (
+            <FlameKindling className={styles.brandIcon} size={23} />
+          )}
           {place}
         </span>
         <div className={styles.headActions}>
@@ -85,17 +101,17 @@ export function LandingView({
 
       <main className={styles.landingBody}>
         <div className={styles.hero}>
-          {reader?.cover && (
+          {showCoverArt && (
             <div
               className={styles.coverArt}
-              style={{ backgroundImage: `url(${reader.cover})` }}
+              style={{ backgroundImage: `url(${reader?.cover})` }}
               aria-hidden="true"
             />
           )}
           <div className={styles.coverCopy}>
             <p className={styles.coverGenre}>
-              <BookOpen size={16} />
-              多 Agent 中文文字冒险
+              {isNightTrain ? <TrainFront size={16} /> : <BookOpen size={16} />}
+              {isNightTrain ? '深夜悬疑 · 封闭车厢多 Agent 叙事' : '多 Agent 中文文字冒险'}
             </p>
             <h1>{heroTitle}</h1>
             <p className={styles.premise}>{heroPremise}</p>

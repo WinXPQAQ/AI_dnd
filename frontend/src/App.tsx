@@ -8,6 +8,7 @@ import {
   ScanEye,
   ScrollText,
   SlidersHorizontal,
+  TrainFront,
 } from 'lucide-react';
 import { useDebugToken } from './hooks/useDebugToken';
 import { useGameEngine } from './hooks/useGameEngine';
@@ -83,6 +84,32 @@ function App() {
   const world = session?.world_view;
   const reader = session?.reader;
   const place = reader?.place || '冒险';
+  const activeLandingStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
+  let storyTheme: string | undefined;
+  if (world && session?.session_id) {
+    storyTheme = reader?.theme || (session.story_id === 'blood_key' ? 'night_train' : undefined);
+  } else if (activeLandingStory?.theme) {
+    storyTheme = activeLandingStory.theme;
+  } else if (activeLandingStory?.id === 'blood_key') {
+    storyTheme = 'night_train';
+  } else if (
+    !activeLandingStory ||
+    !session?.story_id ||
+    activeLandingStory.id === session.story_id
+  ) {
+    storyTheme = reader?.theme;
+  }
+
+  useEffect(() => {
+    if (storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost') {
+      document.documentElement.dataset.storyTheme = storyTheme;
+    } else {
+      delete document.documentElement.dataset.storyTheme;
+    }
+    return () => {
+      delete document.documentElement.dataset.storyTheme;
+    };
+  }, [storyTheme]);
 
   const suggestions = useMemo(() => buildSuggestedActions(world), [world]);
 
@@ -311,6 +338,7 @@ function App() {
       <>
         <LandingView
           reader={reader}
+          storyTheme={storyTheme}
           stories={stories}
           selectedStoryId={selectedStoryId}
           onSelectStory={setSelectedStoryId}
@@ -337,12 +365,21 @@ function App() {
     );
   }
 
+  const effectiveThemeAttr =
+    storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost'
+      ? storyTheme
+      : undefined;
+
   return (
-    <div className={styles.reader}>
+    <div className={styles.reader} data-story-theme={effectiveThemeAttr}>
       <header className={styles.masthead}>
         <div className={styles.mastheadBrand}>
           <h1>
-            <FlameKindling size={22} />
+            {effectiveThemeAttr === 'night_train' ? (
+              <TrainFront size={22} />
+            ) : (
+              <FlameKindling size={22} />
+            )}
             {world.title}
           </h1>
           <span className={styles.modelPill} title="当前模型状态与旁白模式">
