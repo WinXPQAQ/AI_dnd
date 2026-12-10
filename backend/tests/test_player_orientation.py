@@ -79,13 +79,16 @@ def test_emberlight_orientation_uses_its_own_assignment_and_respects_actual_acti
     assert all(detail in result["narration"] for detail in ("赛伦·弧光", "星辉学院", "灯芯", "次日18:00"))
     view = engine.world_state.player_view()
     setup = engine.seed["world_meta"]["orientation"]
-    for text in ("我问村长：我在哪要干嘛？", "我在哪？我去铁匠铺。", "我问他来这里做什么。"):
+    for text in ("我问村长：我在哪要干嘛？", "我在哪？我去铁匠铺。", "我问他来这里做什么。",
+                 "我在哪？我是谁？我完全没听懂现在到底要干嘛？我前往铁匠铺。"):
         assert player_orientation(text, engine.player_display_name, view, setup) is None
 
 
 def test_confusion_in_playtest_gets_a_recap_and_the_stakes(tmp_path):
     engine = adventure(tmp_path)
-    for text in ("我在哪？我是谁？现在到底要干嘛？", "没听懂。", "关我什么事啊？为什么非要我来管这两件货，不管会怎样？"):
+    for text in ("我在哪？我是谁？我完全没听懂现在到底要干嘛？", "没听懂。",
+                 "我是谁？我在哪？我没听懂。现在该做什么？我为什么来这里？不管会怎样？",
+                 "关我什么事啊？为什么非要我来管这两件货，不管会怎样？"):
         result = engine.process_turn(text)
         assert result["trace"]["orientation"] == "requested"
         assert not result["changes"]

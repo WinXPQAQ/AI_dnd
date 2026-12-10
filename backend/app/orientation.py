@@ -12,7 +12,7 @@ _CONFUSION = (r"(?:(?:我)?(?:刚才|还是|完全)?没(?:有)?(?:听懂|看懂)
 _STAKES = (r"(?:关我什么事[啊呀吗]?|为什么(?:非要|要)我(?:来)?管(?:这两件货|这件事)?"
            r"|(?:我)?不管(?:这两件货|这件事)?(?:会)?(?:怎样|怎么样|有什么后果))")
 _QUESTION = rf"(?:{_WHO}|{_WHERE}|{_GOAL}|{_CONFUSION}|{_STAKES})"
-_ORIENTATION = re.compile(rf"(?:请问|我想知道|我不知道)?{_QUESTION}(?:(?:然后|那)?{_QUESTION}){{0,2}}")
+_ORIENTATION = re.compile(rf"(?:请问|我想知道|我不知道)?{_QUESTION}(?:(?:然后|那)?{_QUESTION}){{0,5}}")
 
 
 def player_orientation(text, player_name, view, public_setup):
