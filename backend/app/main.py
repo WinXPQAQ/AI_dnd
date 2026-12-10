@@ -54,7 +54,11 @@ class Story:
                    reader, meta.get("summary") or reader.get("premise", ""))
 
     def public_info(self) -> dict:
-        return {"id": self.id, "title": self.reader["title"], "engine": self.engine, "summary": self.summary}
+        info = {"id": self.id, "title": self.reader["title"], "engine": self.engine, "summary": self.summary}
+        theme = self.reader.get("theme")
+        if isinstance(theme, str) and theme.strip():
+            info["theme"] = theme
+        return info
 
 
 def _story_catalog() -> tuple[Story, dict[str, Story]]:

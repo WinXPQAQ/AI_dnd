@@ -64,6 +64,21 @@ def test_unknown_story_and_mismatched_archive_keep_selection(web_library):
     assert client.get("/api/session").json["session_id"] == archive["session_id"]
 
 
+def test_night_train_catalog_exposes_theme_before_opening_an_archive(web_library):
+    main, client = web_library
+    bundled = Path(__file__).resolve().parents[1] / "data" / "stories" / "blood_key"
+    shutil.copytree(bundled, main.STORY_LIBRARY / "blood_key")
+
+    catalog = {story["id"]: story for story in client.get("/api/stories").json["stories"]}
+    assert catalog["blood_key"]["theme"] == "night_train"
+    assert catalog["blood_key"]["engine"] == "scenario_world"
+    assert "theme" not in catalog["tidepost"]
+    opening = client.post("/api/session/start", json={"story_id": "blood_key"})
+    assert opening.status_code == 200
+    assert opening.json["reader"]["theme"] == catalog["blood_key"]["theme"]
+    assert opening.json["world_view"]["time"].endswith("01:40")
+
+
 def test_trace_and_replay_are_scoped_to_the_active_archive(web_library, monkeypatch):
     main, client = web_library
     token = {"X-Debug-Token": "test-debug-token"}
