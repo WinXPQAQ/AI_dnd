@@ -1,6 +1,9 @@
 import json
+import shutil
+from pathlib import Path
 
 from agents import DMAgent
+from game_engine import GameEngine
 from narrator import Narrator
 from test_actor_boundaries import SceneModel
 from test_scenario_framework import new_world
@@ -52,6 +55,25 @@ def test_opinion_is_not_eyewitness_testimony_and_mixed_action_is_not_consumed():
     mixed = "乔姐，你看货多吗？我去潮尺邮所。"
     proposal = dm.ground_step(world.dm_view(), mixed, {"action": "move", "destination": "office"})
     assert proposal["action"] == "move" and proposal["destination"] == "office"
+
+
+def test_real_move_then_question_uses_the_named_recipient_id(tmp_path):
+    story = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
+    for source in story.glob("*.json"):
+        shutil.copy(source, tmp_path)
+    model = SceneModel(reply='{"action":"move","destination":"shed"}', voices=[("船上装不下两件大货。",)])
+    engine = GameEngine(tmp_path, llm=model)
+    engine.process_turn("我去帆布棚。")
+    model.reply = ('{"action":"ask","target":"乔姐","destination":"pier",'
+                   '"utterance":"问她真的一点通融余地都没有吗？"}')
+    words = "我去东栈桥找乔姐聊聊，问她真的一点通融余地都没有吗？"
+
+    result = engine.process_turn(words)
+
+    assert result["world_view"]["location"]["id"] == "pier"
+    assert "见不到要找的人" not in result["narration"]
+    assert any(line.get("npc_id") == "qiao" for line in result["npc_lines"])
+    assert result["trace"]["world_diff"]["rejected_actions"] == []
 
 
 def test_director_prompt_loads_story_specific_vocabulary_only_from_its_catalog():

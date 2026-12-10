@@ -14,7 +14,7 @@ import exhibit_review
 import pickup_receipt
 import vehicle_encounter
 import scene_observation
-from intent import character_labels, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
+from intent import character_labels, direct_trip, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -243,6 +243,10 @@ def _scenario_addressee(world, words):
     labels = character_labels(world)
     if not labels or re.search(r"如果|假如|不问|别问|心想", words):
         return None
+    # A named visit can include the actual question in the same clause.
+    trip = re.match(r"^(.+?)[，,\s]*(?=找|请问|问|跟|和|向|对)", words)
+    if trip and direct_trip(trip[1].strip(), world):
+        words = words[trip.end():]
     names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
     address = re.match(
         r"^(?:我)?(?:先|现在)?(?:单独|悄悄|低声|私下)?(?:(?:请问|问问|问|和|跟|同|找|向|对)\s*(" + names
