@@ -130,8 +130,8 @@ def test_authored_testimony_checks_the_audience_again_before_committing(monkeypa
     world.learn("mail_address", "tong", "验看邮袋")
     permitted = world.speech_disclosures
 
-    def changing_audience(npc, listeners, candidates, words):
-        cards = permitted(npc, listeners, candidates, words)
+    def changing_audience(npc, listeners, candidates, words, **options):
+        cards = permitted(npc, listeners, candidates, words, **options)
         world.state["facts"]["mail_address"]["sources"].pop("tong", None)
         return cards
 

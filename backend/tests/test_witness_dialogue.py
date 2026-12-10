@@ -48,6 +48,43 @@ def test_speaker_can_socialize_but_cannot_invent_a_past_scene_in_another_story(t
     assert len(model.voices)==1 and game.get_transcript_entries()[-1]["text"]=="一声轻响。"
 
 
+@pytest.mark.parametrize(("bystander", "private", "disclosed"), [
+    (False, False, True),
+    (True, False, False),
+    (True, True, True),
+])
+def test_authored_eyewitness_question_respects_the_actual_audience(tmp_path, bystander, private, disclosed):
+    game, model = open_story(tmp_path, "tidepost")
+    question = "你亲眼看见谁进过东栈桥吗"
+    answer = "我看见一个戴灰帽的人从栈桥回来了。"
+    fact = "grey_hat_sighting"
+    game.seed["questions"][fact] = {
+        "disclosure_mentions": [question], "testimony": {"yu": answer},
+    }
+    world = game.world_state
+    world.testimony_fact(fact, answer, "yu", "本人亲眼目击")
+    if bystander:
+        world.state["relocations"] = {"tong": "office"}
+    game._store(world, game.get_transcript_entries(), 0)
+
+    address = "我私下问小余，" if private else "小余，"
+    result = game.process_turn(f"{address}{question}？", include_details=True)
+    line, = result["npc_lines"]
+
+    assert line["npc_id"] == "yu"
+    assert not model.voices
+    saved = game.world_state
+    assert not saved.knows("tong", fact)
+    assert all(answer not in row["text"] for row in saved.npc_view("tong")["memory"])
+    if disclosed:
+        assert line["text"] == answer
+        assert saved.state["facts"][fact]["sources"]["player"]["source"] == "小余当面答复"
+        assert result["trace"]["npcs"][0]["source"] == "authored_testimony"
+    else:
+        assert line["text"] == "我说不准，不能给你作证。"
+        assert not saved.knows("player", fact)
+
+
 def test_dispatched_guard_can_later_produce_his_actual_report(tmp_path):
     game,model = open_story(tmp_path,"emberlight_demo_v1")
     state = game.world_state

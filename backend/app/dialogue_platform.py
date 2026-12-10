@@ -132,17 +132,17 @@ class DialoguePlatform:
             if proposal.get("inquiry") == "directions" and not cues and not authored_question:
                 yield npc_id, present[npc_id], ("这段路我说不准，不敢给你乱指。",)
                 continue
-            if proposal["action"] in {"ask","talk"} and asks_for_recollection(heard):
-                if not cues:
-                    yield npc_id, present[npc_id], ("我说不准，不能给你作证。",)
-                continue
+            question = proposal["action"] in {"ask", "talk"}
+            recollection = question and asks_for_recollection(heard)
             private_view = world.npc_view(npc_id)
             view, protected = _speech_projection(world, npc_id, listeners, private_view)
             cues = [cue for cue in cues if not _mentions_protected(cue, protected)]
             if not heard and not cues:
                 continue
-            if heard and proposal["action"] in {"ask", "talk"} and ruling["outcome"] == "success" and not ruling["finished"]:
-                cards = world.speech_disclosures(npc_id, listeners, private_view["allowed_facts"], heard)
+            if (heard and question and (not recollection or authored_question)
+                    and ruling["outcome"] == "success" and not ruling["finished"]):
+                cards = world.speech_disclosures(npc_id, listeners, private_view["allowed_facts"], heard,
+                                                 requested_only=recollection)
                 if cards:
                     requested = _asked_disclosures(world.seed.get("questions", {}), cards, heard)
                     view["disclosures"] = [{"id": key, "topics": cards[key]["topics"]} for key in requested or cards]
@@ -151,6 +151,10 @@ class DialoguePlatform:
                             world, ruling, npc_id, present[npc_id], view, heard, listeners, requested, npc_traces,
                         )
                         continue
+            if recollection:
+                if not cues:
+                    yield npc_id, present[npc_id], ("我说不准，不能给你作证。",)
+                continue
             offers = world.npc_agreement_offers(npc_id, ruling, heard)
             if offers:
                 view = {**view, "available_actions": offers}
