@@ -119,8 +119,8 @@ class WorldLedger:
                     available.add(key)
         return available
 
-    def speech_disclosures(self, npc_id, listeners, candidates, words):
-        """Offer authored first disclosures without projecting the underlying private record."""
+    def speech_disclosures(self, npc_id, listeners, candidates, words, *, requested_only=False):
+        """Offer authorized testimony without projecting the underlying private record."""
         audience = {npc_id, *listeners} - {"player"}
         asks_for_help = re.search(r"有什么.{0,6}(?:告诉|线索|消息)|知道什么|知道些啥|给个提示|还有别的办法|"
                                   r"(?:两样|两件)都(?:带|送|运)走", words)
@@ -128,13 +128,16 @@ class WorldLedger:
         for candidate in candidates:
             key = candidate["id"]
             fact = self.state["facts"].get(key)
-            if not fact or self.knows("player", key) or not audience.issubset(fact["sources"]):
+            if not fact or not audience.issubset(fact["sources"]):
                 continue
             if any(self.observed_fact(who, key, fact["text"]) != fact["text"] for who in audience):
                 continue
             topic = self.seed.get("questions", {}).get(key, {})
-            terms = (*topic.get("subjects", ()), *topic.get("mentions", ()), *topic.get("disclosure_mentions", ()))
-            if not asks_for_help and not any(term in words for term in terms):
+            requested = any(term in words for term in topic.get("disclosure_mentions", ()))
+            if not requested and (requested_only or self.knows("player", key)):
+                continue
+            terms = (*topic.get("subjects", ()), *topic.get("mentions", ()))
+            if not requested and not asks_for_help and not any(term in words for term in terms):
                 continue
             variants = topic.get("testimony_views", {}).get(npc_id, [])
             authored = self.seed.get("facts", {}).get(key, {}).get("lines", {}).get(npc_id)
@@ -143,15 +146,15 @@ class WorldLedger:
                         topic.get("testimony", {}).get(npc_id, authored))
             if not line:
                 continue
-            # A partial statement already heard is a normal known fact, not a fresh lead.
-            if isinstance(line, dict) and self.knows("player", "testimony:" + line["excerpt"]):
+            # A requested repeat uses the same authored testimony and keeps its original source.
+            if not requested and isinstance(line, dict) and self.knows("player", "testimony:" + line["excerpt"]):
                 continue
             context = (*topic.get("subjects", ())[:2], *topic.get("mentions", ())[:1], *topic.get("questions", ())[:2])
             cards[key] = {"line": line, "topics": list(context) or [key]}
         return cards
 
     def disclose_in_speech(self, npc_id, ruling, listeners, words, requested):
-        """Apply a spoken first disclosure only after checking the whole proposal."""
+        """Apply a spoken disclosure only after checking the whole proposal."""
         if (npc_id not in self.present or npc_id not in ruling["speakers"] or npc_id not in ruling["audience"]
                 or ruling["finished"] or ruling["outcome"] != "success"
                 or not isinstance(requested, list) or not 1 <= len(requested) <= 2

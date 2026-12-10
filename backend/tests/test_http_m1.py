@@ -231,6 +231,8 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     assert [event["npc_id"] for event in events if event["type"] == "npc_chunk"] == ["yu"]
     complete = events[-1]
     assert complete["type"] == "complete" and complete["turn_counter"] == 1
+    testimony, = [entry for entry in complete["turn_entries"] if entry["kind"] == "npc"]
+    assert "六封回执" in testimony["text"] and "青岬招考处" in testimony["text"]
     retry = client.post("/api/turn", json=opening, headers=token)
     assert retry.status_code == 200
     assert retry.json == {key: value for key, value in complete.items() if key != "type"}
@@ -271,7 +273,7 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
         replay = client.post("/api/turn/replay", headers=token, json=payload)
         assert replay.status_code == 200 and replay.json["dry_run"] is True and replay.json["turn"] == 1
         npc, = [entry for entry in replay.json["entries"] if entry["kind"] == "npc"]
-        assert npc["npc_id"] == "yu" and npc["text"] == replies[model]
+        assert npc["npc_id"] == "yu" and npc["text"] == testimony["text"]
         window, = replay.json["trace"]["npcs"]
         assert window["npc_id"] == "yu" and window["model"] == model
         assert calls[-1][:2] == (provider, model)

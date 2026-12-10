@@ -524,7 +524,15 @@ class ScenarioWorld(WorldLedger):
             who,fact = p.get("target"),p.get("fact")
             if not who and len(self.present) == 1:
                 who = self.present[0]
-            reply = self.topical_reply(who,text,p.get("question_group")) if action in ("talk","ask") else None
+            conversation = action in ("talk", "ask")
+            # Authored conversational questions must go through the listener gate,
+            # even when the DM supplies a different fact ID for the same sentence.
+            requested = conversation and who in self.present and self.speech_disclosures(
+                who, [who], self.npc_view(who)["allowed_facts"], text, requested_only=True,
+            )
+            if requested:
+                ruling["authored_question"] = True
+            reply = self.topical_reply(who,text,p.get("question_group")) if conversation and not requested else None
             if action == "share" and p.get("private"):
                 reply = self.receive_confidence(who,fact,text)
             if reply:
@@ -538,7 +546,7 @@ class ScenarioWorld(WorldLedger):
                 self.learn(fact,who,"玩家当面转告")
                 ruling["audience"] = [who]
                 beats.append(self.name(who)+"听你讲完，又把事情的先后跟你对了一遍。")
-            elif action == "ask" and fact:
+            elif action == "ask" and fact and not requested:
                 if self.knows(who,fact):
                     line = self.seed["facts"].get(fact,{}).get("lines",{}).get(who,self.state["facts"][fact]["text"])
                     beats.append(self.hear_testimony(fact,who,line))
