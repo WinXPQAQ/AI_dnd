@@ -562,7 +562,7 @@ class DMAgent:
             return errand
         if proposal["action"] == "agreement":
             proposal = {"action":"ask","target":proposal.get("target"),"utterance":player_text}
-        steps = safe_clauses(proposal,player_text)
+        steps = safe_clauses(proposal,player_text,world)
         if steps:
             return {"action":"sequence","steps":[(words,{**part,"_model_hint":True}) for words,part in steps]}
         return self.ground_step(world,player_text,proposal)

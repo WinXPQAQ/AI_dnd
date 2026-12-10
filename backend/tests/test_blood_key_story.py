@@ -11,6 +11,10 @@ SHEN_EVIDENCE_QUESTION = (
     "沈微，门关好了，这里没外人。我把匿名信、半张旧合影，还有从窗扣取下的酒红丝绒线头全摊开给你看——"
     "你袖口的勾丝对得上，说实话吧，刚才到底发生了什么？"
 )
+ACCUSATION_WITH_SOURCE = (
+    "老陈，我要向你举证指认赵明远！这是从3号包厢床底康宁医药箱撕下的封条残片，"
+    "加上你一点三十五分的敲门记录、暗窗逃生血迹和沈微亲眼目睹他栽赃塞钥匙的证词，铁证如山，快把他控制住！"
+)
 
 
 @pytest.fixture
@@ -77,6 +81,89 @@ def read_scene(engine):
     inspect(engine, "inspect_cabin3_window")
     inspect(engine, "inspect_cabin3_medcase")
     move(engine, "corridor")
+
+
+def prepare_accusation(engine):
+    inspect(engine, "hide_bloody_key")
+    inspect(engine, "inspect_letter")
+    move(engine, "corridor")
+    read_scene(engine)
+    private_witness(engine)
+    inspect(engine, "bring_shen_testify")
+    move(engine, "corridor")
+    inspect(engine, "shen_testify_to_chen")
+
+
+def speak_with_proposal(engine, words, proposal):
+    class ProposalModel:
+        def call(self, *args, **kwargs):
+            return json.dumps(proposal, ensure_ascii=False)
+
+    engine.registry.client = ProposalModel()
+    return engine.process_turn(words, include_details=True)
+
+
+@pytest.mark.parametrize("proposal", [
+    {"action": "story_rule", "rule": "accuse_zhao_to_chen", "target": "chen", "destination": "cabin_3"},
+    {"action": "story_rule", "rule": "accuse_zhao_to_chen", "target": "chen"},
+])
+def test_accusation_at_the_deadline_keeps_the_player_with_chen(train, proposal):
+    prepare_accusation(train)
+    world = train.world_state
+    world.state["clock"] = 128
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+
+    result = speak_with_proposal(train, ACCUSATION_WITH_SOURCE, proposal)
+
+    assert train.world_state.location == "corridor"
+    assert train.world_state.clock == 130
+    assert result["world_view"]["ending"]["title"] == "隧道尽头的证人"
+    assert result["trace"]["dm"]["proposed_steps"] == ["story_rule"]
+    assert not result["trace"]["world_diff"]["rejected_actions"]
+
+
+def test_separate_model_step_cannot_turn_an_evidence_source_into_travel(train):
+    prepare_accusation(train)
+    words = "我把从3号包厢床底撕下的封条递给老陈。我要举证指认赵明远！"
+    proposal = {"action": "sequence", "steps": [
+        {"action": "move", "destination": "cabin_3", "source_text": "从3号包厢床底"},
+        {"action": "story_rule", "rule": "accuse_zhao_to_chen", "source_text": "我要举证指认赵明远！"},
+    ]}
+
+    result = speak_with_proposal(train, words, proposal)
+
+    assert train.world_state.location == "corridor"
+    assert result["trace"]["dm"]["proposed_steps"] == ["story_rule"]
+    assert not result["trace"]["world_diff"]["rejected_actions"]
+
+
+def test_named_destination_still_controls_an_explicit_trip_before_accusation(train):
+    prepare_accusation(train)
+    move(train, "dining_link")
+    world = train.world_state
+    world.state["clock"] = 124
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+    proposal = {"action": "story_rule", "rule": "accuse_zhao_to_chen", "destination": "cabin_3"}
+
+    result = speak_with_proposal(train, "我先去走廊，再告诉老陈。" + ACCUSATION_WITH_SOURCE, proposal)
+
+    assert train.world_state.location == "corridor"
+    assert result["trace"]["dm"]["proposed_steps"] == ["move", "story_rule"]
+    assert not result["trace"]["world_diff"]["rejected_actions"]
+
+
+def test_source_reference_never_moves_the_player_for_an_offstage_accusation(train):
+    move(train, "corridor")
+    move(train, "dining_link")
+    clock = train.world_state.clock
+    proposal = {"action": "story_rule", "rule": "accuse_zhao_to_chen", "destination": "cabin_3"}
+
+    result = speak_with_proposal(train, ACCUSATION_WITH_SOURCE, proposal)
+
+    assert train.world_state.location == "dining_link"
+    assert train.world_state.clock == clock
+    assert "得回到软卧走廊" in result["narration"]
+    assert not result["npc_lines"]
 
 
 @pytest.mark.parametrize(

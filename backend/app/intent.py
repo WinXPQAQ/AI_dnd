@@ -8,6 +8,7 @@ _COMMIT = re.compile(r"夺|扣下|截下|拿走|拿回|取走|带走|取出|收�
 _NEGATION = re.compile(r"(?:不|别|不用|不要|不想|不必|不打算|不急着|能否|能不能)$")
 _SIGHT = re.compile(r"见过|看见|看到|见到|目睹|撞见|听见|听到|看没看见|见没见过|听没听到")
 _DIRECTIONS = re.compile(r"怎么(?:去|走|到|过|回)|往哪(?:里|边|儿)|哪条(?:路|道)|从哪(?:里|儿|边)|多(?:久|长时间)|能不能走|路.{0,4}通不通")
+_EVIDENCE_SOURCE = r"[^，,。！？!?；;\n]{0,36}?(?:拿|取|找|捡|拾|撕|摘|搜|发现|看到|看见|见到|拍|抄)(?:下|出|到|过|见|走|回|来|起来)?的"
 
 
 def asks_for_recollection(words):
@@ -67,6 +68,36 @@ def declared_destination(text, locations):
                 continue
             return key
     return None
+
+
+def _travel_context(world, text):
+    """Keep a completed act's named source out of present-tense travel."""
+    labels = dict(world["locations"])
+    for key, aliases in world.get("place_aliases", {}).items():
+        for alias in aliases:
+            labels[key + "|" + alias] = alias
+    sources = set()
+    if not labels or not re.search(_EVIDENCE_SOURCE, text):
+        return text, labels, sources
+    names = "|".join(map(re.escape, sorted(labels.values(), key=len, reverse=True)))
+    sources_by_name = {name: key.split("|", 1)[0] for key, name in labels.items()}
+
+    def mark_source(match):
+        sources.add(sources_by_name[match[1]])
+        return " "
+
+    text = re.sub(r"(?:从|在|自)\s*(" + names + r")(?=" + _EVIDENCE_SOURCE + ")", mark_source, text)
+    return text, labels, sources
+
+
+def _mentions_crossing(edge, words, labels, destination, sources):
+    # A separate mention of the same source still needs a travel instruction.
+    for term in edge.get("mentions", ()):
+        if term in words:
+            places = {key.split("|", 1)[0] for key, label in labels.items() if label == term}
+            if not (places & sources) or destination in places:
+                return True
+    return False
 
 
 def observing(text):
@@ -1060,9 +1091,13 @@ def ground_plan(plan, world, text):
                 and plan.get("action") not in {"reflect","share","talk","ask"}):
             return {"action":"story_rule","rule":check["rule"],
                     "destination":declared_destination(text,world["locations"])}
+    travel_words, labels, sources = _travel_context(world, text)
+    destination = declared_destination(travel_words, labels)
+    destination = destination.split("|", 1)[0] if destination else None
     for edge in world.get("passages",[]):
         here = scene["location"]["id"]
-        if (here in edge["ends"] and any(term in text for term in edge.get("mentions", ()))
+        if (here in edge["ends"]
+                and _mentions_crossing(edge, travel_words, labels, destination, sources)
                 and not re.search(r"能否|能不能|吗|让|拜托|请|不|别|要是|如果|问",text)):
             other = next(place for place in edge["ends"] if place != here)
             plan["destination"] = other
@@ -1102,7 +1137,7 @@ def ground_plan(plan, world, text):
         for key,rule in world.get("rules",{}).items():
             if rule.get("speaker") in people and any(a in take_for[1] for a in rule.get("carry_alias",[])):
                 return {"action":"story_rule","rule":key}
-    dest = declared_destination(text,locations)
+    dest = declared_destination(travel_words,locations)
     if dest:
         plan["destination"] = dest
     if plan.get("destination") not in locations:
@@ -1257,7 +1292,7 @@ def ordered_stages(words, world):
     return None
 
 
-def safe_clauses(proposal, text):
+def safe_clauses(proposal, text, world=None):
     """Only explicit, ordered pieces of this input can become multiple actions."""
     steps = proposal.get("steps")
     if not isinstance(steps,list) or not 2 <= len(steps) <= 3:
@@ -1280,6 +1315,10 @@ def safe_clauses(proposal, text):
             (end+1 for ch in delimiters if (end:=text.find(ch,cursor))>=0),default=len(text))
         context = text[start:stop]
         hint = {k:v for k,v in step.items() if not k.startswith("_") and k not in ("steps","source_text")}
+        if world is not None and hint["action"] == "move":
+            travel_words, labels, sources = _travel_context(world, context)
+            if hint.get("destination") in sources and not declared_destination(travel_words, labels):
+                continue
         clauses.append((source,{**hint,"_clause_source":context}))
     return clauses
 
@@ -1289,15 +1328,16 @@ def enforce_scope(plan, world, text):
         inquiry = travel_inquiry(world,text)
         if inquiry:
             return inquiry
-    labels = dict(world["locations"])
-    for key,aliases in world.get("place_aliases",{}).items():
-        for alias in aliases:
-            labels[key + "|" + alias] = alias
-    destination = declared_destination(text,labels)
-    crossing = any(plan.get("destination") in edge["ends"] and any(w in text for w in edge.get("mentions", ()))
+    travel_words, labels, sources = _travel_context(world, text)
+    destination = declared_destination(travel_words, labels)
+    destination = destination.split("|", 1)[0] if destination else None
+    crossing = any(plan.get("destination") in edge["ends"]
+                   and _mentions_crossing(edge, travel_words, labels, destination, sources)
                    for edge in world.get("passages",[]))
     if destination and not crossing:
-        plan["destination"] = destination.split("|",1)[0]
+        plan["destination"] = destination
+    elif not crossing and plan.get("destination") in sources:
+        plan.pop("destination", None)
     elif (plan["action"] in {"ask","talk","move","inspect"}
           and re.search(r"(?:能否|能不能|我能|我可以|可不可以).{0,8}(?:进去|进|去|下|上|回)",text)):
         plan.pop("destination",None)
