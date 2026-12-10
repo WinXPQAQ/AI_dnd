@@ -87,3 +87,70 @@ def test_deadline_in_the_travel_clause_does_not_move_the_pickup_to_the_destinati
             assert run.apply(step,phrase)["outcome"] == "success"
         assert run.location=="office" and run._holder(item)=="player"
     assert carrying_trip(w.dm_view(),"我提起冷藏药筐，问阿佟能不能带它回潮尺邮所？") is None
+
+
+@pytest.mark.parametrize(("holder", "destination", "minutes", "steps", "ending_holder"), [
+    ("shed", "office", 5, [("take", "success"), ("move", "success")], "player"),
+    ("player", "office", 3, [("take", "success"), ("move", "success")], "player"),
+    ("tong", "shed", 0, [("take", "blocked")], "tong"),
+    ("pier", "shed", 0, [("take", "blocked")], "pier"),
+])
+def test_carry_back_takes_the_mail_before_travelling(shelf, holder, destination, minutes, steps, ending_holder):
+    engine, model = shelf
+    saved = json.loads(engine.snapshot_path.read_text())
+    start = saved["world"]["clock"]
+    saved["world"]["items"]["mail"]["holder"] = holder
+    engine.snapshot_path.write_text(json.dumps(saved))
+    model.proposal = {"action": "place", "destination": "office", "item": "mail", "detail": "防潮邮袋"}
+
+    result = engine.process_turn("我把防潮邮袋搬回潮尺邮所")
+
+    world = json.loads(engine.snapshot_path.read_text())["world"]
+    assert result["world_view"]["location"]["id"] == destination
+    assert world["clock"] - start == minutes
+    mail = world["items"]["mail"]
+    assert mail["holder"] == ending_holder
+    transfers = mail.get("transfers", [])
+    if holder == "shed":
+        assert transfers == [{"at": start, "from": "shed", "to": "player", "place": "shed", "site": None}]
+    else:
+        assert transfers == []
+    assert [(row["intent"]["action"], row["outcome"]) for row in world["turn_log"]] == steps
+    assert model.plans == 0
+
+
+def test_carry_back_resolves_aliases_and_ignores_final_punctuation(shelf):
+    from intent import carrying_trip
+
+    engine, _ = shelf
+    plan = carrying_trip(engine.world_state.dm_view(), "将邮袋搬回到邮所！")
+    assert [step for _, step in plan["steps"]] == [
+        {"action": "take", "item": "mail"},
+        {"action": "move", "destination": "office"},
+    ]
+
+
+@pytest.mark.parametrize("words", [
+    "如果我把防潮邮袋搬回潮尺邮所呢？",
+    "我不把防潮邮袋搬回潮尺邮所。",
+    "我说：‘我把防潮邮袋搬回潮尺邮所。’",
+    "我把防潮邮袋搬回潮尺邮所旁的小巷。",
+])
+def test_carry_back_only_grounds_an_explicit_return_to_a_known_place(shelf, words):
+    from intent import carrying_trip
+
+    engine, _ = shelf
+    assert carrying_trip(engine.world_state.dm_view(), words) is None
+
+
+@pytest.mark.parametrize("ambiguous", ["item", "destination"])
+def test_carry_back_does_not_choose_between_matching_aliases(shelf, ambiguous):
+    from intent import carrying_trip
+
+    engine, _ = shelf
+    world = engine.world_state.dm_view()
+    if ambiguous == "item":
+        world["items"]["meds"]["aliases"].append("邮袋")
+    else:
+        world["place_aliases"]["pier"].append("邮所")
+    assert carrying_trip(world, "我把邮袋搬回邮所") is None

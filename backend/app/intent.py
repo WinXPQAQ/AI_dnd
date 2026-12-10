@@ -1755,7 +1755,7 @@ def carrying_trip(world, words):
     lift = r"(?:扛|抱|拿|背|提|拎|抬|取)(?:起来|起|出|下|着)?"
     pickup = re.match(r"(?:我(?:自己|这边|负责|则)?|先)?(?:"
                       + r"(?:"+lift+r"|带上|带着|带)("+labels+r")|"
-                      + r"(?:把|将)("+labels+r")"+lift+r")",words)
+                      + r"(?:把|将)("+labels+r")(?:"+lift+r"|(?P<carry_back>搬)(?=回)))",words)
     if not pickup:
         return None
     label = pickup[1] or pickup[2]
@@ -1764,9 +1764,22 @@ def carrying_trip(world, words):
     route = words[split:]
     if re.fullmatch(r"[，, ]*准备(?:带往|带去|带到|带回|赶|去|到|回|走)[^，,。；！？]+[。！]?",route) and "带着" not in pickup[0]:
         return {"action":"take","item":item}
+    aliases = world.get("place_aliases", {})
     places = {label:key for key,name in world["locations"].items()
-              for label in [name,*world.get("place_aliases",{}).get(key,[])]}
+              for label in [name,*aliases.get(key,[])]}
     names = "|".join(map(re.escape,sorted(places,key=len,reverse=True)))
+    if pickup["carry_back"]:
+        # Bind a compact carry-back request to one exact item and destination.
+        route = route.rstrip("。！!")
+        back = re.fullmatch(r"回(?:到)?(" + names + r")", route)
+        if not back:
+            return None
+        item_matches = sum(label in (stock["name"], *stock.get("aliases", ()))
+                           for stock in world["items"].values() if stock.get("portable"))
+        place_matches = sum(back[1] in (name, *aliases.get(key, ()))
+                            for key, name in world["locations"].items())
+        if item_matches != 1 or place_matches != 1:
+            return None
     motion = re.compile(r"(穿过|经过|经|从|绕到|送到|带往|带去|带到|去赶|赶到|赶往|前往|走到|回到|返回|回|去|到)("+names+r")")
     stops = list(motion.finditer(route))
     stops = [stop for i,stop in enumerate(stops)
