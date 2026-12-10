@@ -21,6 +21,7 @@ from agents import DMAgent
 from dialogue_platform import DialoguePlatform, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
+from orientation import player_orientation
 from world_state import WorldState
 from scenario_world import ScenarioWorld
 from turn_trace import player_changes, visible_trace, world_diff
@@ -299,7 +300,7 @@ class GameEngine:
                         record.update(action_id=action_id, bound_action=bound_action)
                     records[str(turn)] = record
                     self._store(state, history + entries, turn, records)
-                    if mode == "llm":
+                    if mode == "llm" and trace["dm"]["proposed_steps"] != ["orientation"]:
                         narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
                             yield {"type": "narration", "text": narration}
@@ -324,7 +325,7 @@ class GameEngine:
         with self._turn_runtime(runtime) as (registry, mode):
             runner = self._run_turn(state, history, player_text.strip(), turn, None, registry, bound_action=bound_action)
             entries, trace, _ = _consume_turn(runner)
-            if mode == "llm":
+            if mode == "llm" and trace["dm"]["proposed_steps"] != ["orientation"]:
                 self._narrate(state, trace, entries, registry)
         return {"dry_run": True, "turn": turn, "entries": entries,
                 "trace": visible_trace(trace, include_details)}
@@ -337,18 +338,27 @@ class GameEngine:
                  "npcs": [], "world_diff": {"committed_facts": [], "rejected_actions": []}}
         if request_id:
             trace["request_id"] = request_id
-        if bound_action is None:
+        recap = None if bound_action is not None else player_orientation(
+            text, self.player_display_name, before, self.seed["world_meta"].get("orientation", {}),
+        )
+        if recap:
+            entries.append(_entry("dm", "DM", recap))
+            trace["dm"].update(model="", latency_ms=0, intent_source="rule", proposed_steps=["orientation"])
+            yield {"type": "narration", "text": recap}
+        elif bound_action is None:
             yield from self._resolve(state, history, text, entries, turn, registry, trace)
         else:
             dialogue = DialoguePlatform(registry)
             yield from self._settle_step(state, entries, bound_action, text, text, turn, dialogue, trace, typed=True)
             trace["dm"].update(model="", latency_ms=0, intent_source="rule")
         after = state.player_view()
-        if state.state.get("turn_log"):
+        if not recap and state.state.get("turn_log"):
             state.state["turn_log"][-1]["public_view"] = after
         facts, rejected = trace["world_diff"]["committed_facts"], trace["world_diff"]["rejected_actions"]
         trace["world_diff"] = world_diff(before, after, state.clock - clock, facts, rejected)
         trace["narrator"] = Narrator(registry).render(after, trace["world_diff"]["committed_facts"], "template")
+        if recap:
+            trace["narrator"]["output_text"] = recap
         return entries, trace, player_changes(before, after, state.clock - clock)
 
     def _narrate(self, state, trace, entries, registry):
