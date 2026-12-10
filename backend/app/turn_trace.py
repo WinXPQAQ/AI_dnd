@@ -26,6 +26,13 @@ def player_changes(before, after, minutes):
         for identifier, item in earlier.items():
             if identifier not in later:
                 changes.append(_player_change(kind, "remove", identifier, item[label]))
+    old_combat, combat = before.get("combat"), after.get("combat")
+    if old_combat is not None and combat is not None:
+        player = ("level", "hp", "max_hp", "attack", "defense", "xp")
+        if any(old_combat[key] != combat[key] for key in player):
+            label = (f"等级 {combat['level']} · 生命 {combat['hp']}/{combat['max_hp']} · "
+                     f"攻击 {combat['attack']} · 防御 {combat['defense']} · 经验 {combat['xp']}")
+            changes.append({"kind": "combat", "op": "update", "id": "player", "label": label})
     return changes
 
 

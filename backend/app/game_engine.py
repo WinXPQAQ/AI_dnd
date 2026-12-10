@@ -25,6 +25,7 @@ from orientation import orientation_text, player_orientation, scene_stalled
 from world_state import WorldState
 from scenario_world import ScenarioWorld
 from turn_trace import player_changes, visible_trace, world_diff
+import adventure_combat
 import receipt_signature
 import note_relay
 import exhibit_review
@@ -302,7 +303,7 @@ class GameEngine:
                         record.update(action_id=action_id, bound_action=bound_action)
                     records[str(turn)] = record
                     self._store(state, history + entries, turn, records)
-                    if mode == "llm" and not trace.get("orientation"):
+                    if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn")):
                         narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
                             yield {"type": "narration", "text": narration}
@@ -330,7 +331,7 @@ class GameEngine:
             runner = self._run_turn(state, history, player_text.strip(), turn, None, registry, bound_action=bound_action,
                                     previous_trace=previous_trace)
             entries, trace, _ = _consume_turn(runner)
-            if mode == "llm" and not trace.get("orientation"):
+            if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn")):
                 self._narrate(state, trace, entries, registry)
         return {"dry_run": True, "turn": turn, "entries": entries,
                 "trace": visible_trace(trace, include_details)}
@@ -343,18 +344,29 @@ class GameEngine:
                  "npcs": [], "world_diff": {"committed_facts": [], "rejected_actions": []}}
         if request_id:
             trace["request_id"] = request_id
+        proposal = bound_action
+        combat = before.get("combat")
+        engaged = combat is not None and combat["encounter"] is not None
+        if proposal is None and combat is not None:
+            proposal = adventure_combat.explicit_intent(state, text)
+            if proposal is None and engaged:
+                proposal = {"action": "improvise"}
+        combat_turn = engaged or (proposal is not None and proposal["action"].startswith("combat_"))
+        if combat_turn:
+            trace["combat_turn"] = True
         public_setup = self.seed["world_meta"].get("orientation", {})
-        recap = None if bound_action is not None else player_orientation(text, self.player_display_name, before, public_setup)
+        recap = None if proposal is not None else player_orientation(text, self.player_display_name, before, public_setup)
         if recap:
             entries.append(_entry("dm", "DM", recap))
             trace["dm"].update(model="", latency_ms=0, intent_source="rule", proposed_steps=["orientation"])
             trace["orientation"] = "requested"
             yield {"type": "narration", "text": recap}
-        elif bound_action is None:
+        elif proposal is None:
             yield from self._resolve(state, history, text, entries, turn, registry, trace)
         else:
             dialogue = DialoguePlatform(registry)
-            yield from self._settle_step(state, entries, bound_action, text, text, turn, dialogue, trace, typed=True)
+            yield from self._settle_step(state, entries, proposal, text, text, turn, dialogue, trace,
+                                         typed=bound_action is not None)
             trace["dm"].update(model="", latency_ms=0, intent_source="rule")
         after = state.player_view()
         if not recap and state.state.get("turn_log"):
@@ -362,7 +374,7 @@ class GameEngine:
         facts, rejected = trace["world_diff"]["committed_facts"], trace["world_diff"]["rejected_actions"]
         trace["world_diff"] = world_diff(before, after, state.clock - clock, facts, rejected)
         changes = player_changes(before, after, state.clock - clock)
-        trace["stalled"] = bool(public_setup and not recap and scene_stalled(before, after, changes, trace))
+        trace["stalled"] = bool(public_setup and not recap and not combat_turn and scene_stalled(before, after, changes, trace))
         if trace["stalled"] and previous_trace and previous_trace.get("stalled") and not previous_trace.get("orientation"):
             recap = orientation_text(self.player_display_name, after, public_setup, include_stakes=True)
             trace["orientation"] = "two_stalled_turns"
