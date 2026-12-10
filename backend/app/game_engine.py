@@ -21,7 +21,7 @@ from agents import DMAgent
 from dialogue_platform import DialoguePlatform, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
-from orientation import player_orientation
+from orientation import orientation_text, player_orientation, scene_stalled
 from world_state import WorldState
 from scenario_world import ScenarioWorld
 from turn_trace import player_changes, visible_trace, world_diff
@@ -206,7 +206,7 @@ class GameEngine:
     def _player_view(self, world, turn):
         view = world.player_view()
         if self.actions is not None:
-            view["action_options"] = [option.public_view() for option in self.actions.available(view, turn)]
+            view["action_options"] = [option.public_view() for option in self.actions.available(view, turn, world=world)]
         return view
 
     def get_transcript_entries(self) -> list:
@@ -283,24 +283,26 @@ class GameEngine:
                     raise TurnConflict("这场冒险已结束。可以另开一局。")
                 bound_action = None
                 if action_id is not None:
-                    offer = next((option for option in self.actions.available(view, turn)
+                    offer = next((option for option in self.actions.available(view, turn, world=state)
                                   if option.id == action_id), None) if self.actions else None
                     if offer is None:
                         raise TurnConflict("这个快捷行动已不可用，请重新同步。")
                     text, bound_action = offer.text, offer.proposal
                 turn += 1
+                previous_trace = records.get(str(turn - 1), {}).get("trace", {})
                 # The legacy audit log is never consulted by rules when adjudicating a new turn.
                 before = deepcopy({name: value for name, value in state.state.items() if name != "turn_log"})
                 with self._turn_runtime(runtime) as (registry, mode):
                     entries, trace, changes = yield from self._run_turn(
-                        state, history, text, turn, request_id, registry, bound_action=bound_action
+                        state, history, text, turn, request_id, registry, bound_action=bound_action,
+                        previous_trace=previous_trace,
                     )
                     record = {"world_before": before, "entry_count": len(history), "trace": trace, "changes": changes}
                     if action_id is not None:
                         record.update(action_id=action_id, bound_action=bound_action)
                     records[str(turn)] = record
                     self._store(state, history + entries, turn, records)
-                    if mode == "llm" and trace["dm"]["proposed_steps"] != ["orientation"]:
+                    if mode == "llm" and not trace.get("orientation"):
                         narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
                             yield {"type": "narration", "text": narration}
@@ -311,7 +313,8 @@ class GameEngine:
         if type(turn) is not int or turn < 1:
             raise ValueError("回合编号无效。")
         snapshot = self._snapshot()
-        record = snapshot.get("turn_records", {}).get(str(turn))
+        records = snapshot.get("turn_records", {})
+        record = records.get(str(turn))
         if record is None:
             raise ValueError("该回合没有可重放的起点快照。")
         bound_action = None
@@ -322,15 +325,17 @@ class GameEngine:
             raise ValueError("请先写下你的行动。")
         state = self.world_type.from_dict(record["world_before"], self.seed, self.pc)
         history = snapshot["entries"][:record["entry_count"]]
+        previous_trace = records.get(str(turn - 1), {}).get("trace", {})
         with self._turn_runtime(runtime) as (registry, mode):
-            runner = self._run_turn(state, history, player_text.strip(), turn, None, registry, bound_action=bound_action)
+            runner = self._run_turn(state, history, player_text.strip(), turn, None, registry, bound_action=bound_action,
+                                    previous_trace=previous_trace)
             entries, trace, _ = _consume_turn(runner)
-            if mode == "llm" and trace["dm"]["proposed_steps"] != ["orientation"]:
+            if mode == "llm" and not trace.get("orientation"):
                 self._narrate(state, trace, entries, registry)
         return {"dry_run": True, "turn": turn, "entries": entries,
                 "trace": visible_trace(trace, include_details)}
 
-    def _run_turn(self, state, history, text, turn, request_id, registry, *, bound_action=None):
+    def _run_turn(self, state, history, text, turn, request_id, registry, *, bound_action=None, previous_trace=None):
         entries = [_entry("player", self.player_display_name, text, request_id=request_id)]
         before, clock = state.player_view(), state.clock
         trace = {"turn": turn, "player_text": text,
@@ -338,12 +343,12 @@ class GameEngine:
                  "npcs": [], "world_diff": {"committed_facts": [], "rejected_actions": []}}
         if request_id:
             trace["request_id"] = request_id
-        recap = None if bound_action is not None else player_orientation(
-            text, self.player_display_name, before, self.seed["world_meta"].get("orientation", {}),
-        )
+        public_setup = self.seed["world_meta"].get("orientation", {})
+        recap = None if bound_action is not None else player_orientation(text, self.player_display_name, before, public_setup)
         if recap:
             entries.append(_entry("dm", "DM", recap))
             trace["dm"].update(model="", latency_ms=0, intent_source="rule", proposed_steps=["orientation"])
+            trace["orientation"] = "requested"
             yield {"type": "narration", "text": recap}
         elif bound_action is None:
             yield from self._resolve(state, history, text, entries, turn, registry, trace)
@@ -356,10 +361,19 @@ class GameEngine:
             state.state["turn_log"][-1]["public_view"] = after
         facts, rejected = trace["world_diff"]["committed_facts"], trace["world_diff"]["rejected_actions"]
         trace["world_diff"] = world_diff(before, after, state.clock - clock, facts, rejected)
+        changes = player_changes(before, after, state.clock - clock)
+        trace["stalled"] = bool(public_setup and not recap and scene_stalled(before, after, changes, trace))
+        if trace["stalled"] and previous_trace and previous_trace.get("stalled") and not previous_trace.get("orientation"):
+            recap = orientation_text(self.player_display_name, after, public_setup, include_stakes=True)
+            trace["orientation"] = "two_stalled_turns"
+            entries.append(_entry("dm", "DM", recap))
+            yield {"type": "narration", "text": recap}
         trace["narrator"] = Narrator(registry).render(after, trace["world_diff"]["committed_facts"], "template")
         if recap:
-            trace["narrator"]["output_text"] = recap
-        return entries, trace, player_changes(before, after, state.clock - clock)
+            trace["narrator"]["output_text"] = "\n\n".join(
+                entry["text"] for entry in entries if entry["kind"] == "dm"
+            )
+        return entries, trace, changes
 
     def _narrate(self, state, trace, entries, registry):
         trace["narrator"] = Narrator(registry).render(

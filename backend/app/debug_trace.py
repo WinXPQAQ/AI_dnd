@@ -57,8 +57,11 @@ def director_trace(session_id, trace):
                                  guardrail_status=guardrail["status"], guardrail_reason=guardrail.get("reason")))
     if narrator.get("model"):
         calls.append(_model_call("narrator", narrator))
+    events = _events(dm, trace["world_diff"])
+    if trace.get("orientation"):
+        events.append({"kind": "orientation", "trigger": trace["orientation"]})
     result = {"session_id": session_id, "turn_counter": trace["turn"], "player_text": trace["player_text"],
-              "events": _events(dm, trace["world_diff"]), "cues": [_cue(cue) for cue in dm["director_cues"]],
+              "events": events, "cues": [_cue(cue) for cue in dm["director_cues"]],
               "model_calls": calls}
     if trace.get("request_id"):
         result["request_id"] = trace["request_id"]
