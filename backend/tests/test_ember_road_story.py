@@ -36,6 +36,21 @@ def actions(engine, *choices):
         choose(engine, kind, target)
 
 
+def test_ember_road_free_dialogue_does_not_require_a_passenger_service(ember_road):
+    class BrinModel:
+        def call(self, messages, model, **kwargs):
+            return '{"action":"talk","target":"brin","utterance":"你还好吗"}'
+
+        def call_stream(self, messages, model, **kwargs):
+            yield "还行。你先暖暖手。"
+
+    engine = GameEngine(str(ember_road.story_dir), conversation_id=ember_road.session_id,
+                        llm=BrinModel(), action_secret="ember-road-test")
+    turn = engine.process_turn("布林，你还好吗？")
+
+    assert [(line["npc_id"], line["text"]) for line in turn["npc_lines"]] == [("brin", "还行。你先暖暖手。")]
+
+
 def reach_the_peak_without_combat(engine):
     opening = engine.get_world_view()
     assert opening["location"]["id"] == "post"

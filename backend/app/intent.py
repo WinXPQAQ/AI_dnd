@@ -1062,7 +1062,7 @@ def ground_plan(plan, world, text):
                     "destination":declared_destination(text,world["locations"])}
     for edge in world.get("passages",[]):
         here = scene["location"]["id"]
-        if (here in edge["ends"] and any(term in text for term in edge["mentions"])
+        if (here in edge["ends"] and any(term in text for term in edge.get("mentions", ()))
                 and not re.search(r"能否|能不能|吗|让|拜托|请|不|别|要是|如果|问",text)):
             other = next(place for place in edge["ends"] if place != here)
             plan["destination"] = other
@@ -1267,7 +1267,7 @@ def enforce_scope(plan, world, text):
         for alias in aliases:
             labels[key + "|" + alias] = alias
     destination = declared_destination(text,labels)
-    crossing = any(plan.get("destination") in edge["ends"] and any(w in text for w in edge["mentions"])
+    crossing = any(plan.get("destination") in edge["ends"] and any(w in text for w in edge.get("mentions", ()))
                    for edge in world.get("passages",[]))
     if destination and not crossing:
         plan["destination"] = destination.split("|",1)[0]
@@ -1529,7 +1529,7 @@ def mentions_topic(question, topic):
 
 def passenger_and_testimony(world, words):
     """Keep both questions when a player consults the same operator on two subjects."""
-    service = world.get("passenger_service",{})
+    service = world.get("passenger_service") or {}
     operator = service.get("operator")
     if not operator or not re.search(r"[，,。；;？?]",words) or re.search(r"如果|假如|要是|不问|别问|听说",words):
         return None
