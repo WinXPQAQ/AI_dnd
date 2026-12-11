@@ -162,7 +162,7 @@ def enter_requested(text):
 
 def direct_plan(world, text):
     speech = directed_speech(world, text)
-    if re.search(r"(?:出示|拿出|递上)(?:我的)?(?:证件|身份证|车票)", text):
+    if re.search(r"(?:出示|拿出|递上|递给)(?:我的)?(?:证件|身份证|车票)|把(?:我的)?(?:证件|身份证|车票)(?:出示|拿出来|递给|递上|交|给)", text):
         officer = world.state.get("boarding", {}).get("actor")
         local = world.here("player")
         if officer in local and (local == [officer] or (speech and speech["args"]["to"] == officer)
