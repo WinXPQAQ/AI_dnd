@@ -470,8 +470,8 @@ class OpenWorld:
         door = self._door(actor, passage)
         require(door is not None, "手够不到那道门。")
         require(door.get("locked"), "这道门没有上锁。")
-        item = self.visible_items(actor).get(identifier(key)) if key is not None else None
-        inside_latch = key is None and door.get("bolt_from") == self.position(actor)
+        inside_latch = door.get("bolt_from") == self.position(actor)
+        item = self.visible_items(actor).get(identifier(key)) if (key is not None and not inside_latch) else None
         require(inside_latch or item and item["holder"] == actor and item.get("key")
                 and item["key"] == door.get("lock"),
                 "手里没有能拨开这道锁的钥匙。")
