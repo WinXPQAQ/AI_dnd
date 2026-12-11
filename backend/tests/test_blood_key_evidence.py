@@ -1,5 +1,6 @@
 import pytest
 
+from agents.dm_agent import DMAgent
 from scenario_world import ScenarioWorld
 from test_blood_key_story import choose, inspect, move, train
 
@@ -71,7 +72,11 @@ def test_player_can_voice_a_hypothesis_away_from_the_window(train):
     assert train.world_state.location == "corridor"
 
 
-@pytest.mark.parametrize("free_text", [None, "沈微，这线头跟你袖口的勾丝对得上吗？"])
+@pytest.mark.parametrize("free_text", [
+    None,
+    "沈微，这线头跟你袖口的勾丝对得上吗？",
+    "我把那缕酒红线头捏在指间，对着沈微的袖口比了比",
+])
 def test_comparison_measures_visible_similarities_in_public_without_disclosing_private_testimony(train, free_text):
     enter_crime_scene(train)
     inspect(train, "inspect_cabin3_window")
@@ -156,3 +161,54 @@ def test_asking_zhao_what_he_wanted_leads_to_an_authored_evasion(train):
     assert answer["trace"]["dm"]["intent_source"] == "rule"
     assert "testimony:zhao_avoids_motive" in clues(answer)
     assert "f_zhao_alibi_lie" not in clues(answer)
+
+
+def test_followup_mattress_hiding_keeps_the_key_out_of_sight_on_return(train):
+    rejected = train.process_turn("用手帕把钥匙上的血擦掉，塞进鞋垫底下")
+    assert "钥匙隔着鞋垫也会顶起一块" in rejected["narration"]
+    hidden = train.process_turn("那就塞进床垫暗缝里", include_details=True)
+    assert "掰开下铺靠墙的床垫暗缝" in hidden["narration"]
+    assert hidden["trace"]["dm"]["intent_source"] == "rule"
+    assert train.world_state._holder("bloody_key") == "cabin_2_hidden"
+    assert train.world_state.flags["key_hidden"]
+
+    move(train, "corridor")
+    move(train, "dining_link")
+    inspect(train, "invite_shen_cabin2")
+    move(train, "corridor")
+    returned = move(train, "cabin_2")
+    assert "沈微背靠门板" in returned["narration"]
+    assert "眼前放着带血的3号黄铜钥匙" not in returned["narration"]
+    assert "bloody_key" not in {item["id"] for item in returned["world_view"]["inventory"]}
+
+
+@pytest.mark.parametrize("words", ["塞进床垫暗缝里？", "我把合影塞进床垫暗缝里", "我把钥匙放在床垫上"])
+def test_mattress_hiding_requires_an_intent_to_hide_the_key(train, words):
+    proposal = DMAgent.explicit_intent(train.world_state.dm_view(), words)
+    assert not proposal or proposal.get("rule") != "hide_bloody_key"
+
+
+@pytest.mark.parametrize(("bystander", "carrying"), [(None, True), (None, False), ("chen", True), ("zhao", True)])
+def test_free_photo_showdown_requires_carried_evidence_and_privacy(train, bystander, carrying):
+    inspect(train, "inspect_letter")
+    move(train, "corridor")
+    move(train, "dining_link")
+    inspect(train, "invite_shen_cabin2")
+    move(train, "corridor")
+    move(train, "cabin_2")
+    world = train.world_state
+    if bystander:
+        world.state.setdefault("relocations", {})[bystander] = "cabin_2"
+    if not carrying:
+        world._give("anon_letter", "corridor")
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+
+    result = train.process_turn("我把合影放在小桌上，反手锁门：你认识这个人吧。", include_details=True)
+
+    disclosed = bystander is None and carrying
+    assert result["trace"]["dm"]["intent_source"] == "rule"
+    assert bool(train.world_state.flags.get("shen_trust")) == disclosed
+    assert train.world_state.knows("player", "f_shen_witness_plant") == disclosed
+    assert not train.world_state.knows("chen", "f_shen_witness_plant")
+    assert not train.world_state.knows("zhao", "f_shen_witness_plant")
+    assert ("断口严丝合缝" in result["narration"]) == disclosed

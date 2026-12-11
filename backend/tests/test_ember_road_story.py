@@ -223,10 +223,13 @@ def test_spoken_rituals_require_evidence_echo_the_input_and_award_xp_once(ember_
 
     choose(ember_road, "inspect", "inspect_guard")
     rejection = ("我不念出旧誓。", "账页上写着：“术火已歇，给归家人让路。”",
-                 "如果我低声说：术火已歇，给归家人让路？")
+                 "如果我低声说：术火已歇，给归家人让路？", "我念出旧誓：“别给归家人让路。”",
+                 "我按住刻印，在心里默念：术火已歇。", "我按住刻印，没有说：术火已歇。")
     assert all(ember_road.world_state.spoken_proposal(words) is None for words in rejection)
     oath_turn = ember_road.process_turn(oath, request_id="spoken-oath")
-    assert oath_turn["narration"].startswith(f"你说：“{oath}”")
+    assert oath_turn["narration"].startswith("你说：“术火已歇，给归家人让路。”")
+    assert "我把手按在" not in oath_turn["narration"]
+    assert "再琢磨琢磨" not in oath_turn["narration"]
     assert oath_turn["world_view"]["combat"]["xp"] == 6
     assert ember_road.process_turn(oath, request_id="spoken-oath")["world_view"]["combat"]["xp"] == 6
     assert ember_road.process_turn(oath)["world_view"]["combat"]["xp"] == 6
@@ -239,7 +242,7 @@ def test_spoken_rituals_require_evidence_echo_the_input_and_award_xp_once(ember_
     save_checkpoint(ember_road, world)
     for words in ("我打算叫出黛薇。", "黛薇是谁？", "她说过：黛薇。"):
         assert ember_road.world_state.spoken_proposal(words) is None
-    assert "先走到钟前" in ember_road.process_turn("黛薇。")["narration"]
+    assert "它又把那句话从头说起" in ember_road.process_turn("黛薇。")["narration"]
     assert ember_road.get_world_view()["combat"]["xp"] == 6
     choose(ember_road, "inspect", "hear_echo")
 
@@ -247,9 +250,28 @@ def test_spoken_rituals_require_evidence_echo_the_input_and_award_xp_once(ember_
     call_turn = ember_road.process_turn(call)
     assert call_turn["narration"].startswith(f"你说：“{call}”")
     assert call_turn["narration"].count(call) == 1
+    assert call_turn["narration"].endswith("轻轻推开了。")
     combat = call_turn["world_view"]["combat"]
     assert (combat["xp"], combat["level"], combat["unspent_points"]) == (14, 3, 2)
     assert ember_road.process_turn("黛薇。")["world_view"]["combat"]["xp"] == 14
+
+
+@pytest.mark.parametrize(("words", "lead"), [
+    ("我按住石甲的刻印，低声念道：「术火已歇。给归家人让路。」随后退半步。", "你说：“术火已歇。给归家人让路。”"),
+    ("我念出旧誓。", "你念出那句誓词。"),
+    (None, "你说：“术火已歇，给归家人让路。”"),
+])
+def test_ember_road_renders_only_an_utterance_or_the_ritual_action(ember_road, words, lead):
+    world = ember_road.world_state
+    world.state["location"] = "workshop"
+    world.learn("oath", "player", "听塔任说过")
+    world.learn("guard_stamp", "player", "看过刻印")
+    save_checkpoint(ember_road, world)
+
+    result = ember_road.process_turn(words) if words else choose(ember_road, "inspect", "pass_guard")
+
+    assert result["narration"] == f"{lead}\n\n石甲的手沿胸口往下一放，退回炉旁给你让开了半步。"
+    assert result["world_view"]["combat"]["xp"] == 6
 
 
 @pytest.mark.parametrize(("words", "rule", "place"), [

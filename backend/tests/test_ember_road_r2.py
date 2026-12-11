@@ -1,5 +1,6 @@
 import pytest
 
+from agents import DMAgent
 from test_ember_road_story import choose, ember_road, save_checkpoint
 
 
@@ -7,11 +8,11 @@ def narrated(result):
     return "\n".join(entry["text"] for entry in result["turn_entries"] if entry["kind"] != "player")
 
 
-def test_ember_road_taren_explains_the_note_only_after_it_was_seen(ember_road):
+@pytest.mark.parametrize("words", ["塔任，账页最后那行小字是谁写的？", "那行小字，是谁写的？"])
+def test_ember_road_taren_explains_the_note_only_after_it_was_seen(ember_road, words):
     world = ember_road.world_state
     world.state["location"] = "archive"
     save_checkpoint(ember_road, world)
-    words = "塔任，账页最后那行小字是谁写的？"
 
     assert "你先翻到那儿" in narrated(ember_road.process_turn(words))
     assert not ember_road.world_state.knows("player", "keeper_record")
@@ -22,6 +23,35 @@ def test_ember_road_taren_explains_the_note_only_after_it_was_seen(ember_road):
     assert "写完就没敢再上山" in narrated(turn)
     assert ember_road.world_state.location == "archive"
     assert not ember_road.world_state.knows("player", "oath")
+
+
+def test_ember_road_nira_answers_the_injury_question_in_both_scene_states(ember_road):
+    choose(ember_road, "inspect", "take_lamp")
+    world = ember_road.world_state
+    world.state["location"] = "camp"
+    save_checkpoint(ember_road, world)
+    question = "芮娜？是你吗？你伤得重不重"
+
+    before = ember_road.process_turn(question)
+    assert "是我。脚踝冻住了，走不了。灯放近些。" in narrated(before)
+    assert not ember_road.world_state.flags.get("scout_ready")
+    assert not ember_road.world_state.knows("player", "rescuer")
+
+    choose(ember_road, "inspect", "tend_scout")
+    after = ember_road.process_turn(question)
+    assert "能踩实了。我慢点走。" in narrated(after)
+    assert "走不了" not in narrated(after)
+
+
+@pytest.mark.parametrize(("location", "words", "rule"), [
+    ("archive", "我在心里想：那行小字是谁写的？", "ask_taren_note"),
+    ("camp", "我在心里问芮娜，伤势怎么样", "ask_nira_injury"),
+])
+def test_unspoken_questions_do_not_trigger_a_local_reply(ember_road, location, words, rule):
+    world = ember_road.world_state
+    world.state["location"] = location
+    verdict = DMAgent.explicit_intent(world.dm_view(), words)
+    assert not verdict or verdict.get("rule") != rule
 
 
 def test_ember_road_updated_record_text_keeps_the_saved_source(ember_road):

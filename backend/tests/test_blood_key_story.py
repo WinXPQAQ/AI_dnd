@@ -295,7 +295,8 @@ def test_a_late_accusation_does_not_create_missing_evidence(train):
     arrival = train.process_turn("我在软卧走廊等到02:10。")["world_view"]
     assert {option["target_id"] for option in arrival["action_options"]} == {"hand_over_key", "comply"}
     result = train.process_turn("当众指认赵明远")
-    assert "先验你身上的东西" in result["narration"]
+    assert "另起一行，记下你指认的人" in result["narration"]
+    assert "先验你身上的东西" in result["narration"] and "记性不错" not in result["narration"]
     assert result["world_view"]["ending"]["title"] == "铁窗末班车"
     assert not train.world_state.flags.get("zhao_exposed")
 
@@ -330,6 +331,48 @@ def test_deadline_cannot_call_a_witness_in_another_compartment(train):
     assert blocked["trace"]["world_diff"]["rejected_actions"] == ["deadline_choice (blocked)"]
     assert not train.world_state.knows("chen", "f_shen_witness_plant")
     assert not blocked["world_view"]["finished"]
+    final = choose(train, "appointment", "present_evidence")
+    assert final["world_view"]["ending"]["title"] == "侥幸过关"
+    assert "周先生，记性不错" in final["narration"]
+    assert not train.world_state.flags.get("shen_testified_police")
+
+
+@pytest.mark.parametrize(("call_witness", "has_seal"), [(True, True), (False, True), (False, False)])
+def test_cabin_two_deadline_can_hear_the_witness_but_still_requires_the_seal(train, call_witness, has_seal):
+    inspect(train, "hide_bloody_key")
+    inspect(train, "inspect_letter")
+    move(train, "corridor")
+    read_scene(train)
+    move(train, "dining_link")
+    inspect(train, "invite_shen_cabin2")
+    move(train, "corridor")
+    move(train, "cabin_2")
+    world = train.world_state
+    world.state["clock"] = 128
+    if not has_seal:
+        world._give("med_seal", "cabin_3")
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+
+    arrival = inspect(train, "trust_shen_private")["world_view"]
+    assert arrival["minute"] == 130 and arrival["location"]["id"] == "cabin_2"
+    assert {npc["id"] for npc in arrival["npcs"]} == {"shen"}
+    assert {option["target_id"] for option in arrival["action_options"]} == {
+        "present_evidence", "call_witness", "comply",
+    }
+    if call_witness:
+        hearing = choose(train, "appointment", "call_witness")
+        assert "警长，我看见赵明远进了 3 号" in hearing["narration"]
+        assert not hearing["world_view"]["finished"] and hearing["world_view"]["minute"] == 130
+        assert {option["target_id"] for option in hearing["world_view"]["action_options"]} == {
+            "present_evidence", "comply",
+        }
+
+    final = choose(train, "appointment", "present_evidence")
+    assert final["world_view"]["minute"] == 130
+    assert final["world_view"]["ending"]["title"] == ("隧道尽头的证人" if has_seal else "侥幸过关")
+    assert ("警长，我看见赵明远进了 3 号" in final["narration"]) == (has_seal and not call_witness)
+    assert train.world_state.flags.get("shen_testified_police", False) is has_seal
+    assert not train.world_state.knows("chen", "f_shen_witness_plant")
 
 
 def test_deadline_can_take_physical_custody_of_the_key(train):

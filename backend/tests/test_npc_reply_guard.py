@@ -7,6 +7,7 @@ import pytest
 from dialogue_platform import DialoguePlatform, _scene_reply
 from game_engine import GameEngine
 from test_actor_boundaries import SceneModel, answer, ruling_for
+from test_blood_key_story import inspect, move, train
 from test_scenario_framework import new_world
 
 
@@ -262,6 +263,7 @@ def test_blood_key_chen_observes_fixed_voice_without_getting_unconfirmed_facts()
     assert windows[0]["guardrail"]["status"] == "retried"
     instruction = model.requests[0][0]["content"]
     assert all(phrase in instruction for phrase in ("至多四十字", "allowed_facts", "称玩家为周先生"))
+    assert "先正面回应玩家问的那件事" in instruction
 
 
 @pytest.mark.parametrize("reply", ["老张先生，雨还在下。", "凌晨四点二十分。窗外还在下雨。"])
@@ -304,6 +306,18 @@ def test_key_custody_question_gets_chen_key_testimony_instead_of_repeating_his_p
     assert world.knows("player", "f_key_missing")
     assert windows[0]["source"] == "authored_testimony"
     assert not model.requests
+
+
+def test_blood_key_chen_answers_the_full_blind_playtest_key_followup(train):
+    inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+    result = train.process_turn("老陈，你刚才说话时手一直在抖。那把3号钥匙，你到底知道多少？")
+
+    line, = result["npc_lines"]
+    assert "备用钥匙锁在我值班室里" in line["text"] and "客人自己那把" in line["text"]
+    assert train.world_state.knows("player", "f_key_missing")
+    assert train.world_state._holder("bloody_key") == "cabin_2_hidden"
+    assert "回值班室取了备用钥匙" in inspect(train, "ask_chen_open_cabin3")["narration"]
 
 
 @pytest.mark.parametrize(("treated", "description"), [(False, "还没裹伤"), (True, "已用干布裹实")])

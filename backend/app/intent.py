@@ -28,11 +28,12 @@ def asks_for_recollection(words):
 
 def declares_rule(words, groups, *, questions=()):
     """Find an affirmative instruction, without treating discussion as execution."""
-    question = words.strip()
-    if (questions and question.endswith(("？", "?"))
-            and not re.search(r"如果|假如|要是|不问|别问|听说|[“「]", question)
-            and any(question[:-1].endswith(phrase) for phrase in questions)):
-        return True
+    if questions and re.search(r"(?:在)?心里(?:想|问|说)|心想|暗想|默想", words):
+        return False
+    if questions and not re.search(r"如果|假如|要是|别问|不问|不想问|不必问|没(?:有)?问|听说|[“「]", words):
+        question = re.sub(r"[，,\s]", "", words.strip().rstrip("？?。"))
+        if any(question.endswith(phrase) for phrase in questions):
+            return True
     for match in re.finditer(r"([^。！？!?；;]+)([。！？!?；;]?)",words):
         sentence,punctuation = match.groups()
         if punctuation in ("？","?") or re.search(r"(?:吗|行不行|好不好|可否)\s*$",sentence) or re.search(
@@ -51,25 +52,50 @@ def declares_rule(words, groups, *, questions=()):
     return False
 
 
+_RITUAL_LEAD = re.compile(
+    r"(?:我(?:把|将|按|向|对|冲|朝|握|凑)[^。！？!?：:“「『]{1,48}?[，,]?)?"
+    r"(?:我)?(?:低声|大声|轻声|缓缓|慢慢|当面|开口)?"
+    r"(?P<verb>说(?:道|出)?|念(?:出|道)?|叫(?:出|道)?|喊(?:出|道)?|唤(?:道)?|读(?:出|道)?)"
+    r"(?:(?:那句)?(?:旧誓|誓句|誓词)|(?:守钟人|黛薇)的名字)?"
+    r"\s*(?:(?P<delimiter>[：:，,])\s*|(?=[“「『‘\"]))"
+)
+_RITUAL_QUOTE = re.compile(r'“([^”]+)”|「([^」]+)」|『([^』]+)』|‘([^’]+)’|"([^"]+)"')
+
+
+def ritual_utterance(words, speech):
+    """Use the spoken text verbatim when it performs the authored ritual."""
+    spoken = words.strip()
+    lead = _RITUAL_LEAD.match(spoken)
+    if lead:
+        last_clause = re.split(r"[，,]", spoken[:lead.start("verb")])[-1]
+        if re.search(r"(?:别|不(?:再)?|没(?:有)?|并未|心里|心中|暗自|默)(?:低声|大声|轻声|开口)?\s*$", last_clause):
+            return None
+        spoken = spoken[lead.end():].strip()
+    if quote := _RITUAL_QUOTE.match(spoken):
+        spoken = next(value for value in quote.groups() if value is not None).strip()
+    bare = re.sub(r"[\s，,。！!、；;：:]", "", spoken)
+    if bare.replace("请", "") in speech.get("phrases", ()):
+        return spoken
+    address = speech.get("address")
+    if address and (bare == address or re.match(re.escape(address) + r"\s*[，,。！!：:、]", spoken)):
+        return spoken
+    return None
+
+
 def matches_rule_intent(words, declaration):
-    speech = declaration.get("speech")
-    if speech:
+    if speech := declaration.get("speech"):
+        words = words.strip()
         # Quoting a record or planning a ritual is different from speaking it here.
-        if re.match(r"(?:我)?(?:如果|假如|要是|先别|别|不|打算|想|准备|等会|待会|刚才|之前)", words.strip()):
+        if re.match(r"(?:我)?(?:如果|假如|要是|先别|别|不|打算|想|准备|等会|待会|刚才|之前)", words):
             return False
-        spoken = words.strip().lstrip("“「『‘\"")
-        aloud = re.match(r"(?:我(?:把|将|按|向|对|冲|朝)[^。！？!?]{1,48}?[，,]?)?"
-                         r"(?:我)?(?:低声|大声|轻声|缓缓|慢慢|当面|开口)?"
-                         r"(?:说|念(?:出|道)?|叫(?:出|道)?|喊(?:出|道)?|唤(?:道)?|读(?:出|道)?)"
-                         r"\s*[：:，,]\s*", spoken)
-        if aloud:
-            spoken = spoken[aloud.end():].lstrip("“「『‘\"")
-        bare = re.sub(r"[\s，,。！!、；;：:“”「」『』‘’\"]", "", spoken)
-        if bare.replace("请", "") in speech.get("phrases", ()):
+        if ritual_utterance(words, speech):
             return True
-        address = speech.get("address")
-        if address and (bare == address or re.match(re.escape(address) + r"\s*[，,。！!：:、]", spoken)):
-            return True
+        if (lead := _RITUAL_LEAD.match(words)) and (
+            lead["delimiter"] not in ("，", ",") or _RITUAL_QUOTE.match(words[lead.end():])
+        ):
+            return False
+    if words.strip().rstrip("。！!") in declaration.get("phrases", ()):
+        return True
     return declares_rule(words, declaration["terms"], questions=declaration.get("questions", ()))
 
 

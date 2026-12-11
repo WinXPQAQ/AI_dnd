@@ -269,6 +269,24 @@
       "already": "这一步已经办妥，现场还保持原样。",
       "set": {"forest_open": true}
     },
+    "ask_nira_injury": {
+      "intent": "在炭棚问芮娜伤得怎么样",
+      "local_intent": {
+        "at": "camp",
+        "terms": [["问芮娜", "向芮娜打听"], ["伤势", "伤得", "脚踝"]],
+        "questions": ["伤得重不重", "伤得怎么样", "伤势怎么样", "哪里受伤了", "脚踝怎么样", "脚还能走吗", "脚踝还能走吗", "还能站起来吗"],
+        "otherwise": "芮娜垂眼看了一下靴沿。"
+      },
+      "requires": [
+        {"if": {"at": "camp", "with": "nira"}, "otherwise": "帘子后头没有答话。"}
+      ],
+      "minutes": 2,
+      "repeatable": true,
+      "text": "芮娜握着冻硬的靴沿。“是我。脚踝冻住了，走不了。灯放近些。”",
+      "views": [
+        {"if": {"flag": ["scout_ready", true]}, "text": "芮娜按了一下脚踝上的干布。“能踩实了。我慢点走。”"}
+      ]
+    },
     "tend_scout": {
       "intent": "用炭棚的干布替芮娜处理冻伤",
       "requires": [{"if": {"at": "camp"}, "otherwise": "那件事得到了现场才能做。"}],
@@ -367,6 +385,7 @@
       ],
       "minutes": 3,
       "spoken_default": "术火已歇，给归家人让路。",
+      "spoken_action": "你念出那句誓词。",
       "xp": 6,
       "text": "石甲的手沿胸口往下一放，退回炉旁给你让开了半步。",
       "already": "这一步已经办妥，现场还保持原样。",
@@ -433,11 +452,12 @@
         {"if": {"at": "tower"}, "otherwise": "那件事得到了现场才能做。"},
         {"if": {"knows": ["player", "keeper_record"]}, "otherwise": "先查石匠档室里刻着白钟的旧账页，弄清是谁被缚在钟上。"},
         {"if": {"knows": ["player", "rescuer"]}, "otherwise": "旧账页交代了守钟者是谁。回炭棚问向导芮娜，是谁在雾里给她指路。"},
-        {"if": {"flag": ["heard_echo", true]}, "otherwise": "先走到钟前，听她说完。"},
+        {"if": {"flag": ["heard_echo", true]}, "otherwise": "钟里的声音没停，像没听见。它又把那句话从头说起。"},
         {"if": {"flag": ["echo_won", false]}, "otherwise": "白钟回声已经停了。"}
       ],
       "minutes": 3,
       "spoken_default": "黛薇。",
+      "spoken_action": "你叫出守钟人的名字。",
       "xp": 8,
       "text": "光停住了。像一个人在人群里听见有人喊自己，回过头来。\n\n那团光慢慢缩回钟壁。勒在木梁上的那股绳自己松开，滑了下去。\n\n然后，一只手从钟壁里伸出来——很淡，淡得几乎看不见——把通往山顶的那扇门，轻轻推开了。",
       "already": "这一步已经办妥，现场还保持原样。",

@@ -137,6 +137,10 @@
           "label": "当众指认赵明远",
           "text": "我向铁警出示已有证据，当众指认赵明远。",
           "aliases": ["出示证据", "递交证据", "提交证据", "向铁警举证", "我向铁警出示已有证据", "指认赵明远", "我当众指认赵明远", "我向铁警出示已有证据，当众指认赵明远"],
+          "before_result": {
+            "choice": "call_witness",
+            "if": {"holder": ["med_seal", "player"]}
+          },
           "visible_if": {
             "all": [
               {"knows": ["player", "f_window_escape"]},
@@ -159,14 +163,19 @@
                 ],
                 "any": [
                   {"flag": ["shen_testified_chen", true]},
+                  {"flag": ["shen_testified_police", true]},
                   {"knows": ["chen", "f_shen_witness_plant"]}
                 ]
               },
               "set": {"zhao_exposed": true, "key_confiscated": false},
-              "text": "你摊开封条，说清血迹是怎么一路拖到窗沿的。老陈上前念出巡厢时间，又说了沈微刚才当面作的证。铁警合上本子，朝赵明远抬了抬手。"
+              "text": "你摊开封条，说清血迹是怎么一路拖到窗沿的，又报了一遍巡厢的时刻。警长让同伴核对沈微的证词，低头辨了辨封条上的字。“先看住赵明远。”"
             },
             {
-              "text": "铁警听完，笔尖在纸上顿了一下。“你说的我会记下。先验你身上的东西，再对证。”"
+              "if": {"with": "zhao"},
+              "text": "警长另起一行，记下你指认的人。“先验你身上的东西，再对证。”\n\n赵明远扣好表带，从你身边经过。“周先生，记性不错。”"
+            },
+            {
+              "text": "警长另起一行，记下你指认的人。“我会照这条查。先验你身上的东西，再对证。”他把本子递给身后的铁警。"
             }
           ]
         },
@@ -175,19 +184,22 @@
           "text": "我看向沈微。",
           "aliases": ["我看向沈微", "请沈微作证", "请沈微当面作证", "让沈微作证"],
           "if": {
-            "at": "corridor",
-            "with_all": ["chen", "shen"],
+            "with": "shen",
             "flag": ["shen_trust", true],
             "knows": ["player", "f_shen_witness_plant"],
             "not": {
               "any": [
                 {"flag": ["shen_testified_chen", true]},
+                {"flag": ["shen_testified_police", true]},
                 {"knows": ["chen", "f_shen_witness_plant"]},
                 {"flag": ["zhao_exposed", true]}
               ]
             }
           },
-          "rule": "shen_testify_to_chen",
+          "results": [
+            {"if": {"at": "corridor", "with": "chen"}, "rule": "shen_testify_to_chen"},
+            {"rule": "shen_testify_to_police"}
+          ],
           "continues": true
         },
         "hand_over_key": {
@@ -814,12 +826,18 @@
       "mentions": [
         "备用钥匙在哪",
         "3号钥匙呢",
-        "钥匙怎么不见的"
+        "钥匙怎么不见的",
+        "3号钥匙，你到底知道多少",
+        "三号钥匙，你到底知道多少"
       ],
       "disclosure_mentions": [
         "3号包厢的备用钥匙在哪",
         "3号钥匙的下落",
         "三号钥匙的下落",
+        "3号钥匙，你到底知道多少",
+        "三号钥匙，你到底知道多少",
+        "3号钥匙你到底知道多少",
+        "三号钥匙你到底知道多少",
         "那把黄铜钥匙怎么不见的",
         "黄铜钥匙平时归谁保管",
         "黄铜钥匙归谁保管",
@@ -828,7 +846,15 @@
         "钥匙不见了吗"
       ],
       "testimony": {
-        "chen": "3号包厢的备用钥匙锁在我值班室里，可客人自己那把带号牌的黄铜钥匙不知去向。要是你真要进现场看，跟我说一声我拿备用钥匙开，别乱动里面的东西。"
+        "chen": "3号包厢的备用钥匙锁在我值班室里。客人自己那把带号牌的黄铜钥匙，我没见着。"
+      },
+      "testimony_views": {
+        "chen": [
+          {
+            "if": {"holder": ["bloody_key", "chen"]},
+            "text": "你交来的那把黄铜钥匙，我先扣下了。值班室还有一把备用的。"
+          }
+        ]
       }
     },
     "f_police_0210": {
@@ -1264,7 +1290,12 @@
       "minutes": 3,
       "local_intent": {
         "at": "cabin_2",
-        "terms": [["塞", "藏", "放"], ["钥匙"], ["鞋垫", "鞋底"]]
+        "terms": [["塞", "藏", "放"], ["钥匙"], ["鞋垫", "鞋底", "塞进床垫", "床垫下", "床垫底", "床垫暗缝", "床垫夹层", "下铺暗缝"]],
+        "phrases": [
+          "那就塞进床垫暗缝里", "塞进床垫暗缝里", "那就塞进床垫暗缝", "塞进床垫暗缝",
+          "那就藏进床垫夹层", "藏进床垫夹层", "那就塞进下铺暗缝里", "塞进下铺暗缝里"
+        ],
+        "otherwise": "你摸了摸下铺靠墙的暗缝。钥匙还没藏进去。"
       },
       "declined_methods": [
         {
@@ -1365,7 +1396,7 @@
       "witnesses": [
         "chen"
       ],
-      "text": "老陈狐疑地打量了你两秒，终究还是从腰间摸出值班室备用钥匙拧开了3号包厢锁芯：“客人那把黄铜钥匙丢了。你是干过调查的，只准进去看一眼，别乱碰血迹，我就在门口盯着。”",
+      "text": "老陈打量了你两秒，回值班室取了备用钥匙。他用它拧开3号包厢的锁芯：“客人那把黄铜钥匙丢了。你是干过调查的，只准进去看一眼，别乱碰血迹，我就在门口盯着。”",
       "already": "老陈已经用备用钥匙打开了3号包厢。"
     },
     "show_key_to_chen_premature": {
@@ -1528,9 +1559,9 @@
       "speaker": "shen",
       "local_intent": {
         "places": ["cabin_2", "corridor", "dining_link"],
-        "terms": [["比对", "对比", "对照", "核对", "出示", "亮出"], ["线头", "丝绒"]],
+        "terms": [["比对", "对比", "对照", "核对", "出示", "亮出", "比了比", "比一比", "比较一下"], ["线头", "丝绒"]],
         "questions": ["线头和你的袖口对得上吗", "线头和你袖口的勾丝对得上吗", "线头跟你袖口的勾丝对得上吗", "线头和你袖口的勾丝一样吗", "线头跟你袖口的勾丝一样吗"],
-        "otherwise": "你还没把线头拿来和袖口并在一起看。"
+        "otherwise": "你捻了捻手帕里的线头。灯下只看得清这一点酒红。"
       },
       "requires": [
         {"if": {"with": "shen"}, "otherwise": "沈微没在跟前，眼下只能把线头先收好。"},
@@ -1661,6 +1692,15 @@
       "intent": "在2号包厢私下向沈微亮出匿名信旧合影或酒红丝绒线头摊牌",
       "minutes": 2,
       "speaker": "shen",
+      "local_intent": {
+        "at": "cabin_2",
+        "terms": [["出示", "亮出", "给她看", "摊牌", "对质", "质问", "交给"], ["合影", "匿名信", "线头", "沈微"]],
+        "questions": [
+          "你认识这个人吧", "你认识这个人吗", "你认得这个人吗", "你认识合影上的人吗",
+          "你认得合影上的人吗", "你认不认识合影上的人", "你认得上面是谁", "你是谁", "你到底是谁"
+        ],
+        "otherwise": "沈微看你一眼，把手留在大衣内袋上。"
+      },
       "objects": [
         "沈微",
         "匿名信",
@@ -1692,28 +1732,14 @@
           "otherwise": "沈微不在2号包厢里。"
         },
         {
-          "if": {
-            "not": {
-              "with": "zhao"
-            }
-          },
-          "otherwise": "赵明远就在边上，沈微咬死牙关一个字都不肯吐。"
+          "if": {"not": {"any": [{"with": "zhao"}, {"with": "chen"}]}},
+          "otherwise": "沈微朝旁边看了一眼，把手从烟盒上收回去。她等屋里只剩你们两个。"
         },
         {
           "if": {
             "any": [
-              {
-                "knows": [
-                  "player",
-                  "f_letter_linmu"
-                ]
-              },
-              {
-                "knows": [
-                  "player",
-                  "f_velvet_thread"
-                ]
-              }
+              {"knows": ["player", "f_letter_linmu"], "holder": ["anon_letter", "player"]},
+              {"knows": ["player", "f_velvet_thread"], "holder": ["velvet_thread", "player"]}
             ]
           },
           "otherwise": "沈微的手搭在大衣内袋上。“先弄清那半张合影背面写了什么。或者，给我看看你从 3 号带出来的东西。”"
@@ -1872,6 +1898,22 @@
       ],
       "text": "沈微把烟掐了。“乘务长，我看见赵明远进了 3 号。里头有人喊了一声。姓赵的出来锁了门，把那把带血的钥匙塞进了周沉右边的大衣兜。这些我都看见了。”老陈的手按上腰间哨绳。",
       "already": "沈微已经当着老陈的面作了证。"
+    },
+    "shen_testify_to_police": {
+      "intent": "铁警登车后，请在场的沈微直接向警长作证",
+      "minutes": 0,
+      "speaker": "shen",
+      "public_statement": ["f_shen_witness_plant"],
+      "requires": [
+        {
+          "if": {"after": 130, "with": "shen", "flag": ["shen_trust", true], "knows": ["player", "f_shen_witness_plant"]},
+          "otherwise": "沈微没有开口。"
+        }
+      ],
+      "set": {"shen_testified_police": true},
+      "witnesses": ["shen", "chen"],
+      "text": "沈微把烟掐了。“警长，我看见赵明远进了 3 号。里头有人喊了一声。姓赵的出来锁了门，把那把带血的钥匙塞进了周沉右边的大衣兜。”\n\n警长停下笔。“姓名？”\n\n“沈微。”",
+      "already": "警长的本子上已经记下了沈微的证词。"
     },
     "accuse_zhao_to_chen": {
       "intent": "带齐全部物证、时间线与沈微目击证词，在走廊向老陈正式指认赵明远",
@@ -2219,9 +2261,7 @@
           "rule": "trust_shen_private",
           "if": {
             "with": "shen",
-            "not": {
-              "with": "zhao"
-            }
+            "not": {"any": [{"with": "zhao"}, {"with": "chen"}]}
           }
         },
         {
