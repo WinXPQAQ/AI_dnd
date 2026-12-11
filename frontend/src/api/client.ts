@@ -459,6 +459,7 @@ function normalizeModelsResponse(raw: DevModelsResponse): DevModelsResponse {
     narrator_mode: raw.narrator_mode === 'llm' ? 'llm' : 'template',
     roles: raw.roles ?? {},
     presets,
+    profiles: Array.isArray(raw.profiles) ? raw.profiles : [],
   };
 }
 
