@@ -17,6 +17,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }));
   }
 
+  if (world.deadline_choice) return [];
+
   if (world.suggested_actions && world.suggested_actions.length > 0) {
     return world.suggested_actions.slice(0, 5);
   }

@@ -31,12 +31,12 @@ export function NotebookSidebar({
 }: NotebookSidebarProps) {
   const interactive = !world.finished && !busy;
   const inCombat = Boolean(world.combat?.encounter);
-  const explorationInteractive = interactive && !inCombat;
+  const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
+  const isDeadlineStage = Boolean(deadlineChoice);
+  const explorationInteractive = interactive && !inCombat && !isDeadlineStage;
   const actionOptions = world.action_options ?? [];
 
   const remainingMinutes = getRemainingMinutes(world);
-  const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
-  const isDeadlineStage = Boolean(deadlineChoice);
   const isTimeCritical =
     !world.finished && remainingMinutes !== null && remainingMinutes > 0 && remainingMinutes <= 10;
 
@@ -157,9 +157,11 @@ export function NotebookSidebar({
             <span className={styles.hint}>
               {inCombat
                 ? '交战中暂不可离开'
-                : hasMoveOptions
-                  ? '点击直达'
-                  : '点选填入 / 箭头直行'}
+                : isDeadlineStage
+                  ? '收场阶段暂不可离开'
+                  : hasMoveOptions
+                    ? '点击直达'
+                    : '点选填入 / 箭头直行'}
             </span>
           )}
         </div>
@@ -181,13 +183,15 @@ export function NotebookSidebar({
                     title={
                       inCombat
                         ? '交战中暂不可离开'
-                        : moveMins != null && moveMins > 0
-                          ? `快捷直达：${moveOpt.label}（约耗时 ${moveMins} 分钟${
-                              moveReaches ? '，此步将抵达截止时间' : ''
-                            }）`
-                          : moveReaches
-                            ? `快捷直达：${moveOpt.label}（此步将抵达截止时间）`
-                            : `快捷直达：${moveOpt.label}`
+                        : isDeadlineStage
+                          ? '收场阶段暂不可离开'
+                          : moveMins != null && moveMins > 0
+                            ? `快捷直达：${moveOpt.label}（约耗时 ${moveMins} 分钟${
+                                moveReaches ? '，此步将抵达截止时间' : ''
+                              }）`
+                            : moveReaches
+                              ? `快捷直达：${moveOpt.label}（此步将抵达截止时间）`
+                              : `快捷直达：${moveOpt.label}`
                     }
                     onClick={() =>
                       onExecuteAction({
@@ -223,7 +227,13 @@ export function NotebookSidebar({
                     type="button"
                     className={styles.chipMain}
                     disabled={!explorationInteractive}
-                    title={inCombat ? '交战中暂不可离开' : `填入：前往${place.name}`}
+                    title={
+                      inCombat
+                        ? '交战中暂不可离开'
+                        : isDeadlineStage
+                          ? '收场阶段暂不可离开'
+                          : `填入：前往${place.name}`
+                    }
                     onClick={() => onPrefillAction(`前往${place.name}`)}
                   >
                     <span>{place.name}</span>
@@ -234,7 +244,13 @@ export function NotebookSidebar({
                       className={styles.chipGo}
                       disabled={!explorationInteractive}
                       aria-label={`直接前往${place.name}`}
-                      title={inCombat ? '交战中暂不可离开' : `直接前往${place.name}`}
+                      title={
+                        inCombat
+                          ? '交战中暂不可离开'
+                          : isDeadlineStage
+                            ? '收场阶段暂不可离开'
+                            : `直接前往${place.name}`
+                      }
                       onClick={() => onExecuteAction({ player_text: `前往${place.name}` })}
                     >
                       <ArrowRight size={12} />
@@ -259,7 +275,13 @@ export function NotebookSidebar({
           </h3>
           {interactive && world.npcs.length > 0 && (
             <span className={styles.hint}>
-              {inCombat ? '交战中暂不可交谈' : hasTalkOptions ? '点击直聊' : '点击搭话'}
+              {inCombat
+                ? '交战中暂不可交谈'
+                : isDeadlineStage
+                  ? '收场阶段请直接抉择'
+                  : hasTalkOptions
+                    ? '点击直聊'
+                    : '点击搭话'}
             </span>
           )}
         </div>
@@ -281,13 +303,15 @@ export function NotebookSidebar({
                     title={
                       inCombat
                         ? '交战中暂不可交谈'
-                        : talkMins != null && talkMins > 0
-                          ? `快捷直聊：${talkOpt.label}（约耗时 ${talkMins} 分钟${
-                              talkReaches ? '，此步将抵达截止时间' : ''
-                            }）`
-                          : talkReaches
-                            ? `快捷直聊：${talkOpt.label}（此步将抵达截止时间）`
-                            : `快捷直聊：${talkOpt.label}`
+                        : isDeadlineStage
+                          ? '收场阶段请直接做出最终抉择'
+                          : talkMins != null && talkMins > 0
+                            ? `快捷直聊：${talkOpt.label}（约耗时 ${talkMins} 分钟${
+                                talkReaches ? '，此步将抵达截止时间' : ''
+                              }）`
+                            : talkReaches
+                              ? `快捷直聊：${talkOpt.label}（此步将抵达截止时间）`
+                              : `快捷直聊：${talkOpt.label}`
                     }
                     onClick={() =>
                       onExecuteAction({
@@ -324,7 +348,13 @@ export function NotebookSidebar({
                   type="button"
                   className={styles.npcChip}
                   disabled={!explorationInteractive}
-                  title={inCombat ? '交战中暂不可交谈' : `向${npc.name}询问…`}
+                  title={
+                    inCombat
+                      ? '交战中暂不可交谈'
+                      : isDeadlineStage
+                        ? '收场阶段请直接做出最终抉择'
+                        : `向${npc.name}询问…`
+                  }
                   onClick={() => onPrefillAction(`向${npc.name}询问：`)}
                 >
                   <MessageSquare size={12} />
@@ -344,6 +374,11 @@ export function NotebookSidebar({
             <Backpack size={13} />
             随身物品
           </h3>
+          {interactive && world.inventory.length > 0 && (inCombat || isDeadlineStage) && (
+            <span className={styles.hint}>
+              {inCombat ? '交战中暂不可操作' : '收场阶段请直接抉择'}
+            </span>
+          )}
         </div>
         {world.inventory.length > 0 ? (
           <ul className={styles.inventoryList}>
@@ -358,7 +393,13 @@ export function NotebookSidebar({
                         type="button"
                         className={styles.microBtn}
                         disabled={!explorationInteractive}
-                        title={inCombat ? '交战中暂不可查看物品' : `查看${item.name}`}
+                        title={
+                          inCombat
+                            ? '交战中暂不可查看物品'
+                            : isDeadlineStage
+                              ? '收场阶段请直接做出最终抉择'
+                              : `查看${item.name}`
+                        }
                         onClick={() => onPrefillAction(`仔细查看${item.name}`)}
                       >
                         <Eye size={11} />
@@ -378,13 +419,15 @@ export function NotebookSidebar({
                               title={
                                 inCombat
                                   ? '交战中暂不可出示物品'
-                                  : showMins != null && showMins > 0
-                                    ? `快捷出示：${showOpt.label}（约耗时 ${showMins} 分钟${
-                                        showReaches ? '，此步将抵达截止时间' : ''
-                                      }）`
-                                    : showReaches
-                                      ? `快捷出示：${showOpt.label}（此步将抵达截止时间）`
-                                      : `快捷出示：${showOpt.label}`
+                                  : isDeadlineStage
+                                    ? '收场阶段请直接做出最终抉择'
+                                    : showMins != null && showMins > 0
+                                      ? `快捷出示：${showOpt.label}（约耗时 ${showMins} 分钟${
+                                          showReaches ? '，此步将抵达截止时间' : ''
+                                        }）`
+                                      : showReaches
+                                        ? `快捷出示：${showOpt.label}（此步将抵达截止时间）`
+                                        : `快捷出示：${showOpt.label}`
                               }
                               onClick={() =>
                                 onExecuteAction({
@@ -413,7 +456,13 @@ export function NotebookSidebar({
                           type="button"
                           className={styles.microBtn}
                           disabled={!explorationInteractive}
-                          title={inCombat ? '交战中暂不可出示物品' : `出示${item.name}`}
+                          title={
+                            inCombat
+                              ? '交战中暂不可出示物品'
+                              : isDeadlineStage
+                                ? '收场阶段请直接做出最终抉择'
+                                : `出示${item.name}`
+                          }
                           onClick={() => onPrefillAction(`出示${item.name}给眼前的人看`)}
                         >
                           <Hand size={11} />
