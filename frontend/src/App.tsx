@@ -24,6 +24,7 @@ import type {
 import { buildMastheadModelBadge } from './utils/modelDisplay';
 import { resolveStoryTheme } from './utils/storyTheme';
 import { buildSuggestedActions } from './utils/suggestedActions';
+import { getEmberFogHeightPercent } from './utils/timePressure';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
 import { InspectorDrawer } from './components/InspectorDrawer';
@@ -396,12 +397,25 @@ function App() {
   }
 
   const effectiveThemeAttr = storyTheme;
+  const isDeadlineStage = Boolean(!world.finished && world.deadline_choice);
+  const inCombat = Boolean(!world.finished && world.combat?.encounter);
+  const emberFogHeight = effectiveThemeAttr === 'ember_road' ? getEmberFogHeightPercent(world) : 0;
+  const notebookTitle =
+    reader?.notebook_title ||
+    (effectiveThemeAttr === 'ember_road' ? '驿路手记' : '现场手记');
 
   return (
     <div className={styles.reader} data-story-theme={effectiveThemeAttr}>
-      <header className={styles.masthead}>
+      {isDeadlineStage && (
+        <div
+          className={styles.searchlightSweep}
+          data-testid="deadline-searchlight-sweep"
+          aria-hidden="true"
+        />
+      )}
+      <header className={`${styles.masthead} ${devMode ? styles.mastheadDev : ''}`}>
         <div className={styles.mastheadBrand}>
-          <h1>
+          <h1 className={effectiveThemeAttr === 'night_train' ? styles.emergencyLampTitle : ''}>
             {effectiveThemeAttr === 'night_train' ? (
               <TrainFront size={22} className={styles.nightTrainIcon} />
             ) : (
@@ -412,6 +426,11 @@ function App() {
               <span className={styles.emergencyDot} aria-hidden="true" />
             )}
           </h1>
+          {devMode && (
+            <span className={styles.devBadge} data-testid="dev-mode-badge" title="当前为开发者模式视图">
+              DEV
+            </span>
+          )}
           {devMode && (
             <button
               type="button"
@@ -473,33 +492,43 @@ function App() {
       <div
         className={`${styles.readerLayout} ${activeInspectorOpen ? styles.layoutWithInspector : ''}`}
       >
-        <main className={styles.story}>
-          <StoryTranscript
-            scrollRef={scrollRef}
-            onScroll={() => {
-              if (!scrollRef.current) return;
-              const node = scrollRef.current;
-              follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 75;
-              setNearBottom(follow.current);
-            }}
-            nearBottom={nearBottom}
-            onJumpLatest={() => {
-              if (scrollRef.current) {
-                scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-              }
-            }}
-            playerName={session.player_name || '旅人'}
-            reader={reader}
-            world={world}
-            messages={messages}
-            busy={busy}
-            statusText={statusText}
-            turnDiffs={turnDiffs}
-            devMode={devMode}
-            selectedInspectTurn={selectedInspectTurn}
-            inspectorOpen={activeInspectorOpen}
-            onInspectTurn={handleInspectTurn}
-          />
+        <main className={`${styles.story} ${inCombat ? styles.storyInCombat : ''}`}>
+          <div className={styles.readingViewport}>
+            {emberFogHeight > 0 && (
+              <div
+                className={styles.emberFogVeil}
+                style={{ height: `${emberFogHeight}%` }}
+                data-testid="ember-fog-veil"
+                aria-hidden="true"
+              />
+            )}
+            <StoryTranscript
+              scrollRef={scrollRef}
+              onScroll={() => {
+                if (!scrollRef.current) return;
+                const node = scrollRef.current;
+                follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 75;
+                setNearBottom(follow.current);
+              }}
+              nearBottom={nearBottom}
+              onJumpLatest={() => {
+                if (scrollRef.current) {
+                  scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+                }
+              }}
+              playerName={session.player_name || '旅人'}
+              reader={reader}
+              world={world}
+              messages={messages}
+              busy={busy}
+              statusText={statusText}
+              turnDiffs={turnDiffs}
+              devMode={devMode}
+              selectedInspectTurn={selectedInspectTurn}
+              inspectorOpen={activeInspectorOpen}
+              onInspectTurn={handleInspectTurn}
+            />
+          </div>
 
           <ActionComposer
             inputRef={inputRef}
@@ -526,16 +555,20 @@ function App() {
         </main>
 
         <aside
-          className={`${styles.sidebar} ${activeInspectorOpen ? styles.sidebarHiddenWhenInspect : ''}`}
-          aria-label="现场手记"
+          className={`${styles.sidebar} ${activeInspectorOpen ? styles.sidebarHiddenWhenInspect : ''} ${
+            isDeadlineStage ? styles.sidebarDimmed : ''
+          }`}
+          aria-label={notebookTitle}
+          data-deadline-dimmed={isDeadlineStage ? 'true' : undefined}
         >
           <div className={styles.sideTitle}>
             <ScrollText size={16} />
-            现场手记
+            {notebookTitle}
           </div>
           <NotebookSidebar
             world={world}
             busy={busy}
+            storyTheme={effectiveThemeAttr}
             onPrefillAction={prefillAction}
             onExecuteAction={(input) => {
               void executeAction(input);
@@ -568,10 +601,11 @@ function App() {
       </div>
 
       {activeModal === 'notes' && (
-        <Modal title="现场手记" close={() => setModal(null)}>
+        <Modal title={notebookTitle} close={() => setModal(null)}>
           <NotebookSidebar
             world={world}
             busy={busy}
+            storyTheme={effectiveThemeAttr}
             onPrefillAction={prefillAction}
             onExecuteAction={(input) => {
               void executeAction(input);

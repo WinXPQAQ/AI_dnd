@@ -5,41 +5,21 @@
   scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-width: thin;
   overscroll-behavior: contain;
+  position: relative;
+  z-index: 3;
 }
 
 .transcript {
-  max-width: 780px;
+  max-width: 740px;
   margin: auto;
-  padding: clamp(24px, 3.8vw, 56px) clamp(20px, 4.8vw, 76px) 28px;
-}
-
-.chapterHeading {
-  margin: 0 0 26px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--line);
-}
-
-.chapterHeading > p {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  color: var(--rust-ink);
-}
-
-.chapterHeading h2 {
-  margin-top: 9px;
-  font: 700 clamp(25px, 2.8vw, 40px)/1.4 var(--serif);
-  letter-spacing: 0.055em;
-  color: var(--heading-ink);
+  padding: clamp(24px, 3.8vw, 52px) clamp(20px, 4.8vw, 68px) 32px;
 }
 
 .passageText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 400 clamp(16.5px, 1.3vw, 19.5px)/1.95 var(--serif);
+  font: 400 clamp(16.5px, 1.2vw, 18px)/1.92 var(--serif);
+  color: var(--ink);
 }
 
 .dm,
@@ -47,57 +27,68 @@
 .player,
 .system,
 .note {
-  margin: 0 0 22px;
+  margin: 0 0 1.15em;
 }
 
+/* Voice 2: NPC speech — small spaced speaker name + 2px fine left rule */
+.npc {
+  border-left: 2px solid var(--rust-border);
+  padding: 2px 0 2px 15px;
+}
+
+.npcSpeaker {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  color: var(--rust-ink);
+}
+
+/* Whisper voice (Story 3 ready): smallest type, narrow measure, no left rule */
+.npcWhisper {
+  border-left: 0;
+  padding-left: 10px;
+  max-width: 28em;
+}
+
+.npcWhisper .npcSpeaker {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.whisperText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 14.5px/1.8 var(--serif);
+  color: var(--muted);
+}
+
+/* Voice 3: Player action — quiet indented margin annotation, no heavy card */
 .player {
-  border-left: 2px solid var(--line-strong);
-  padding: 4px 10px 5px 15px;
-  color: var(--ink-soft);
-  border-radius: 0 3px 3px 0;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  padding: 2px 0 2px 22px;
+  color: var(--muted);
+  transition: background-color 160ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.playerRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.playerText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 15px/1.75 var(--kai);
+  color: var(--muted);
+  margin: 0;
 }
 
 .inspectedTurn {
-  border-left-color: var(--rust);
   background: var(--gold-soft);
-}
-
-.player .passageText {
-  font-size: 15.5px;
-  line-height: 1.82;
-}
-
-.bylineRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 5px;
-}
-
-.byline {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
-.npc .byline {
-  color: var(--rust-ink);
-  font-size: 14px;
-  letter-spacing: 0.07em;
-}
-
-.turnTag {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
+  border-radius: 3px;
+  padding-right: 10px;
 }
 
 .inspectBtn {
@@ -111,7 +102,8 @@
   padding: 2px 7px;
   font-size: 11.5px;
   font-weight: 500;
-  opacity: 0.72;
+  flex: none;
+  opacity: 0.45;
   transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
@@ -138,88 +130,76 @@
   color: var(--muted);
 }
 
-/* Turn Diff Banner */
-.diffBanner {
-  display: flex;
+/* Collapsible quiet hint (pre-wired for R2 extracted precondition hints) */
+.hintDisclosure {
+  margin: 4px 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hintDisclosure summary {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin: -6px 0 24px;
+  gap: 5px;
+  cursor: pointer;
+  list-style: none;
+  opacity: 0.78;
 }
 
-.diffRule {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--line), transparent);
+.hintDisclosure summary::-webkit-details-marker {
+  display: none;
 }
 
-.diffPills {
+.hintDisclosure summary:hover {
+  opacity: 1;
+  color: var(--ink-soft);
+}
+
+.hintDisclosure p {
+  margin: 5px 0 0 17px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line-strong);
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* Turn Diff Banner — single quiet line at 68% opacity, 12px, after passage */
+.diffBanner {
+  margin: -6px 0 22px;
+  opacity: 0.68;
+}
+
+.diffLine {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  align-items: center;
   gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.diffPill {
+.diffSep {
+  color: var(--line-strong);
+  user-select: none;
+}
+
+.diffItem {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 2px;
-  font-size: 11.5px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-  border: 1px solid var(--line);
-  background: var(--cream);
-  color: var(--ink-soft);
+  color: var(--muted);
 }
 
-.diff_time {
-  border-color: var(--line);
-  background: var(--cream);
-  color: var(--ink-soft);
-}
-
-.diff_location {
-  border-color: var(--sage-border);
-  background: var(--sage-soft);
-  color: var(--sage);
-}
-
-.diff_item {
-  border-color: var(--amber-border);
-  background: var(--amber-soft);
-  color: var(--amber);
-}
-
+.diff_item,
 .diff_clue {
-  border-color: var(--rust-border);
-  background: var(--rust-soft);
-  color: var(--rust-ink);
-}
-
-.diff_npc {
-  border-color: var(--line);
-  background: var(--paper-bright);
   color: var(--ink-soft);
 }
 
-.diff_agreement {
-  border-color: var(--sage-border);
-  background: var(--sage-soft);
-  color: var(--sage);
-}
-
-.diff_combat {
-  border-color: var(--rust-border);
-  background: var(--rust-soft);
-  color: var(--rust-ink);
-}
-
+.diff_combat,
 .diff_upgrade {
-  border-color: var(--amber-border);
-  background: var(--amber-soft);
-  color: var(--amber);
-  font-weight: 600;
+  color: var(--combat-accent-ink);
 }
 
 .waiting {
@@ -237,10 +217,59 @@
   }
 }
 
+/* Single onstage 02:10 deadline card in the reading stream */
+.stageCard {
+  margin: 24px 0 8px;
+  padding: 15px 18px;
+  border-radius: 3px;
+  border: 1px solid var(--danger-border);
+  border-left: 3px solid var(--rust);
+  background: var(--paper-bright);
+  box-shadow: var(--shadow-card);
+}
+
+.stageCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.stageCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 13.5px/1.4 var(--serif);
+  letter-spacing: 0.05em;
+  color: var(--danger-ink);
+}
+
+.stageCardTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--danger-border);
+  color: var(--danger-ink);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.stageCardPrompt {
+  margin: 0;
+  font: 400 15.5px/1.85 var(--serif);
+  color: var(--ink);
+}
+
 .latest {
   position: absolute;
   bottom: 148px;
   right: 24px;
+  z-index: 4;
   padding: 7px 12px;
   display: flex;
   gap: 6px;
@@ -257,10 +286,11 @@
   background: var(--surface-hover);
 }
 
+/* Ending section (§9.7) */
 .ending {
   margin: 40px 0 15px;
   padding: 30px 0 10px;
-  border-top: 3px double var(--gold);
+  border-top: 2px solid var(--line-strong);
   color: var(--ink);
 }
 
@@ -268,53 +298,94 @@
   color: var(--rust-ink);
 }
 
-.ending > p:first-of-type {
-  color: var(--rust-ink);
+.endingKicker {
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  margin: 6px 0;
+  letter-spacing: 0.1em;
+  margin: 8px 0 6px;
 }
 
 .ending h2 {
-  font: 700 clamp(24px, 3vw, 35px)/1.5 var(--serif);
-  margin-bottom: 10px;
+  font: 700 clamp(24px, 3vw, 34px)/1.45 var(--serif);
+  margin: 0 0 18px;
   color: var(--heading-ink);
 }
 
 .ending h3 {
-  margin: 26px 0 8px;
+  margin: 26px 0 10px;
   padding-top: 16px;
-  border-top: 1px dashed var(--line-strong);
-  color: var(--rust-ink);
-  font: 600 14px/1.5 var(--sans);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font: 600 13px/1.5 var(--sans);
+  letter-spacing: 0.1em;
+}
+
+.endingItems {
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+
+.endingItemsLabel {
+  margin: 0 0 8px;
+  font-size: 12px;
   letter-spacing: 0.08em;
+  color: var(--muted);
 }
 
-:global([data-story-theme='night_train']) .player {
-  border-left-color: rgba(217, 164, 91, 0.42);
-  background: rgba(31, 38, 51, 0.48);
-  padding: 8px 12px 9px 15px;
+.endingItems ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font: 400 13.5px/1.6 var(--serif);
+  color: var(--muted);
 }
 
-:global([data-story-theme='night_train']) .byline {
+/* Theme refinements */
+:global([data-story-theme='night_train']) .npc {
+  border-left-color: rgba(212, 163, 93, 0.42);
+}
+
+:global([data-story-theme='night_train']) .npcSpeaker {
   color: var(--gold);
 }
 
-:global([data-story-theme='night_train']) .npc .byline {
-  color: #e68274;
+:global([data-story-theme='night_train']) .diffItem,
+:global([data-story-theme='night_train']) .diff_item,
+:global([data-story-theme='night_train']) .diff_clue,
+:global([data-story-theme='night_train']) .diff_agreement {
+  color: var(--gold);
+}
+
+:global([data-story-theme='night_train']) .diff_time,
+:global([data-story-theme='night_train']) .diff_npc {
+  color: var(--muted);
+}
+
+:global([data-story-theme='night_train']) .stageCard {
+  background: #1a1f28;
+  border-color: rgba(178, 58, 46, 0.56);
+  border-left-color: #b23a2e;
+}
+
+:global([data-story-theme='ember_road']) .npc {
+  border-left-color: rgba(56, 85, 81, 0.42);
+}
+
+:global([data-story-theme='ember_road']) .npcSpeaker {
+  color: var(--side-title-ink);
 }
 
 @media (max-width: 760px) {
   .transcript {
     padding: 24px 18px 18px;
   }
-  .chapterHeading {
-    margin-bottom: 18px;
-    padding-bottom: 13px;
-  }
   .passageText {
-    line-height: 1.87;
+    line-height: 1.86;
   }
   .latest {
     bottom: 136px;

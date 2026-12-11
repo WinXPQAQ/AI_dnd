@@ -4,6 +4,40 @@
   display: flex;
   flex-direction: column;
   background: var(--paper);
+  position: relative;
+  overflow: hidden;
+}
+
+/* 02:10 Searchlight white sweep on entering deadline stage (~420ms, one-shot) */
+.searchlightSweep {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0;
+  background: linear-gradient(
+    108deg,
+    transparent 12%,
+    rgba(244, 240, 232, 0.22) 38%,
+    rgba(255, 253, 248, 0.72) 50%,
+    rgba(244, 240, 232, 0.18) 62%,
+    transparent 88%
+  );
+  animation: searchlightPass 420ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1)) 1 forwards;
+}
+
+@keyframes searchlightPass {
+  0% {
+    opacity: 0;
+    transform: translateX(-45%);
+  }
+  32% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(48%);
+  }
 }
 
 .masthead {
@@ -18,6 +52,30 @@
   flex: none;
   border-bottom: 1px solid var(--masthead-border);
   box-shadow: inset 0 -2px 0 var(--masthead-accent);
+  position: relative;
+  z-index: 5;
+}
+
+.mastheadDev {
+  border-bottom: 1.5px dashed rgba(231, 186, 113, 0.72);
+  box-shadow: inset 0 -2px 0 rgba(231, 186, 113, 0.18);
+}
+
+.devBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid rgba(231, 186, 113, 0.68);
+  background: rgba(231, 186, 113, 0.18);
+  color: #f4d28b;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1.45;
+  flex: none;
 }
 
 .mastheadBrand {
@@ -47,33 +105,51 @@
   filter: drop-shadow(0 0 6px rgba(207, 74, 58, 0.35));
 }
 
+.emergencyLampTitle {
+  animation: emergencyLampBreath 3.2s ease-in-out infinite;
+}
+
+@keyframes emergencyLampBreath {
+  0%,
+  100% {
+    opacity: 0.94;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 .emergencyDot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #cf4a3a;
-  box-shadow: 0 0 8px rgba(207, 74, 58, 0.65);
+  background: var(--rust);
+  box-shadow: 0 0 8px rgba(178, 58, 46, 0.65);
   margin-left: 2px;
   flex: none;
-  animation: emergencyPulse 4.4s ease-in-out infinite;
+  animation: emergencyPulse 3.2s ease-in-out infinite;
 }
 
 @keyframes emergencyPulse {
   0%,
   100% {
-    opacity: 0.48;
-    box-shadow: 0 0 4px rgba(207, 74, 58, 0.32);
+    opacity: 0.56;
+    box-shadow: 0 0 4px rgba(178, 58, 46, 0.32);
   }
   50% {
     opacity: 1;
-    box-shadow: 0 0 12px rgba(207, 74, 58, 0.78), 0 0 3px rgba(217, 164, 91, 0.45);
+    box-shadow: 0 0 11px rgba(178, 58, 46, 0.78), 0 0 3px rgba(212, 163, 93, 0.4);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .emergencyLampTitle,
   .emergencyDot {
     animation: none;
-    opacity: 0.85;
+    opacity: 0.92;
+  }
+  .searchlightSweep {
+    display: none;
   }
 }
 
@@ -207,6 +283,41 @@
   display: flex;
   flex-direction: column;
   position: relative;
+  transition: background-color 260ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.storyInCombat::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--combat-tint);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.readingViewport {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.emberFogVeil {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    to top,
+    rgba(196, 206, 204, 0.72) 0%,
+    rgba(208, 216, 214, 0.36) 48%,
+    rgba(223, 227, 224, 0) 100%
+  );
+  transition: height 600ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .sidebar {
@@ -217,6 +328,11 @@
   border-inline-start: 1px solid var(--line);
   scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-width: thin;
+  transition: opacity 260ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.sidebarDimmed {
+  opacity: 0.4;
 }
 
 .sidebarHiddenWhenInspect {

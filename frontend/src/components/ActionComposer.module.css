@@ -3,6 +3,8 @@
   border-top: 1px solid var(--line);
   background: var(--paper-bar);
   flex: none;
+  position: relative;
+  z-index: 4;
 }
 
 .composeInner,
@@ -12,58 +14,19 @@
   margin-inline: auto;
 }
 
-.deadlineBanner {
-  margin-bottom: 9px;
-  padding: 9px 12px;
-  border-radius: 3px;
-  background: var(--danger-soft);
-  border: 1px solid var(--danger-border);
-  box-shadow: inset 3px 0 0 var(--rust);
-}
-
-.deadlineHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
-.deadlineTitle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--danger-ink);
-}
-
-.deadlineTag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 2px;
-  background: var(--rust);
-  color: #fdf6ee;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-}
-
-.deadlinePrompt {
-  margin: 0;
-  font: 13.5px/1.6 var(--serif);
-  color: var(--ink);
-}
-
 .suggestionsBar {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 9px;
+}
+
+/* Equal-width, identical-color stage choice buttons during 02:10 deadline stage */
+.suggestionsBarDeadline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 11px;
 }
 
 .suggestionChip {
@@ -93,7 +56,7 @@
 }
 
 .suggestionMain svg {
-  color: var(--rust-ink);
+  color: var(--muted);
 }
 
 .suggestionMain:hover:not(:disabled) {
@@ -120,27 +83,27 @@
 .boundChip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   max-width: 100%;
   text-align: left;
   border: 1px solid var(--line-strong);
   border-radius: 3px;
   background: var(--paper-bright);
   color: var(--heading-ink);
-  padding: 4px 9px;
-  font-size: 12px;
+  padding: 5px 10px;
+  font-size: 12.5px;
   font-weight: 550;
-  line-height: 1.35;
+  line-height: 1.4;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .boundChip svg:first-child {
-  color: var(--rust-ink);
+  color: var(--muted);
+  flex: none;
 }
 
-.boundBolt {
-  color: var(--sage);
-  opacity: 0.85;
+.boundLabel {
+  min-width: 0;
 }
 
 .costBadge {
@@ -158,10 +121,10 @@
 }
 
 .costBadgeDanger {
-  background: var(--danger-soft);
+  background: transparent;
   color: var(--danger-ink);
   border-color: var(--danger-border);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .boundChip:hover:not(:disabled) {
@@ -171,7 +134,7 @@
 }
 
 .boundChip:hover:not(:disabled) svg {
-  color: var(--gold);
+  color: var(--btn-ink);
 }
 
 .boundChip:hover:not(:disabled) .costBadge {
@@ -180,76 +143,76 @@
   color: var(--btn-ink);
 }
 
+/* Lamp-exclusive amber accent in 《灰炬驿路》 */
+.boundChipLamp {
+  border-color: var(--lamp-amber-border);
+  background: var(--lamp-amber-soft);
+  color: var(--lamp-amber-ink);
+}
+
+.boundChipLamp svg:first-child {
+  color: var(--lamp-amber);
+}
+
+.boundChipLamp:hover:not(:disabled) {
+  border-color: var(--lamp-amber);
+  background: var(--lamp-amber);
+  color: #fdf8ee;
+}
+
+/* Cold iron-rust combat attack button */
 .boundChipAttack {
-  border-color: var(--rust-border);
-  background: var(--rust-soft);
-  color: var(--rust-ink);
+  border-color: var(--combat-accent-border);
+  background: var(--combat-accent-soft);
+  color: var(--combat-accent-ink);
   font-weight: 600;
 }
 
 .boundChipAttack svg:first-child {
-  color: var(--rust-ink);
-}
-
-.boundChipAttack .boundBolt {
-  color: var(--rust-ink);
+  color: var(--combat-accent-ink);
 }
 
 .boundChipAttack:hover:not(:disabled) {
-  border-color: var(--rust);
-  background: var(--rust);
-  color: #fdf6ee;
-}
-
-.boundChipAttack:hover:not(:disabled) svg {
-  color: #f6d39c;
+  border-color: var(--combat-accent);
+  background: var(--combat-accent);
+  color: #f8f3ef;
 }
 
 .boundChipUpgrade {
-  border-color: var(--amber-border);
-  background: var(--amber-soft);
-  color: var(--amber);
+  border-color: var(--sage-border);
+  background: var(--sage-soft);
+  color: var(--sage);
   font-weight: 600;
 }
 
 .boundChipUpgrade svg:first-child {
-  color: var(--amber);
-}
-
-.boundChipUpgrade .boundBolt {
-  color: var(--amber);
+  color: var(--sage);
 }
 
 .boundChipUpgrade:hover:not(:disabled) {
-  border-color: var(--amber);
-  background: var(--amber);
-  color: #fdf7ea;
+  border-color: var(--sage);
+  background: var(--sage);
+  color: #f4f7f6;
 }
 
-.boundChipUpgrade:hover:not(:disabled) svg {
-  color: #fdf7ea;
-}
-
+/* Equal-width, identical-color solemn deadline stage button (no bias toward either choice) */
 .boundChipDeadline {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger-ink);
-  font-weight: 650;
-}
-
-.boundChipDeadline svg:first-child,
-.boundChipDeadline .boundBolt {
-  color: var(--rust);
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  padding: 9px 14px;
+  font: 600 13.5px/1.45 var(--serif);
+  letter-spacing: 0.03em;
+  border-color: var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--heading-ink);
 }
 
 .boundChipDeadline:hover:not(:disabled) {
-  border-color: var(--rust);
-  background: var(--rust);
-  color: #fdf6ee;
-}
-
-.boundChipDeadline:hover:not(:disabled) svg {
-  color: #f6d39c;
+  border-color: var(--heading-ink);
+  background: var(--surface-hover);
+  color: var(--heading-ink);
 }
 
 .boundChipReachesDeadline {
@@ -274,7 +237,7 @@
 }
 
 .actionLabel svg {
-  color: var(--rust-ink);
+  color: var(--muted);
 }
 
 .composeLine {
@@ -355,29 +318,31 @@
 }
 
 :global([data-story-theme='night_train']) .boundChip {
-  background: #1f2633;
+  background: #1d222b;
   border-color: rgba(218, 212, 200, 0.18);
-  color: #e6e1d6;
+  color: #e8e2d6;
 }
 
 :global([data-story-theme='night_train']) .boundChipDeadline {
-  background: rgba(207, 74, 58, 0.18);
-  border-color: rgba(207, 74, 58, 0.56);
-  color: #ffd5cd;
+  background: #1d222b;
+  border-color: rgba(218, 212, 200, 0.28);
+  color: #f1ece1;
+}
+
+:global([data-story-theme='night_train']) .boundChipDeadline:hover:not(:disabled) {
+  background: #272e3a;
+  border-color: var(--gold);
+  color: #fbf6ee;
 }
 
 :global([data-story-theme='night_train']) .boundChipReachesDeadline {
-  border-color: rgba(207, 74, 58, 0.52);
+  border-color: rgba(178, 58, 46, 0.56);
 }
 
 :global([data-story-theme='night_train']) .boundChip:hover:not(:disabled) {
-  background: #a63a2e;
-  border-color: #cf4a3a;
+  background: #272e3a;
+  border-color: rgba(212, 163, 93, 0.52);
   color: #fbf5ee;
-}
-
-:global([data-story-theme='night_train']) .boundBolt {
-  color: var(--gold);
 }
 
 @media (max-width: 960px) {
@@ -390,6 +355,9 @@
 @media (max-width: 760px) {
   .composer {
     padding: 8px 14px max(10px, env(safe-area-inset-bottom));
+  }
+  .suggestionsBarDeadline {
+    grid-template-columns: 1fr;
   }
   .composeLine {
     gap: 8px;

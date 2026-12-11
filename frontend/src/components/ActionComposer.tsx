@@ -3,17 +3,16 @@ import {
   ArrowRight,
   CalendarClock,
   Check,
-  Clock,
   Compass,
   Eye,
   Feather,
+  Flame,
   Hand,
   MessageSquare,
   Package,
   Send,
-  Sparkles,
+  Shield,
   Swords,
-  Zap,
 } from 'lucide-react';
 import type { ReaderMeta, SuggestedAction, TurnActionInput, WorldView } from '../types';
 import styles from './ActionComposer.module.css';
@@ -35,12 +34,13 @@ interface ActionComposerProps {
   reader?: ReaderMeta;
 }
 
-function suggestionIcon(kind?: SuggestedAction['kind']) {
+function suggestionIcon(kind?: SuggestedAction['kind'], isLamp?: boolean) {
+  if (isLamp) return <Flame size={12} />;
   switch (kind) {
     case 'combat_attack':
       return <Swords size={12} />;
     case 'combat_upgrade':
-      return <Sparkles size={12} />;
+      return <Shield size={12} />;
     case 'move':
       return <Compass size={12} />;
     case 'talk':
@@ -76,16 +76,22 @@ export function ActionComposer({
   const hasBoundOptions = suggestions.some((item) => Boolean(item.actionId));
   const inCombat = Boolean(world.combat?.encounter);
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
+  const isEmberRoad = reader?.theme === 'ember_road';
+
+  const isLampSuggestion = (item: SuggestedAction) => isEmberRoad && /灯/.test(item.label);
 
   const boundChipClass = (item: SuggestedAction) => {
+    if (deadlineChoice) {
+      return `${styles.boundChip} ${styles.boundChipDeadline}`;
+    }
+    if (isLampSuggestion(item)) {
+      return `${styles.boundChip} ${styles.boundChipLamp}`;
+    }
     if (item.kind === 'combat_attack') {
       return `${styles.boundChip} ${styles.boundChipAttack}`;
     }
     if (item.kind === 'combat_upgrade') {
       return `${styles.boundChip} ${styles.boundChipUpgrade}`;
-    }
-    if (deadlineChoice && item.kind === 'appointment') {
-      return `${styles.boundChip} ${styles.boundChipDeadline}`;
     }
     if (item.reachesDeadline) {
       return `${styles.boundChip} ${styles.boundChipReachesDeadline}`;
@@ -96,15 +102,15 @@ export function ActionComposer({
   const boundChipTitle = (item: SuggestedAction) => {
     const mins = item.costMinutes != null && item.costMinutes > 0 ? item.costMinutes : null;
     if (mins !== null && item.reachesDeadline) {
-      return `快捷直发：${item.label}（约耗时 ${mins} 分钟，此步将抵达截止时间）`;
+      return `${item.label}（约耗时 ${mins} 分钟，此步将抵达截止时间）`;
     }
     if (mins !== null) {
-      return `快捷直发：${item.label}（约耗时 ${mins} 分钟）`;
+      return `${item.label}（约耗时 ${mins} 分钟）`;
     }
     if (item.reachesDeadline) {
-      return `快捷直发：${item.label}（此步将抵达截止时间）`;
+      return `${item.label}（此步将抵达截止时间）`;
     }
-    return `快捷直发：${item.label}`;
+    return item.label;
   };
 
   return (
@@ -137,33 +143,17 @@ export function ActionComposer({
         </div>
       ) : (
         <div className={styles.composeInner}>
-          {deadlineChoice && (
-            <div
-              className={styles.deadlineBanner}
-              data-testid="deadline-choice-banner"
-              role="region"
-              aria-label={deadlineChoice.label}
-            >
-              <div className={styles.deadlineHeader}>
-                <span className={styles.deadlineTitle}>
-                  <Clock size={13} />
-                  {deadlineChoice.label}
-                </span>
-                <span className={styles.deadlineTag}>时钟已冻结 · 最后抉择</span>
-              </div>
-              <p className={styles.deadlinePrompt}>{deadlineChoice.prompt}</p>
-            </div>
-          )}
-
           {suggestions.length > 0 && (
             <div
-              className={styles.suggestionsBar}
+              className={`${styles.suggestionsBar} ${
+                deadlineChoice ? styles.suggestionsBarDeadline : ''
+              }`}
               aria-label={
                 deadlineChoice
                   ? '最终抉择行动选项'
                   : hasBoundOptions
-                    ? '本回合快捷行动选项'
-                    : '快捷情境建议'
+                    ? '本回合行动选项'
+                    : '情境建议'
               }
             >
               {suggestions.map((item, idx) =>
@@ -181,23 +171,23 @@ export function ActionComposer({
                       })
                     }
                   >
-                    {suggestionIcon(item.kind)}
-                    <span>{item.label}</span>
-                    {((item.costMinutes != null && item.costMinutes > 0) ||
-                      item.reachesDeadline) && (
-                      <span
-                        className={`${styles.costBadge} ${
-                          item.reachesDeadline ? styles.costBadgeDanger : ''
-                        }`}
-                      >
-                        {item.costMinutes != null && item.costMinutes > 0
-                          ? item.reachesDeadline
-                            ? `≈${item.costMinutes}分 · 触线`
-                            : `≈${item.costMinutes}分`
-                          : '触线'}
-                      </span>
-                    )}
-                    <Zap size={10} className={styles.boundBolt} aria-hidden="true" />
+                    {!deadlineChoice && suggestionIcon(item.kind, isLampSuggestion(item))}
+                    <span className={styles.boundLabel}>{item.label}</span>
+                    {!deadlineChoice &&
+                      ((item.costMinutes != null && item.costMinutes > 0) ||
+                        item.reachesDeadline) && (
+                        <span
+                          className={`${styles.costBadge} ${
+                            item.reachesDeadline ? styles.costBadgeDanger : ''
+                          }`}
+                        >
+                          {item.costMinutes != null && item.costMinutes > 0
+                            ? item.reachesDeadline
+                              ? `≈${item.costMinutes}分 · 触线`
+                              : `≈${item.costMinutes}分`
+                            : '触线'}
+                        </span>
+                      )}
                   </button>
                 ) : (
                   <div key={`${item.label}-${idx}`} className={styles.suggestionChip}>
@@ -208,15 +198,15 @@ export function ActionComposer({
                       title={`填入：${item.text}`}
                       onClick={() => onPrefillSuggestion(item.text)}
                     >
-                      {suggestionIcon(item.kind)}
+                      {suggestionIcon(item.kind, isLampSuggestion(item))}
                       <span>{item.label}</span>
                     </button>
                     <button
                       type="button"
                       className={styles.suggestionSend}
                       disabled={busy || archiveChanged}
-                      aria-label={`直接执行：${item.label}`}
-                      title={`直接执行：${item.text}`}
+                      aria-label={`执行：${item.label}`}
+                      title={item.text}
                       onClick={() => onExecuteAction({ player_text: item.text })}
                     >
                       <ArrowRight size={11} />
@@ -240,9 +230,9 @@ export function ActionComposer({
                 value={draft}
                 placeholder={
                   inCombat
-                    ? '战斗进行中：点击上方攻击，或输入“攻击” / “查看属性”'
+                    ? '交战中：点击上方迎战，或写下你的应对…'
                     : deadlineChoice
-                      ? '时钟已冻结：点选上方结案行动，或写下你的最终抉择…'
+                      ? '时钟已冻结：点选上方最终抉择，或写下你的选择…'
                       : '写下你想说的话，或要做的事…（Enter 发送，Shift+Enter 换行）'
                 }
                 onChange={(e) => onDraftChange(e.target.value)}

@@ -8,7 +8,6 @@ import {
   Sparkles,
   Sword,
   Swords,
-  Zap,
 } from 'lucide-react';
 import type { ActionOption, CombatState, TurnActionInput } from '../types';
 import { estimateCombatOutcome } from '../utils/combatForecast';
@@ -23,9 +22,24 @@ interface CombatPanelProps {
 }
 
 const UPGRADE_SPECS = [
-  { stat: 'attack', defaultLabel: '攻击 +1', fallbackText: '加攻击' },
-  { stat: 'defense', defaultLabel: '防御 +1', fallbackText: '加防御' },
-  { stat: 'hp', defaultLabel: '生命上限 +4', fallbackText: '加生命' },
+  {
+    stat: 'attack',
+    defaultLabel: '攻 +1',
+    feeling: '刀柄在手心里沉了一点',
+    fallbackText: '加攻击',
+  },
+  {
+    stat: 'defense',
+    defaultLabel: '守 +1',
+    feeling: '护臂绑带又紧了一扣',
+    fallbackText: '加防御',
+  },
+  {
+    stat: 'hp',
+    defaultLabel: '生命 +4',
+    feeling: '冷没那么往骨头里钻了',
+    fallbackText: '加生命',
+  },
 ] as const;
 
 function upgradeIcon(stat: (typeof UPGRADE_SPECS)[number]['stat']) {
@@ -47,6 +61,14 @@ export function CombatPanel({
   onExecuteAction,
 }: CombatPanelProps) {
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+  const [lastHeroHp, setLastHeroHp] = useState(combat.hp);
+  const [heroHpDelta, setHeroHpDelta] = useState<{ delta: number; seq: number } | null>(null);
+
+  if (combat.hp !== lastHeroHp) {
+    const delta = combat.hp - lastHeroHp;
+    setLastHeroHp(combat.hp);
+    setHeroHpDelta((prev) => ({ delta, seq: (prev?.seq ?? 0) + 1 }));
+  }
 
   const toggleDetails = (enemyId: string) => {
     setExpandedMap((prev) => ({ ...prev, [enemyId]: !prev[enemyId] }));
@@ -77,16 +99,16 @@ export function CombatPanel({
     actionOptions.find((opt) => opt.kind === 'combat_attack' && opt.target_id === enemyId);
 
   return (
-    <section className={styles.combatSection} aria-label="冒险者状态与战况">
-      {/* 1. Adventurer Status Card */}
+    <section className={styles.combatSection} aria-label="旅人状态与胜算">
+      {/* 1. Adventurer Status Card — Chinese labels + serif numerals */}
       <div className={styles.heroCard} data-testid="combat-hero-card">
         <div className={styles.cardHead}>
           <h3 className={styles.cardTitle}>
             <Shield size={13} />
-            冒险者状态
+            旅人状态
           </h3>
-          <span className={styles.levelSeal} aria-label={`等级 ${combat.level}`}>
-            Lv.{combat.level}
+          <span className={styles.levelSeal} aria-label={`第 ${combat.level} 阶`}>
+            第 {combat.level} 阶
           </span>
         </div>
 
@@ -95,16 +117,28 @@ export function CombatPanel({
             <div className={styles.meterLabels}>
               <span className={styles.meterName}>
                 <Heart size={11} />
-                HP
+                生命
               </span>
-              <span className={styles.meterValue}>
-                {combat.hp}/{combat.max_hp}
+              <span className={styles.meterValueWrap}>
+                {heroHpDelta && heroHpDelta.delta !== 0 && (
+                  <span
+                    key={heroHpDelta.seq}
+                    className={`${styles.damageDelta} ${
+                      heroHpDelta.delta < 0 ? styles.damageDeltaLoss : styles.damageDeltaGain
+                    }`}
+                  >
+                    {heroHpDelta.delta > 0 ? `+${heroHpDelta.delta}` : `−${Math.abs(heroHpDelta.delta)}`}
+                  </span>
+                )}
+                <span className={styles.meterValue}>
+                  {combat.hp}/{combat.max_hp}
+                </span>
               </span>
             </div>
             <div
               className={styles.meterTrack}
               role="progressbar"
-              aria-label="生命值"
+              aria-label="生命"
               aria-valuenow={combat.hp}
               aria-valuemin={0}
               aria-valuemax={combat.max_hp}
@@ -120,16 +154,16 @@ export function CombatPanel({
             <div className={styles.meterLabels}>
               <span className={styles.meterName}>
                 <Sparkles size={11} />
-                EXP
+                历练
               </span>
               <span className={styles.meterValue}>
-                {combat.xp}/{combat.next_level_xp ?? 'MAX'}
+                {combat.xp}/{combat.next_level_xp ?? '满'}
               </span>
             </div>
             <div
               className={styles.meterTrack}
               role="progressbar"
-              aria-label="经验值"
+              aria-label="历练"
               aria-valuenow={combat.xp}
               aria-valuemin={0}
               aria-valuemax={combat.next_level_xp ?? Math.max(1, combat.xp)}
@@ -146,28 +180,27 @@ export function CombatPanel({
           <div className={styles.statCell}>
             <span className={styles.statLabel}>
               <Sword size={12} />
-              <span>攻击 ATK</span>
+              <span>攻</span>
             </span>
             <strong className={styles.statNumber}>{combat.attack}</strong>
           </div>
           <div className={styles.statCell}>
             <span className={styles.statLabel}>
               <Shield size={12} />
-              <span>防御 DEF</span>
+              <span>守</span>
             </span>
             <strong className={styles.statNumber}>{combat.defense}</strong>
           </div>
         </div>
       </div>
 
-      {/* 2. Level-Up Allocation Highlight Card */}
+      {/* 2. Level-Up Allocation Card with bodily feeling descriptions (§8.2 / §9.3) */}
       {showUpgradeCard && (
         <div className={styles.upgradeCard} data-testid="combat-upgrade-card">
           <div className={styles.upgradeHead}>
-            <Sparkles size={14} />
-            <span>有 {combat.unspent_points} 点升级属性可分配</span>
+            <Sparkles size={13} />
+            <span>可调息强化（余 {combat.unspent_points} 点）</span>
           </div>
-          <p className={styles.upgradeNote}>点选一项印章立即强化，备战前路强敌。</p>
           <div className={styles.upgradeGrid}>
             {UPGRADE_SPECS.map((spec) => {
               const opt = findUpgradeOption(spec.stat);
@@ -185,8 +218,11 @@ export function CombatPanel({
                       : onExecuteAction({ player_text: spec.fallbackText })
                   }
                 >
-                  {upgradeIcon(spec.stat)}
-                  <span>{label}</span>
+                  <span className={styles.upgradeBtnHead}>
+                    {upgradeIcon(spec.stat)}
+                    <span>{label}</span>
+                  </span>
+                  <span className={styles.upgradeFeeling}>{spec.feeling}</span>
                 </button>
               );
             })}
@@ -200,9 +236,9 @@ export function CombatPanel({
           <div className={styles.subHeader}>
             <h3 className={styles.cardTitle}>
               <Swords size={13} />
-              {combat.encounter ? '交战战况' : '眼前对手'}
+              {combat.encounter ? '正在交手' : '眼前对手'}
             </h3>
-            <span className={styles.subHint}>战况直觉</span>
+            <span className={styles.subHint}>胜算</span>
           </div>
 
           <div className={styles.enemyList}>
@@ -238,7 +274,7 @@ export function CombatPanel({
 
                   <div className={styles.enemyMeter}>
                     <div className={styles.meterLabels}>
-                      <span className={styles.enemyHpLabel}>HP</span>
+                      <span className={styles.enemyHpLabel}>生命</span>
                       <span className={styles.meterValue}>
                         {enemy.hp}/{enemy.max_hp}
                       </span>
@@ -266,7 +302,7 @@ export function CombatPanel({
                       aria-expanded={detailsOpen}
                       onClick={() => toggleDetails(enemy.id)}
                     >
-                      <span>推演详情</span>
+                      <span>推演</span>
                       {detailsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                     </button>
                   </div>
@@ -279,13 +315,13 @@ export function CombatPanel({
                     >
                       <div className={styles.enemyStatsRow}>
                         <span>
-                          ATK <strong>{enemy.attack}</strong>
+                          攻 <strong>{enemy.attack}</strong>
                         </span>
                         <span className={styles.dotSep} aria-hidden="true">
                           ·
                         </span>
                         <span>
-                          DEF <strong>{enemy.defense}</strong>
+                          守 <strong>{enemy.defense}</strong>
                         </span>
                         <span className={styles.exchangeHint}>
                           我伤 {est.playerDmg} / 敌伤 {est.enemyDmg}
@@ -304,7 +340,7 @@ export function CombatPanel({
                         {est.willLose ? (
                           <>
                             <AlertTriangle size={12} />
-                            <span>预计战败（先升属性或绕行）</span>
+                            <span>预计落败（先调息强化或寻路绕行）</span>
                           </>
                         ) : (
                           <>
@@ -323,7 +359,7 @@ export function CombatPanel({
                       type="button"
                       className={`${styles.attackBtn} ${isEngaged ? styles.attackBtnEngaged : ''}`}
                       disabled={!interactive}
-                      title={attackOpt ? `快捷直发：${attackOpt.label}` : `攻击${enemy.name}`}
+                      title={attackOpt ? attackOpt.label : `攻击${enemy.name}`}
                       onClick={() =>
                         attackOpt
                           ? onExecuteAction({
@@ -334,8 +370,7 @@ export function CombatPanel({
                       }
                     >
                       <Swords size={13} />
-                      <span>{isEngaged ? `继续攻击 ${enemy.name}` : `攻击 ${enemy.name}`}</span>
-                      {attackOpt && <Zap size={11} className={styles.attackBolt} aria-hidden="true" />}
+                      <span>{isEngaged ? `继续迎战 ${enemy.name}` : `迎战 ${enemy.name}`}</span>
                     </button>
                   )}
                 </div>

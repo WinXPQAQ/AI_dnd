@@ -45,16 +45,30 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: 2px;
-  background: var(--danger-soft);
+  background: transparent;
   border: 1px solid var(--danger-border);
   color: var(--danger-ink);
   font-family: var(--mono);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
-  line-height: 1.35;
+  line-height: 1.4;
+}
+
+.urgentBadgePulse {
+  animation: timeCriticalPulse 2s ease-in-out infinite;
+}
+
+@keyframes timeCriticalPulse {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .weather {
@@ -117,13 +131,14 @@
   font-size: 13.5px !important;
 }
 
+/* Appointment card — subtle paper framing; urgent state uses thin crimson border ONLY (no red fill) */
 .appointmentBox {
-  background: var(--gold-soft);
+  background: var(--paper-bright);
   margin-inline: -10px;
-  padding: 12px 10px !important;
+  padding: 11px 12px !important;
   border-radius: 3px;
-  border: 1px solid transparent;
-  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  border: 1px solid var(--line);
+  transition: border-color 180ms ease;
 }
 
 .appointmentHead {
@@ -132,7 +147,7 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .appointmentHead h3 {
@@ -140,44 +155,13 @@
 }
 
 .appointmentUrgent {
-  background: var(--danger-soft);
+  background: transparent;
   border: 1px solid var(--danger-border) !important;
-  box-shadow: 0 0 14px rgba(207, 74, 58, 0.22), inset 3px 0 0 var(--rust);
-  animation: urgentGlow 3.6s ease-in-out infinite;
+  border-left: 2px solid var(--rust) !important;
 }
 
 .appointmentUrgent h3 {
   color: var(--danger-ink);
-}
-
-.urgentPill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 2px;
-  background: var(--rust);
-  color: #fdf6ee;
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
-}
-
-@keyframes urgentGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 8px rgba(207, 74, 58, 0.14), inset 3px 0 0 var(--rust);
-  }
-  50% {
-    box-shadow: 0 0 18px rgba(207, 74, 58, 0.34), inset 3px 0 0 var(--rust);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .appointmentUrgent {
-    animation: none;
-  }
 }
 
 .linkBtn {
@@ -188,8 +172,7 @@
   padding: 0;
   background: transparent;
   color: var(--rust-ink);
-  font-size: 13px;
-  font-weight: 600;
+  font: 600 13px/1.45 var(--serif);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -255,7 +238,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--rust-border);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
   background: var(--paper-bright);
   color: var(--heading-ink);
@@ -265,13 +248,13 @@
 }
 
 .npcChip svg {
-  color: var(--rust-ink);
+  color: var(--muted);
 }
 
 .npcChip:hover:not(:disabled) {
-  border-color: var(--rust);
-  background: var(--rust-soft);
-  color: var(--rust-ink);
+  border-color: var(--rust-border);
+  background: var(--surface-hover);
+  color: var(--heading-ink);
 }
 
 .boundPlaceChip {
@@ -281,7 +264,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 3px;
   background: var(--paper-bright);
-  padding: 5px 9px;
+  padding: 5px 10px;
   font: 500 13.5px/1.35 var(--serif);
   color: var(--heading-ink);
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
@@ -293,19 +276,10 @@
   color: var(--btn-ink);
 }
 
-.boundPlaceChip:hover:not(:disabled) .directTag {
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--gold);
-}
-
 .boundPlaceChip:hover:not(:disabled) .costBadge {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.24);
   color: var(--btn-ink);
-}
-
-.npcBoundChip {
-  border-color: var(--rust-border);
 }
 
 .boundChipReachesDeadline {
@@ -326,10 +300,10 @@
 }
 
 .costBadgeDanger {
-  background: var(--danger-soft);
+  background: transparent;
   color: var(--danger-ink);
   border-color: var(--danger-border);
-  font-weight: 700;
+  font-weight: 650;
 }
 
 .microCost {
@@ -337,20 +311,6 @@
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   opacity: 0.85;
-}
-
-.directTag {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px 5px;
-  border-radius: 2px;
-  background: var(--sage-soft);
-  color: var(--sage);
-  font-family: var(--sans);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.3;
 }
 
 /* Inventory items */
@@ -374,9 +334,23 @@
   background: var(--paper-bright);
 }
 
+/* Amber reserved strictly for lamp elements in 《灰炬驿路》 */
+.inventoryItemLamp {
+  border-color: var(--lamp-amber-border);
+  background: var(--lamp-amber-soft);
+}
+
 .inventoryName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font: 400 14px/1.45 var(--serif);
   color: var(--ink);
+}
+
+.lampIcon {
+  color: var(--lamp-amber);
+  flex: none;
 }
 
 .itemActions {
@@ -395,7 +369,7 @@
   color: var(--ink-soft);
   font-size: 11px;
   font-weight: 600;
-  padding: 2px 6px;
+  padding: 2px 7px;
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
@@ -406,14 +380,13 @@
 }
 
 .microBtnDirect {
-  border-color: var(--sage-border);
-  background: var(--sage-soft);
-  color: var(--sage);
+  border-color: var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--heading-ink);
 }
 
 .microBtnDanger {
   border-color: var(--danger-border);
-  background: var(--danger-soft);
   color: var(--danger-ink);
 }
 
@@ -450,8 +423,41 @@
   position: absolute;
   top: 0.73em;
   left: 1px;
-  border: 1px solid var(--rust-ink);
+  border: 1px solid var(--side-title-ink);
   transform: rotate(45deg);
+}
+
+/* Link / cross-reference clue card ("对照：…") — subtle emphasis tint (§9.2) */
+.clueLinkCard {
+  padding: 6px 9px 6px 14px !important;
+  border-radius: 3px;
+  background: var(--gold-soft);
+  border-left: 2px solid var(--gold);
+  color: var(--heading-ink);
+}
+
+.clueLinkCard::before {
+  display: none;
+}
+
+/* Newly arrived clue gentle highlight (≤600ms, §9.1) */
+.clueFresh {
+  animation: clueArrive 560ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1)) 1;
+}
+
+@keyframes clueArrive {
+  0% {
+    opacity: 0;
+    background-color: var(--gold-soft);
+  }
+  45% {
+    opacity: 1;
+    background-color: var(--gold-soft);
+  }
+  100% {
+    opacity: 1;
+    background-color: transparent;
+  }
 }
 
 .followup {
@@ -460,13 +466,8 @@
   color: var(--muted) !important;
 }
 
-:global([data-story-theme='night_train']) .directTag {
-  background: rgba(217, 164, 91, 0.16);
-  color: var(--gold);
-}
-
 :global([data-story-theme='night_train']) .npcChip {
-  border-color: rgba(217, 164, 91, 0.28);
+  border-color: rgba(212, 163, 93, 0.28);
 }
 
 :global([data-story-theme='night_train']) .npcChip svg {
@@ -474,7 +475,18 @@
 }
 
 :global([data-story-theme='night_train']) .npcChip:hover:not(:disabled) {
-  border-color: var(--rust);
-  background: rgba(207, 74, 58, 0.18);
+  border-color: var(--gold);
+  background: rgba(212, 163, 93, 0.12);
   color: #f4ece0;
+}
+
+:global([data-story-theme='night_train']) .clues li::before {
+  border-color: var(--gold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .urgentBadgePulse,
+  .clueFresh {
+    animation: none;
+  }
 }

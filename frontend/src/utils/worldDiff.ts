@@ -56,6 +56,8 @@ export function computeDiffFromChanges(
   if (!Array.isArray(changes) || changes.length === 0) return null;
   const badges: TurnDiffBadge[] = [];
   for (const item of changes) {
+    // Narration already conveys arriving at a location; omit redundant movement chips.
+    if (item.kind === 'location') continue;
     const text = formatChangeText(item);
     if (!text) continue;
     badges.push({
@@ -161,10 +163,6 @@ export function computeWorldDiff(
     const deltaMin = prev.day === next.day ? next.minute - prev.minute : 0;
     const suffix = deltaMin > 0 ? ` (+${deltaMin}分)` : '';
     badges.push({ kind: 'time', text: `${next.time}${suffix}` });
-  }
-
-  if (prev.location.id !== next.location.id) {
-    badges.push({ kind: 'location', text: `移步至${next.location.name}` });
   }
 
   const prevItems = new Set(prev.inventory.map((i) => i.id));

@@ -1,8 +1,10 @@
 export interface DialogueLine {
-  kind: 'dm' | 'player' | 'npc' | 'system' | 'note';
+  kind: 'dm' | 'player' | 'npc' | 'system' | 'note' | 'hint';
   text: string;
   speaker?: string;
   npc_id?: string;
+  whisper?: boolean;
+  hint?: string;
   timestamp?: number;
   request_id?: string;
 }
@@ -99,12 +101,13 @@ export interface WorldView {
 
 export interface ReaderMeta {
   title: string;
-  theme?: 'emberlight' | 'tidepost' | 'night_train' | 'ember_road' | string;
+  theme?: 'emberlight' | 'tidepost' | 'night_train' | 'ember_road' | 'typhoon_noon' | string;
   place?: string;
   cover?: string;
   cover_title?: string;
   premise?: string;
   chapter?: string;
+  notebook_title?: string;
   finale?: string;
   restart?: string;
 }

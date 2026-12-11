@@ -3,11 +3,10 @@ import type { RefObject } from 'react';
 import {
   ArrowDown,
   Award,
-  BookOpen,
   Clock,
-  Feather,
   FlameKindling,
   Handshake,
+  HelpCircle,
   MapPin,
   Package,
   ScanEye,
@@ -22,6 +21,7 @@ import type {
   TurnDiffSummary,
   WorldView,
 } from '../types';
+import { ChapterHeader } from './ChapterHeader';
 import styles from './StoryTranscript.module.css';
 
 interface StoryTranscriptProps {
@@ -64,21 +64,26 @@ function badgeIcon(kind: TurnDiffBadge['kind']) {
 }
 
 function TurnDiffBanner({ diff }: { diff: TurnDiffSummary }) {
+  const visibleBadges = diff.badges.filter((badge) => badge.kind !== 'location');
+  if (visibleBadges.length === 0) return null;
+
   return (
     <div className={styles.diffBanner} aria-label={`第 ${diff.turn} 回合状态变动`}>
-      <span className={styles.diffRule} aria-hidden="true" />
-      <div className={styles.diffPills}>
-        {diff.badges.map((badge, idx) => (
-          <span
-            key={`${badge.kind}-${idx}`}
-            className={`${styles.diffPill} ${styles[`diff_${badge.kind}`]}`}
-          >
-            {badgeIcon(badge.kind)}
-            {badge.text}
-          </span>
+      <div className={styles.diffLine}>
+        {visibleBadges.map((badge, idx) => (
+          <Fragment key={`${badge.kind}-${idx}`}>
+            {idx > 0 && (
+              <span className={styles.diffSep} aria-hidden="true">
+                ·
+              </span>
+            )}
+            <span className={`${styles.diffItem} ${styles[`diff_${badge.kind}`]}`}>
+              {badgeIcon(badge.kind)}
+              <span>{badge.text}</span>
+            </span>
+          </Fragment>
         ))}
       </div>
-      <span className={styles.diffRule} aria-hidden="true" />
     </div>
   );
 }
@@ -124,6 +129,10 @@ export function StoryTranscript({
     lineMeta[messages.length - 1].endOfTurn = currentTurn;
   }
 
+  const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
+  const chapterKicker = `${playerName}的手记`;
+  const chapterTitle = reader?.chapter || world.title;
+
   return (
     <>
       <div
@@ -135,13 +144,7 @@ export function StoryTranscript({
         onScroll={onScroll}
       >
         <article className={styles.transcript}>
-          <div className={styles.chapterHeading}>
-            <p>
-              <BookOpen size={15} />
-              {playerName}的手记
-            </p>
-            <h2>{reader?.chapter || world.title}</h2>
-          </div>
+          <ChapterHeader kicker={chapterKicker} title={chapterTitle} />
 
           {messages.map((line, index) => {
             if (
@@ -155,28 +158,32 @@ export function StoryTranscript({
             const turnNum = meta?.turnForPlayer ?? null;
             const endTurn = meta?.endOfTurn ?? null;
             const diff = endTurn !== null ? turnDiffs[endTurn] : undefined;
-            const byline =
-              line.kind === 'player'
-                ? '你的行动'
-                : line.kind === 'npc'
-                  ? line.speaker
-                  : undefined;
             const isInspected = inspectorOpen && turnNum !== null && selectedInspectTurn === turnNum;
 
-            return (
-              <Fragment key={index}>
-                <div
-                  className={`${styles[line.kind]} ${isInspected ? styles.inspectedTurn : ''}`}
-                >
-                  {byline && (
-                    <div className={styles.bylineRow}>
-                      <p className={styles.byline}>
-                        {line.kind === 'player' && <Feather size={13} />}
-                        {byline}
-                        {turnNum !== null && (
-                          <span className={styles.turnTag}>第 {turnNum} 回合</span>
-                        )}
-                      </p>
+            if (line.kind === 'hint') {
+              return (
+                <Fragment key={index}>
+                  <details className={styles.hintDisclosure}>
+                    <summary>
+                      <HelpCircle size={12} />
+                      <span>线索提示</span>
+                    </summary>
+                    <p>{line.text}</p>
+                  </details>
+                  {diff && <TurnDiffBanner diff={diff} />}
+                </Fragment>
+              );
+            }
+
+            if (line.kind === 'player') {
+              return (
+                <Fragment key={index}>
+                  <div
+                    className={`${styles.player} ${isInspected ? styles.inspectedTurn : ''}`}
+                    title={turnNum !== null ? `第 ${turnNum} 回合` : undefined}
+                  >
+                    <div className={styles.playerRow}>
+                      <p className={styles.playerText}>{line.text}</p>
                       {devMode && turnNum !== null && (
                         <button
                           type="button"
@@ -190,8 +197,49 @@ export function StoryTranscript({
                         </button>
                       )}
                     </div>
+                  </div>
+                  {diff && <TurnDiffBanner diff={diff} />}
+                </Fragment>
+              );
+            }
+
+            if (line.kind === 'npc') {
+              const isWhisper = Boolean(line.whisper);
+              return (
+                <Fragment key={index}>
+                  <div className={`${styles.npc} ${isWhisper ? styles.npcWhisper : ''}`}>
+                    {line.speaker && <p className={styles.npcSpeaker}>{line.speaker}</p>}
+                    <p className={isWhisper ? styles.whisperText : styles.passageText}>
+                      {line.text}
+                    </p>
+                  </div>
+                  {line.hint && (
+                    <details className={styles.hintDisclosure}>
+                      <summary>
+                        <HelpCircle size={12} />
+                        <span>提示</span>
+                      </summary>
+                      <p>{line.hint}</p>
+                    </details>
                   )}
+                  {diff && <TurnDiffBanner diff={diff} />}
+                </Fragment>
+              );
+            }
+
+            return (
+              <Fragment key={index}>
+                <div className={styles[line.kind]}>
                   <p className={styles.passageText}>{line.text}</p>
+                  {line.hint && (
+                    <details className={styles.hintDisclosure}>
+                      <summary>
+                        <HelpCircle size={12} />
+                        <span>提示</span>
+                      </summary>
+                      <p>{line.hint}</p>
+                    </details>
+                  )}
                 </div>
                 {diff && <TurnDiffBanner diff={diff} />}
               </Fragment>
@@ -205,10 +253,29 @@ export function StoryTranscript({
             </span>
           )}
 
+          {/* Single onstage 02:10 deadline card directly after the latest passage */}
+          {deadlineChoice && (
+            <section
+              className={styles.stageCard}
+              data-testid="deadline-choice-banner"
+              role="region"
+              aria-label={deadlineChoice.label}
+            >
+              <div className={styles.stageCardHead}>
+                <span className={styles.stageCardTitle}>
+                  <Clock size={13} />
+                  {deadlineChoice.label}
+                </span>
+                <span className={styles.stageCardTag}>时钟冻结 · 最后抉择</span>
+              </div>
+              <p className={styles.stageCardPrompt}>{deadlineChoice.prompt}</p>
+            </section>
+          )}
+
           {world.finished && world.ending && (
             <section className={styles.ending}>
-              <FlameKindling size={24} />
-              <p>{reader?.finale} · 终局</p>
+              <FlameKindling size={22} />
+              <p className={styles.endingKicker}>{reader?.finale || '终局'} · 终局</p>
               <h2>{world.ending.title}</h2>
               {world.ending.afterword ? (
                 <>
@@ -220,6 +287,16 @@ export function StoryTranscript({
                 messages.at(-1)?.text !== world.ending.text && (
                   <p className={styles.passageText}>{world.ending.text}</p>
                 )
+              )}
+              {world.inventory.length > 0 && (
+                <div className={styles.endingItems} data-testid="ending-found-items">
+                  <p className={styles.endingItemsLabel}>这一局你带在身上的物件</p>
+                  <ul>
+                    {world.inventory.map((item) => (
+                      <li key={item.id}>{item.name}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </section>
           )}

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowRight,
   Backpack,
@@ -5,11 +6,11 @@ import {
   CloudRain,
   Compass,
   Eye,
+  Flame,
   Hand,
   MapPin,
   MessageSquare,
   Users,
-  Zap,
 } from 'lucide-react';
 import type { ActionOption, TurnActionInput, WorldView } from '../types';
 import { getActionMinutes, getRemainingMinutes } from '../utils/timePressure';
@@ -19,6 +20,7 @@ import styles from './NotebookSidebar.module.css';
 interface NotebookSidebarProps {
   world: WorldView;
   busy: boolean;
+  storyTheme?: string;
   onPrefillAction: (text: string) => void;
   onExecuteAction: (input: TurnActionInput) => void;
 }
@@ -26,6 +28,7 @@ interface NotebookSidebarProps {
 export function NotebookSidebar({
   world,
   busy,
+  storyTheme,
   onPrefillAction,
   onExecuteAction,
 }: NotebookSidebarProps) {
@@ -40,13 +43,23 @@ export function NotebookSidebar({
   const isTimeCritical =
     !world.finished && remainingMinutes !== null && remainingMinutes > 0 && remainingMinutes <= 10;
 
+  // Track newly added clue IDs without flashing clues that were already present on initial load
+  const [seenClueIds, setSeenClueIds] = useState<string[]>(() => world.clues.map((c) => c.id));
+  const [freshClueIds, setFreshClueIds] = useState<string[]>([]);
+  const currentClueIds = world.clues.map((c) => c.id);
+  const newlyAdded = currentClueIds.filter((id) => !seenClueIds.includes(id));
+  if (newlyAdded.length > 0) {
+    setSeenClueIds((prev) => [...prev, ...newlyAdded]);
+    setFreshClueIds(newlyAdded);
+  } else if (currentClueIds.length < seenClueIds.length) {
+    setSeenClueIds(currentClueIds);
+    setFreshClueIds([]);
+  }
+
+  const isLampItem = (name: string) => storyTheme === 'ember_road' && /灯/.test(name);
+
   const findOption = (kind: string, targetId: string): ActionOption | undefined =>
     actionOptions.find((opt) => opt.kind === kind && opt.target_id === targetId);
-
-  const hasMoveOptions = world.location.connections.some((place) =>
-    Boolean(findOption('move', place.id)),
-  );
-  const hasTalkOptions = world.npcs.some((npc) => Boolean(findOption('talk', npc.id)));
 
   return (
     <div className={styles.notebook}>
@@ -70,7 +83,10 @@ export function NotebookSidebar({
             </span>
           ) : (
             isTimeCritical && (
-              <span className={styles.urgentBadge} data-testid="time-urgent-badge">
+              <span
+                className={`${styles.urgentBadge} ${styles.urgentBadgePulse}`}
+                data-testid="time-urgent-badge"
+              >
                 <Clock size={11} />
                 仅余 {remainingMinutes} 分钟
               </span>
@@ -95,43 +111,28 @@ export function NotebookSidebar({
         />
       )}
 
-      {deadlineChoice ? (
+      {/* Hide appointment card during 02:10 deadline stage (single stage card lives in transcript) */}
+      {!deadlineChoice && world.appointment && (
         <section
-          className={`${styles.appointmentBox} ${styles.appointmentUrgent}`}
-          data-testid="deadline-choice-box"
+          className={`${styles.appointmentBox} ${isTimeCritical ? styles.appointmentUrgent : ''}`}
+          data-testid="appointment-box"
         >
           <div className={styles.appointmentHead}>
-            <h3>{deadlineChoice.label}</h3>
-            <span className={styles.urgentPill}>时钟冻结</span>
+            <h3>{world.appointment.label}</h3>
           </div>
-          <p>{deadlineChoice.prompt}</p>
-        </section>
-      ) : (
-        world.appointment && (
-          <section
-            className={`${styles.appointmentBox} ${isTimeCritical ? styles.appointmentUrgent : ''}`}
-            data-testid="appointment-box"
+          <p>
+            {world.appointment.when} · {world.appointment.where}
+          </p>
+          <button
+            type="button"
+            className={styles.linkBtn}
+            disabled={!explorationInteractive}
+            title={inCombat ? '交战中暂不可赴约' : undefined}
+            onClick={() => onPrefillAction(world.appointment!.action)}
           >
-            <div className={styles.appointmentHead}>
-              <h3>{world.appointment.label}</h3>
-              {isTimeCritical && (
-                <span className={styles.urgentPill}>仅余 {remainingMinutes} 分钟</span>
-              )}
-            </div>
-            <p>
-              {world.appointment.when} · {world.appointment.where}
-            </p>
-            <button
-              type="button"
-              className={styles.linkBtn}
-              disabled={!explorationInteractive}
-              title={inCombat ? '交战中暂不可赴会' : undefined}
-              onClick={() => onPrefillAction(world.appointment!.action)}
-            >
-              把赴会写入行动
-            </button>
-          </section>
-        )
+            {world.appointment.action}
+          </button>
+        </section>
       )}
 
       {!!world.meetings?.length && (
@@ -153,15 +154,9 @@ export function NotebookSidebar({
             <Compass size={13} />
             相连的路
           </h3>
-          {interactive && world.location.connections.length > 0 && (
+          {interactive && world.location.connections.length > 0 && (inCombat || isDeadlineStage) && (
             <span className={styles.hint}>
-              {inCombat
-                ? '交战中暂不可离开'
-                : isDeadlineStage
-                  ? '收场阶段暂不可离开'
-                  : hasMoveOptions
-                    ? '点击直达'
-                    : '点选填入 / 箭头直行'}
+              {inCombat ? '交战中暂不可离开' : '收场阶段暂不可离开'}
             </span>
           )}
         </div>
@@ -186,12 +181,12 @@ export function NotebookSidebar({
                         : isDeadlineStage
                           ? '收场阶段暂不可离开'
                           : moveMins != null && moveMins > 0
-                            ? `快捷直达：${moveOpt.label}（约耗时 ${moveMins} 分钟${
+                            ? `${moveOpt.label}（约耗时 ${moveMins} 分钟${
                                 moveReaches ? '，此步将抵达截止时间' : ''
                               }）`
                             : moveReaches
-                              ? `快捷直达：${moveOpt.label}（此步将抵达截止时间）`
-                              : `快捷直达：${moveOpt.label}`
+                              ? `${moveOpt.label}（此步将抵达截止时间）`
+                              : moveOpt.label
                     }
                     onClick={() =>
                       onExecuteAction({
@@ -214,10 +209,6 @@ export function NotebookSidebar({
                           : '触线'}
                       </span>
                     )}
-                    <span className={styles.directTag}>
-                      <Zap size={10} />
-                      直达
-                    </span>
                   </button>
                 );
               }
@@ -232,7 +223,7 @@ export function NotebookSidebar({
                         ? '交战中暂不可离开'
                         : isDeadlineStage
                           ? '收场阶段暂不可离开'
-                          : `填入：前往${place.name}`
+                          : `前往${place.name}`
                     }
                     onClick={() => onPrefillAction(`前往${place.name}`)}
                   >
@@ -243,13 +234,13 @@ export function NotebookSidebar({
                       type="button"
                       className={styles.chipGo}
                       disabled={!explorationInteractive}
-                      aria-label={`直接前往${place.name}`}
+                      aria-label={`前往${place.name}`}
                       title={
                         inCombat
                           ? '交战中暂不可离开'
                           : isDeadlineStage
                             ? '收场阶段暂不可离开'
-                            : `直接前往${place.name}`
+                            : `前往${place.name}`
                       }
                       onClick={() => onExecuteAction({ player_text: `前往${place.name}` })}
                     >
@@ -273,15 +264,9 @@ export function NotebookSidebar({
             <Users size={13} />
             {world.finished ? '收场时在场' : '眼前的人'}
           </h3>
-          {interactive && world.npcs.length > 0 && (
+          {interactive && world.npcs.length > 0 && (inCombat || isDeadlineStage) && (
             <span className={styles.hint}>
-              {inCombat
-                ? '交战中暂不可交谈'
-                : isDeadlineStage
-                  ? '收场阶段请直接抉择'
-                  : hasTalkOptions
-                    ? '点击直聊'
-                    : '点击搭话'}
+              {inCombat ? '交战中暂不可交谈' : '收场阶段请直接抉择'}
             </span>
           )}
         </div>
@@ -296,7 +281,7 @@ export function NotebookSidebar({
                   <button
                     key={npc.id}
                     type="button"
-                    className={`${styles.npcChip} ${styles.npcBoundChip} ${
+                    className={`${styles.npcChip} ${
                       talkReaches ? styles.boundChipReachesDeadline : ''
                     }`}
                     disabled={!explorationInteractive}
@@ -306,12 +291,12 @@ export function NotebookSidebar({
                         : isDeadlineStage
                           ? '收场阶段请直接做出最终抉择'
                           : talkMins != null && talkMins > 0
-                            ? `快捷直聊：${talkOpt.label}（约耗时 ${talkMins} 分钟${
+                            ? `${talkOpt.label}（约耗时 ${talkMins} 分钟${
                                 talkReaches ? '，此步将抵达截止时间' : ''
                               }）`
                             : talkReaches
-                              ? `快捷直聊：${talkOpt.label}（此步将抵达截止时间）`
-                              : `快捷直聊：${talkOpt.label}`
+                              ? `${talkOpt.label}（此步将抵达截止时间）`
+                              : talkOpt.label
                     }
                     onClick={() =>
                       onExecuteAction({
@@ -335,10 +320,6 @@ export function NotebookSidebar({
                           : '触线'}
                       </span>
                     )}
-                    <span className={styles.directTag}>
-                      <Zap size={10} />
-                      直发
-                    </span>
                   </button>
                 );
               }
@@ -384,9 +365,16 @@ export function NotebookSidebar({
           <ul className={styles.inventoryList}>
             {world.inventory.map((item) => {
               const showOpt = findOption('show', item.id);
+              const lampAccent = isLampItem(item.name);
               return (
-                <li key={item.id} className={styles.inventoryItem}>
-                  <span className={styles.inventoryName}>{item.name}</span>
+                <li
+                  key={item.id}
+                  className={`${styles.inventoryItem} ${lampAccent ? styles.inventoryItemLamp : ''}`}
+                >
+                  <span className={styles.inventoryName}>
+                    {lampAccent && <Flame size={12} className={styles.lampIcon} />}
+                    <span>{item.name}</span>
+                  </span>
                   {!world.finished && (
                     <span className={styles.itemActions}>
                       <button
@@ -422,12 +410,12 @@ export function NotebookSidebar({
                                   : isDeadlineStage
                                     ? '收场阶段请直接做出最终抉择'
                                     : showMins != null && showMins > 0
-                                      ? `快捷出示：${showOpt.label}（约耗时 ${showMins} 分钟${
+                                      ? `${showOpt.label}（约耗时 ${showMins} 分钟${
                                           showReaches ? '，此步将抵达截止时间' : ''
                                         }）`
                                       : showReaches
-                                        ? `快捷出示：${showOpt.label}（此步将抵达截止时间）`
-                                        : `快捷出示：${showOpt.label}`
+                                        ? `${showOpt.label}（此步将抵达截止时间）`
+                                        : showOpt.label
                               }
                               onClick={() =>
                                 onExecuteAction({
@@ -447,7 +435,6 @@ export function NotebookSidebar({
                                     : '触线'}
                                 </span>
                               )}
-                              <Zap size={9} />
                             </button>
                           );
                         })()
@@ -521,9 +508,20 @@ export function NotebookSidebar({
         <h3>已知线索</h3>
         {world.clues.length ? (
           <ul className={styles.clues}>
-            {world.clues.map((clue) => (
-              <li key={clue.id}>{clue.text}</li>
-            ))}
+            {world.clues.map((clue) => {
+              const isLinkCard = /^对照[：:]/.test(clue.text.trim());
+              const isFresh = freshClueIds.includes(clue.id);
+              return (
+                <li
+                  key={clue.id}
+                  className={`${isLinkCard ? styles.clueLinkCard : ''} ${
+                    isFresh ? styles.clueFresh : ''
+                  }`}
+                >
+                  {clue.text}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className={styles.quiet}>还没有记下线索。</p>

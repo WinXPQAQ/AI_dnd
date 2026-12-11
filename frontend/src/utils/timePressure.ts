@@ -52,3 +52,15 @@ export function getRemainingMinutes(world: WorldView): number | null {
   const adjustedDeadline = isNextDay ? deadlineMinutes + 24 * 60 : deadlineMinutes;
   return adjustedDeadline - world.minute;
 }
+
+/**
+ * Computes the rising mist veil height (0..18%) for 《灰炬驿路》 (`ember_road`),
+ * scaling linearly from 02:40 (minute 160 -> 0%) to 06:00 (minute 360 -> 18%).
+ */
+export function getEmberFogHeightPercent(world?: WorldView | null): number {
+  if (!world || typeof world.minute !== 'number' || Number.isNaN(world.minute)) return 0;
+  const startMin = 160; // 02:40
+  const endMin = 360; // 06:00
+  const progress = Math.max(0, Math.min(1, (world.minute - startMin) / (endMin - startMin)));
+  return Math.round(progress * 180) / 10; // 0..18%
+}

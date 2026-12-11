@@ -38,15 +38,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-radius: 2px;
-  background: var(--masthead-bg);
-  color: #f4ebd3;
-  border: 1px solid rgba(231, 186, 113, 0.42);
-  font-family: var(--mono);
+  background: var(--cream);
+  color: var(--heading-ink);
+  border: 1px solid var(--line-strong);
+  font-family: var(--serif);
   font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 650;
+  letter-spacing: 0.05em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -67,7 +67,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.25;
 }
 
@@ -75,21 +75,59 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: var(--mono);
-  font-weight: 650;
-  letter-spacing: 0.05em;
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
+.meterValueWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .meterValue {
-  font-family: var(--mono);
-  font-weight: 600;
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 650;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
+.damageDelta {
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  animation: deltaFade 420ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1)) 1 forwards;
+}
+
+.damageDeltaLoss {
+  color: var(--combat-accent-ink);
+}
+
+.damageDeltaGain {
+  color: var(--sage);
+}
+
+@keyframes deltaFade {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
 .meterTrack {
-  height: 6px;
+  height: 5px;
   border-radius: 2px;
   background: var(--cream);
   border: 1px solid var(--line);
@@ -99,7 +137,7 @@
 .meterFill {
   height: 100%;
   border-radius: 1px;
-  transition: width 240ms ease, background-color 240ms ease;
+  transition: width 240ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1)), background-color 240ms ease;
 }
 
 .hpFillHealthy {
@@ -107,15 +145,15 @@
 }
 
 .hpFillCaution {
-  background: var(--amber);
+  background: var(--combat-accent-border);
 }
 
 .hpFillCritical {
-  background: var(--rust);
+  background: var(--combat-accent);
 }
 
 .xpFill {
-  background: linear-gradient(90deg, #b5883e 0%, #d4a657 100%);
+  background: var(--side-title-rule);
 }
 
 .statGrid {
@@ -131,7 +169,7 @@
   justify-content: space-between;
   gap: 5px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 6px 9px;
   border-radius: 2px;
   background: var(--cream);
   border: 1px solid var(--line-soft);
@@ -140,55 +178,52 @@
 .statLabel {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  font-size: 11px;
+  font-family: var(--serif);
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .statLabel svg {
-  color: var(--rust-ink);
+  color: var(--side-title-ink);
   flex: none;
 }
 
 .statNumber {
-  font-family: var(--mono);
-  font-size: 15px;
+  font-family: var(--serif);
+  font-size: 16px;
   font-weight: 700;
   color: var(--heading-ink);
   font-variant-numeric: tabular-nums;
 }
 
-/* Warm-gold level-up allocation highlight card */
+/* Level-up allocation card — calm slate/pine border (amber reserved for lamp) */
 .upgradeCard {
-  background: var(--amber-soft);
-  border: 1px solid var(--amber-border);
+  background: var(--paper-bright);
+  border: 1px solid var(--sage-border);
+  border-left: 2px solid var(--sage);
   border-radius: 3px;
-  padding: 11px 12px;
-  box-shadow: inset 3px 0 0 var(--gold), var(--shadow-card);
+  padding: 10px 11px;
+  box-shadow: var(--shadow-card);
 }
 
 .upgradeHead {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  color: var(--amber);
-  letter-spacing: 0.03em;
+  color: var(--sage);
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
 }
 
 .upgradeHead svg {
-  color: var(--amber);
+  color: var(--sage);
   flex: none;
-}
-
-.upgradeNote {
-  margin: 4px 0 9px;
-  font: 12.5px/1.55 var(--serif) !important;
-  color: var(--ink-soft) !important;
 }
 
 .upgradeGrid {
@@ -198,39 +233,51 @@
 }
 
 .upgradeBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
+  padding: 7px 10px;
   border-radius: 3px;
-  border: 1px solid var(--amber-border);
-  background: var(--paper-bright);
+  border: 1px solid var(--line-strong);
+  background: var(--cream);
   color: var(--heading-ink);
-  font: 600 13px/1.3 var(--serif);
-  letter-spacing: 0.03em;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.upgradeBtn svg {
-  color: var(--amber);
+.upgradeBtnHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 13px/1.3 var(--serif);
+  letter-spacing: 0.03em;
+}
+
+.upgradeBtnHead svg {
+  color: var(--sage);
   flex: none;
 }
 
+.upgradeFeeling {
+  font: 400 11.5px/1.45 var(--serif);
+  color: var(--muted);
+}
+
 .upgradeBtn:hover:not(:disabled) {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: #fdf7ea;
-  box-shadow: 0 2px 6px rgba(111, 73, 18, 0.16);
+  background: var(--forest-btn);
+  border-color: var(--forest-btn);
+  color: var(--btn-ink);
 }
 
-.upgradeBtn:hover:not(:disabled) svg {
-  color: #fdf7ea;
+.upgradeBtn:hover:not(:disabled) svg,
+.upgradeBtn:hover:not(:disabled) .upgradeFeeling {
+  color: var(--btn-ink);
+  opacity: 0.9;
 }
 
-/* Encounter cards */
+/* Encounter cards — cold iron-rust for danger & combat */
 .encounterBlock {
   display: flex;
   flex-direction: column;
@@ -268,9 +315,9 @@
 }
 
 .enemyCardEngaged {
-  background: var(--rust-soft);
-  border: 1.5px solid var(--rust);
-  box-shadow: inset 3px 0 0 var(--rust), var(--shadow-card);
+  background: var(--combat-accent-soft);
+  border: 1px solid var(--combat-accent);
+  border-left: 3px solid var(--combat-accent);
 }
 
 .enemyHead {
@@ -286,19 +333,19 @@
 }
 
 .enemyCardEngaged .enemyName {
-  color: var(--rust-ink);
+  color: var(--combat-accent-ink);
 }
 
 .engagedBadge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: 2px;
-  background: var(--rust);
-  color: #fdf6ee;
+  background: var(--combat-accent);
+  color: #f8f3ef;
   font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   flex: none;
 }
 
@@ -322,14 +369,14 @@
 }
 
 .enemyHpLabel {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 650;
-  color: var(--rust-ink);
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--combat-accent-ink);
 }
 
 .enemyHpFill {
-  background: var(--rust);
+  background: var(--combat-accent);
 }
 
 /* Intuitive Stance Row */
@@ -345,7 +392,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border-radius: 2px;
   font-size: 12px;
   line-height: 1.35;
@@ -353,7 +400,7 @@
 }
 
 .stanceLabel {
-  font-weight: 700;
+  font-weight: 650;
   letter-spacing: 0.04em;
 }
 
@@ -370,15 +417,15 @@
 }
 
 .stanceEven {
-  background: var(--amber-soft);
-  border-color: var(--amber-border);
-  color: var(--amber);
+  background: var(--cream);
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
 }
 
 .stancePerilous {
-  background: var(--danger-soft);
-  border-color: var(--danger-border);
-  color: var(--danger-ink);
+  background: var(--combat-accent-soft);
+  border-color: var(--combat-accent-border);
+  color: var(--combat-accent-ink);
 }
 
 .detailsToggle {
@@ -418,8 +465,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 6px;
-  font-family: var(--mono);
-  font-size: 11.5px;
+  font-family: var(--serif);
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -435,7 +482,6 @@
 
 .exchangeHint {
   margin-left: auto;
-  font-family: inherit;
   font-size: 11px;
   color: var(--muted);
 }
@@ -463,19 +509,19 @@
 }
 
 .forecastHeavy {
-  background: var(--amber-soft);
-  border: 1px solid var(--amber-border);
-  color: var(--amber);
+  background: var(--cream);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
 }
 
 .forecastDanger {
-  background: var(--danger-soft);
-  border: 1px solid var(--danger-border);
-  color: var(--danger-ink);
+  background: var(--combat-accent-soft);
+  border: 1px solid var(--combat-accent-border);
+  color: var(--combat-accent-ink);
   font-weight: 700;
 }
 
-/* One-click attack action button */
+/* Attack action button — cold iron-rust (never warm lamp amber) */
 .attackBtn {
   display: inline-flex;
   align-items: center;
@@ -485,24 +531,24 @@
   min-height: 36px;
   padding: 6px 10px;
   border-radius: 3px;
-  border: 1px solid var(--rust-border);
-  background: var(--rust-soft);
-  color: var(--rust-ink);
+  border: 1px solid var(--combat-accent-border);
+  background: var(--combat-accent-soft);
+  color: var(--combat-accent-ink);
   font: 600 13px/1.3 var(--serif);
   letter-spacing: 0.03em;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .attackBtn:hover:not(:disabled) {
-  background: var(--rust);
-  border-color: var(--rust);
-  color: #fdf6ee;
+  background: var(--combat-accent);
+  border-color: var(--combat-accent);
+  color: #f8f3ef;
 }
 
 .attackBtnEngaged {
-  background: var(--rust);
-  border-color: var(--rust);
-  color: #fdf6ee;
+  background: var(--combat-accent);
+  border-color: var(--combat-accent);
+  color: #f8f3ef;
   font-weight: 700;
 }
 
@@ -511,14 +557,17 @@
   border-color: var(--forest-mid);
 }
 
-.attackBolt {
-  opacity: 0.85;
-}
-
 @media (max-width: 760px) {
   .upgradeBtn,
   .attackBtn {
     min-height: 40px;
     font-size: 13.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .damageDelta {
+    animation: none;
+    opacity: 0;
   }
 }

@@ -76,14 +76,19 @@ export function LandingView({
 
   return (
     <div className={styles.landing} data-story-theme={effectiveThemeAttr}>
-      <header className={styles.landingHead}>
+      <header className={`${styles.landingHead} ${devMode ? styles.landingHeadDev : ''}`}>
         <span className={styles.brand}>
           {isNightTrain ? (
             <TrainFront className={styles.brandIcon} size={23} />
           ) : (
             <FlameKindling className={styles.brandIcon} size={23} />
           )}
-          {place}
+          <span>{place}</span>
+          {devMode && (
+            <span className={styles.devBadge} data-testid="dev-mode-badge" title="当前为开发者模式视图">
+              DEV
+            </span>
+          )}
         </span>
         <div className={styles.headActions}>
           {devMode && (
