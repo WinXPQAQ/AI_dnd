@@ -46,6 +46,8 @@ uv run --project backend python backend/app/main.py
 
 设置 `AIDND_DEBUG_TOKEN` 后，调试请求通过 `X-Debug-Token` 鉴权。`GET/POST /api/dev/models` 按服务端 `preset_id` 读取或更新当前浏览器会话的角色路由。`POST /api/models/probe` 接收 `{"preset_id":"ollama_gemma4_e2b"}`。远端推理服务在 AIDND 后端设置 `AIDND_OLLAMA_BASE_URL` 或 `AIDND_VLLM_BASE_URL`，填入含 `/v1` 的完整地址。对应密钥可设 `AIDND_OLLAMA_API_KEY` 或 `AIDND_VLLM_API_KEY`。
 
+`GET /api/dev/models` 的 `profiles` 列出分角色预设，`roles` 返回当前生效的模型。向同一路径提交 `{"profile_id":"ollama_gemma_hybrid"}`，当前浏览器即可同时采用导演 `gemma3:27b` 和 NPC `gemma4:26b`。旁白按浏览器的设置运行。将同一对象放入 `POST /api/turn/replay` 的 `override_config` 可仅对这次回放应用预设。
+
 普通回合的 `complete` 返回最终条目和玩家可见变更。快捷行动使用 `world_view.action_options` 给出的 `action_id`，并提交 `session_id`、`expected_turn` 和 `request_id`。
 
 授权调试者通过 `GET /api/dev/sessions/{session_id}/turns/{turn_counter}/trace` 查看当前存档的回合透视。`GET /api/session/traces` 默认省略原始 NPC 回复和私有记忆，设置 `AIDND_TRACE_DETAILS=1` 后，授权调试者可查看这些字段。受控的 `POST /api/turn/replay` 从目标回合的前置快照重跑，返回临时条目和透视。旧存档可继续游玩，开始记录快照后的回合可重放。

@@ -207,6 +207,7 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     monkeypatch.setenv("AIDND_TRACE_DETAILS", "1")
     replies = {
         "gemma4:e2b": "您好，请进。",
+        "gemma4:26b": "进来坐吧。",
         "gemma3:12b": "您来了，请坐。",
         "google/gemma-3-27b-it": "来得正好。",
     }
@@ -230,7 +231,7 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     monkeypatch.setattr(agent_conf, "LLMClient", ScriptedModel)
     assert client.get("/api/dev/models").status_code == 401
     initial = client.post("/api/models/config", headers=token, json={
-        "narrator_mode": "template", "roles": {"npc": {"preset_id": "ollama_gemma4_e2b"}},
+        "narrator_mode": "template", "profile_id": "ollama_gemma_hybrid",
     })
     assert initial.status_code == 200
 
@@ -251,7 +252,7 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     complete = events[-1]
     assert complete["type"] == "complete" and complete["turn_counter"] == 1
     greeting, = [entry for entry in complete["turn_entries"] if entry["kind"] == "npc"]
-    assert greeting["text"] == replies["gemma4:e2b"]
+    assert greeting["text"] == replies["gemma4:26b"]
     retry = client.post("/api/turn", json=opening, headers=token)
     assert retry.status_code == 200
     assert retry.json == {key: value for key, value in complete.items() if key != "type"}
@@ -276,18 +277,20 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
     assert trace.json["session_id"] == archive and trace.json["turn_counter"] == 1
     call, = trace.json["model_calls"]
     original_projection = calls[0][2]["角色视角"]
-    assert (call["role"], call["actor_id"], call["model"]) == ("npc", "yu", "gemma4:e2b")
+    assert (call["role"], call["actor_id"], call["model"]) == ("npc", "yu", "gemma4:26b")
     assert call["allowed_fact_ids"] == [fact["id"] for fact in original_projection["allowed_facts"]]
     assert "cutoff" in call["allowed_fact_ids"] and "exam" not in call["allowed_fact_ids"]
     assert type(call["first_text_ms"]) is int and 0 <= call["first_text_ms"] <= call["duration_ms"]
     assert client.post("/api/turn/replay", json={"session_id": archive, "turn": 1}).status_code == 401
 
-    for preset, provider, model in (
-        ("ollama_gemma3_12b", "ollama", "gemma3:12b"),
-        ("vllm_gemma3_27b", "openai", "google/gemma-3-27b-it"),
+    for override, provider, model in (
+        ({"roles": {"npc": {"preset_id": "ollama_gemma4_e2b"}}}, "ollama", "gemma4:e2b"),
+        ({"roles": {"npc": {"preset_id": "ollama_gemma3_12b"}}}, "ollama", "gemma3:12b"),
+        ({"roles": {"npc": {"preset_id": "vllm_gemma3_27b"}}}, "openai", "google/gemma-3-27b-it"),
+        ({"profile_id": "ollama_gemma_hybrid"}, "ollama", "gemma4:26b"),
     ):
         payload = {"session_id": archive, "turn": 1, "override_config": {
-            "narrator_mode": "template", "roles": {"npc": {"preset_id": preset}},
+            "narrator_mode": "template", **override,
         }}
         replay = client.post("/api/turn/replay", headers=token, json=payload)
         assert replay.status_code == 200 and replay.json["dry_run"] is True and replay.json["turn"] == 1
@@ -299,7 +302,7 @@ def test_director_inspector_replays_signed_tidepost_turn_without_writing(web_lib
         assert calls[-1][2]["角色视角"] == original_projection
         assert snapshot.read_bytes() == archived
 
-    assert len(calls) == 3
+    assert len(calls) == 5
     assert client.get("/api/models/config", headers=token).json == initial.json
     session = client.get("/api/session").json
     assert session["turn_counter"] == 2 and session["world_view"] == moved.json["world_view"]

@@ -27,6 +27,12 @@ _PROBE_LIMIT = 8
 _PROBE_WINDOW_SECONDS = 60
 _PROBE_CONCURRENCY = 2
 _LEGACY_PRESET_PREFIX = "preset:"
+_ROUTING_PROFILES = {
+    "ollama_gemma_hybrid": {
+        "label": "Ollama · 导演 Gemma 3 27B / NPC Gemma 4 26B",
+        "roles": {"dm": "ollama_gemma3_27b", "npc": "ollama_gemma4_26b"},
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -103,7 +109,7 @@ class RuntimeConfig:
         return cls("template", MappingProxyType(roles), MappingProxyType(bindings), MappingProxyType(presets))
 
     def with_override(self, payload, *, legacy=False):
-        if not isinstance(payload, dict) or set(payload) - {"narrator_mode", "roles"}:
+        if not isinstance(payload, dict) or set(payload) - {"narrator_mode", "roles", "profile_id"}:
             raise ValueError("模型配置格式无效。")
         mode = payload.get("narrator_mode", self.narrator_mode)
         if mode not in ("template", "llm"):
@@ -111,6 +117,14 @@ class RuntimeConfig:
         patches = payload.get("roles", {})
         if not isinstance(patches, dict) or set(patches) - set(_ROLES):
             raise ValueError("模型角色无效。")
+        if "profile_id" in payload:
+            profile_id = payload["profile_id"]
+            if not isinstance(profile_id, str) or profile_id not in _ROUTING_PROFILES:
+                raise ValueError("找不到这项服务端分角色模型预设。")
+            if "roles" in payload:
+                raise ValueError("请选择分角色模型预设或逐个设置模型。")
+            patches = {role: {"preset_id": preset_id}
+                       for role, preset_id in _ROUTING_PROFILES[profile_id]["roles"].items()}
         roles = dict(self.roles)
         bindings = dict(self.bindings)
         for name, patch in patches.items():
@@ -133,6 +147,15 @@ class RuntimeConfig:
                       for name, route in self.roles.items()},
             "presets": [{"id": key, "preset_id": key, "label": value.label, "model": value.route.model_default}
                         for key, value in self.presets.items()],
+            "profiles": [
+                {
+                    "id": profile_id,
+                    "label": profile["label"],
+                    "roles": {role: {"preset_id": preset_id, "model": self.presets[preset_id].route.model_default}
+                              for role, preset_id in profile["roles"].items()},
+                }
+                for profile_id, profile in _ROUTING_PROFILES.items()
+            ],
         }
 
     def legacy_dict(self):

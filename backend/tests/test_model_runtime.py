@@ -115,6 +115,50 @@ def test_gemma4_26b_replay_uses_the_managed_ollama_endpoint(app, monkeypatch):
     assert browser.get("/api/dev/models", headers=AUTH).json == catalog
 
 
+def test_hybrid_profile_applies_both_managed_routes_to_one_browser(app, monkeypatch):
+    endpoint = "http://gemma-box:11111/v1"
+    monkeypatch.setenv("AIDND_OLLAMA_BASE_URL", endpoint)
+    browser = app.test_client()
+    url = "/api/dev/models"
+    original = browser.get(url, headers=AUTH).json
+    profile_id = "ollama_gemma_hybrid"
+    bindings = {
+        "dm": {"preset_id": "ollama_gemma3_27b", "model": "gemma3:27b"},
+        "npc": {"preset_id": "ollama_gemma4_26b", "model": "gemma4:26b"},
+    }
+    profile = next(entry for entry in original["profiles"] if entry["id"] == profile_id)
+    assert profile["roles"] == bindings
+    initial = browser.post(url, headers=AUTH, json={"narrator_mode": "llm"}).json
+
+    for invalid in (None, [], "unknown"):
+        assert browser.post(url, headers=AUTH, json={"profile_id": invalid}).status_code == 400
+    assert browser.post(url, headers=AUTH, json={"profile_id": profile_id, "roles": {}}).status_code == 400
+    assert browser.get(url, headers=AUTH).json == initial
+
+    updated = browser.post(url, headers=AUTH, json={"profile_id": profile_id})
+    assert updated.status_code == 200
+    assert updated.json["roles"] == {**bindings, "narrator": initial["roles"]["narrator"]}
+    assert updated.json["narrator_mode"] == "llm"
+    assert browser.get(url, headers=AUTH).json == updated.json
+    assert app.test_client().get(url, headers=AUTH).json == original
+    legacy = browser.get("/api/models/config", headers=AUTH).json
+    assert legacy["profiles"] == original["profiles"]
+    assert legacy["roles"]["npc"]["base_url"] == "preset:ollama_gemma4_26b"
+    assert endpoint not in updated.get_data(as_text=True)
+
+    with browser.session_transaction() as cookie:
+        runtime_id = cookie["model_runtime_id"]
+    runtime = app.extensions["aidnd_model_routes"].settings[runtime_id]
+    registry = runtime.registry(AgentLLMRegistry())
+    monkeypatch.setattr(llm_client, "OpenAI", Mock())
+    for agent, role in (("dm_agent", "dm"), ("npc_speak", "npc")):
+        client, model = registry.get_agent_runtime(agent)
+        assert client.base_url == endpoint and client.provider == "ollama"
+        assert client._options(model, {}) == {
+            "model": bindings[role]["model"], "extra_body": {"reasoning_effort": "none"},
+        }
+
+
 def test_probe_and_config_reject_raw_routes_and_keep_paid_probe_behind_auth(app, monkeypatch):
     lan = "http://gemma-box:11111/v1"
     monkeypatch.setenv("AIDND_OLLAMA_BASE_URL", lan)
