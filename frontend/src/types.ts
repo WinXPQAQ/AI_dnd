@@ -98,6 +98,7 @@ export interface WorldView {
   clues: { id: string; text: string }[];
   ending: { title: string; text: string; scene?: string; afterword?: { label: string; text: string } } | null;
   finished: boolean;
+  probe?: { id: string; npc_id: string; prompt: string };
   combat?: CombatState | null;
   action_options?: ActionOption[];
   suggested_actions?: SuggestedAction[];

@@ -36,7 +36,7 @@ export function NotebookSidebar({
   const inCombat = Boolean(world.combat?.encounter);
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
   const isDeadlineStage = Boolean(deadlineChoice);
-  const explorationInteractive = interactive && !inCombat && !isDeadlineStage;
+  const explorationInteractive = interactive && !inCombat && !isDeadlineStage && !world.probe;
   const actionOptions = world.action_options ?? [];
 
   const remainingMinutes = getRemainingMinutes(world);
