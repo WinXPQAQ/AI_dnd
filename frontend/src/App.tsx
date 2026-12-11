@@ -169,9 +169,10 @@ function App() {
     return merged;
   }, [observedModels, sseTraces]);
 
+  const isOpenTrpg = world?.mode === 'open_trpg';
   const mastheadModelBadge = useMemo(
-    () => buildMastheadModelBadge(modelConfig.data, effectiveObservedModels),
-    [modelConfig.data, effectiveObservedModels],
+    () => buildMastheadModelBadge(modelConfig.data, effectiveObservedModels, isOpenTrpg),
+    [modelConfig.data, effectiveObservedModels, isOpenTrpg],
   );
 
   useEffect(() => {

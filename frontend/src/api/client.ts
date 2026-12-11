@@ -167,6 +167,39 @@ export function normalizeBackendTrace(
     });
   }
 
+  const toolCalls = Array.isArray(raw.dm?.tool_calls) ? raw.dm.tool_calls : [];
+  for (const call of toolCalls) {
+    events.push({
+      kind: 'dm_tool_call',
+      tool: call.tool,
+      ok: call.ok,
+      ...(call.args && Object.keys(call.args).length > 0 ? { args: call.args } : {}),
+      ...(call.reason ? { reason: call.reason } : {}),
+    });
+  }
+
+  const npcActions = Array.isArray(raw.npc_actions) ? raw.npc_actions : [];
+  for (const act of npcActions) {
+    events.push({
+      kind: 'npc_autonomous_action',
+      actor_id: act.npc_id,
+      name: act.name,
+      decision: act.decision,
+      ...(act.action ? { action: act.action } : {}),
+      ...(act.reason ? { reason: act.reason } : {}),
+    });
+  }
+
+  const clockDelta =
+    raw.clock_delta && typeof raw.clock_delta.minutes === 'number' ? raw.clock_delta : null;
+  if (clockDelta) {
+    events.push({
+      kind: 'clock_delta_adjudicated',
+      minutes: clockDelta.minutes,
+      ...(clockDelta.reason ? { reason: clockDelta.reason } : {}),
+    });
+  }
+
   if (diff) {
     if (diff.time_delta_min > 0 || diff.time_from !== diff.time_to) {
       events.push({
@@ -280,6 +313,9 @@ export function normalizeBackendTrace(
     events,
     cues,
     model_calls: modelCalls,
+    ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+    ...(npcActions.length > 0 ? { npc_actions: npcActions } : {}),
+    ...(clockDelta ? { clock_delta: clockDelta } : {}),
   };
 }
 
@@ -319,6 +355,15 @@ async function fetchDevTurnTrace(
     events: Array.isArray(data.events) ? data.events : [],
     cues: Array.isArray(data.cues) ? data.cues : [],
     model_calls: Array.isArray(data.model_calls) ? data.model_calls : [],
+    ...(Array.isArray(data.tool_calls) && data.tool_calls.length > 0
+      ? { tool_calls: data.tool_calls }
+      : {}),
+    ...(Array.isArray(data.npc_actions) && data.npc_actions.length > 0
+      ? { npc_actions: data.npc_actions }
+      : {}),
+    ...(data.clock_delta && typeof data.clock_delta.minutes === 'number'
+      ? { clock_delta: data.clock_delta }
+      : {}),
   };
 }
 

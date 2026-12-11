@@ -32,12 +32,19 @@ export function NotebookSidebar({
   onPrefillAction,
   onExecuteAction,
 }: NotebookSidebarProps) {
+  const isOpenTrpg = world.mode === 'open_trpg';
   const interactive = !world.finished && !busy;
   const inCombat = Boolean(world.combat?.encounter);
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
   const isDeadlineStage = Boolean(deadlineChoice);
   const explorationInteractive = interactive && !inCombat && !isDeadlineStage && !world.probe;
   const actionOptions = world.action_options ?? [];
+
+  const discoveredLocations = world.discovered_locations ?? [];
+  const connectedIds = new Set(world.location.connections.map((c) => c.id));
+  const extraDiscoveredLocations = discoveredLocations.filter(
+    (loc) => loc.id !== world.location.id && !connectedIds.has(loc.id),
+  );
 
   const remainingMinutes = getRemainingMinutes(world);
   const isTimeCritical =
@@ -62,7 +69,7 @@ export function NotebookSidebar({
     actionOptions.find((opt) => opt.kind === kind && opt.target_id === targetId);
 
   return (
-    <div className={styles.notebook}>
+    <div className={styles.notebook} data-open-trpg={isOpenTrpg ? 'true' : undefined}>
       <div className={styles.sceneHeading}>
         <p className={styles.tag}>
           <MapPin size={14} />
@@ -123,15 +130,19 @@ export function NotebookSidebar({
           <p>
             {world.appointment.when} · {world.appointment.where}
           </p>
-          <button
-            type="button"
-            className={styles.linkBtn}
-            disabled={!explorationInteractive}
-            title={inCombat ? '交战中暂不可赴约' : undefined}
-            onClick={() => onPrefillAction(world.appointment!.action)}
-          >
-            {world.appointment.action}
-          </button>
+          {isOpenTrpg ? (
+            <p className={styles.ledgerNote}>{world.appointment.action}</p>
+          ) : (
+            <button
+              type="button"
+              className={styles.linkBtn}
+              disabled={!explorationInteractive}
+              title={inCombat ? '交战中暂不可赴约' : undefined}
+              onClick={() => onPrefillAction(world.appointment!.action)}
+            >
+              {world.appointment.action}
+            </button>
+          )}
         </section>
       )}
 
@@ -152,15 +163,48 @@ export function NotebookSidebar({
         <div className={styles.sectionHeader}>
           <h3>
             <Compass size={13} />
-            相连的路
+            {isOpenTrpg ? '已知空间' : '相连的路'}
           </h3>
-          {interactive && world.location.connections.length > 0 && (inCombat || isDeadlineStage) && (
+          {!isOpenTrpg && interactive && world.location.connections.length > 0 && (inCombat || isDeadlineStage) && (
             <span className={styles.hint}>
               {inCombat ? '交战中暂不可离开' : '收场阶段暂不可离开'}
             </span>
           )}
         </div>
-        {world.location.connections.length > 0 ? (
+        {isOpenTrpg ? (
+          world.location.connections.length > 0 || extraDiscoveredLocations.length > 0 ? (
+            <div className={styles.ledgerStack} data-testid="open-trpg-locations">
+              {world.location.connections.length > 0 && (
+                <div className={styles.ledgerTagGroup}>
+                  {world.location.connections.map((place) => {
+                    const meta = discoveredLocations.find((d) => d.id === place.id);
+                    return (
+                      <span key={place.id} className={styles.ledgerTag}>
+                        <span>{place.name}</span>
+                        {meta?.dynamic && <em className={styles.dynamicPill}>新发现</em>}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {extraDiscoveredLocations.length > 0 && (
+                <div className={styles.ledgerSubGroup}>
+                  <span className={styles.ledgerSubLabel}>其余已发现车厢 / 场所</span>
+                  <div className={styles.ledgerTagGroup}>
+                    {extraDiscoveredLocations.map((loc) => (
+                      <span key={loc.id} className={`${styles.ledgerTag} ${styles.ledgerTagMuted}`}>
+                        <span>{loc.name}</span>
+                        {loc.dynamic && <em className={styles.dynamicPill}>新发现</em>}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className={styles.quiet}>可直接用语言探索列车其余车厢。</p>
+          )
+        ) : world.location.connections.length > 0 ? (
           <div className={styles.chipGroup}>
             {world.location.connections.map((place) => {
               const moveOpt = findOption('move', place.id);
@@ -270,7 +314,24 @@ export function NotebookSidebar({
             </span>
           )}
         </div>
-        {world.npcs.length > 0 ? (
+        {isOpenTrpg ? (
+          world.npcs.length > 0 ? (
+            <ul className={styles.ledgerList} data-testid="open-trpg-npcs">
+              {world.npcs.map((npc) => (
+                <li key={npc.id} className={styles.ledgerRow}>
+                  <div className={styles.ledgerRowHead}>
+                    <span className={styles.ledgerName}>{npc.name}</span>
+                    {npc.role && <span className={styles.ledgerMeta}>{npc.role}</span>}
+                    {npc.dynamic && <em className={styles.dynamicPill}>新登场</em>}
+                  </div>
+                  {npc.status && <p className={styles.ledgerStatus}>{npc.status}</p>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.quiet}>此刻只有你自己。</p>
+          )
+        ) : world.npcs.length > 0 ? (
           <div className={styles.chipGroup}>
             {world.npcs.map((npc) => {
               const talkOpt = findOption('talk', npc.id);
@@ -361,7 +422,22 @@ export function NotebookSidebar({
             </span>
           )}
         </div>
-        {world.inventory.length > 0 ? (
+        {isOpenTrpg ? (
+          world.inventory.length > 0 ? (
+            <ul className={styles.ledgerList} data-testid="open-trpg-inventory">
+              {world.inventory.map((item) => (
+                <li key={item.id} className={styles.ledgerRow}>
+                  <div className={styles.ledgerRowHead}>
+                    <span className={styles.ledgerName}>{item.name}</span>
+                    {item.state && <span className={styles.ledgerStatePill}>{item.state}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.quiet}>空着手。</p>
+          )
+        ) : world.inventory.length > 0 ? (
           <ul className={styles.inventoryList}>
             {world.inventory.map((item) => {
               const showOpt = findOption('show', item.id);
@@ -518,7 +594,10 @@ export function NotebookSidebar({
                     isFresh ? styles.clueFresh : ''
                   }`}
                 >
-                  {clue.text}
+                  <span>{clue.text}</span>
+                  {isOpenTrpg && clue.source && (
+                    <span className={styles.clueSource}>{clue.source}</span>
+                  )}
                 </li>
               );
             })}

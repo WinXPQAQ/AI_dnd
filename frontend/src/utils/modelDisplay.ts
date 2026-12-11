@@ -76,12 +76,13 @@ export interface MastheadModelBadgeInfo {
 export function buildMastheadModelBadge(
   data: DevModelsResponse | null,
   observed: ObservedModelsMap,
+  isOpenTrpg = false,
 ): MastheadModelBadgeInfo {
   // Prefer explicitly fetched/saved server config when available; fall back to observed trace models.
   const dmModel = resolveRoleModelName(data, 'dm') || observed.dm || '';
   const npcModel = resolveRoleModelName(data, 'npc') || observed.npc || '';
   const narratorModel = resolveRoleModelName(data, 'narrator') || observed.narrator || '';
-  const narratorMode = data?.narrator_mode;
+  const narratorMode = isOpenTrpg ? undefined : data?.narrator_mode;
 
   const isDual = Boolean(dmModel && npcModel && dmModel !== npcModel);
   const dmShort = formatShortModelName(dmModel);
@@ -96,8 +97,9 @@ export function buildMastheadModelBadge(
     singleText = `${baseSingle} · LLM 旁白`;
   }
 
-  const narratorDetail =
-    narratorMode === 'template'
+  const narratorDetail = isOpenTrpg
+    ? `DM 即兴旁白 (${dmModel || '服务端默认'})`
+    : narratorMode === 'template'
       ? '确定性模板直出 (template)'
       : narratorMode === 'llm'
         ? `LLM 润色 (${narratorModel || '服务端默认'})`

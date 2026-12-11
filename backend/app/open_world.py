@@ -108,6 +108,19 @@ class OpenWorld:
         here = self.position(actor)
         return [other for _, other, _ in self.neighbors(here) if other in self.places]
 
+    def reachable_places(self, actor):
+        here = self.position(actor)
+        seen = {here}
+        queue = deque([here])
+        while queue:
+            place = queue.popleft()
+            for _, other, passage in self.neighbors(place):
+                if other in seen or passage.get("locked") or passage.get("closed"):
+                    continue
+                seen.add(other)
+                queue.append(other)
+                yield other
+
     def neighbors(self, place):
         for key, passage in self.state["passages"].items():
             a, b = passage["ends"]
