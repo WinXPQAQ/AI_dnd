@@ -149,10 +149,19 @@ export function normalizeBackendTrace(
   const events: TraceEventItem[] = [];
   const diff = raw.world_diff;
 
-  if (raw.dm?.proposed_steps?.length) {
+  if (
+    raw.dm?.proposed_steps?.length ||
+    raw.dm?.intent_source === 'dm_adjudicate' ||
+    raw.dm?.intent_source === 'gibberish'
+  ) {
     events.push({
       kind: 'dm_steps',
-      steps: raw.dm.proposed_steps.join(' → '),
+      steps:
+        raw.dm.proposed_steps?.length
+          ? raw.dm.proposed_steps.join(' → ')
+          : raw.dm.intent_source === 'gibberish'
+            ? 'gibberish'
+            : 'dm_adjudicate',
       intent_source: raw.dm.intent_source || 'unknown',
       ...(raw.dm.adjudication_kind ? { adjudication_kind: raw.dm.adjudication_kind } : {}),
     });
@@ -210,10 +219,15 @@ export function normalizeBackendTrace(
     }));
 
   const modelCalls: TraceModelCallItem[] = [];
-  if (raw.dm?.model && raw.dm.intent_source !== 'rule') {
+  if (
+    raw.dm &&
+    (raw.dm.intent_source === 'dm_adjudicate' ||
+      raw.dm.intent_source === 'gibberish' ||
+      (raw.dm.model && raw.dm.intent_source !== 'rule'))
+  ) {
     modelCalls.push({
       role: 'dm',
-      model: raw.dm.model,
+      model: raw.dm.model || 'deterministic',
       duration_ms: Math.round(raw.dm.latency_ms ?? 0),
       first_text_ms:
         typeof raw.dm.first_text_ms === 'number' ? Math.round(raw.dm.first_text_ms) : null,

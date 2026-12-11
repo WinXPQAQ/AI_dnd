@@ -1337,7 +1337,9 @@ export function InspectorDrawer({
                                 <span className={styles.pacingPill}>
                                   {call.intent_source === 'dm_adjudicate'
                                     ? `DM 即兴裁决${call.adjudication_kind ? ` · ${call.adjudication_kind}` : ''}`
-                                    : `source: ${call.intent_source}`}
+                                    : call.intent_source === 'gibberish'
+                                      ? '乱码拦截 · gibberish'
+                                      : `source: ${call.intent_source}`}
                                 </span>
                               )}
                               {call.guardrail_status && (

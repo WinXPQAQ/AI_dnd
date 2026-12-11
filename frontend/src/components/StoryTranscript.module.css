@@ -127,6 +127,15 @@
 
 .system,
 .note {
+  margin: 4px 0 18px;
+  padding: 5px 11px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.system .passageText,
+.note .passageText {
+  font: 400 13px/1.65 var(--sans);
   color: var(--muted);
 }
 
