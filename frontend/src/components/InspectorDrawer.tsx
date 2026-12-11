@@ -1334,7 +1334,11 @@ export function InspectorDrawer({
                                 </code>
                               )}
                               {call.intent_source && (
-                                <span className={styles.pacingPill}>source: {call.intent_source}</span>
+                                <span className={styles.pacingPill}>
+                                  {call.intent_source === 'dm_adjudicate'
+                                    ? `DM 即兴裁决${call.adjudication_kind ? ` · ${call.adjudication_kind}` : ''}`
+                                    : `source: ${call.intent_source}`}
+                                </span>
                               )}
                               {call.guardrail_status && (
                                 <span className={styles.pacingPill}>

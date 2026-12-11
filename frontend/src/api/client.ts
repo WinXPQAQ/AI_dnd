@@ -154,6 +154,7 @@ export function normalizeBackendTrace(
       kind: 'dm_steps',
       steps: raw.dm.proposed_steps.join(' → '),
       intent_source: raw.dm.intent_source || 'unknown',
+      ...(raw.dm.adjudication_kind ? { adjudication_kind: raw.dm.adjudication_kind } : {}),
     });
   }
 
@@ -218,6 +219,7 @@ export function normalizeBackendTrace(
         typeof raw.dm.first_text_ms === 'number' ? Math.round(raw.dm.first_text_ms) : null,
       allowed_fact_ids: [],
       intent_source: raw.dm.intent_source,
+      ...(raw.dm.adjudication_kind ? { adjudication_kind: raw.dm.adjudication_kind } : {}),
     });
   }
 

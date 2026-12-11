@@ -280,7 +280,8 @@ export interface BackendTurnTrace {
     model?: string;
     latency_ms?: number;
     first_text_ms?: number | null;
-    intent_source?: 'rule' | 'hybrid' | 'llm' | string;
+    intent_source?: 'rule' | 'hybrid' | 'llm' | 'dm_adjudicate' | string;
+    adjudication_kind?: string;
   };
   npcs: BackendNpcWindowTrace[];
   world_diff: BackendWorldDiff;
@@ -322,6 +323,7 @@ export interface TraceModelCallItem {
   guardrail_status?: string;
   guardrail_reason?: string;
   intent_source?: string;
+  adjudication_kind?: string;
 }
 
 export interface TurnTraceV1 {

@@ -230,10 +230,10 @@ export function ActionComposer({
                 value={draft}
                 placeholder={
                   inCombat
-                    ? '交战中：点击上方迎战，或写下你的应对…'
+                    ? '交战中：点选上方迎战，或自由写下你的应对与尝试…'
                     : deadlineChoice
-                      ? '时钟已冻结：点选上方最终抉择，或写下你的选择…'
-                      : '写下你想说的话，或要做的事…（Enter 发送，Shift+Enter 换行）'
+                      ? '时钟已冻结：点选上方最终抉择，或用自己的话回应此刻局面…'
+                      : '写下你想说、想做、想试或想确认的任何事…（Enter 发送，Shift+Enter 换行）'
                 }
                 onChange={(e) => onDraftChange(e.target.value)}
                 readOnly={busy}
