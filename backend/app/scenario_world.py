@@ -88,6 +88,9 @@ class ScenarioWorld(WorldLedger):
         words = text.strip().rstrip("。！？!?")
         choice = next((key for key, option in scene["choices"].items()
                        if words in (option["label"], *option.get("aliases", ()))), None)
+        if choice is None:
+            choice = next((key for key, option in scene["choices"].items()
+                           if option.get("local_intent") and matches_rule_intent(text, option["local_intent"])), None)
         return {"action": "deadline_choice", "choice": choice}
 
     def deadline_options(self):
@@ -161,8 +164,14 @@ class ScenarioWorld(WorldLedger):
         place = seed["locations"][self.location]
         deadline_choice = self.deadline_choice()
         ended = bool(self.state["ending"])
+        signal = next((row["signal"] for row in reversed(seed["scenario"].get("typhoon_signals", ()))
+                       if row["at"] <= self.clock), None)
+        dossier = seed.get("dossier")
         return {
             "title":seed["world_meta"]["title"], **self._time_view(),
+            **({"typhoon_signal": signal} if signal is not None else {}),
+            **({"dossier": [{"id": row["id"], "text": row["text"]} for row in dossier]}
+               if dossier is not None else {}),
             **({"combat": adventure_combat.player_view(self)} if "combat" in seed else {}),
             **({"remaining_minutes": max(0, self.time_limit() - self.clock)}
                if "deadline_choice" in seed["scenario"] and not ended else {}),
@@ -173,11 +182,19 @@ class ScenarioWorld(WorldLedger):
             "location":{"id":self.location,"name":self.location_name(),"connections":[
                 {"id":k,"name":seed["locations"][k]["name"]} for k in place["connections"]
                 if not deadline_choice and self._crossing_blocker(self._passage_to(k)) is None]},
-            "npcs":[{"id":k,"name":self.name(k)} for k in self.present],
+            "npcs":[self._public_npc(k) for k in self.present],
             "meetings":meetings.notes(self), "witnesses":self.witness_notes(), "receipts":list(self.state.get("receipts",{}).values()), "agreements":self.agreement_notes(), "inventory":self.inventory_view(),
             "clues":self.facts_for("player"), "finished":ended,
             "ending":deepcopy(self.state["ending"]),
         }
+
+    def _public_npc(self, who):
+        npc = self.seed["npcs"][who]
+        view = {"id": who, "name": npc["name"]}
+        if npc.get("suspicion_track"):
+            value = self.flags.get(npc["suspicion_flag"], 0)
+            view["suspicion"] = value if type(value) is int and value in (0, 1, 2) else 0
+        return view
 
     def dm_view(self):
         desk = self.seed["scenario"].get("follow_through",{}).get("receipt_desk")
@@ -213,15 +230,40 @@ class ScenarioWorld(WorldLedger):
             view["current_stage"] = timing["landed"] if landed_here else timing["after_cutoff"]
         return view
 
-    def description(self):
+    def _description_view(self):
         place = self.seed["locations"][self.location]
-        view = next((row for row in place.get("views", []) if self.matches(row["if"])), None)
-        if view is None:
-            view = {"text": place["arrival"], "observe": place.get("observe", ())}
+        return next((row for row in place.get("views", ()) if self.matches(row["if"])),
+                    {"text": place.get("arrival", ""), "observe": place.get("observe", ())})
+
+    @staticmethod
+    def _plain_description(beats):
+        if isinstance(beats, str):
+            return beats
+        return "\n\n".join(beat if isinstance(beat, str) else f'“{beat["text"]}”' for beat in beats)
+
+    def observed_scene_text(self):
+        view = self._description_view()
+        if any(not self.knows("player", fact) for fact in view.get("observe", ())):
+            return ""
+        return self._plain_description(view["text"])
+
+    def description_beats(self):
+        view = self._description_view()
         for fact in view.get("observe", ()):
             self.learn(fact, "player", "在" + self.location_name() + "亲眼观察")
+        text = view["text"]
+        beats = [text] if isinstance(text, str) else list(text)
         things = [v["name"] for v in self.state["items"].values() if v["holder"] == self.location]
-        return view["text"] + ("眼前放着" + "、".join(things) + "。" if things else "")
+        if things:
+            detail = "眼前放着" + "、".join(things) + "。"
+            if beats and isinstance(beats[-1], str):
+                beats[-1] += detail
+            else:
+                beats.append(detail)
+        return beats
+
+    def description(self):
+        return self._plain_description(self.description_beats())
 
     def settle(self, *, register=False):
         if self.state.get("settled"):
@@ -558,7 +600,7 @@ class ScenarioWorld(WorldLedger):
                     beats.append("钟响时，你在"+self.seed["locations"][self.location]["name"]+"。")
                     ruling["finished"] = True
                     return ruling
-            beats.append(self.description())
+            beats.extend(self.description_beats())
             line = meetings.encounter(self)
             if line:
                 beats.append(line)
@@ -764,7 +806,7 @@ class ScenarioWorld(WorldLedger):
             else:
                 ruling.update(outcome="blocked", adjudication="scene")
         elif action == "inspect":
-            beats.append(self.description())
+            beats.extend(self.description_beats())
         else:
             ruling.update(outcome="blocked", adjudication="scene")
         if ruling.get("adjudication"):

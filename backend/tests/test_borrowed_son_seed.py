@@ -122,18 +122,61 @@ def test_ferry_to_pier_triggers_signal_1_whispers_and_concise_revisit(island):
     arrived = choose(island, "move", "pier")
     assert arrived["world_view"]["location"]["id"] == "pier"
     assert arrived["world_view"]["minute"] == 890
+    assert arrived["world_view"]["typhoon_signal"] == 1
     assert "signal_1" in island.world_state.state["events"]
-    assert "你不是我儿子。" in arrived["narration"]
-    assert "今晚别走。" in arrived["narration"]
-    assert "别乱讲话。签了字就走。" in arrived["narration"]
+    assert [(line["npc_id"], line["text"], line["whisper"]) for line in arrived["npc_lines"]] == [
+        ("mother", "你不是我儿子。", True),
+        ("mother", "今晚别走。", True),
+        ("lang", "哥。别乱讲话。签了字就走。", True),
+    ]
+    assert "你不是我儿子" not in arrived["narration"]
+    assert "今晚别走" not in arrived["narration"]
+    assert "别乱讲话" not in arrived["narration"]
+    assert "停了一拍。" in arrived["narration"]
     assert island.world_state.knows("player", "f_mother_knows")
     assert island.world_state.knows("player", "f_lang_whisper")
+    memories = island.world_state.state["memories"]
+    assert [row["text"] for row in memories["mother"] if row.get("private")] == [
+        "你不是我儿子。", "今晚别走。",
+    ]
+    assert [row["text"] for row in memories["lang"] if row.get("private")] == [
+        "哥。别乱讲话。签了字就走。",
+    ]
+    assert all(not row.get("private") for row in memories["zhong"])
 
     # Leaving pier and returning should NOT replay the full 300-char arrival
     choose(island, "move", "arcade")
     returned = choose(island, "move", "pier")
-    assert "你不是我儿子" not in returned["narration"]
+    assert not returned["npc_lines"]
     assert "凉棚的竹帘被晒得发白" in returned["narration"]
+
+
+def test_m1_read_models_use_clock_and_only_present_tracked_npcs(island):
+    world = island.world_state
+    assert world.player_view()["dossier"] == island.seed["dossier"]
+    assert "typhoon_signal" not in world.player_view()
+    assert "combat" not in world.player_view()
+    world.state["location"] = "pier"
+    world.flags.update(lang_suspicion=1, zhong_suspicion=2, mother_suspicion=2, caibo_suspicion=2)
+    for minute, signal in ((889, None), (890, 1), (939, 1), (940, 3), (1040, 3), (1064, 3), (1065, 8), (1080, 8)):
+        world.state["clock"] = minute
+        view = world.player_view()
+        assert view.get("typhoon_signal") == signal
+        assert ("typhoon_signal" in view) == (signal is not None)
+        assert {npc["id"]: npc.get("suspicion") for npc in view["npcs"]} == {
+            "mother": None, "lang": 1, "zhong": 2,
+        }
+    world.state["location"] = "shrine"
+    assert {"enter_shrine_late", "stay_away"}.isdisjoint(dict(world.deadline_options()))
+
+
+def test_ferry_observations_resolve_free_input(island):
+    lighter = island.process_turn("我检查一下打火机。")
+    assert "海生" in lighter["narration"]
+    assert island.world_state.knows("player", "f_lighter_haisheng")
+    knot = island.process_turn("我研究一下背带上的水手结。")
+    assert "反手收口" in knot["narration"]
+    assert island.world_state.flags["knot_inspected"]
 
 
 def _reach_persuaded_wang(engine):
@@ -273,6 +316,50 @@ def test_borrowed_son_catalog_exposes_typhoon_noon_theme(tmp_path, monkeypatch):
     assert opening.json["reader"]["theme"] == "typhoon_noon"
     assert opening.json["reader"]["notebook_title"] == "档案"
     assert opening.json["world_view"]["time"] == "正午 · 14:40"
+    assert "typhoon_signal" not in opening.json["world_view"]
+    assert [row["id"] for row in opening.json["world_view"]["dossier"]] == [f"d{i}" for i in range(1, 8)]
+    assert all(set(row) == {"id", "text"} for row in opening.json["world_view"]["dossier"])
+
+    session_id = opening.json["session_id"]
+    engine = main._engine(main._story_catalog()[1]["borrowed_son"], session_id)
+    engine.registry.client = NoStoryModel()
+    option = next(row for row in opening.json["world_view"]["action_options"] if row["target_id"] == "pier")
+    request = {"action_id": option["id"], "session_id": session_id, "expected_turn": 0, "request_id": "pier"}
+
+    def stream():
+        response = client.post("/api/turn/stream", json=request)
+        assert response.status_code == 200
+        return [json.loads(line[6:]) for line in response.get_data(as_text=True).splitlines()
+                if line.startswith("data: ")]
+
+    events = stream()
+    assert not any(event["type"] == "error" for event in events)
+    assert events[-1]["type"] == "complete"
+    complete = events[-1]
+    assert complete["world_view"]["typhoon_signal"] == 1
+    assert complete["world_view"]["dossier"] == opening.json["world_view"]["dossier"]
+    assert {npc["id"]: npc.get("suspicion") for npc in complete["world_view"]["npcs"]} == {
+        "mother": None, "lang": 0, "zhong": 0,
+    }
+    assert "suspicion" not in next(npc for npc in complete["world_view"]["npcs"] if npc["id"] == "mother")
+    lines = complete["npc_lines"]
+    assert [entry["npc_id"] for entry in lines] == ["mother", "mother", "lang"]
+    assert all(entry["whisper"] is True for entry in lines)
+    assert [(event["npc_id"], event["text"], event["whisper"]) for event in events
+            if event["type"] == "npc_chunk"] == [(line["npc_id"], line["text"], True) for line in lines]
+    assert [(event["npc_id"], event["whisper"]) for event in events if event["type"] == "npc_line_end"] == [
+        ("mother", True), ("mother", True), ("lang", True),
+    ]
+    retry = stream()
+    assert [(event["npc_id"], event["text"], event["whisper"]) for event in retry if event["type"] == "npc_line"] == [
+        (line["npc_id"], line["text"], True) for line in lines
+    ]
+    assert retry[-1] == complete
+    main._engines.clear()
+    reopened = client.post("/api/session/start", json={"dialogue_id": session_id}).json
+    assert [entry for entry in reopened["entries"] if entry["kind"] == "npc"] == lines
+    assert reopened["world_view"]["dossier"] == complete["world_view"]["dossier"]
+    assert reopened["world_view"]["typhoon_signal"] == 1
 
 
 def test_shrine_passage_gated_until_1730_and_all_5_typhoon_events_fire(island):

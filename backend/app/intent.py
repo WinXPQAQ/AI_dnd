@@ -46,7 +46,7 @@ def declares_rule(words, groups, *, questions=()):
         clauses = re.split(r"[，,：:]",sentence)
         if any(any(action in clause for action in groups[0]) and (re.search(
                 r"千万别|别|昨天|上回|已经|不(?:要|准|许|让|必|用|能|想|愿|在|拆|包|改|换|封)|没有让",clause)
-                or any("不"+action in clause for action in groups[0]))
+                or any(re.search(r"(?:不|没(?:有)?)" + re.escape(action), clause) for action in groups[0]))
                for clause in clauses):
             continue
         return True

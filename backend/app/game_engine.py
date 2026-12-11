@@ -11,6 +11,7 @@ import time
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+from itertools import groupby
 from pathlib import Path
 from typing import Iterator, Optional
 from uuid import uuid4
@@ -286,7 +287,8 @@ class GameEngine:
                     if e["kind"] == "dm":
                         yield {"type": "narration", "text": e["text"]}
                     elif e["kind"] == "npc":
-                        yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"]}
+                        yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"],
+                               **({"whisper": True} if e.get("whisper") else {})}
                 if hint := record.get("trace", {}).get("hint"):
                     yield {"type": "hint", "text": hint}
                 complete = self._complete(state, history[prior:], turn, record, include_details)
@@ -545,7 +547,9 @@ class GameEngine:
             trace["dm"]["published_shortcut_reply"] = True
         if ruling.get("authored_speech"):
             trace["authored_speech"] = True
-        trace["world_diff"]["committed_facts"].extend(beat for beat in ruling["beats"] if beat)
+        trace["world_diff"]["committed_facts"].extend(
+            beat for beat in ruling["beats"] if isinstance(beat, str) and beat
+        )
         if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")
         yield from self._publish(state, entries, proposal, ruling, words, dialogue, trace, typed=typed)
@@ -575,14 +579,24 @@ class GameEngine:
         ending = scene.get("ending") if ruling["finished"] else None
         # The ceremony is an authored settlement of the player's actual choices.
         # Present it verbatim; a shortened model retelling would erase some outcomes.
-        beats = [b for b in ruling["beats"] if not ending or b != ending["text"]]
-        if beats:
-            # These lines are the ruling, including one-time warnings. Never ask
-            # a prose model to abbreviate a warning or to invent its surroundings.
-            narration = "\n\n".join(dict.fromkeys(b for b in beats if b))
-            if narration:
+        beats = [beat for beat in ruling["beats"] if beat and (not ending or beat != ending["text"])]
+        for narration_group, group in groupby(beats, key=lambda beat: isinstance(beat, str)):
+            if narration_group:
+                narration = "\n\n".join(dict.fromkeys(group))
                 entries.append(_entry("dm", "DM", narration))
                 yield {"type": "narration", "text": narration}
+                continue
+            trace["authored_speech"] = True
+            for beat in group:
+                npc_id, line = beat["npc"], beat["text"]
+                name = state.name(npc_id)
+                whisper = beat.get("whisper", False)
+                style = {"whisper": True} if whisper else {}
+                entries.append(_entry("npc", name, line, npc_id=npc_id, **style))
+                witnesses = [npc_id] if whisper else [person["id"] for person in scene["npcs"]]
+                state.record_dialogue(npc_id, line, witnesses, private=whisper)
+                yield {"type": "npc_chunk", "npc_id": npc_id, "name": name, "text": line, **style}
+                yield {"type": "npc_line_end", "npc_id": npc_id, "name": name, **style}
         prior_windows = len(trace["npcs"])
         for npc_id, name, stream in dialogue.answers(
             state, proposal, ruling, text, typed=typed,

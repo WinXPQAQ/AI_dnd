@@ -141,17 +141,6 @@ def is_gibberish(text):
     )
 
 
-def _scene_text(state, scene):
-    location = state.seed.get("locations", {}).get(scene["location"]["id"], {})
-    view = next((row for row in location.get("views", ()) if state.matches(row["if"])), None)
-    if view is None and not location.get("arrival"):
-        # Older content describes hidden passages in this field. It is not a public arrival.
-        return ""
-    view = view or {"text": location["arrival"], "observe": location.get("observe", ())}
-    known = {clue["id"] for clue in scene.get("clues", ())}
-    return view["text"] if known.issuperset(view.get("observe", ())) else ""
-
-
 def _public_context(state, scene, setting, stage):
     public = state.seed.get("world_meta", {})
     reader = public.get("reader", {})
@@ -166,7 +155,7 @@ def _public_context(state, scene, setting, stage):
         stage_text = f"你正和{enemy}交战。"
     return {
         "地点": scene["location"]["name"],
-        "眼前场景": _scene_text(state, scene),
+        "眼前场景": state.observed_scene_text(),
         "时刻": scene.get("time", ""),
         "天气": scene.get("weather", ""),
         "眼下时限": (scene.get("appointment") or {}).get("when", ""),
@@ -213,13 +202,13 @@ def missing_equipment(state, scene, words):
     if _has_equipment(requested, held):
         return ""
     if (re.search(r"地上|眼前|桌上|墙上|旁边|手边", words)
-            and _has_equipment(requested, (_scene_text(state, scene),))):
+            and _has_equipment(requested, (state.observed_scene_text(),))):
         return ""
     return requested
 
 
 def _missing_equipment_text(item, scene, setting, stage):
-    if stage == "deadline":
+    if stage == "deadline" and setting.get("train_stopped"):
         return f"你找了找{item}，手上却空着。身前的警长仍拦住去路，你没找到{item}。"
     if stage == "combat":
         enemy = scene["combat"]["encounter"]["name"]
@@ -392,7 +381,7 @@ def _fallback(kind, words, scene, setting, stage, actor):
             "行驶": "前进", "摇晃": "晃动", "轰鸣": "响声", "颠簸": "震动",
         }[match[0]], attempt)
     texture = _texture(scene, setting)
-    if stage == "deadline":
+    if stage == "deadline" and setting.get("train_stopped"):
         actor = actor or "挡住去路的人"
         if _SWALLOW_KEY.search(words):
             return f"你刚要吞钥匙，{actor}的灯已经照到嘴边。“手放下。”"
@@ -625,7 +614,7 @@ def adjudicate(state, text, registry, stage=None):
         return {**result, "kind": "clarify", "text": lore}
     if not stage and (identity := _train_identity(public, text)):
         return {**result, "text": identity}
-    if stage == "deadline" and (blocked := _deadline_block(state, scene, text)):
+    if stage == "deadline" and setting.get("train_stopped") and (blocked := _deadline_block(state, scene, text)):
         return {**result, "text": blocked}
     if stage == "combat":
         places = {key: place["name"] for key, place in state.seed["locations"].items()}

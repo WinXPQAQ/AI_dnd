@@ -33,13 +33,15 @@ def test_p2_1_blood_key_stage_free_phrases_map_to_call_witness(tmp_path):
     world.learn("f_shen_witness_plant", "player", "测试前置")
     engine._store(world, [], 0)
 
-    for phrase in ("我没说话，只是转头看向沈微。", "转头看向沈微", "让她说", "请她作证"):
+    for phrase in ("我没说话，只是转头看向沈微。", "转头看向沈微", "让她说", "请她作证", "我抬眼望向沈微。"):
         assert engine.world_state.deadline_proposal(phrase) == {
             "action": "deadline_choice",
             "choice": "call_witness",
         }
 
-    result = engine.process_turn("我没说话，只是转头看向沈微。", include_details=True)
+    for phrase in ("我没有望向沈微。", "我能不能望向沈微？", "如果我望向沈微。"):
+        assert engine.world_state.deadline_proposal(phrase)["choice"] is None
+    result = engine.process_turn("我抬眼望向沈微。", include_details=True)
     assert engine.world_state.flags.get("shen_testified_police") is True
     assert "沈微" in result["narration"]
 
