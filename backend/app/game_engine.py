@@ -498,7 +498,9 @@ class GameEngine:
                     yield {"type":"narration","text":pending}
                 break
 
-        if dm.model_calls == 0:
+        if dm.used_dialogue_fallback:
+            source = "dialogue_fallback"
+        elif dm.model_calls == 0:
             source = "rule"
         elif len(trace["dm"]["proposed_steps"]) > dm.model_calls:
             source = "hybrid"

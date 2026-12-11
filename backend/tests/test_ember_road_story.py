@@ -116,19 +116,63 @@ def test_ember_road_asks_taren_about_the_workshop_oath_in_place(ember_road, word
     assert not ember_road.world_state.knows("brin", "oath")
 
 
-@pytest.mark.parametrize(("has_record", "hint"), [(False, "石匠档室"), (True, "回炭棚问向导芮娜")])
-def test_ember_road_release_hint_identifies_missing_evidence(ember_road, has_record, hint):
+def test_ember_road_separates_the_name_hint_from_the_scene(ember_road):
+    choose(ember_road, "inspect", "take_lamp")
     world = ember_road.world_state
     world.state["location"] = "tower"
-    world.flags["heard_echo"] = True
     world.flags["winch_free"] = True
-    if has_record:
-        world.learn("keeper_record", "player", "读过旧账页")
     save_checkpoint(ember_road, world)
+
+    choose(ember_road, "inspect", "hear_echo")
+    assert "calm_echo" not in {row["target_id"] for row in ember_road.get_world_view()["action_options"]}
     turn = ember_road.process_turn("黛薇！我看见旧账页了，我已经卸掉了下面的反扣，我来还你名字！")
+
     assert turn["world_view"]["location"]["id"] == "tower"
-    assert any(hint in entry["text"] for entry in turn["turn_entries"])
+    assert "裂口里的声音沉了回去" in turn["narration"]
+    hint = turn["hint"]
+    assert all(clue in hint for clue in ("旧账页", "芮娜的证词", "灰灯底座的刻字"))
+    assert hint not in turn["narration"]
+    assert all(hint not in entry["text"] for entry in turn["turn_entries"])
     assert not ember_road.world_state.flags.get("echo_released")
+    assert not ember_road.world_state.knows("player", "keeper_lamp_mark")
+
+
+@pytest.mark.parametrize("signed", [False, True])
+@pytest.mark.parametrize(("source", "place", "kind", "target"), [
+    ("keeper_record", "archive", "inspect", "read_note"),
+    ("rescuer", "camp", "talk", "nira"),
+    ("keeper_lamp_mark", "tower", "inspect", "inspect_lamp_mark"),
+])
+def test_ember_road_one_name_source_is_enough_after_hearing_the_echo(ember_road, signed, source, place, kind, target):
+    choose(ember_road, "inspect", "take_lamp")
+    world = ember_road.world_state
+    world.state["location"] = place
+    world.flags["winch_free"] = True
+    save_checkpoint(ember_road, world)
+
+    choose(ember_road, kind, target)
+    facts = {"keeper_record", "rescuer", "keeper_lamp_mark"}
+    assert {key for key in facts if ember_road.world_state.knows("player", key)} == {source}
+    world = ember_road.world_state
+    world.state["location"] = "tower"
+    save_checkpoint(ember_road, world)
+
+    assert "calm_echo" not in {row["target_id"] for row in ember_road.get_world_view()["action_options"]}
+    before = ember_road.process_turn("黛薇。")
+    assert "它又把那句话从头说起" in before["narration"]
+    assert before["world_view"]["combat"]["xp"] == 0
+    choose(ember_road, "inspect", "hear_echo")
+    assert "calm_echo" in {row["target_id"] for row in ember_road.get_world_view()["action_options"]}
+    words = "我把灯举到裂口前，轻声叫她：“黛薇。”" if source == "keeper_record" else "黛薇。"
+    turn = choose(ember_road, "inspect", "calm_echo") if signed else ember_road.process_turn(words)
+    assert turn["narration"].startswith("你说：“黛薇。”")
+    assert turn["world_view"]["combat"]["xp"] == 8
+    assert ember_road.world_state.flags["echo_released"]
+
+    choose(ember_road, "move", "peak")
+    signal = choose(ember_road, "inspect", "mark_trail")
+    assert "以后的车队，还认得路" in signal["narration"]
+    assert "放开，我就回家了" in signal["narration"]
 
 
 def reach_the_peak_without_combat(engine):
@@ -281,6 +325,9 @@ def test_ember_road_renders_only_an_utterance_or_the_ritual_action(ember_road, w
     ("我向石甲低声说：“术火已歇。给归家人让路。”", "pass_guard", "workshop"),
     ("我对石甲说，术火已歇，请给归家人让路。", "pass_guard", "workshop"),
     ("黛薇。", "calm_echo", "tower"),
+    ("我把灯举到裂口前，轻声叫她：“黛薇。”", "calm_echo", "tower"),
+    ("我把灯举到裂口前，喊她：“黛薇。”", "calm_echo", "tower"),
+    ("我把灯举到裂口前，低声唤她：“黛薇。”", "calm_echo", "tower"),
 ])
 def test_short_spoken_rituals_resolve_only_in_their_scene(ember_road, words, rule, place):
     world = ember_road.world_state

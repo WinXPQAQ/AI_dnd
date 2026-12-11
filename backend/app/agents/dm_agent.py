@@ -285,6 +285,12 @@ _SOCIAL_ACTION = re.compile(
     r"(?:去|到|回|进|走|前往|赶往|把|拿|取|装|搬|交给|递给|修|查看|检查|请|麻烦|帮我|替我|托|等|登船|上船)"
 )
 _PAST_QUESTION = re.compile(r"刚才|先前|此前|之前|(?:停电|断电|开车)前|当时|曾经|昨[天晚夜]|谁(?:刚|曾)?(?:去|来|进|到|走)过")
+_QUESTION_THOUGHT = re.compile(r"如果|假如|要是|心[里中]|心想|暗想|默想|不问|别问|听说")
+_QUESTION_ACTION = re.compile(
+    r"(?:^|[，,：:])\s*(?:我(?:们)?)?(?:打算|准备|现在|这就|先|再|然后|接着)*"
+    r"(?:把|拿|摸出|捡起|掏出|取|推门|开门|关门|进门|去|前往|回|走|等|查看|检查|递|交给|"
+    r"请(?!问)|让|叫|帮我|替我)"
+)
 
 
 def _spoken_question(plan, target, words):
@@ -358,6 +364,25 @@ def _local_scene_question(world, words, recent=()):
     if len(targets) != 1 or not targets.issubset(present):
         return None
     return _spoken_question({}, next(iter(targets)), words)
+
+
+def _question_without_interpretation(world, recent, words):
+    """When both model replies are unreadable, recover only a clear on-scene question."""
+    if not world.get("scenario"):
+        return None
+    tail = words.strip().rstrip("”」\"。")
+    if not (tail.endswith(("?", "？")) or _SPOKEN_QUESTION.search(tail)):
+        return None
+    if (re.search(r"[。！？!?；;\n]", tail[:-1]) or _QUESTION_THOUGHT.search(tail)
+            or _QUESTION_ACTION.search(tail) or _SOCIAL_ACTION.search(tail)
+            or declared_destination(tail, world["locations"])):
+        return None
+    present = {person["id"] for person in world["player"]["npcs"]}
+    target = _scenario_addressee(world, words.strip(), allow_approach=False)
+    if (target is None and len(present) == 1 and _recent_targets(recent, present) == present
+            and not any(label in words for label in character_labels(world))):
+        target = next(iter(present))
+    return _spoken_question({}, target, words) if target in present else None
 
 
 def _social_intent(world, recent, words):
@@ -456,6 +481,7 @@ class DMAgent:
         self.model = model
         self.model_calls = 0
         self.model_latency_ms = 0.0
+        self.used_dialogue_fallback = False
 
     @staticmethod
     def explicit_intent(world, player_text):
@@ -553,6 +579,9 @@ class DMAgent:
                 pass
             if not attempt:
                 request.append({"role": "user", "content": "请返回仅含单项 action 等字段的 JSON 对象。"})
+        if local_question := _question_without_interpretation(world, recent, player_text):
+            self.used_dialogue_fallback = True
+            return local_question
         raise AdventureError("主持人未能理解这一步。可以重试，或把先做的动作单独说一次。")
 
     def _interpret(self, world, scene, player_text, proposal):

@@ -207,7 +207,7 @@ class WorldLedger:
     def is_private_memory(line):
         return bool(line.get("private") or line.get("note"))
 
-    def protected_speech(self, npc_id, listeners, allowed_facts):
+    def protected_speech(self, npc_id, listeners, allowed_facts, heard):
         """Return authored text which may not be quoted to the current listeners."""
         terms = set()
         for fact, value in self.state["facts"].items():
@@ -216,6 +216,10 @@ class WorldLedger:
                 topic = self.seed.get("questions", {}).get(fact, {})
                 source = self.observed_fact(npc_id, fact, value["text"])
                 terms.update((value["text"], source))
+                for guard in authored.get("speech_guards", ()):
+                    about = guard.get("about", ())
+                    if guard["speaker"] == npc_id and (not about or any(word in heard for word in about)):
+                        terms.update(guard["phrases"])
                 variants = (row["text"] for rows in topic.get("testimony_views", {}).values() for row in rows)
                 for line in (*authored.get("lines", {}).values(), *topic.get("testimony", {}).values(), *variants):
                     if isinstance(line, dict):

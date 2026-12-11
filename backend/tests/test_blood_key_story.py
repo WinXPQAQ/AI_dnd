@@ -5,6 +5,7 @@ from shutil import copy2
 import pytest
 
 from game_engine import GameEngine
+from llm_client import AdventureError
 
 
 SHEN_EVIDENCE_QUESTION = (
@@ -93,6 +94,118 @@ def private_witness(engine):
     move(engine, "corridor")
     move(engine, "cabin_2")
     inspect(engine, "trust_shen_private")
+
+
+class UnreadableIntentModel:
+    def __init__(self, replies=()):
+        self.replies = iter(replies)
+        self.questions = []
+        self.intents = 0
+
+    def call(self, *args, **kwargs):
+        self.intents += 1
+        return "这句话无法解析。" if self.intents == 1 else "{}"
+
+    def call_stream(self, messages, *args, **kwargs):
+        self.questions.append(json.loads(messages[-1]["content"]))
+        yield next(self.replies)
+
+
+@pytest.mark.parametrize(("trusted", "first_reply"), [
+    (True, "在我身上。别问了。"),
+    (False, "底片在我身上。别问了。"),
+    (False, "在我身上。别问了。"),
+])
+def test_shen_answers_the_original_question_when_the_referee_cannot_parse_it(train, trusted, first_reply):
+    if trusted:
+        inspect(train, "inspect_letter")
+        move(train, "corridor")
+        private_witness(train)
+    else:
+        world = train.world_state
+        world.state.setdefault("relocations", {})["shen"] = "cabin_2"
+        train._store(world, train.get_transcript_entries(), train.turn_counter)
+    response = first_reply if trusted else "你问得太早了。"
+    sentences = (response,) if trusted else (first_reply, response)
+    model = UnreadableIntentModel(sentences)
+    train.registry.client = model
+    before = train.world_state.visible_changes()
+
+    events = list(train.stream_turn("底片你打算怎么办？", include_details=True))
+
+    complete = events[-1]
+    assert complete["type"] == "complete"
+    assert complete["trace"]["dm"]["intent_source"] == "dialogue_fallback"
+    assert complete["trace"]["dm"]["proposed_steps"] == ["talk"]
+    spoken, = [event for event in events if event["type"] == "npc_chunk"]
+    assert (spoken["npc_id"], spoken["text"]) == ("shen", response)
+    assert model.intents == 2
+    assert all(call["听见的原话"] == "底片你打算怎么办" for call in model.questions)
+    facts = {row["id"] for row in model.questions[0]["角色视角"]["allowed_facts"]}
+    assert ("f_shen_film" in facts) == trusted
+    after = train.world_state.visible_changes()
+    assert after["holders"] == before["holders"]
+    assert after["knowledge"] == before["knowledge"]
+    assert train.world_state.location == "cabin_2"
+
+
+@pytest.mark.parametrize(("others", "words"), [
+    ([], "我把封条拿起来，底片你打算怎么办？"),
+    ([], "我在心里想：底片你打算怎么办？"),
+    ([], "赵明远，底片你打算怎么办？"),
+    (["zhao"], "底片你打算怎么办？"),
+])
+def test_unreadable_intent_does_not_guess_conversational_targets_or_swallow_actions(train, others, words):
+    world = train.world_state
+    world.state.setdefault("relocations", {}).update({who: "cabin_2" for who in ["shen", *others]})
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+    model = UnreadableIntentModel()
+    train.registry.client = model
+
+    with pytest.raises(AdventureError, match="主持人未能理解"):
+        train.process_turn(words)
+
+    assert model.intents == 2
+    assert not model.questions
+    assert train.turn_counter == 0
+
+
+def test_a_transport_failure_is_not_reclassified_as_unreadable_intent(train):
+    world = train.world_state
+    world.state.setdefault("relocations", {})["shen"] = "cabin_2"
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+
+    class UnavailableModel(UnreadableIntentModel):
+        def call(self, *args, **kwargs):
+            raise AdventureError("模型服务暂不可用。")
+
+    model = UnavailableModel()
+    train.registry.client = model
+
+    with pytest.raises(AdventureError, match="模型服务暂不可用"):
+        train.process_turn("底片你打算怎么办？")
+
+    assert not model.questions
+    assert train.turn_counter == 0
+
+
+def test_unreadable_intent_can_recover_a_private_named_question_with_a_bystander(train):
+    inspect(train, "inspect_letter")
+    move(train, "corridor")
+    private_witness(train)
+    world = train.world_state
+    world.state.setdefault("relocations", {})["zhao"] = "cabin_2"
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+    model = UnreadableIntentModel(["在我身上。别问了。"])
+    train.registry.client = model
+    zhao_before = train.world_state.npc_view("zhao")["memory"]
+
+    result = train.process_turn("我低声问沈微：底片你打算怎么办？", include_details=True)
+
+    assert result["trace"]["dm"]["intent_source"] == "dialogue_fallback"
+    assert result["npc_lines"][0]["text"] == "在我身上。别问了。"
+    assert train.world_state.npc_view("zhao")["memory"] == zhao_before
+    assert not train.world_state.knows("zhao", "f_shen_film")
 
 
 def read_scene(engine):

@@ -37,6 +37,7 @@
       "talk": {"brin": {"label": "问布林桥上出了什么事", "question": "你最后看见芮娜时，断桥上出了什么事？"}},
       "inspect": [
         {"label": "领走灰玻璃灯", "text": "领走灰玻璃灯。", "rule": "take_lamp"},
+        {"label": "辨认灰灯底座的刻字", "text": "辨认灰灯底座的刻字。", "rule": "inspect_lamp_mark"},
         {"label": "看车队点名册", "text": "看车队点名册。", "rule": "read_roster"}
       ]
     },
@@ -86,6 +87,7 @@
     "tower": {
       "inspect": [
         {"label": "伏在白钟裂口旁听回声", "text": "伏在白钟裂口旁听回声。", "rule": "hear_echo"},
+        {"label": "辨认灰灯底座的刻字", "text": "辨认灰灯底座的刻字。", "rule": "inspect_lamp_mark"},
         {"label": "叫出守钟者的名字，替她松绳", "text": "叫出守钟者的名字，替她松绳。", "rule": "calm_echo"}
       ]
     },
@@ -185,6 +187,7 @@
     "sluice_mark": {"text": "镜水渠的灯座会认灰玻璃灯的火，槽口可插入整盏灯。", "knowers": []},
     "oath": {"text": "工坊守门石甲认得旧誓末句「术火已歇，给归家人让路」。", "knowers": ["taren"]},
     "keeper_record": {"text": "铸钟旧账：耗料记录之后是一列人名，最后一行是守钟人黛薇。旁注笔迹不同：『取出反扣，还她名字。』", "refresh_text_on_load": true, "knowers": []},
+    "keeper_lamp_mark": {"text": "守钟人留下的灰玻璃灯，底座刻着「黛薇」。", "knowers": []},
     "guard_stamp": {"text": "石甲胸前的刻印标着停工用的接口，与旧档里的誓句相配。", "knowers": []},
     "winch_plan": {"text": "从下方卸去反扣能松开楼上白钟的绳，不能从上头硬拽。", "knowers": []},
     "echo_name": {"text": "裂口里的女声只来得及说出「让我走」。", "refresh_text_on_load": true, "knowers": []}
@@ -216,6 +219,24 @@
       "text": "布林把灰玻璃灯往你手里一塞。罩子摸着不烫，里面那簇火连一点烟都没有。\n\n灯座底下刻着一个字，被人的手磨得只剩半边：黛。\n\n“守钟人的灯。”布林说，又往火里看了一眼，“十二年没人点过了。”",
       "already": "这一步已经办妥，现场还保持原样。",
       "produce": {"grey_lamp": {"name": "灰玻璃灯", "aliases": ["灰灯"], "holder": "player", "portable": true}}
+    },
+    "inspect_lamp_mark": {
+      "intent": "辨认手里灰玻璃灯底座的刻字",
+      "local_intent": {
+        "places": ["post", "tower"],
+        "terms": [["看", "辨认", "细读", "端详"], ["灯座", "灯底", "灯的底座", "灯下的刻字", "灯底座"]]
+      },
+      "requires": [
+        {
+          "if": {"any": [{"at": "post"}, {"at": "tower"}]},
+          "otherwise": "光从灯罩透出来，照不到底座。"
+        },
+        {"if": {"holder": ["grey_lamp", "player"]}, "otherwise": "你手边没有那盏灯。"}
+      ],
+      "minutes": 1,
+      "text": "你把灰灯翻过来，用袖口抹过底座。那半个「黛」字旁边，还有几道快磨平的划痕。侧过灯一看，认得出是个「薇」字。",
+      "already": "灯座底下的两个字很浅。你认得出是「黛薇」。",
+      "learn": [["player", "keeper_lamp_mark", "亲眼认出灰灯底座的刻字"]]
     },
     "read_roster": {
       "intent": "翻看车队点名册，弄清还等着几个旅人",
@@ -441,7 +462,7 @@
       "set": {"heard_echo": true}
     },
     "calm_echo": {
-      "intent": "叫黛薇的名字，照向导转告的话松开白钟断绳",
+      "intent": "叫出守钟人黛薇的名字，替她松开白钟断绳",
       "local_intent": {
         "at": "tower",
         "terms": [["叫出守钟", "叫出黛薇", "唤出守钟", "唤出黛薇", "还你名字"]],
@@ -450,8 +471,15 @@
       },
       "requires": [
         {"if": {"at": "tower"}, "otherwise": "那件事得到了现场才能做。"},
-        {"if": {"knows": ["player", "keeper_record"]}, "otherwise": "先查石匠档室里刻着白钟的旧账页，弄清是谁被缚在钟上。"},
-        {"if": {"knows": ["player", "rescuer"]}, "otherwise": "旧账页交代了守钟者是谁。回炭棚问向导芮娜，是谁在雾里给她指路。"},
+        {
+          "if": {"any": [
+            {"knows": ["player", "keeper_record"]},
+            {"knows": ["player", "rescuer"]},
+            {"knows": ["player", "keeper_lamp_mark"]}
+          ]},
+          "otherwise": "钟绳颤了一下。裂口里的声音沉了回去。",
+          "hint": "可从石匠档室的旧账页、芮娜的证词或灰灯底座的刻字查到守钟人的名字。"
+        },
         {"if": {"flag": ["heard_echo", true]}, "otherwise": "钟里的声音没停，像没听见。它又把那句话从头说起。"},
         {"if": {"flag": ["echo_won", false]}, "otherwise": "白钟回声已经停了。"}
       ],
@@ -473,7 +501,7 @@
       "text": "你把灰灯在石阶上横摆三次。\n\n过了很久，驿站门口，有一盏车灯也晃了三次。",
       "views": [
         {
-          "if": {"all": [{"flag": ["echo_released", true]}, {"knows": ["player", "keeper_record"]}, {"knows": ["player", "rescuer"]}]},
+          "if": {"flag": ["echo_released", true]},
           "text": "你把灰灯在石阶上横摆三次。\n\n过了很久，驿站门口，有一盏车灯也晃了三次。\n\n白钟最后一根绳垂在你手边。你一碰，楼下的钟就轻轻颤一下，像有人在里面换了一口气。\n\n“挂回去，”黛薇说，“以后的车队，还认得路。”\n\n停了一会儿。\n\n“放开，我就回家了。”"
         }
       ],

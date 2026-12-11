@@ -66,21 +66,19 @@ def test_ember_road_updated_record_text_keeps_the_saved_source(ember_road):
     assert record["sources"]["player"] == previous_source
 
 
-@pytest.mark.parametrize(("signals", "releases_echo"), [(True, True), (False, True), (True, False)])
-def test_ember_road_daivi_names_the_two_costs_only_after_the_named_route(ember_road, signals, releases_echo):
+def test_ember_road_beating_the_echo_does_not_make_daivi_speak(ember_road):
     choose(ember_road, "inspect", "take_lamp")
     world = ember_road.world_state
     world.state["location"] = "peak"
-    world.flags.update(echo_released=releases_echo, echo_won=not releases_echo)
-    if signals:
-        world.learn("keeper_record", "player", "读过账页")
-        world.learn("rescuer", "player", "听芮娜转告")
+    world.flags["echo_won"] = True
+    world.learn("keeper_record", "player", "读过账页")
+    world.learn("rescuer", "player", "听芮娜转告")
     save_checkpoint(ember_road, world)
 
     text = narrated(choose(ember_road, "inspect", "mark_trail"))
     assert "一盏车灯也晃了三次" in text
-    assert ("以后的车队，还认得路" in text) == (signals and releases_echo)
-    assert ("放开，我就回家了" in text) == (signals and releases_echo)
+    assert "以后的车队，还认得路" not in text
+    assert "放开，我就回家了" not in text
 
 
 def test_ember_road_fog_ticks_use_local_signals_and_all_nine_still_leave(ember_road):

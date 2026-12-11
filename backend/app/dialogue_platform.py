@@ -135,7 +135,7 @@ class DialoguePlatform:
             question = proposal["action"] in {"ask", "talk"}
             recollection = question and asks_for_recollection(heard)
             private_view = world.npc_view(npc_id)
-            view, protected = _speech_projection(world, npc_id, listeners, private_view)
+            view, protected = _speech_projection(world, npc_id, listeners, private_view, heard)
             cues = [cue for cue in cues if not _mentions_protected(cue, protected)]
             if not heard and not cues:
                 continue
@@ -252,12 +252,12 @@ def _asked_disclosures(topics, cards, words):
     return []
 
 
-def _speech_projection(world, npc_id, listeners, view):
+def _speech_projection(world, npc_id, listeners, view, heard):
     allowed = world.disclosable_speech_facts(npc_id, listeners, view["allowed_facts"])
     facts = [row for row in view["allowed_facts"] if row["id"] in allowed]
     # The text can have become public after an earlier, private conversation.
     public_wording = {"", *(_speech_key(row["text"]) for row in facts)}
-    protected = {_speech_key(text) for text in world.protected_speech(npc_id, listeners, allowed)} - public_wording
+    protected = {_speech_key(text) for text in world.protected_speech(npc_id, listeners, allowed, heard)} - public_wording
     bystanders = set(listeners) - {"player", npc_id}
     memory = [row for row in view["memory"]
               if not (bystanders and world.is_private_memory(row))
