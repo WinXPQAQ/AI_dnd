@@ -57,6 +57,9 @@ def test_named_unavailable_target_blocks_with_no_hint_or_world_change(words, wor
     "“我握紧兵刃迎上去攻击余烬妖！”",
     "我握紧兵刃迎上去攻击余烬妖，再退回帆布棚。",
     "我握紧兵刃迎上去攻击石像守卫。",
+    "拔刀，但不攻击余烬妖。",
+    "要是拔刀，攻击余烬妖？",
+    "再砍一刀",
 ])
 def test_described_attack_requires_an_affirmative_command_against_a_local_target(words, world):
     before = world.to_dict()
@@ -82,6 +85,8 @@ def test_rounds_and_retries_use_ledger_custody(world):
 
     saved = world.to_dict()
     world = type(world).from_dict(saved, world.seed, world.pc)
+    assert explicit_intent(world, "再砍一刀！") == {"action": "combat_attack", "target": "wisp"}
+    assert explicit_intent(world, "别再砍一刀") is None
     assert attack(world, "guard")["outcome"] == "blocked"
     assert world.apply({"action": "move", "destination": "shed"}, "逃往帆布棚。", typed=True)["outcome"] == "blocked"
     assert world.apply({"action": "combat_status"}, "查看属性")["outcome"] == "success"

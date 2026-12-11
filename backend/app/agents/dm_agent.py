@@ -303,11 +303,13 @@ def _recent_targets(recent, present):
 def _local_rule_intent(world, words):
     """Bind an authored on-site declaration before a model can infer travel."""
     here = world["player"]["location"]["id"]
-    rules = [(key, rule["local_intent"]) for key, rule in world.get("rules", {}).items()
-             if rule.get("local_intent", {}).get("at") == here]
+    rules = [(key, local) for key, rule in world.get("rules", {}).items()
+             if (local := rule.get("local_intent"))
+             and (local.get("at") == here or here in local.get("places", ()))]
     if not rules or declared_destination(words, world["locations"]) not in (None, here):
         return None
-    matches = [key for key, local in rules if declares_rule(words, local["terms"])]
+    matches = [key for key, local in rules
+               if declares_rule(words, local["terms"], questions=local.get("questions", ()))]
     if len(matches) == 1:
         return {"action": "story_rule", "rule": matches[0]}
     return None

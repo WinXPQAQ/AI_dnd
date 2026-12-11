@@ -5,7 +5,10 @@ import re
 
 _UPGRADES = {"攻击": "attack", "防御": "defense", "生命": "hp"}
 _COMBAT_ACTIONS = {"combat_attack", "combat_upgrade", "combat_status"}
-_DESCRIBED_ATTACK = re.compile(r"我?(?:(?:握紧|举起)(?:兵刃|武器)(?:迎上去|冲上去)?|迎上去|冲上去)攻击(.+)")
+_DESCRIBED_ATTACK = re.compile(
+    r"我?(?:(?:握紧|举起)(?:兵刃|武器)(?:迎上去|冲上去)?|迎上去|冲上去|(?:拔|抽出?)[刀剑][，,]?\s*)攻击(.+)"
+)
+_REPEAT_ATTACK = re.compile(r"我?再(?:砍|劈|斩)一刀")
 
 
 def initialize(world):
@@ -65,6 +68,9 @@ def explicit_intent(world, text):
     upgrade = re.fullmatch(r"加(攻击|防御|生命)", words)
     if upgrade:
         return {"action": "combat_upgrade", "stat": _UPGRADES[upgrade[1]]}
+    if _REPEAT_ATTACK.fullmatch(words):
+        active = world.state["combat"]["active"]
+        return {"action": "combat_attack", "target": active} if active in _available(world) else None
     if words in ("攻击", "继续攻击"):
         available = _available(world)
         return {"action": "combat_attack", "target": available[0] if len(available) == 1 else None}
@@ -73,8 +79,20 @@ def explicit_intent(world, text):
         name = (described[1] if described else words[2:]).strip()
         enemies = world.seed["combat"]["encounters"]
         matches = [key for key in _available(world) if enemies[key]["name"] == name]
-        if matches or (not described and re.fullmatch(r"[\w·-]{1,16}", name)):
+        if matches or (not described and not name.endswith(("吗", "么", "呢"))
+                       and re.fullmatch(r"[\w·-]{1,16}", name)):
             return {"action": "combat_attack", "target": matches[0] if len(matches) == 1 else None}
+    return None
+
+
+def crossing_intent(world, text):
+    """Bind an authored way across an encounter to the ordinary passage rule."""
+    words = re.sub(r"[\s，,]", "", text).rstrip("。！!")
+    for passage in world.seed.get("passages", ()):
+        crossing = passage.get("crossing_intent", {})
+        if crossing.get("from") == world.location and words in crossing["phrases"]:
+            destination = next(place for place in passage["ends"] if place != world.location)
+            return {"action": "move", "destination": destination}
     return None
 
 
@@ -104,7 +122,8 @@ def _upgrade(world, stat, ruling):
         record["hp"] += 4
     else:
         record[stat] += 1
-    ruling["beats"].append(_summary(world))
+    narration = world.seed["combat"].get("narration", {}).get("upgrades", {})
+    ruling["beats"].append(narration.get(stat) or _summary(world))
 
 
 def _attack(world, target, ruling):
@@ -118,7 +137,10 @@ def _attack(world, target, ruling):
     damage = min(record["enemy_hp"], max(1, record["attack"] - enemy["defense"]))
     record["enemy_hp"] -= damage
     name = enemy["name"]
-    ruling["beats"].append(f"你攻击{name}，造成 {damage} 点伤害。{name}的生命剩余 {record['enemy_hp']}。")
+    narration = enemy.get("narration", {})
+    if record["enemy_hp"] or not narration.get("victory"):
+        ruling["beats"].append(narration.get("strike") or
+                               f"你攻击{name}，造成 {damage} 点伤害。{name}的生命剩余 {record['enemy_hp']}。")
     if not record["enemy_hp"]:
         record["active"] = None
         record["defeated"].append(target)
@@ -129,13 +151,15 @@ def _attack(world, target, ruling):
         level = _level(world)
         gained = level - previous_level
         record["unspent_points"] += gained
-        ruling["beats"].append(f"你击败了{name}，获得 {enemy['xp']} 点经验。")
+        ruling["beats"].append(narration.get("victory") or f"你击败了{name}，获得 {enemy['xp']} 点经验。")
         if gained:
-            ruling["beats"].append(f"你升到 {level} 级，获得 {gained} 点。可以提升攻击、防御或生命。")
+            level_up = world.seed["combat"].get("narration", {}).get("level_up")
+            ruling["beats"].append(level_up or f"你升到 {level} 级，获得 {gained} 点。可以提升攻击、防御或生命。")
     else:
         damage = min(record["hp"], max(1, enemy["attack"] - record["defense"]))
         record["hp"] -= damage
-        ruling["beats"].append(f"{name}反击，造成 {damage} 点伤害。你的生命剩余 {record['hp']}/{record['max_hp']}。")
+        ruling["beats"].append(narration.get("counter") or
+                               f"{name}反击，造成 {damage} 点伤害。你的生命剩余 {record['hp']}/{record['max_hp']}。")
         if not record["hp"]:
             record["active"] = None
             world.state["settled"] = True

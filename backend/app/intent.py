@@ -26,8 +26,13 @@ def asks_for_recollection(words):
     return False
 
 
-def declares_rule(words, groups):
+def declares_rule(words, groups, *, questions=()):
     """Find an affirmative instruction, without treating discussion as execution."""
+    question = words.strip()
+    if (questions and question.endswith(("？", "?"))
+            and not re.search(r"如果|假如|要是|不问|别问|听说|[“「]", question)
+            and any(question[:-1].endswith(phrase) for phrase in questions)):
+        return True
     for match in re.finditer(r"([^。！？!?；;]+)([。！？!?；;]?)",words):
         sentence,punctuation = match.groups()
         if punctuation in ("？","?") or re.search(r"(?:吗|行不行|好不好|可否)\s*$",sentence) or re.search(

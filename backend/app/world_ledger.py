@@ -40,7 +40,10 @@ class WorldLedger:
 
     def seed_initial_facts(self, opening):
         for key, fact in self.seed.get("facts",{}).items():
-            if key in self.state["facts"]:
+            saved = self.state["facts"].get(key)
+            if saved is not None:
+                if fact.get("refresh_text_on_load"):
+                    saved["text"] = fact["text"]
                 continue
             known = {who:{"source":"开场前亲知","at":opening} for who in fact.get("knowers",[]) if who=="player" or who in self.seed["npcs"]}
             self.state["facts"][key] = {"text":fact["text"],"truth":"fact","sources":known}
@@ -531,6 +534,8 @@ class WorldLedger:
         for kind, value in condition.items():
             if kind == "any":
                 ok = any(self.matches(alternative) for alternative in value)
+            elif kind == "all":
+                ok = all(self.matches(requirement) for requirement in value)
             elif kind == "not":
                 ok = not self.matches(value)
             elif kind == "agreed":
@@ -590,12 +595,17 @@ class WorldLedger:
         rule = self.seed.get("rules", {}).get(rule_id)
         if not rule:
             return "眼下没有可以照这个办法动用的东西。", "blocked"
+        if words:
+            for method in rule.get("declined_methods", ()):
+                if declares_rule(words, method["terms"]):
+                    return method["text"], "blocked"
         if (rule.get("station_operator") and words and
                 withheld_station_action(rule,self.seed["rules"],self.state["items"],words)):
             return "这次没有交货，东西仍在原处。","blocked"
-        declaration = rule.get("declaration")
+        local = rule.get("local_intent", {})
+        declaration = rule.get("declaration") or (local if local.get("otherwise") else None)
         if declaration and words is not None:
-            if not declares_rule(words,declaration["terms"]):
+            if not declares_rule(words, declaration["terms"], questions=declaration.get("questions", ())):
                 return declaration["otherwise"],"blocked"
             if declaration.get("request_to") and not requests_named_performer(words,declaration,self.seed["npcs"]):
                 return declaration["otherwise"],"blocked"

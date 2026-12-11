@@ -105,7 +105,8 @@ def test_free_combat_turns_and_blocked_travel_are_deterministic(game):
     assert (stats["hp"], stats["max_hp"], stats["unspent_points"]) == (18, 20, 0)
 
 
-def test_ember_road_described_attack_costs_one_round_and_stays_on_the_bridge(tmp_path):
+@pytest.fixture
+def ember_bridge(tmp_path):
     story = Path(__file__).resolve().parents[1] / "data" / "stories" / "ember_road"
     for source in story.glob("*.json"):
         (tmp_path / source.name).write_bytes(source.read_bytes())
@@ -114,12 +115,45 @@ def test_ember_road_described_attack_costs_one_round_and_stays_on_the_bridge(tmp
     lamp = option(view, "inspect", "take_lamp")
     lit = game.process_turn(action_id=lamp["id"], expected_turn=0, request_id="take-lamp")
     bridge = option(lit["world_view"], "move", "bridge")
-    arrived = game.process_turn(action_id=bridge["id"], expected_turn=1, request_id="go-bridge")
+    game.process_turn(action_id=bridge["id"], expected_turn=1, request_id="go-bridge")
+    return game
 
-    turn = game.process_turn("我握紧兵刃迎上去攻击灰脊狼！")
+
+@pytest.mark.parametrize("words", ["我握紧兵刃迎上去攻击灰脊狼！", "拔刀，攻击灰脊狼"])
+def test_ember_road_typed_attacks_keep_stats_and_use_authored_beats(ember_bridge, words):
+    arrived = ember_bridge.get_world_view()
+    turn = ember_bridge.process_turn(words)
     view = turn["world_view"]
     assert turn["trace"]["dm"]["proposed_steps"] == ["combat_attack"]
     assert turn["trace"]["dm"]["intent_source"] == "rule"
     assert view["location"]["id"] == "bridge"
-    assert view["minute"] == arrived["world_view"]["minute"] + 1
+    assert view["minute"] == arrived["minute"] + 1
     assert (view["combat"]["hp"], view["combat"]["encounter"]["hp"]) == (14, 3)
+    assert "爪尖刮过湿木板" in turn["narration"] and "肩头一沉" in turn["narration"]
+    assert "点伤害" not in turn["narration"]
+
+    victory = ember_bridge.process_turn("再砍一刀")
+    stats = victory["world_view"]["combat"]
+    assert (stats["hp"], stats["xp"], stats["level"], stats["unspent_points"]) == (14, 6, 2, 1)
+    assert "它伏下去，没再扑来" in victory["narration"] and "喘匀了气" in victory["narration"]
+    assert "点经验" not in victory["narration"]
+
+    upgraded = ember_bridge.process_turn("加攻击")
+    assert upgraded["world_view"]["combat"]["attack"] == 6
+    assert "手腕收得更稳" in upgraded["narration"] and "等级" not in upgraded["narration"]
+
+
+def test_ember_road_unnamed_crossing_reuses_bridge_rules_without_a_recap(ember_bridge):
+    minute = ember_bridge.get_world_view()["minute"]
+    for _ in range(2):
+        blocked = ember_bridge.process_turn("往前走，过桥")
+        assert blocked["world_view"]["location"]["id"] == "bridge"
+        assert blocked["world_view"]["minute"] == minute
+        assert "桥钉上的红绳" in blocked["narration"] and "护路人" not in blocked["narration"]
+        assert blocked["trace"]["world_diff"]["rejected_actions"] == ["move (blocked)"]
+        assert "orientation" not in blocked["trace"]
+    ember_bridge.process_turn("攻击灰脊狼")
+    ember_bridge.process_turn("再砍一刀")
+    crossed = ember_bridge.process_turn("往前走，过桥")
+    assert crossed["world_view"]["location"]["id"] == "forest"
+    assert crossed["world_view"]["minute"] == minute + 7

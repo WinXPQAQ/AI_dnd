@@ -139,9 +139,11 @@ def test_accusation_at_the_deadline_keeps_the_player_with_chen(train, proposal):
 
     assert train.world_state.location == "corridor"
     assert train.world_state.clock == 130
-    assert result["world_view"]["ending"]["title"] == "隧道尽头的证人"
+    assert result["world_view"]["deadline_choice"]["label"] == "铁警登车"
     assert result["trace"]["dm"]["proposed_steps"] == ["story_rule"]
     assert not result["trace"]["world_diff"]["rejected_actions"]
+    final = choose(train, "appointment", "present_evidence")["world_view"]
+    assert final["ending"]["title"] == "隧道尽头的证人"
 
 
 def test_separate_model_step_cannot_turn_an_evidence_source_into_travel(train):
@@ -199,7 +201,7 @@ def test_source_reference_never_moves_the_player_for_an_offstage_accusation(trai
         ("confiscated", "铁窗末班车"),
     ],
 )
-def test_blood_key_signed_routes_reach_their_ending_at_0210(train, route, ending):
+def test_blood_key_signed_routes_reach_their_ending_after_the_0210_choice(train, route, ending):
     assert train.get_world_view()["minute"] == 100
     if route not in {"retained", "confiscated"}:
         inspect(train, "hide_bloody_key")
@@ -232,10 +234,71 @@ def test_blood_key_signed_routes_reach_their_ending_at_0210(train, route, ending
         result = train.process_turn("我在软卧走廊等到02:10。")
     else:
         result = choose(train, "appointment", "corridor")
-    final = result["world_view"]
+    arrival = result["world_view"]
+    assert not arrival["finished"] and arrival["minute"] == 130
+    assert arrival["deadline_choice"]["label"] == "铁警登车"
+    final = choose(train, "appointment", "comply")["world_view"]
     assert final["finished"] and final["minute"] == 130
     assert final["ending"]["title"] == ending
     assert final["ending"]["afterword"]["label"] == "天亮之后"
+
+
+def test_last_minute_invitation_opens_a_final_choice_without_extra_travel(train):
+    inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+    move(train, "dining_link")
+    world = train.world_state
+    world.state["clock"] = 129
+    train._store(world, train.get_transcript_entries(), train.turn_counter)
+    before = train.get_world_view()
+    invitation = next(option for option in before["action_options"] if option["target_id"] == "invite_shen_cabin2")
+    assert before["remaining_minutes"] == 1
+    assert invitation["minutes"] == 1 and invitation["reaches_deadline"]
+
+    arrived = inspect(train, "invite_shen_cabin2")["world_view"]
+    assert not arrived["finished"] and arrived["minute"] == 130
+    assert arrived["location"]["connections"] == []
+    assert {option["target_id"] for option in arrived["action_options"]} == {"present_evidence", "comply"}
+    assert arrived["inventory"] == before["inventory"]
+    reopened = GameEngine(str(train.story_dir), conversation_id=train.session_id,
+                          llm=TrainModel(), action_secret="blood-key-test")
+    assert reopened.get_world_view() == arrived
+
+    blocked = train.process_turn("我去二号包厢找沈微", include_details=True)
+    assert blocked["world_view"]["deadline_choice"] == arrived["deadline_choice"]
+    assert blocked["world_view"]["location"]["id"] == "dining_link"
+    assert blocked["world_view"]["inventory"] == arrived["inventory"]
+    assert blocked["trace"]["world_diff"]["rejected_actions"] == ["deadline_choice (blocked)"]
+    final = train.process_turn("配合搜身")
+    assert final["world_view"]["ending"]["title"] == "侥幸过关"
+    assert final["world_view"]["minute"] == 130
+
+
+def test_complete_evidence_can_be_submitted_to_police_after_the_deadline(train):
+    prepare_accusation(train)
+    arrival = choose(train, "appointment", "corridor")
+    assert arrival["world_view"]["minute"] == 130
+    assert not train.world_state.flags.get("zhao_exposed")
+    final = choose(train, "appointment", "present_evidence")
+    assert final["world_view"]["ending"]["title"] == "隧道尽头的证人"
+
+
+def test_a_late_accusation_does_not_create_missing_evidence(train):
+    move(train, "corridor")
+    train.process_turn("我在软卧走廊等到02:10。")
+    result = choose(train, "appointment", "present_evidence")
+    assert "先验你身上的东西" in result["narration"]
+    assert result["world_view"]["ending"]["title"] == "铁窗末班车"
+    assert not train.world_state.flags.get("zhao_exposed")
+
+
+def test_shoe_stash_does_not_silently_use_the_mattress(train):
+    result = train.process_turn("把钥匙上的血用手帕擦掉，塞进鞋垫底下", include_details=True)
+    assert "搜身的人让你脱鞋就找得着" in result["narration"]
+    assert train.world_state._holder("bloody_key") == "player"
+    assert not train.world_state.flags.get("key_hidden")
+    assert result["world_view"]["minute"] == 100
+    assert result["trace"]["dm"]["intent_source"] == "rule"
 
 
 def test_witness_discloses_to_player_privately_without_teaching_bystander(train):

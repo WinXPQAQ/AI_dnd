@@ -155,7 +155,16 @@
   },
   "npcs": {
     "brin": {"name": "布林", "aliases": ["老布林"], "location": "post", "voice": "上了年纪的矮人驿长，说话干脆，有事先交代做法。"},
-    "nira": {"name": "芮娜", "aliases": ["向导芮娜"], "location": "camp", "voice": "半精灵向导，习惯先核对细节，再主动说别人漏掉的事。"},
+    "nira": {
+      "name": "芮娜",
+      "aliases": ["向导芮娜"],
+      "location": "camp",
+      "voice": "半精灵向导，习惯先核对细节，再主动说别人漏掉的事。",
+      "speech_conditions": [
+        {"if": {"flag": ["scout_ready", true]}, "text": "冻伤的脚踝已用干布裹实，可以慢慢起身。"},
+        {"if": {"at": "camp"}, "text": "靴沿冻硬，脚踝冻伤。你在炭棚里坐着，还没裹伤，也没能起身。"}
+      ]
+    },
     "taren": {"name": "塔任", "aliases": ["石匠塔任"], "location": "archive", "voice": "安静的老石匠，话少，宁愿指给人看。要他谈自己的往事才会停顿。"}
   },
   "special_items": {},
@@ -445,10 +454,11 @@
     {
       "ends": ["bridge", "forest"],
       "minutes": 5,
+      "crossing_intent": {"from": "bridge", "phrases": ["过桥", "走过桥", "往前走过桥"]},
       "requires": [
         {
           "if": {"any": [{"flag": ["wolf_won", true]}, {"flag": ["bridge_bypassed", true]}]},
-          "otherwise": "断口前是灰脊狼。你要先找过桥的路。"
+          "otherwise": "灰脊狼压低身子，前爪踩着唯一完整的桥板。桥钉上的红绳一直垂到桥下。"
         }
       ],
       "crossing": "溪水冲着桥底打旋，几步之后，你重新踩上硬土。"
@@ -498,6 +508,14 @@
   "combat": {
     "player": {"hp": 16, "attack": 5, "defense": 2},
     "level_xp": [6, 14, 26],
+    "narration": {
+      "level_up": "你慢慢喘匀了气。刚才用上了什么功夫，还可以再琢磨琢磨。",
+      "upgrades": {
+        "attack": "你试着再挥一次，手腕收得更稳了。",
+        "defense": "你放低肩背，抬臂护住要害。",
+        "hp": "胸口慢慢暖起来，腿脚重新有了力气。"
+      }
+    },
     "encounters": {
       "ash_wolf": {
         "name": "灰脊狼",
@@ -507,7 +525,12 @@
         "defense": 1,
         "xp": 6,
         "requires": {"flag": ["bridge_bypassed", false]},
-        "victory_flag": "wolf_won"
+        "victory_flag": "wolf_won",
+        "narration": {
+          "strike": "你一击扫过狼肩。灰脊狼滑退半步，爪尖刮过湿木板。",
+          "counter": "灰脊狼贴着桥板扑回来。你被撞得肩头一沉。",
+          "victory": "灰脊狼想撑起前腿，爪子却在湿木板上打滑。它伏下去，没再扑来。"
+        }
       },
       "oath_guard": {
         "name": "守门石甲",
@@ -517,7 +540,12 @@
         "defense": 2,
         "xp": 8,
         "requires": {"flag": ["guard_relented", false]},
-        "victory_flag": "guard_won"
+        "victory_flag": "guard_won",
+        "narration": {
+          "strike": "你的兵刃磕上石甲，石屑从肩缝里飞出来。",
+          "counter": "石甲抬臂横扫，你挡了一下，手臂震得发麻。",
+          "victory": "石甲的膝缝裂开。一块石片落下来，它撑了撑墙，终于跪在炉灰里。"
+        }
       },
       "bell_echo": {
         "name": "白钟回声",
@@ -527,7 +555,12 @@
         "defense": 2,
         "xp": 12,
         "requires": {"flag": ["heard_echo", true], "not": {"flag": ["echo_released", true]}},
-        "victory_flag": "echo_won"
+        "victory_flag": "echo_won",
+        "narration": {
+          "strike": "兵刃穿过青白的影子，白钟里响了一下，像有人咬断了半句话。",
+          "counter": "钟声猛地折回来，你耳中一阵嗡鸣。",
+          "victory": "你迎着那声余响挥下去。白光缩进裂缝，钟廊里只听得见绳扣轻碰木梁。"
+        }
       }
     }
   },

@@ -59,7 +59,10 @@ def test_captured_blood_key_reply_commits_authorized_testimony(speaker, location
     topic = world.seed["questions"][fact]
     # Use the exact captured output while forcing the reply through the model
     # path. Authored recognition of the input is exercised separately.
-    topic["disclosure_mentions"] = [term for term in topic["disclosure_mentions"] if term not in heard]
+    world.seed["questions"] = {
+        fact: {**topic, "disclosure_mentions": [], "mentions": [],
+               "subjects": [heard.rstrip("。！？?!")], "questions": []},
+    }
     if speaker == "shen":
         world.learn("f_letter_linmu", "player", "看过匿名信")
     model = SceneModel(voices=[[raw[:40], raw[40:]]])
@@ -171,6 +174,8 @@ def test_past_fact_rewording_respects_the_current_audience(landed_tidepost):
 @pytest.mark.parametrize("voices", [
     [["我只", "只能说不知道。"], ["这事我都", "都都没听见过。"]],
     [["有消息。\n{\"proposed_", "action\":{\"action\":\"testify\"}"], ["里面的fact_ids不能说。"]],
+    [[], ["   "]],
+    [['{"text":"","proposed_action":{"action":"decline"}}'], ["   "]],
 ])
 def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path, voices):
     source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
@@ -182,13 +187,58 @@ def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path, vo
 
     streamed = list(engine.stream_turn("小余，你早上喝什么？", include_details=True))
     chunks = [event["text"] for event in streamed if event["type"] == "npc_chunk"]
+    end, = [event for event in streamed if event["type"] == "npc_line_end"]
 
     assert chunks == ["这件事我说不准。你想具体问哪一桩？"]
+    assert end["npc_id"] == "yu" and "text" not in end
     assert streamed[-1]["npc_lines"][0]["text"] == chunks[0]
     assert engine.session_payload()["entries"][-1]["text"] == chunks[0]
     assert streamed[-1]["trace"]["npcs"][0]["guardrail"]["status"] == "fallback"
     assert len(model.requests) == 3
     assert engine.world_state.to_dict()["facts"] == facts
+
+
+def test_blank_first_reply_retries_before_publishing_the_line():
+    world = new_world("tidepost")
+    model = SceneModel(voices=[[" "], ["先把袖口扎紧。"]])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，今天冷不冷？")
+
+    assert lines == ["先把袖口扎紧。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+    assert len(model.requests) == 2
+
+
+def test_key_custody_question_gets_chen_key_testimony_instead_of_repeating_his_patrol():
+    world = new_world("blood_key")
+    world.state["location"] = "corridor"
+    world.learn("f_patrol_0130", "player", "老陈当面答复")
+    model = SceneModel()
+
+    lines, _, windows = answer(
+        world, model, {"action": "ask", "target": "chen"}, "问老陈：林牧那把黄铜钥匙平时归谁保管？",
+    )
+
+    line, = lines
+    assert "客人自己那把" in line and "一点三十五" not in line
+    assert world.knows("player", "f_key_missing")
+    assert windows[0]["source"] == "authored_testimony"
+    assert not model.requests
+
+
+@pytest.mark.parametrize(("treated", "description"), [(False, "还没裹伤"), (True, "已用干布裹实")])
+def test_nira_projection_uses_the_current_treatment_state(treated, description):
+    world = new_world("ember_road")
+    world.state["location"] = "camp"
+    world.state["flags"]["scout_ready"] = treated
+    model = SceneModel(voices=[["灯放近些，让我看看。"]])
+
+    answer(world, model, {"action": "talk", "target": "nira"}, "芮娜，你现在觉得怎样？")
+
+    request, = model.requests
+    view = json.loads(request[-1]["content"])["角色视角"]
+    assert description in view["current_condition"]
+    assert "current_condition" in request[0]["content"]
 
 
 def test_requested_authored_testimony_does_not_initialize_the_npc_model():

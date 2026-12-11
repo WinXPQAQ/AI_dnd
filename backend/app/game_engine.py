@@ -303,7 +303,7 @@ class GameEngine:
                         record.update(action_id=action_id, bound_action=bound_action)
                     records[str(turn)] = record
                     self._store(state, history + entries, turn, records)
-                    if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn")):
+                    if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn") or trace.get("deadline_choice")):
                         narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
                             yield {"type": "narration", "text": narration}
@@ -331,7 +331,7 @@ class GameEngine:
             runner = self._run_turn(state, history, player_text.strip(), turn, None, registry, bound_action=bound_action,
                                     previous_trace=previous_trace)
             entries, trace, _ = _consume_turn(runner)
-            if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn")):
+            if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn") or trace.get("deadline_choice")):
                 self._narrate(state, trace, entries, registry)
         return {"dry_run": True, "turn": turn, "entries": entries,
                 "trace": visible_trace(trace, include_details)}
@@ -347,13 +347,20 @@ class GameEngine:
         proposal = bound_action
         combat = before.get("combat")
         engaged = combat is not None and combat["encounter"] is not None
+        crossing = None
         if proposal is None and combat is not None:
             proposal = adventure_combat.explicit_intent(state, text)
-            if proposal is None and engaged:
-                proposal = {"action": "improvise"}
+            if proposal is None:
+                if engaged:
+                    proposal = {"action": "improvise"}
+                else:
+                    crossing = adventure_combat.crossing_intent(state, text)
+                    proposal = crossing
         combat_turn = engaged or (proposal is not None and proposal["action"].startswith("combat_"))
         if combat_turn:
             trace["combat_turn"] = True
+        if proposal is None and isinstance(state, ScenarioWorld):
+            proposal = state.deadline_proposal(text)
         public_setup = self.seed["world_meta"].get("orientation", {})
         recap = None if proposal is not None else player_orientation(text, self.player_display_name, before, public_setup)
         if recap:
@@ -369,12 +376,15 @@ class GameEngine:
                                          typed=bound_action is not None)
             trace["dm"].update(model="", latency_ms=0, intent_source="rule")
         after = state.player_view()
+        if before.get("deadline_choice") or after.get("deadline_choice"):
+            trace["deadline_choice"] = True
         if not recap and state.state.get("turn_log"):
             state.state["turn_log"][-1]["public_view"] = after
         facts, rejected = trace["world_diff"]["committed_facts"], trace["world_diff"]["rejected_actions"]
         trace["world_diff"] = world_diff(before, after, state.clock - clock, facts, rejected)
         changes = player_changes(before, after, state.clock - clock)
-        trace["stalled"] = bool(public_setup and not recap and not combat_turn and scene_stalled(before, after, changes, trace))
+        trace["stalled"] = bool(public_setup and not recap and not combat_turn and not crossing and not trace.get("deadline_choice")
+                                and scene_stalled(before, after, changes, trace))
         if trace["stalled"] and previous_trace and previous_trace.get("stalled") and not previous_trace.get("orientation"):
             recap = orientation_text(self.player_display_name, after, public_setup, include_stakes=True)
             trace["orientation"] = "two_stalled_turns"

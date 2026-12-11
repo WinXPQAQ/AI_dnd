@@ -75,9 +75,34 @@ class ScenarioWorld(WorldLedger):
         landing = self.state.get("follow_through")
         return landing["until"] if landing else self.seed["scenario"]["deadline"]
 
+    def deadline_choice(self):
+        story = self.seed["scenario"]
+        if self.clock >= story["deadline"] and not self.state["ending"]:
+            return story.get("deadline_choice")
+        return None
+
+    def deadline_proposal(self, text):
+        scene = self.deadline_choice()
+        if scene is None:
+            return None
+        words = text.strip().rstrip("。！？!?")
+        choice = next((key for key, option in scene["choices"].items()
+                       if words in (option["label"], *option.get("aliases", ()))), None)
+        return {"action": "deadline_choice", "choice": choice}
+
     def _passage_to(self, destination):
         ends = {self.location, destination}
         return next((row for row in self.seed.get("passages", []) if ends == set(row["ends"])), None)
+
+    def travel_minutes(self, destination):
+        edge = self._passage_to(destination)
+        return edge["minutes"] if edge else self.seed["scenario"]["travel"]
+
+    def carried_comparison(self, item):
+        rule = self.seed.get("special_items", {}).get(item, {}).get("show_rule")
+        if rule and self.seed["rules"][rule]["speaker"] in self.present:
+            return rule
+        return None
 
     def _crossing_blocker(self, passage):
         if passage is None:
@@ -119,17 +144,23 @@ class ScenarioWorld(WorldLedger):
     def player_view(self):
         seed = self.seed
         place = seed["locations"][self.location]
+        deadline_choice = self.deadline_choice()
+        ended = bool(self.state["ending"])
         return {
             "title":seed["world_meta"]["title"], **self._time_view(),
             **({"combat": adventure_combat.player_view(self)} if "combat" in seed else {}),
+            **({"remaining_minutes": max(0, self.time_limit() - self.clock)}
+               if "deadline_choice" in seed["scenario"] and not ended else {}),
+            **({"deadline_choice": {"label": deadline_choice["label"], "prompt": deadline_choice["prompt"]}}
+               if deadline_choice else {}),
             "weather":seed["scenario"].get("weather",""),
-            "appointment":None if self.state["ending"] else self._appointment(),
+            "appointment":None if ended or deadline_choice else self._appointment(),
             "location":{"id":self.location,"name":self.location_name(),"connections":[
                 {"id":k,"name":seed["locations"][k]["name"]} for k in place["connections"]
-                if self._crossing_blocker(self._passage_to(k)) is None]},
+                if not deadline_choice and self._crossing_blocker(self._passage_to(k)) is None]},
             "npcs":[{"id":k,"name":self.name(k)} for k in self.present],
             "meetings":meetings.notes(self), "witnesses":self.witness_notes(), "receipts":list(self.state.get("receipts",{}).values()), "agreements":self.agreement_notes(), "inventory":self.inventory_view(),
-            "clues":self.facts_for("player"), "finished":bool(self.state["ending"]),
+            "clues":self.facts_for("player"), "finished":ended,
             "ending":deepcopy(self.state["ending"]),
         }
 
@@ -168,9 +199,13 @@ class ScenarioWorld(WorldLedger):
 
     def description(self):
         place = self.seed["locations"][self.location]
-        text = next((row["text"] for row in place.get("views",[]) if self.matches(row["if"])),place["arrival"])
+        view = next((row for row in place.get("views", []) if self.matches(row["if"])), None)
+        if view is None:
+            view = {"text": place["arrival"], "observe": place.get("observe", ())}
+        for fact in view.get("observe", ()):
+            self.learn(fact, "player", "在" + self.location_name() + "亲眼观察")
         things = [v["name"] for v in self.state["items"].values() if v["holder"] == self.location]
-        return text + ("眼前放着" + "、".join(things) + "。" if things else "")
+        return view["text"] + ("眼前放着" + "、".join(things) + "。" if things else "")
 
     def settle(self, *, register=False):
         if self.state.get("settled"):
@@ -344,6 +379,11 @@ class ScenarioWorld(WorldLedger):
             arrival = next((view["text"] for view in landing["views"] if self.matches(view["if"])),landing["text"])
             beats.append(arrival)
             return True
+        scene = self.deadline_choice()
+        if scene:
+            beats.extend(closing)
+            beats.append(scene["arrival"])
+            return True
         self._finish(closing)
         return False
 
@@ -377,6 +417,20 @@ class ScenarioWorld(WorldLedger):
         story = self.seed["scenario"]
         beats = []
         ruling = {"beats":beats,"audience":[],"speakers":[],"npc_cues":{},"finished":False,"outcome":"success"}
+        scene = self.deadline_choice()
+        if scene:
+            choice = scene["choices"].get(p.get("choice")) if p["action"] == "deadline_choice" else None
+            if choice is None:
+                beats.append(scene["prompt"])
+                ruling["outcome"] = "blocked"
+                return ruling
+            self.settle()
+            result = next(row for row in choice["results"] if self.matches(row.get("if", {})))
+            self.flags.update(result.get("set", {}))
+            beats.append(result["text"])
+            self._finish()
+            ruling["finished"] = True
+            return ruling
         if adventure_combat.apply(self, p, text, ruling, typed=typed):
             return ruling
         source = p.get("_rule_text",text)
@@ -502,7 +556,13 @@ class ScenarioWorld(WorldLedger):
             line,ruling["outcome"] = self.tell_observation(p)
             beats.append(line)
         elif typed and action == "show_carried":
-            line, ruling["outcome"] = self.show_carried(p.get("item"))
+            item = p.get("item")
+            comparison = self.carried_comparison(item)
+            if comparison:
+                line, ruling["outcome"] = self.enact(comparison, words=text)
+                cost = self.seed["rules"][comparison]["minutes"]
+            else:
+                line, ruling["outcome"] = self.show_carried(item)
             beats.append(line)
         elif action in ("witness","identify","testify","read_exhibit","read_group","transcribe","show_copy"):
             line,ruling["outcome"] = self.examine_together(p,p.get("_rule_text",text))

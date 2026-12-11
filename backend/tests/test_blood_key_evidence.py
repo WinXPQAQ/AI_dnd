@@ -1,0 +1,125 @@
+import pytest
+
+from scenario_world import ScenarioWorld
+from test_blood_key_story import choose, inspect, move, train
+
+
+def clues(result):
+    return {row["id"]: row["text"] for row in result["world_view"]["clues"]}
+
+
+def enter_crime_scene(train):
+    inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+    inspect(train, "ask_chen_open_cabin3")
+    move(train, "cabin_3")
+
+
+def test_initial_letter_and_crime_scene_offer_observations_without_verdicts(train):
+    letter = inspect(train, "inspect_letter")
+    assert "康宁劣药底片，速来" in letter["narration"]
+    assert "记者" not in (letter["narration"] + clues(letter)["f_letter_linmu"])
+
+    enter_crime_scene(train)
+    window = inspect(train, "inspect_cabin3_window")
+    assert "窗扣尖上挂着一缕酒红丝绒" in window["narration"]
+    assert "沈微" not in (window["narration"] + clues(window)["f_velvet_thread"])
+    assert "林牧" not in (window["narration"] + clues(window)["f_window_escape"])
+    assert "f_window_hypothesis" not in clues(window)
+
+    med_case = inspect(train, "inspect_cabin3_medcase")
+    assert "碎碘酒瓶" in clues(med_case)["f_med_case"]
+    assert "赵明远" not in (med_case["narration"] + clues(med_case)["f_med_case"])
+    assert "f_velvet_match" not in clues(med_case)
+    assert "f_med_case_match" not in clues(med_case)
+
+    hypothesis = inspect(train, "reason_about_escape")
+    assert "可能" in clues(hypothesis)["f_window_hypothesis"]
+    assert "仍待查证" in clues(hypothesis)["f_window_hypothesis"]
+
+
+@pytest.mark.parametrize("text", ["我猜林牧没死，可能是从暗窗逃走的。", "林牧是不是从暗窗逃走了？"])
+def test_player_can_voice_a_hypothesis_without_proving_survival(train, text):
+    enter_crime_scene(train)
+    starting = train.world_state.clock
+    premature = train.process_turn(text, include_details=True)
+    assert "先靠近窗沿看看血迹" in premature["narration"]
+    assert "f_window_hypothesis" not in clues(premature)
+    assert train.world_state.clock == starting
+
+    inspect(train, "inspect_cabin3_window")
+    hypothesis = train.process_turn(text, include_details=True)
+    assert "还得找个亲眼见过他的人" in hypothesis["narration"]
+    assert "仍待查证" in clues(hypothesis)["f_window_hypothesis"]
+    assert not train.world_state.knows("player", "f_shen_witness_plant")
+
+
+@pytest.mark.parametrize("free_text", [None, "沈微，这线头跟你袖口的勾丝对得上吗？"])
+def test_comparison_measures_visible_similarities_in_public_without_disclosing_private_testimony(train, free_text):
+    enter_crime_scene(train)
+    inspect(train, "inspect_cabin3_window")
+    inspect(train, "inspect_cabin3_medcase")
+    move(train, "corridor")
+    arrived = move(train, "dining_link")
+    assert {"f_shen_cuff", "f_zhao_marks"} <= set(clues(arrived))
+    assert "f_velvet_match" not in clues(arrived) and "f_med_case_match" not in clues(arrived)
+    comparisons = {option["target_id"]: option["minutes"]
+                   for option in arrived["world_view"]["action_options"] if option["kind"] == "show"}
+    assert comparisons["velvet_thread"] == comparisons["med_seal"] == 1
+
+    if free_text:
+        matched = train.process_turn(free_text, include_details=True)
+        assert matched["trace"]["dm"]["intent_source"] == "rule"
+    else:
+        matched = choose(train, "show", "velvet_thread")
+    assert "相近" in clues(matched)["f_velvet_match"]
+    assert not {"f_shen_film", "f_shen_witness_plant"} & set(clues(matched))
+    assert not train.world_state.knows("zhao", "f_velvet_match")
+
+    med_case = choose(train, "show", "med_seal")
+    assert "相似" in clues(med_case)["f_med_case_match"]
+    assert "完全吻合" not in med_case["narration"]
+
+
+def test_signed_show_requires_seeing_the_cuff_and_never_substitutes_a_hypothesis(train):
+    read_world = train.world_state
+    read_world.state["location"] = "dining_link"
+    read_world.state["items"]["velvet_thread"]["holder"] = "player"
+    read_world.learn("f_velvet_thread", "player", "早些时候取到")
+    train._store(read_world, train.get_transcript_entries(), train.turn_counter)
+    original_time = train.world_state.clock
+
+    option = next(row for row in train.get_world_view()["action_options"]
+                  if row["kind"] == "show" and row["target_id"] == "velvet_thread")
+    result = train.process_turn(action_id=option["id"], expected_turn=train.turn_counter,
+                                request_id="legacy-show", include_details=True)
+
+    assert "先看清袖口" in result["narration"]
+    assert "f_velvet_match" not in clues(result)
+    assert train.world_state.clock == original_time
+
+    observation = inspect(train, "inspect_shen_cuff")
+    assert "f_shen_cuff" in clues(observation)
+    assert "f_velvet_match" not in clues(observation)
+    assert "f_velvet_match" in clues(choose(train, "show", "velvet_thread"))
+
+
+def test_legacy_fact_text_is_refreshed_without_changing_sources_or_proof_ids(train):
+    enter_crime_scene(train)
+    inspect(train, "inspect_cabin3_window")
+    inspect(train, "inspect_cabin3_medcase")
+    world = train.world_state
+    seen = world.to_dict()
+    seen["facts"]["f_window_escape"]["text"] = "林牧没死，负伤跳窗逃生。"
+    seen["facts"]["f_velvet_thread"]["text"] = "这就是沈微大衣袖口的线头。"
+    seen["facts"]["f_med_case"]["text"] = "现场物证和赵明远的手伤吻合。"
+
+    restored = ScenarioWorld.from_dict(seen, world.seed, world.pc)
+    cards = {row["id"]: row["text"] for row in restored.facts_for("player")}
+    for key in ("f_window_escape", "f_velvet_thread", "f_med_case"):
+        assert cards[key] == world.seed["facts"][key]["text"]
+        assert restored.state["facts"][key]["sources"] == seen["facts"][key]["sources"]
+        assert restored.knows("player", key)
+    assert "沈微" not in cards["f_velvet_thread"]
+    assert "赵明远" not in cards["f_med_case"]
+    assert "林牧" not in cards["f_window_escape"]

@@ -248,6 +248,10 @@ def _speech_projection(world, npc_id, listeners, view):
             for row in facts
         ]
     projected = {**view, "memory": memory, "allowed_facts": facts}
+    conditions = world.seed.get("npcs", {}).get(npc_id, {}).get("speech_conditions", ())
+    condition = next((row["text"] for row in conditions if world.matches(row["if"])), None)
+    if condition:
+        projected["current_condition"] = condition
     if bystanders:
         # Knowledge of the same fact does not disclose its source or private promises.
         projected["allowed_facts"] = [{k: v for k, v in row.items() if k != "source"} for row in facts]
@@ -380,6 +384,8 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                 committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, requested)
             else:
                 committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
+        if not (committed_text or "".join(reply)).strip():
+            raise ValueError("角色没有给出可公布的台词。")
     except ValueError as exc:
         guardrail = {"status": "retried", "reason": str(exc)}
         try:
