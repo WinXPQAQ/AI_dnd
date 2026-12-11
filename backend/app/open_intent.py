@@ -59,14 +59,21 @@ def directed_speech(world, text):
                                quiet=bool(_QUIET.search(text[:addressed.end() + len(name)])) if addressed else False,
                                medium="local" if actor in local else "call")
     aside, separator, utterance = re.split(r"([：:])", text, maxsplit=1) if re.search(r"[：:]", text) else ("", "", text)
+    seeking_unknown = re.search(r"哪位是|有没有人|有人吗|里面的人|谁在", text)
+    mentioned_roles = [role for role in world.seed.get("roles", {}) if role in text]
+    role_missing = any(all(world.people[a]["role"] != role for a in candidates) for role in mentioned_roles)
+    if seeking_unknown or role_missing:
+        return None
     direct = re.search(r"(?:^|[。！!，,])(?:[“「『])?(?:你|您|麻烦你|请你|谢谢你)", utterance)
     spoken_aside = separator and re.search(r"喊|说|问|声音|盯着.{0,18}(?:手|脸|鞋|衣服)|给.{0,6}看", aside)
-    if (direct or spoken_aside) and not _MOVE.match(text):
+    if (direct or spoken_aside) and not _MOVE.match(text) and candidates:
         prior = next((row.get("addressed_to") for row in reversed(world.knows("player"))
-                      if row.get("speaker") == "player" and row.get("addressed_to") in world.people), None)
+                      if row.get("speaker") == "player" and row.get("addressed_to") in candidates), None)
         named = next((actor for actor in candidates if world.name(actor) in utterance or
                       any(cue in aside for cue in world.seed["npcs"].get(actor, {}).get("visible_cues", ()))), None)
         target = named or prior or (candidates[0] if len(candidates) == 1 else None)
+        if target is None and not local:
+            return None
         return command("speak", text=spoken_words(utterance), to=target, quiet=bool(target and _QUIET.search(aside)),
                        medium="call" if target and target not in local else "local")
     return None
@@ -120,7 +127,10 @@ def direct_plan(world, text):
         if place in (None, world.location) and any(term in text for term in (
                 "床", "地毯", "行李架", "抽屉", "墙", "包厢", "柜", "椅", "缝")):
             return [command("inspect", search=text.rstrip("。！")[:80])]
-    if _MOVE.match(text) and (place := world.resolve_place("player", text, partial=True)):
+    non_empty_clauses = [c.strip() for c in clauses if c.strip()]
+    composite_action = (len(non_empty_clauses) > 1 or
+                        re.search(r"敲|问|喊|找人|打开|翻|搜|拿|给|塞|里面的人|打听", text))
+    if _MOVE.match(text) and not composite_action and (place := world.resolve_place("player", text, partial=True)):
         if place in {other for _, other, edge in world.neighbors(world.location)
                      if not (edge.get("locked") or edge.get("closed"))}:
             return [command("move", to=place)]

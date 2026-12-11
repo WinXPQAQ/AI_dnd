@@ -364,13 +364,25 @@ class OpenWorld:
                        sum(edge["minutes"] for _, _, edge in route))
 
     def _door(self, actor, passage):
+        here = self.position(actor)
+        if isinstance(passage, str):
+            for key, other, edge in self.neighbors(here):
+                if key == passage and "name" in edge:
+                    return edge
+            target_place = self.resolve_place(actor, passage)
+            if target_place:
+                for _, other, edge in self.neighbors(here):
+                    if other == target_place and "name" in edge:
+                        return edge
         passage = identifier(passage)
-        return next((edge for key, _, edge in self.neighbors(self.position(actor))
+        return next((edge for key, _, edge in self.neighbors(here)
                      if key == passage and "name" in edge), None)
 
     def _knock(self, actor, passage):
         door = self._door(actor, passage)
         require(door is not None, "手够不到那道门。")
+        if actor != "player" and self.position(actor) == self.location and not door.get("closed"):
+            raise RulingError("你们已经在一处，不必再敲门。")
         actors = [other for other in ("player", *self.people) if self.position(other) in door["ends"]]
         name = door["name"]
         text = f"你的手指在{name}上敲了几下。" if actor == "player" else f"{name}上传来几下敲击声。"
@@ -433,13 +445,29 @@ class OpenWorld:
         if item is None:
             require(search is not None, "还没有确定要查看哪一处。")
             search = words(search, 80)
+            if target is not None:
+                if within is None and isinstance(target, str) and target in self.visible_items(actor):
+                    within, target = target, None
+                else:
+                    require(isinstance(target, str) and (target == actor or
+                            target in self.here(actor) and self.people.get(actor, {}).get("rank", 0) >= 2),
+                            "眼下无法翻查这个人的衣物。")
             if within is not None:
                 require(not target and isinstance(within, str) and within in self.visible_items(actor),
                         "够不到要查看的容器。")
-            if target is not None:
-                require(isinstance(target, str) and (target == actor or
-                        target in self.here(actor) and self.people.get(actor, {}).get("rank", 0) >= 2),
-                        "眼下无法翻查这个人的衣物。")
+                c_obj = self.visible_items(actor)[within]
+                inside = [obj for obj in self.state["items"].values() if obj["holder"] == within]
+                for obj in inside:
+                    obj["hidden"] = False
+                detail = c_obj.get("inspect") or ""
+                if detail:
+                    text = detail
+                elif inside:
+                    text = f"打开{c_obj['name']}，里面放着" + "、".join(obj["name"] for obj in inside) + "。"
+                else:
+                    text = f"{c_obj['name']}：" + (c_obj.get("state") or "里面没有其他发现。")
+                self.record(text, self.place_name(place), [actor], fact=c_obj.get("fact"))
+                return Outcome(text, 1, actor == "player")
             search_key = folded(search)
             same_place = self.resolve_place(actor, search) == place
             whole_area = same_place or any(term in search_key for term in ("整个房间", "整个包厢", "全屋", "全车厢"))
@@ -464,6 +492,26 @@ class OpenWorld:
             for obj in found:
                 obj["hidden"] = False
                 obj["concealed_from_holder"] = False
+            if not found and not target and not within:
+                visible_container = next(
+                    ((key, obj) for key, obj in self.visible_items(actor).items()
+                     if key == search or (folded(obj["name"]) and folded(obj["name"]) in search_key)),
+                    None,
+                )
+                if visible_container:
+                    c_key, c_obj = visible_container
+                    inside = [obj for obj in self.state["items"].values() if obj["holder"] == c_key]
+                    for obj in inside:
+                        obj["hidden"] = False
+                    detail = c_obj.get("inspect") or ""
+                    if detail:
+                        text = detail
+                    elif inside:
+                        text = f"打开{c_obj['name']}，里面放着" + "、".join(obj["name"] for obj in inside) + "。"
+                    else:
+                        text = f"{c_obj['name']}：" + (c_obj.get("state") or "里面没有其他发现。")
+                    self.record(text, self.place_name(place), [actor], fact=c_obj.get("fact"))
+                    return Outcome(text, 1, actor == "player")
             text = ("你翻找了一阵，发现" + "、".join(obj["name"] for obj in found) + "。" if found
                     else "你翻找了一阵，没再发现其他物件。")
             minutes = 3
