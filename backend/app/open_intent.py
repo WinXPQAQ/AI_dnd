@@ -18,7 +18,15 @@ _WHERE = re.compile(r"(?:在哪(?:里|儿)?|去哪了|去了哪里|还(?:在|没
 _INDIRECT = re.compile(r"^(?:我)?(?:想|轻声|低声|悄悄|先|压低声音|小声|贴近|凑近)*(?:问(?:问|一下|向)?|对|跟|向|冲|朝|喊|请|拜托)")
 _QUIET = re.compile(r"悄悄|贴耳|耳语|压低声音|低声|小声|轻声")
 _QUOTED = re.compile(r"^[“「『](.+)[”」』][。！？!?]?$", re.S)
-_WAIT_UNTIL = re.compile(r"(?:一直|继续|先|再|坐着|躺着|留着)?等(?:待)?到")
+_WAIT_UNTIL = re.compile(
+    r"(?:^|[，,。；;])\s*(?:然后|接着)?(?:那我|那就|我)?(?:在[^，,。；;]{1,18}?)?"
+    r"(?:坐着|躺着|留着)?(?:一直|继续|先|再|就)?等(?:待)?到\s*([^，,。；;！？!?]+)"
+)
+_STAY_BEFORE_WAIT = re.compile(r"(?:我)?(?:不|先不)(?:开门|出门|出去|动|应声)")
+_LATCH_BEFORE_WAIT = re.compile(
+    r"(?:我)?(?:关(?:上|好|紧)?门[，,、\s]*(?:再|然后)?)?(?:从里面)?"
+    r"(?:插|扣|拴)(?:上|好)?(?:门闩|内闩|门栓)"
+)
 _HOUR = re.compile(r"([0-9０-９零〇一二两三四五六七八九十]+)(?:[:：]|(?:点|時|时))"
                    r"([0-9０-９零〇一二两三四五六七八九十]+|半)?")
 _KNOCK = re.compile(r"(?:敲(?:了|一敲|一下|几下|重重地)?|拍(?:了|一拍|一下|几下)?)[^，。！？]{0,18}门|拍门|敲门")
@@ -130,9 +138,10 @@ def _number(text):
 
 
 def wait_until(world, text):
-    if not _WAIT_UNTIL.search(text):
+    if not (request := _WAIT_UNTIL.search(text)):
         return None
-    clock = _HOUR.search(text)
+    target = request[1].strip().removesuffix("为止").strip()
+    clock = _HOUR.fullmatch(target.removesuffix("分"))
     if clock:
         try:
             hour = _number(clock[1])
@@ -142,7 +151,7 @@ def wait_until(world, text):
         if hour < 24 and minute < 60:
             return max(world.clock, world.clock // 1440 * 1440 + hour * 60 + minute)
     for event in world.seed.get("events", ()):
-        if any(alias in text for alias in event.get("wait_aliases", ())):
+        if target.removesuffix("了") in event.get("wait_aliases", ()):
             return max(world.clock, event["at"])
     return None
 
@@ -175,6 +184,22 @@ def direct_plan(world, text):
                 return [*([speech] if speech else []), command("show", item=shown, to=officer)]
     if speech:
         return [speech]
+    if (until := wait_until(world, text)) is not None:
+        request = _WAIT_UNTIL.search(text)
+        prefix = text[:request.start()].strip()
+        if text[request.end():].strip("，,。；;！! \t"):
+            return None
+        wait = command("wait", until=until)
+        if not prefix or _STAY_BEFORE_WAIT.fullmatch(prefix):
+            return [wait]
+        if _LATCH_BEFORE_WAIT.fullmatch(prefix):
+            for passage, _, edge in world.neighbors(world.location):
+                if edge.get("bolt_from") == world.location:
+                    tools = [command("close", passage=passage)] if not edge.get("closed") else []
+                    if not edge.get("locked"):
+                        tools.append(command("lock", passage=passage))
+                    return [*tools, wait]
+        return None
     for passage, _, edge in world.neighbors(world.location):
         if edge.get("bolt_from") != world.location or not re.search(r"门闩|内闩|门栓", text):
             continue
@@ -187,8 +212,6 @@ def direct_plan(world, text):
             tools = [command("close", passage=passage)] if not edge.get("closed") else []
             tools.append(command("lock", passage=passage))
             return tools
-    if (until := wait_until(world, text)) is not None and not re.search(r"(?<![不别没])(?:回|去|走|关|锁|扣|插|开|拿|递|出示)", text):
-        return [command("wait", until=until)]
     if (room := knock_target(world, text)) and not enter_requested(text):
         if any(place == room and edge.get("name") for _, place, edge in world.neighbors(world.location)):
             return [command("knock", passage=room)]

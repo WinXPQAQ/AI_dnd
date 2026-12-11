@@ -7,7 +7,10 @@ from time import monotonic
 
 from agents.model_output import model_object
 from llm_client import AdventureError, ModelOutputError
-from open_intent import addressed_actor, direct_plan, enter_requested, knock_target, location_question, quiet_speech, spoken_words, wait_until, whereabouts
+from open_intent import (
+    addressed_actor, direct_plan, enter_requested, knock_target, location_question,
+    quiet_speech, spoken_words, wait_until, whereabouts,
+)
 from open_world import RulingError, folded, unsupported_clue
 from turn_trace import player_changes, world_diff
 
@@ -216,17 +219,16 @@ def player_call(world, text, call, knock_room):
             target = local[0]
         args.update(to=target, quiet=True, medium="local")
     if tool == "wait":
-        target_minute = None
-        if isinstance(args.get("until"), int):
-            target_minute = args["until"]
-        elif isinstance(args.get("until"), str):
+        target_minute = wait_until(world, text)
+        if target_minute is None and isinstance(args.get("until"), str):
             target_minute = wait_until(world, "等到" + args["until"])
-        if target_minute is None:
-            target_minute = wait_until(world, text)
         if target_minute is not None:
             return {"tool": "wait", "args": {"until": target_minute}}
-        if not (type(args.get("minutes")) is int and 0 < args["minutes"] <= 60):
-            return {"tool": "wait", "args": {"minutes": 5}}
+        if args.get("until") is None or isinstance(args["until"], str):
+            minutes = args.get("minutes", 5)
+            if type(minutes) is not int or not 0 < minutes <= 60:
+                minutes = 5
+            return {"tool": "wait", "args": {"minutes": minutes}}
     if knock_room and tool == "create_npc" and world.state.get("last_knock", {}).get("player") == [
         world.location, knock_room
     ]:
