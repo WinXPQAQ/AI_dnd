@@ -1,37 +1,57 @@
 :root {
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --sans: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   --serif: "Noto Serif CJK SC", "Songti SC", "Songti TC", "STSong", "SimSun", "Source Han Serif SC", serif;
   --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* Core warm-paper & forest-ink palette (inherited from baseline) */
+  /* Core warm-paper & forest-ink palette (《潮门末班邮》 & 《灰烬灯节前夜》 baseline) */
   --ink: #28372f;
   --ink-soft: #3c4c42;
+  --heading-ink: #172d28;
   --forest: #172d28;
   --forest-mid: #233f32;
   --forest-btn: #345443;
+  --btn-ink: #f7f2df;
   --muted: #626b60;
   --paper: #f6f3e9;
   --paper-bright: #fcf9ef;
   --paper-bar: #f1eee2;
   --cream: #edeadc;
+  --surface-hover: #efecde;
+  --surface-input: #fcf9ef;
   --sidebar-bg: #eae8d8;
   --line: #cfcebb;
   --line-soft: #dcd9c8;
+  --line-strong: #bec2ab;
   --rust: #924624;
+  --rust-ink: #924624;
   --rust-soft: #f5e6dd;
+  --rust-border: #d6b394;
   --gold: #e7ba71;
   --gold-soft: #f6ebd4;
   --sage: #385944;
   --sage-soft: #e3ece2;
+  --sage-border: #bfd0bd;
   --amber: #8a5e1a;
   --amber-soft: #f5ecd8;
+  --amber-border: #dcc495;
+  --danger: #953a27;
+  --danger-soft: #f8e4dc;
+  --danger-border: #c56a4e;
+  --danger-ink: #8b2d15;
 
-  /* Masthead & Hero semantic defaults (preserve baseline warm-paper & forest-ink) */
+  /* Masthead & Hero semantic defaults */
+  --masthead-bg: #172d28;
+  --masthead-ink: #f2ecd8;
+  --masthead-nav-ink: #eae3cd;
+  --masthead-nav-hover-ink: #ffdc9a;
+  --masthead-nav-hover-bg: rgba(255, 255, 255, 0.07);
   --masthead-border: #0e1e1a;
   --masthead-accent: transparent;
   --masthead-pill-bg: rgba(242, 236, 216, 0.1);
   --masthead-pill-border: rgba(231, 186, 113, 0.28);
   --masthead-pill-ink: #dfd3b5;
+
   --hero-bg: #192c27;
   --hero-fade: linear-gradient(
     90deg,
@@ -46,9 +66,20 @@
   --hero-btn-bg: #e9be7c;
   --hero-btn-hover: #f4cf98;
   --hero-btn-ink: #222e26;
+
   --side-title-ink: #445642;
   --side-title-rule: #849079;
   --card-active-bg: #f4f1e2;
+  --drawer-bg: rgba(244, 241, 230, 0.98);
+  --drawer-head-bg: #e9e6d5;
+  --drawer-sub-bg: #f0ede0;
+  --drawer-tab-bg: #edeadd;
+  --drawer-card-bg: #faf8ee;
+  --modal-backdrop: rgba(14, 29, 24, 0.62);
+  --scrollbar-thumb: #c1c2af;
+  --selection-bg: #d9ba8e;
+  --selection-ink: #222f28;
+  --focus-ring: #a05b2f;
 
   /* Elevation */
   --shadow-drawer: -12px 0 32px rgba(23, 45, 40, 0.11);
@@ -61,55 +92,193 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Night Train theme: deep ink-blue carriage + emergency copper-red / warm amber,
-   with eye-friendly slightly cool parchment reading canvas */
+/* ==========================================================================
+   Night Train theme (《末班夜车的血钥匙》):
+   Blackout sleeper carriage — deep iron-charcoal canvas, eye-friendly warm
+   old-paper ink (>10:1 contrast), emergency crimson & muted brass accents.
+   ========================================================================== */
 [data-story-theme='night_train'] {
-  --ink: #1e2a35;
-  --ink-soft: #364553;
-  --forest: #15202b;
-  --forest-mid: #1f3041;
-  --forest-btn: #24384c;
-  --muted: #5a6773;
-  --paper: #f4f3ee;
-  --paper-bright: #faf9f5;
-  --paper-bar: #ecebe4;
-  --cream: #e8e7df;
-  --sidebar-bg: #e7e8e3;
-  --line: #c9ccd0;
-  --line-soft: #dadcd8;
-  --rust: #c85a32;
-  --rust-soft: #f6e7e1;
-  --gold: #e2a856;
-  --gold-soft: #f5ebd7;
-  --sage: #2b4558;
-  --sage-soft: #e4ebf0;
-  --amber: #965e1f;
-  --amber-soft: #f5ecdc;
+  color-scheme: dark;
 
-  --masthead-border: #0c141d;
-  --masthead-accent: rgba(200, 90, 50, 0.62);
-  --masthead-pill-bg: rgba(200, 90, 50, 0.16);
-  --masthead-pill-border: rgba(226, 168, 86, 0.34);
-  --masthead-pill-ink: #e8d5b8;
-  --hero-bg: #15202b;
+  --ink: #e6e1d6;
+  --ink-soft: #c7c3b8;
+  --heading-ink: #f1ece1;
+  --forest: #e9e4d9;
+  --forest-mid: #bf4536;
+  --forest-btn: #a63a2e;
+  --btn-ink: #fbf5ee;
+  --muted: #a5a9b2;
+
+  --paper: #12161d;
+  --paper-bright: #1f2633;
+  --paper-bar: #161b23;
+  --cream: #1b222e;
+  --surface-hover: #263040;
+  --surface-input: #171d27;
+  --sidebar-bg: #181e27;
+
+  --line: rgba(218, 212, 200, 0.14);
+  --line-soft: rgba(218, 212, 200, 0.09);
+  --line-strong: rgba(218, 212, 200, 0.22);
+
+  --rust: #cf4a3a;
+  --rust-ink: #e57567;
+  --rust-soft: rgba(207, 74, 58, 0.16);
+  --rust-border: rgba(207, 74, 58, 0.42);
+
+  --gold: #d9a45b;
+  --gold-soft: rgba(217, 164, 91, 0.15);
+
+  --sage: #82b8a5;
+  --sage-soft: rgba(130, 184, 165, 0.14);
+  --sage-border: rgba(130, 184, 165, 0.34);
+
+  --amber: #e2b068;
+  --amber-soft: rgba(226, 176, 104, 0.14);
+  --amber-border: rgba(226, 176, 104, 0.34);
+
+  --danger: #e87264;
+  --danger-soft: rgba(207, 74, 58, 0.19);
+  --danger-border: rgba(207, 74, 58, 0.56);
+  --danger-ink: #f49b8f;
+
+  --masthead-bg: #0d1117;
+  --masthead-ink: #ede7da;
+  --masthead-nav-ink: #d4cfc3;
+  --masthead-nav-hover-ink: #f1c580;
+  --masthead-nav-hover-bg: rgba(218, 212, 200, 0.08);
+  --masthead-border: rgba(207, 74, 58, 0.28);
+  --masthead-accent: rgba(207, 74, 58, 0.58);
+  --masthead-pill-bg: rgba(207, 74, 58, 0.14);
+  --masthead-pill-border: rgba(217, 164, 91, 0.34);
+  --masthead-pill-ink: #e8d7bc;
+
+  --hero-bg: #0f141c;
   --hero-fade: linear-gradient(
-    108deg,
-    #15202b 12%,
-    rgba(21, 32, 43, 0.96) 44%,
-    rgba(30, 44, 58, 0.88) 72%,
-    rgba(78, 35, 25, 0.64) 100%
+    112deg,
+    #0e131b 12%,
+    rgba(18, 24, 34, 0.96) 46%,
+    rgba(28, 34, 46, 0.9) 74%,
+    rgba(92, 32, 26, 0.54) 100%
   );
-  --hero-accent-line: rgba(200, 90, 50, 0.72);
-  --hero-genre: #e2a856;
-  --hero-btn-bg: #c85a32;
-  --hero-btn-hover: #d8673e;
+  --hero-accent-line: rgba(207, 74, 58, 0.72);
+  --hero-genre: #d9a45b;
+  --hero-btn-bg: #cf4a3a;
+  --hero-btn-hover: #df5848;
   --hero-btn-ink: #fbf6ee;
-  --side-title-ink: #2c3e4f;
-  --side-title-rule: #6c7f90;
-  --card-active-bg: #ecebe4;
 
-  --shadow-drawer: -12px 0 32px rgba(21, 32, 43, 0.14);
-  --shadow-card: 0 1px 2px rgba(21, 32, 43, 0.06);
+  --side-title-ink: #d9a45b;
+  --side-title-rule: rgba(217, 164, 91, 0.34);
+  --card-active-bg: #232b39;
+
+  --drawer-bg: rgba(22, 27, 35, 0.98);
+  --drawer-head-bg: #121720;
+  --drawer-sub-bg: #181e28;
+  --drawer-tab-bg: #151b24;
+  --drawer-card-bg: #1f2633;
+  --modal-backdrop: rgba(4, 7, 11, 0.76);
+  --scrollbar-thumb: rgba(218, 212, 200, 0.24);
+  --selection-bg: rgba(217, 164, 91, 0.32);
+  --selection-ink: #f5f0e4;
+  --focus-ring: #d9a45b;
+
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.52);
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.28);
+
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* ==========================================================================
+   Ember Road theme (《灰炬驿路》):
+   Cold mountain-pass mist xuan paper × deep slate-iron masthead × gray-glass
+   lantern amber & pine-needle cold teal.
+   ========================================================================== */
+[data-story-theme='ember_road'] {
+  --ink: #1e2a30;
+  --ink-soft: #36474d;
+  --heading-ink: #1b2730;
+  --forest: #1b2730;
+  --forest-mid: #24443e;
+  --forest-btn: #2e544d;
+  --btn-ink: #f6f4ec;
+  --muted: #58686c;
+
+  --paper: #eef1f0;
+  --paper-bright: #f7f9f8;
+  --paper-bar: #e7eceb;
+  --cream: #e1e7e6;
+  --surface-hover: #dde5e3;
+  --surface-input: #f7f9f8;
+  --sidebar-bg: #e5eae8;
+
+  --line: #c4cfcc;
+  --line-soft: #d5dedb;
+  --line-strong: #b1c0bc;
+
+  --rust: #b8762c;
+  --rust-ink: #9c611f;
+  --rust-soft: #f5eadb;
+  --rust-border: #d9b78a;
+
+  --gold: #dfab63;
+  --gold-soft: #f5ebd9;
+
+  --sage: #2e544d;
+  --sage-soft: #dfebe8;
+  --sage-border: #b3cbc5;
+
+  --amber: #a36621;
+  --amber-soft: #f4ead8;
+  --amber-border: #dbc193;
+
+  --danger: #9f3e2a;
+  --danger-soft: #f7e4de;
+  --danger-border: #c96f55;
+  --danger-ink: #8b2e19;
+
+  --masthead-bg: #1b2730;
+  --masthead-ink: #eef1ef;
+  --masthead-nav-ink: #dce4e2;
+  --masthead-nav-hover-ink: #f0c98a;
+  --masthead-nav-hover-bg: rgba(238, 241, 240, 0.08);
+  --masthead-border: #111a20;
+  --masthead-accent: rgba(184, 118, 44, 0.65);
+  --masthead-pill-bg: rgba(184, 118, 44, 0.16);
+  --masthead-pill-border: rgba(223, 171, 99, 0.36);
+  --masthead-pill-ink: #efe3cf;
+
+  --hero-bg: #1b2730;
+  --hero-fade: linear-gradient(
+    112deg,
+    #1b2730 14%,
+    rgba(27, 39, 48, 0.95) 48%,
+    rgba(46, 84, 77, 0.8) 80%,
+    rgba(184, 118, 44, 0.4) 100%
+  );
+  --hero-accent-line: rgba(184, 118, 44, 0.72);
+  --hero-genre: #e3b572;
+  --hero-btn-bg: #b8762c;
+  --hero-btn-hover: #c98436;
+  --hero-btn-ink: #faf6ee;
+
+  --side-title-ink: #2e544d;
+  --side-title-rule: #7e9a94;
+  --card-active-bg: #e3eae8;
+
+  --drawer-bg: rgba(235, 240, 239, 0.98);
+  --drawer-head-bg: #dde5e3;
+  --drawer-sub-bg: #e4ebe9;
+  --drawer-tab-bg: #e0e8e6;
+  --drawer-card-bg: #f6f8f7;
+  --modal-backdrop: rgba(15, 24, 30, 0.62);
+  --scrollbar-thumb: #b4c2be;
+  --selection-bg: #d9be92;
+  --selection-ink: #1b2730;
+  --focus-ring: #b8762c;
+
+  --shadow-drawer: -12px 0 32px rgba(27, 39, 48, 0.12);
+  --shadow-card: 0 1px 2px rgba(27, 39, 48, 0.06);
 
   color: var(--ink);
   background: var(--paper);

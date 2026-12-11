@@ -3,9 +3,9 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  background: rgba(244, 241, 230, 0.98);
+  background: var(--drawer-bg);
   backdrop-filter: blur(8px);
-  border-inline-start: 1px solid #bdbda7;
+  border-inline-start: 1px solid var(--line);
   box-shadow: var(--shadow-drawer);
   color: var(--ink);
   overflow: hidden;
@@ -17,7 +17,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 15px 9px;
-  background: #e9e6d5;
+  background: var(--drawer-head-bg);
   border-bottom: 1px solid var(--line);
   flex: none;
 }
@@ -62,7 +62,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 15px;
-  background: #f0ede0;
+  background: var(--drawer-sub-bg);
   border-bottom: 1px solid var(--line-soft);
   flex: none;
 }
@@ -225,9 +225,9 @@
 }
 
 .sampleToggleActive {
-  border-color: #cca25b;
+  border-color: var(--amber-border);
   background: var(--amber-soft);
-  color: #70490f;
+  color: var(--amber);
 }
 
 /* Status Banners */
@@ -286,7 +286,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   padding: 6px 15px;
-  background: #faf7ec;
+  background: var(--paper-bright);
   border-bottom: 1px solid var(--line-soft);
   flex: none;
 }
@@ -311,7 +311,7 @@
 }
 
 .metaSample {
-  color: #8b5c10;
+  color: var(--amber);
   font-weight: 700;
 }
 
@@ -397,7 +397,7 @@
 .filterTabs {
   display: flex;
   align-items: stretch;
-  background: #edeadd;
+  background: var(--drawer-tab-bg);
   border-bottom: 1px solid var(--line);
   flex: none;
   overflow-x: auto;
@@ -1018,13 +1018,13 @@
 
 .tagItem {
   background: var(--amber-soft);
-  border-color: #dccaa6;
-  color: #704d15;
+  border-color: var(--amber-border);
+  color: var(--amber);
 }
 
 .tagSage {
   background: var(--sage-soft);
-  border-color: #bccfb9;
+  border-color: var(--sage-border);
   color: var(--sage);
 }
 
@@ -1524,4 +1524,145 @@
     grid-template-columns: 1fr;
     gap: 3px;
   }
+}
+
+:global([data-story-theme='night_train']) .eventRow,
+:global([data-story-theme='night_train']) .cueCard,
+:global([data-story-theme='night_train']) .callCard,
+:global([data-story-theme='night_train']) .replayCallRow,
+:global([data-story-theme='night_train']) .emptyTraceBox,
+:global([data-story-theme='night_train']) .replayOrigPrompt,
+:global([data-story-theme='night_train']) .projectionBox,
+:global([data-story-theme='night_train']) .metricsTable,
+:global([data-story-theme='night_train']) .abCard,
+:global([data-story-theme='night_train']) .abCardReplay {
+  background: #1a202c;
+  border-color: var(--line);
+}
+
+:global([data-story-theme='night_train']) .cueAccepted {
+  background: rgba(130, 184, 165, 0.12);
+  border-color: rgba(130, 184, 165, 0.34);
+}
+
+:global([data-story-theme='night_train']) .cueRejected,
+:global([data-story-theme='night_train']) .authBanner,
+:global([data-story-theme='night_train']) .replayErrorBox {
+  background: rgba(207, 74, 58, 0.16);
+  border-color: rgba(207, 74, 58, 0.5);
+  color: #f4a499;
+}
+
+:global([data-story-theme='night_train']) .sampleBanner,
+:global([data-story-theme='night_train']) .noticeBanner,
+:global([data-story-theme='night_train']) .abCustomInputNote {
+  background: rgba(226, 176, 104, 0.14);
+  border-color: rgba(226, 176, 104, 0.34);
+  color: #ecd2a2;
+}
+
+:global([data-story-theme='night_train']) .dryRunStamp {
+  background: rgba(130, 184, 165, 0.14);
+  border-color: rgba(130, 184, 165, 0.38);
+  color: #a9d5c5;
+}
+
+:global([data-story-theme='night_train']) .dryRunStamp svg,
+:global([data-story-theme='night_train']) .dryRunStamp code {
+  color: #a9d5c5;
+}
+
+:global([data-story-theme='night_train']) .turnPillActive,
+:global([data-story-theme='night_train']) .modeSwitchActive,
+:global([data-story-theme='night_train']) .metaDualBadge {
+  background: var(--rust);
+  border-color: var(--rust);
+  color: #fbf5ee;
+}
+
+:global([data-story-theme='night_train']) .abCardHead,
+:global([data-story-theme='night_train']) .abCardReplay .abCardHead,
+:global([data-story-theme='night_train']) .metricsHeader {
+  background: #141922;
+  border-bottom-color: var(--line);
+}
+
+:global([data-story-theme='night_train']) .abNpcQuote,
+:global([data-story-theme='night_train']) .abCardReplay .abNpcQuote,
+:global([data-story-theme='night_train']) .kvChip,
+:global([data-story-theme='night_train']) .actorPill {
+  background: #141922;
+  border-color: var(--line);
+  color: var(--ink-soft);
+}
+
+:global([data-story-theme='night_train']) .eventKindBadge,
+:global([data-story-theme='night_train']) .roleDm,
+:global([data-story-theme='night_train']) .metaModelDm {
+  background: rgba(130, 184, 165, 0.15);
+  border-color: rgba(130, 184, 165, 0.36);
+  color: #a9d5c5;
+}
+
+:global([data-story-theme='night_train']) .roleNpc,
+:global([data-story-theme='night_train']) .badgeRejected,
+:global([data-story-theme='night_train']) .countDotAlert,
+:global([data-story-theme='night_train']) .factChipReject {
+  background: rgba(207, 74, 58, 0.2);
+  border-color: rgba(207, 74, 58, 0.48);
+  color: #f5a69b;
+}
+
+:global([data-story-theme='night_train']) .roleNarrator {
+  background: rgba(226, 176, 104, 0.16);
+  border-color: rgba(226, 176, 104, 0.36);
+  color: #ebd09e;
+}
+
+:global([data-story-theme='night_train']) .rejectReasonHead,
+:global([data-story-theme='night_train']) .rejectReasonBox p,
+:global([data-story-theme='night_train']) .metricsWarn {
+  color: #f4a499;
+}
+
+:global([data-story-theme='night_train']) .rejectReasonHead code {
+  background: rgba(207, 74, 58, 0.28);
+  color: #ffd0c9;
+}
+
+:global([data-story-theme='night_train']) .tokenInput,
+:global([data-story-theme='night_train']) .turnPill,
+:global([data-story-theme='night_train']) .iconMiniBtn,
+:global([data-story-theme='night_train']) .modelTag,
+:global([data-story-theme='night_train']) .callMetricItem,
+:global([data-story-theme='night_train']) .replayTextarea,
+:global([data-story-theme='night_train']) .roleSelectItem select,
+:global([data-story-theme='night_train']) .focusTokenBtn,
+:global([data-story-theme='night_train']) .modeSwitchBtn {
+  background: #141922;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+:global([data-story-theme='night_train']) .closeBtn:hover,
+:global([data-story-theme='night_train']) .filterBtn:hover {
+  background: rgba(218, 212, 200, 0.08);
+  color: var(--heading-ink);
+}
+
+:global([data-story-theme='night_train']) .subLabel,
+:global([data-story-theme='night_train']) .projectionHead {
+  color: var(--muted);
+}
+
+:global([data-story-theme='night_train']) .abTagReplay {
+  background: var(--sage-soft);
+  border-color: var(--sage-border);
+  color: var(--sage);
+}
+
+:global([data-story-theme='night_train']) .abTagCustom {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber);
 }

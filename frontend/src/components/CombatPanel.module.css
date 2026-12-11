@@ -1,15 +1,15 @@
 .combatSection {
-  border-top: 1px solid #c7c8b5;
+  border-top: 1px solid var(--line);
   padding: 14px 0;
   display: flex;
   flex-direction: column;
   gap: 11px;
 }
 
-/* Adventurer status ledger card */
+/* Adventurer status card */
 .heroCard {
   background: var(--paper-bright);
-  border: 1px solid #c8c6b1;
+  border: 1px solid var(--line);
   border-radius: 3px;
   padding: 11px 12px 12px;
   box-shadow: var(--shadow-card);
@@ -29,7 +29,7 @@
   gap: 6px;
   font-size: 12.5px;
   font-weight: 650;
-  color: #45583e;
+  color: var(--side-title-ink);
   letter-spacing: 0.08em;
   margin: 0 !important;
 }
@@ -40,9 +40,9 @@
   justify-content: center;
   padding: 2px 8px;
   border-radius: 2px;
-  background: var(--forest);
+  background: var(--masthead-bg);
   color: #f4ebd3;
-  border: 1px solid rgba(231, 186, 113, 0.45);
+  border: 1px solid rgba(231, 186, 113, 0.42);
   font-family: var(--mono);
   font-size: 11.5px;
   font-weight: 700;
@@ -78,7 +78,7 @@
   font-family: var(--mono);
   font-weight: 650;
   letter-spacing: 0.05em;
-  color: #546254;
+  color: var(--muted);
 }
 
 .meterValue {
@@ -91,8 +91,8 @@
 .meterTrack {
   height: 6px;
   border-radius: 2px;
-  background: #e4e1d1;
-  border: 1px solid #d1ceba;
+  background: var(--cream);
+  border: 1px solid var(--line);
   overflow: hidden;
 }
 
@@ -133,8 +133,8 @@
   min-width: 0;
   padding: 6px 8px;
   border-radius: 2px;
-  background: #f3f0e2;
-  border: 1px solid #d6d3be;
+  background: var(--cream);
+  border: 1px solid var(--line-soft);
 }
 
 .statLabel {
@@ -144,12 +144,12 @@
   min-width: 0;
   font-size: 11px;
   font-weight: 600;
-  color: #536052;
+  color: var(--muted);
   white-space: nowrap;
 }
 
 .statLabel svg {
-  color: var(--rust);
+  color: var(--rust-ink);
   flex: none;
 }
 
@@ -157,17 +157,17 @@
   font-family: var(--mono);
   font-size: 15px;
   font-weight: 700;
-  color: var(--forest);
+  color: var(--heading-ink);
   font-variant-numeric: tabular-nums;
 }
 
 /* Warm-gold level-up allocation highlight card */
 .upgradeCard {
-  background: linear-gradient(180deg, #fbf4e3 0%, #f5ebd2 100%);
-  border: 1px solid #cca054;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
   border-radius: 3px;
   padding: 11px 12px;
-  box-shadow: inset 3px 0 0 #b88433, var(--shadow-card);
+  box-shadow: inset 3px 0 0 var(--gold), var(--shadow-card);
 }
 
 .upgradeHead {
@@ -176,19 +176,19 @@
   gap: 6px;
   font-size: 13px;
   font-weight: 700;
-  color: #6d4710;
+  color: var(--amber);
   letter-spacing: 0.03em;
 }
 
 .upgradeHead svg {
-  color: #b27b25;
+  color: var(--amber);
   flex: none;
 }
 
 .upgradeNote {
   margin: 4px 0 9px;
   font: 12.5px/1.55 var(--serif) !important;
-  color: #6b5636 !important;
+  color: var(--ink-soft) !important;
 }
 
 .upgradeGrid {
@@ -206,28 +206,28 @@
   min-height: 36px;
   padding: 6px 10px;
   border-radius: 3px;
-  border: 1px solid #c59648;
-  background: #fdf9ef;
-  color: #5b3b0e;
+  border: 1px solid var(--amber-border);
+  background: var(--paper-bright);
+  color: var(--heading-ink);
   font: 600 13px/1.3 var(--serif);
   letter-spacing: 0.03em;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
 .upgradeBtn svg {
-  color: #a6711e;
+  color: var(--amber);
   flex: none;
 }
 
 .upgradeBtn:hover:not(:disabled) {
-  background: #8c5d19;
-  border-color: #774d12;
+  background: var(--amber);
+  border-color: var(--amber);
   color: #fdf7ea;
   box-shadow: 0 2px 6px rgba(111, 73, 18, 0.16);
 }
 
 .upgradeBtn:hover:not(:disabled) svg {
-  color: #f6d591;
+  color: #fdf7ea;
 }
 
 /* Encounter cards */
@@ -246,7 +246,7 @@
 
 .subHint {
   font-size: 11px;
-  color: #778072;
+  color: var(--muted);
 }
 
 .enemyList {
@@ -257,7 +257,7 @@
 
 .enemyCard {
   background: var(--paper-bright);
-  border: 1px solid #cbbda9;
+  border: 1px solid var(--line);
   border-radius: 3px;
   padding: 10px 11px;
   display: flex;
@@ -268,9 +268,9 @@
 }
 
 .enemyCardEngaged {
-  background: #fcf3ed;
+  background: var(--rust-soft);
   border: 1.5px solid var(--rust);
-  box-shadow: inset 3px 0 0 var(--rust), 0 2px 8px rgba(146, 70, 36, 0.1);
+  box-shadow: inset 3px 0 0 var(--rust), var(--shadow-card);
 }
 
 .enemyHead {
@@ -282,11 +282,11 @@
 
 .enemyName {
   font: 700 15px/1.35 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
 }
 
 .enemyCardEngaged .enemyName {
-  color: #6b2b14;
+  color: var(--rust-ink);
 }
 
 .engagedBadge {
@@ -307,9 +307,9 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 2px;
-  background: #ede9da;
-  border: 1px solid #cfcbb7;
-  color: #5d6658;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--muted);
   font-size: 10.5px;
   font-weight: 600;
   flex: none;
@@ -325,11 +325,92 @@
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 650;
-  color: #7c4c39;
+  color: var(--rust-ink);
 }
 
 .enemyHpFill {
-  background: #a54829;
+  background: var(--rust);
+}
+
+/* Intuitive Stance Row */
+.stanceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stanceSeal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  border: 1px solid transparent;
+}
+
+.stanceLabel {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.stanceAdvice {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.stanceAdvantage {
+  background: var(--sage-soft);
+  border-color: var(--sage-border);
+  color: var(--sage);
+}
+
+.stanceEven {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+
+.stancePerilous {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+
+.detailsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+  transition: color 130ms ease, background-color 130ms ease, border-color 130ms ease;
+}
+
+.detailsToggle:hover {
+  color: var(--heading-ink);
+  border-color: var(--line);
+  background: var(--cream);
+}
+
+/* Expandable Exact Numeric Breakdown */
+.detailsBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px dashed var(--line-strong);
 }
 
 .enemyStatsRow {
@@ -339,7 +420,7 @@
   gap: 5px 6px;
   font-family: var(--mono);
   font-size: 11.5px;
-  color: #545d52;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -349,24 +430,23 @@
 }
 
 .dotSep {
-  color: #a9a794;
+  color: var(--line-strong);
 }
 
 .exchangeHint {
   margin-left: auto;
   font-family: inherit;
   font-size: 11px;
-  color: #72796c;
+  color: var(--muted);
 }
 
-/* Deterministic MoTa forecast seal */
 .forecastSeal {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 4px 7px;
   border-radius: 2px;
-  font-size: 12px;
+  font-size: 11.5px;
   line-height: 1.4;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -378,20 +458,20 @@
 
 .forecastSafe {
   background: var(--sage-soft);
-  border: 1px solid #bfd0bd;
+  border: 1px solid var(--sage-border);
   color: var(--sage);
 }
 
 .forecastHeavy {
   background: var(--amber-soft);
-  border: 1px solid #dcc495;
-  color: #764f14;
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
 }
 
 .forecastDanger {
-  background: #f8e4dc;
-  border: 1px solid #c56a4e;
-  color: #8b2d15;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-ink);
   font-weight: 700;
 }
 
@@ -405,9 +485,9 @@
   min-height: 36px;
   padding: 6px 10px;
   border-radius: 3px;
-  border: 1px solid #bd7552;
-  background: #fdf6f0;
-  color: var(--rust);
+  border: 1px solid var(--rust-border);
+  background: var(--rust-soft);
+  color: var(--rust-ink);
   font: 600 13px/1.3 var(--serif);
   letter-spacing: 0.03em;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -415,20 +495,20 @@
 
 .attackBtn:hover:not(:disabled) {
   background: var(--rust);
-  border-color: #7a3719;
+  border-color: var(--rust);
   color: #fdf6ee;
 }
 
 .attackBtnEngaged {
   background: var(--rust);
-  border-color: #7a3719;
+  border-color: var(--rust);
   color: #fdf6ee;
   font-weight: 700;
 }
 
 .attackBtnEngaged:hover:not(:disabled) {
-  background: #7b3719;
-  border-color: #632a11;
+  background: var(--forest-mid);
+  border-color: var(--forest-mid);
 }
 
 .attackBolt {

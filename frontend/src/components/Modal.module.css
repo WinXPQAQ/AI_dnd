@@ -1,13 +1,13 @@
 .dialog {
   width: min(92vw, 580px);
-  border: 1px solid #989e87;
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
   max-height: 86dvh;
   padding: 0;
   background: var(--paper);
   color: var(--ink);
   overscroll-behavior: contain;
-  box-shadow: 0 22px 60px rgba(15, 30, 25, 0.28);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.34);
 }
 
 .wide {
@@ -15,7 +15,7 @@
 }
 
 .dialog::backdrop {
-  background: rgba(14, 29, 24, 0.62);
+  background: var(--modal-backdrop);
   backdrop-filter: blur(2px);
 }
 
@@ -38,7 +38,7 @@
 
 .dialogHeading h2 {
   font: 700 22px/1.35 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
   letter-spacing: 0.04em;
 }
 
@@ -52,7 +52,7 @@
 .dialogBody {
   padding: 20px clamp(20px, 3.5vw, 32px) 26px;
   overflow: auto;
-  scrollbar-color: #c1c2af transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-width: thin;
 }
 
@@ -69,6 +69,6 @@
 }
 
 .iconBtn:hover {
-  background: #e5e2d2;
-  color: var(--forest);
+  background: var(--surface-hover);
+  color: var(--heading-ink);
 }

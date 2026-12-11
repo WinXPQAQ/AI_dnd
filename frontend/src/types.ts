@@ -39,6 +39,7 @@ export interface ActionOption {
   label: string;
   kind: 'move' | 'talk' | 'show' | 'inspect' | 'appointment' | 'combat_attack' | 'combat_upgrade' | string;
   target_id?: string;
+  cost_minutes?: number;
 }
 
 export type TurnActionInput =
@@ -60,6 +61,7 @@ export interface SuggestedAction {
     | string;
   actionId?: string;
   targetId?: string;
+  costMinutes?: number;
 }
 
 export interface WorldView {
@@ -87,7 +89,7 @@ export interface WorldView {
 
 export interface ReaderMeta {
   title: string;
-  theme?: 'emberlight' | 'tidepost' | 'night_train' | string;
+  theme?: 'emberlight' | 'tidepost' | 'night_train' | 'ember_road' | string;
   place?: string;
   cover?: string;
   cover_title?: string;
@@ -122,7 +124,7 @@ export interface StoryInfo {
   title: string;
   engine: string;
   summary: string;
-  theme?: 'emberlight' | 'tidepost' | 'night_train' | string;
+  theme?: 'emberlight' | 'tidepost' | 'night_train' | 'ember_road' | string;
 }
 
 /* ---------- SSE Complete Incremental Changes (v1) ---------- */

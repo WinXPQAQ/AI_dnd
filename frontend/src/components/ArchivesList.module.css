@@ -7,7 +7,7 @@
 .errorText {
   font-size: 14px;
   line-height: 1.7;
-  color: #953a27;
+  color: var(--danger);
 }
 
 .linkBtn {
@@ -52,8 +52,8 @@
 }
 
 .archives button:hover:not(:disabled) {
-  color: var(--rust);
-  background: #efecde;
+  color: var(--rust-ink);
+  background: var(--surface-hover);
 }
 
 .icon {
@@ -61,7 +61,7 @@
 }
 
 .archives button:hover:not(:disabled) .icon {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .archiveName {

@@ -7,10 +7,10 @@ button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .52; }
 button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid #a05b2f;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 button { color: inherit; }
 h1, h2, h3, h4, p { margin: 0; }
 button svg, p svg, h1 svg, h2 svg, h3 svg, span svg { flex: none; }
-::selection { background: #d9ba8e; color: #222f28; }
+::selection { background: var(--selection-bg); color: var(--selection-ink); }

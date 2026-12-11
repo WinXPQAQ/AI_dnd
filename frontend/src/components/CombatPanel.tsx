@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Heart,
   Shield,
   Sparkles,
@@ -43,6 +46,12 @@ export function CombatPanel({
   finished,
   onExecuteAction,
 }: CombatPanelProps) {
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+
+  const toggleDetails = (enemyId: string) => {
+    setExpandedMap((prev) => ({ ...prev, [enemyId]: !prev[enemyId] }));
+  };
+
   const hpRatio = combat.max_hp > 0 ? Math.max(0, Math.min(1, combat.hp / combat.max_hp)) : 0;
   const hpToneClass =
     hpRatio <= 0.3
@@ -69,7 +78,7 @@ export function CombatPanel({
 
   return (
     <section className={styles.combatSection} aria-label="冒险者状态与战况">
-      {/* 1. Adventurer Status Ledger Card */}
+      {/* 1. Adventurer Status Card */}
       <div className={styles.heroCard} data-testid="combat-hero-card">
         <div className={styles.cardHead}>
           <h3 className={styles.cardTitle}>
@@ -191,9 +200,9 @@ export function CombatPanel({
           <div className={styles.subHeader}>
             <h3 className={styles.cardTitle}>
               <Swords size={13} />
-              {combat.encounter ? '交战战况' : '拦路敌手'}
+              {combat.encounter ? '交战战况' : '眼前对手'}
             </h3>
-            <span className={styles.subHint}>魔塔确定性推演</span>
+            <span className={styles.subHint}>战况直觉</span>
           </div>
 
           <div className={styles.enemyList}>
@@ -203,6 +212,14 @@ export function CombatPanel({
               const enemyHpPercent =
                 enemy.max_hp > 0 ? Math.max(0, Math.min(100, (enemy.hp / enemy.max_hp) * 100)) : 0;
               const attackOpt = findAttackOption(enemy.id);
+              const detailsOpen = Boolean(expandedMap[enemy.id]);
+
+              const stanceClass =
+                est.stance.level === 'perilous'
+                  ? styles.stancePerilous
+                  : est.stance.level === 'advantage'
+                    ? styles.stanceAdvantage
+                    : styles.stanceEven;
 
               return (
                 <div
@@ -234,44 +251,72 @@ export function CombatPanel({
                     </div>
                   </div>
 
-                  <div className={styles.enemyStatsRow}>
-                    <span>
-                      ATK <strong>{enemy.attack}</strong>
-                    </span>
-                    <span className={styles.dotSep} aria-hidden="true">
-                      ·
-                    </span>
-                    <span>
-                      DEF <strong>{enemy.defense}</strong>
-                    </span>
-                    <span className={styles.exchangeHint}>
-                      我伤 {est.playerDmg} / 敌伤 {est.enemyDmg}
-                    </span>
+                  {/* Intuitive Stance Row + Collapsible Exact Forecast Toggle */}
+                  <div className={styles.stanceRow}>
+                    <div className={`${styles.stanceSeal} ${stanceClass}`}>
+                      {est.stance.level === 'perilous' && <AlertTriangle size={12} />}
+                      <span className={styles.stanceLabel}>{est.stance.label}</span>
+                      {est.stance.level === 'perilous' && (
+                        <span className={styles.stanceAdvice}>{est.stance.advice}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.detailsToggle}
+                      aria-expanded={detailsOpen}
+                      onClick={() => toggleDetails(enemy.id)}
+                    >
+                      <span>推演详情</span>
+                      {detailsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                    </button>
                   </div>
 
-                  <div
-                    className={`${styles.forecastSeal} ${
-                      est.willLose
-                        ? styles.forecastDanger
-                        : est.estimatedLoss > 0 && est.estimatedLoss >= combat.hp * 0.65
-                          ? styles.forecastHeavy
-                          : styles.forecastSafe
-                    }`}
-                  >
-                    {est.willLose ? (
-                      <>
-                        <AlertTriangle size={12} />
-                        <span>预计战败（先升属性或绕行）</span>
-                      </>
-                    ) : (
-                      <>
-                        <Swords size={12} />
+                  {/* Expandable Exact Numeric Breakdown */}
+                  {detailsOpen && (
+                    <div
+                      className={styles.detailsBox}
+                      data-testid={`combat-details-${enemy.id}`}
+                    >
+                      <div className={styles.enemyStatsRow}>
                         <span>
-                          预计损血 {est.estimatedLoss}（{est.hitsToKill} 回合胜）
+                          ATK <strong>{enemy.attack}</strong>
                         </span>
-                      </>
-                    )}
-                  </div>
+                        <span className={styles.dotSep} aria-hidden="true">
+                          ·
+                        </span>
+                        <span>
+                          DEF <strong>{enemy.defense}</strong>
+                        </span>
+                        <span className={styles.exchangeHint}>
+                          我伤 {est.playerDmg} / 敌伤 {est.enemyDmg}
+                        </span>
+                      </div>
+
+                      <div
+                        className={`${styles.forecastSeal} ${
+                          est.willLose
+                            ? styles.forecastDanger
+                            : est.estimatedLoss > 0 && est.estimatedLoss >= combat.hp * 0.65
+                              ? styles.forecastHeavy
+                              : styles.forecastSafe
+                        }`}
+                      >
+                        {est.willLose ? (
+                          <>
+                            <AlertTriangle size={12} />
+                            <span>预计战败（先升属性或绕行）</span>
+                          </>
+                        ) : (
+                          <>
+                            <Swords size={12} />
+                            <span>
+                              预计损血 {est.estimatedLoss}（{est.hitsToKill} 回合胜）
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {!finished && (
                     <button

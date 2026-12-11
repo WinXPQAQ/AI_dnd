@@ -11,9 +11,8 @@
   gap: 9px;
   padding: 11px 13px;
   border-radius: 4px;
-  border: 1px solid #cfc9b2;
-  background: linear-gradient(180deg, #faf6e8 0%, #f3efe0 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--line);
+  background: var(--paper-bar);
 }
 
 .overviewHead {
@@ -54,9 +53,9 @@
 }
 
 .routingModeDual {
-  background: var(--forest);
+  background: var(--masthead-bg);
   color: #f4e6c1;
-  border: 1px solid #0e1e1a;
+  border: 1px solid var(--masthead-border);
 }
 
 .routingModeSingle {
@@ -390,7 +389,7 @@
   padding: 11px 13px;
   border-radius: 3px;
   border: 1px solid var(--line);
-  background: #f3f0e2;
+  background: var(--cream);
 }
 
 .tokenLabel {
@@ -416,9 +415,9 @@
   flex: 1;
   min-width: 0;
   padding: 7px 10px;
-  border: 1px solid #c2c5b0;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: #fffdf7;
+  background: var(--surface-input);
   color: var(--ink);
   font-family: var(--mono);
   font-size: 12.5px;
@@ -705,9 +704,9 @@
 
 .selectField select {
   padding: 7px 10px;
-  border: 1px solid #c2c5b0;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: #fffdf7;
+  background: var(--surface-input);
   color: var(--ink);
   font-size: 13px;
 }
@@ -902,4 +901,61 @@
   .tokenControls {
     flex-wrap: wrap;
   }
+}
+
+:global([data-story-theme='night_train']) .comboCard,
+:global([data-story-theme='night_train']) .comboCardSelected,
+:global([data-story-theme='night_train']) .comboCardActive {
+  background: #1b222e;
+  border-color: var(--line-strong);
+}
+
+:global([data-story-theme='night_train']) .comboRouteChip {
+  background: #141922;
+  border-color: var(--line);
+}
+
+:global([data-story-theme='night_train']) .capsuleRoleDm {
+  background: rgba(130, 184, 165, 0.14);
+  color: #a9d5c5;
+  border-color: rgba(130, 184, 165, 0.34);
+}
+
+:global([data-story-theme='night_train']) .securityBanner,
+:global([data-story-theme='night_train']) .successBanner,
+:global([data-story-theme='night_train']) .probeResultOk {
+  background: rgba(130, 184, 165, 0.14);
+  border-color: rgba(130, 184, 165, 0.36);
+  color: #b4dbcd;
+}
+
+:global([data-story-theme='night_train']) .managedBanner {
+  background: rgba(226, 176, 104, 0.14);
+  border-color: rgba(226, 176, 104, 0.34);
+  color: #ebd09e;
+}
+
+:global([data-story-theme='night_train']) .securityBanner code,
+:global([data-story-theme='night_train']) .managedBanner code,
+:global([data-story-theme='night_train']) .probeResultOk code,
+:global([data-story-theme='night_train']) .probeResultFail code {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+:global([data-story-theme='night_train']) .presetCard:hover,
+:global([data-story-theme='night_train']) .presetActive,
+:global([data-story-theme='night_train']) .modeActive,
+:global([data-story-theme='night_train']) .roleCardMuted,
+:global([data-story-theme='night_train']) .syncBtn:hover:not(:disabled),
+:global([data-story-theme='night_train']) .probeBtn:hover:not(:disabled),
+:global([data-story-theme='night_train']) .comboDraftBtn:hover:not(:disabled) {
+  background: #252e3e;
+}
+
+:global([data-story-theme='night_train']) .modelCode,
+:global([data-story-theme='night_train']) .keylessBadge {
+  background: #141922;
+  border-color: var(--line);
+  color: var(--ink);
 }

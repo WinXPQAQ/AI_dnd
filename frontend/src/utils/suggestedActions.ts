@@ -11,6 +11,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       kind: opt.kind,
       actionId: opt.id,
       targetId: opt.target_id,
+      costMinutes: opt.cost_minutes,
     }));
   }
 

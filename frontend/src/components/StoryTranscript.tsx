@@ -36,6 +36,7 @@ interface StoryTranscriptProps {
   busy: boolean;
   statusText?: string;
   turnDiffs: Record<number, TurnDiffSummary>;
+  devMode: boolean;
   selectedInspectTurn: number | null;
   inspectorOpen: boolean;
   onInspectTurn: (turn: number) => void;
@@ -94,6 +95,7 @@ export function StoryTranscript({
   busy,
   statusText,
   turnDiffs,
+  devMode,
   selectedInspectTurn,
   inspectorOpen,
   onInspectTurn,
@@ -175,7 +177,7 @@ export function StoryTranscript({
                           <span className={styles.turnTag}>第 {turnNum} 回合</span>
                         )}
                       </p>
-                      {turnNum !== null && (
+                      {devMode && turnNum !== null && (
                         <button
                           type="button"
                           className={`${styles.inspectBtn} ${isInspected ? styles.inspectBtnActive : ''}`}

@@ -18,11 +18,11 @@
   gap: 11px;
   font: 700 20px/1.35 var(--serif);
   letter-spacing: 0.08em;
-  color: var(--forest);
+  color: var(--heading-ink);
 }
 
 .brandIcon {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .headActions {
@@ -46,7 +46,7 @@
 }
 
 .textBtn:hover:not(:disabled) {
-  color: var(--rust);
+  color: var(--rust-ink);
   background: var(--cream);
 }
 
@@ -143,12 +143,12 @@
   gap: 10px;
   margin-bottom: 14px;
   font: 650 22px/1.4 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
 }
 
 .storyShelf h2 svg,
 .bookshelf h2 svg {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .storyGrid {
@@ -167,12 +167,12 @@
 }
 
 .storyCard:hover {
-  border-color: #9e8a6b;
-  background: #faf6e8;
+  border-color: var(--rust-border);
+  background: var(--surface-hover);
 }
 
 .storyCardActive {
-  border-color: var(--forest);
+  border-color: var(--rust-border);
   background: var(--card-active-bg);
   box-shadow: inset 3px 0 0 var(--rust);
 }
@@ -187,7 +187,7 @@
 
 .storyCardHead strong {
   font: 700 17px/1.35 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
 }
 
 .engineBadge {
@@ -210,7 +210,7 @@
   margin: 16px auto 0;
   font-size: 14px;
   line-height: 1.7;
-  color: #953a27;
+  color: var(--danger);
 }
 
 @media (max-width: 760px) {

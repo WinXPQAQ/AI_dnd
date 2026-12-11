@@ -22,7 +22,7 @@
 .suggestionChip {
   display: inline-flex;
   align-items: stretch;
-  border: 1px solid #c9c7b2;
+  border: 1px solid var(--line);
   border-radius: 3px;
   background: var(--paper-bright);
   overflow: hidden;
@@ -30,7 +30,7 @@
 }
 
 .suggestionChip:hover {
-  border-color: #9b8868;
+  border-color: var(--rust-border);
 }
 
 .suggestionMain {
@@ -39,19 +39,19 @@
   gap: 5px;
   border: 0;
   background: transparent;
-  color: #3d4d41;
+  color: var(--ink-soft);
   padding: 4px 8px;
   font-size: 12px;
   line-height: 1.35;
 }
 
 .suggestionMain svg {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .suggestionMain:hover:not(:disabled) {
-  background: #f3efe2;
-  color: var(--forest);
+  background: var(--surface-hover);
+  color: var(--heading-ink);
 }
 
 .suggestionSend {
@@ -59,15 +59,15 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-left: 1px solid #dedbc8;
-  background: #f2efe3;
-  color: #5b6a5b;
+  border-left: 1px solid var(--line-soft);
+  background: var(--cream);
+  color: var(--muted);
   padding: 0 6px;
 }
 
 .suggestionSend:hover:not(:disabled) {
   background: var(--forest-btn);
-  color: #f7f2df;
+  color: var(--btn-ink);
 }
 
 .boundChip {
@@ -76,10 +76,10 @@
   gap: 5px;
   max-width: 100%;
   text-align: left;
-  border: 1px solid #b8bda5;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: #f6f3e6;
-  color: var(--forest);
+  background: var(--paper-bright);
+  color: var(--heading-ink);
   padding: 4px 9px;
   font-size: 12px;
   font-weight: 550;
@@ -88,7 +88,7 @@
 }
 
 .boundChip svg:first-child {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .boundBolt {
@@ -96,33 +96,53 @@
   opacity: 0.85;
 }
 
+.costBadge {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--cream);
+  color: var(--muted);
+  border: 1px solid var(--line-soft);
+  line-height: 1.45;
+  flex: none;
+}
+
 .boundChip:hover:not(:disabled) {
-  border-color: var(--forest);
+  border-color: var(--forest-btn);
   background: var(--forest-btn);
-  color: #f7f2df;
+  color: var(--btn-ink);
 }
 
 .boundChip:hover:not(:disabled) svg {
   color: var(--gold);
 }
 
+.boundChip:hover:not(:disabled) .costBadge {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--btn-ink);
+}
+
 .boundChipAttack {
-  border-color: #c27858;
-  background: #fbf0e9;
-  color: #7a2f15;
+  border-color: var(--rust-border);
+  background: var(--rust-soft);
+  color: var(--rust-ink);
   font-weight: 600;
 }
 
 .boundChipAttack svg:first-child {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .boundChipAttack .boundBolt {
-  color: #a65736;
+  color: var(--rust-ink);
 }
 
 .boundChipAttack:hover:not(:disabled) {
-  border-color: #7d3618;
+  border-color: var(--rust);
   background: var(--rust);
   color: #fdf6ee;
 }
@@ -132,28 +152,28 @@
 }
 
 .boundChipUpgrade {
-  border-color: #cfa155;
-  background: #fbf3de;
-  color: #6b4611;
+  border-color: var(--amber-border);
+  background: var(--amber-soft);
+  color: var(--amber);
   font-weight: 600;
 }
 
 .boundChipUpgrade svg:first-child {
-  color: #b07a22;
+  color: var(--amber);
 }
 
 .boundChipUpgrade .boundBolt {
-  color: #9e6d1c;
+  color: var(--amber);
 }
 
 .boundChipUpgrade:hover:not(:disabled) {
-  border-color: #7a5013;
-  background: #8c5d19;
+  border-color: var(--amber);
+  background: var(--amber);
   color: #fdf7ea;
 }
 
 .boundChipUpgrade:hover:not(:disabled) svg {
-  color: #f6d591;
+  color: #fdf7ea;
 }
 
 .actionLabel {
@@ -163,8 +183,12 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #725033;
+  color: var(--muted);
   margin: 0 0 5px;
+}
+
+.actionLabel svg {
+  color: var(--rust-ink);
 }
 
 .composeLine {
@@ -180,8 +204,8 @@
   min-height: 46px;
   max-height: 20vh;
   padding: 9px 12px;
-  border: 1px solid #bec2ab;
-  background: var(--paper-bright);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-input);
   border-radius: 3px;
   color: var(--ink);
   font-size: 15.5px;
@@ -190,7 +214,7 @@
 }
 
 .composeLine textarea::placeholder {
-  color: #797f74;
+  color: var(--muted);
 }
 
 .primary {
@@ -201,7 +225,7 @@
   border: 0;
   border-radius: 3px;
   font-weight: 650;
-  color: #f7f2df;
+  color: var(--btn-ink);
   background: var(--forest-btn);
   min-height: 46px;
   padding: 9px 18px;
@@ -231,7 +255,7 @@
 .error {
   font-size: 13.5px;
   line-height: 1.65;
-  color: #953a27;
+  color: var(--danger);
   margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
@@ -242,6 +266,22 @@
   color: inherit;
   text-decoration: underline;
   padding: 0 4px;
+}
+
+:global([data-story-theme='night_train']) .boundChip {
+  background: #1f2633;
+  border-color: rgba(218, 212, 200, 0.18);
+  color: #e6e1d6;
+}
+
+:global([data-story-theme='night_train']) .boundChip:hover:not(:disabled) {
+  background: #a63a2e;
+  border-color: #cf4a3a;
+  color: #fbf5ee;
+}
+
+:global([data-story-theme='night_train']) .boundBolt {
+  color: var(--gold);
 }
 
 @media (max-width: 960px) {

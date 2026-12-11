@@ -15,6 +15,7 @@ import styles from './LandingView.module.css';
 interface LandingViewProps {
   reader?: ReaderMeta;
   storyTheme?: string;
+  devMode: boolean;
   stories: StoryInfo[];
   selectedStoryId: string;
   onSelectStory: (storyId: string) => void;
@@ -35,6 +36,7 @@ interface LandingViewProps {
 export function LandingView({
   reader,
   storyTheme,
+  devMode,
   stories,
   selectedStoryId,
   onSelectStory,
@@ -52,6 +54,7 @@ export function LandingView({
   onOpenModelsModal,
 }: LandingViewProps) {
   const isNightTrain = storyTheme === 'night_train';
+  const isEmberRoad = storyTheme === 'ember_road';
   const effectiveThemeAttr =
     storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost'
       ? storyTheme
@@ -69,7 +72,7 @@ export function LandingView({
     stories.length > 1 && activeStory
       ? activeStory.summary
       : reader?.premise || '用自己的话推进一场强世界状态约束的多角色中文文字冒险。';
-  const showCoverArt = Boolean(reader?.cover) && !isNightTrain;
+  const showCoverArt = Boolean(reader?.cover) && !isNightTrain && !isEmberRoad;
 
   return (
     <div className={styles.landing} data-story-theme={effectiveThemeAttr}>
@@ -83,10 +86,12 @@ export function LandingView({
           {place}
         </span>
         <div className={styles.headActions}>
-          <button type="button" className={styles.textBtn} onClick={onOpenModelsModal}>
-            <SlidersHorizontal size={16} />
-            模型状态
-          </button>
+          {devMode && (
+            <button type="button" className={styles.textBtn} onClick={onOpenModelsModal}>
+              <SlidersHorizontal size={16} />
+              模型状态
+            </button>
+          )}
           <button
             type="button"
             className={styles.textBtn}
@@ -111,7 +116,11 @@ export function LandingView({
           <div className={styles.coverCopy}>
             <p className={styles.coverGenre}>
               {isNightTrain ? <TrainFront size={16} /> : <BookOpen size={16} />}
-              {isNightTrain ? '深夜悬疑 · 封闭车厢多 Agent 叙事' : '多 Agent 中文文字冒险'}
+              {isNightTrain
+                ? '深夜悬疑 · 封闭车厢多 Agent 叙事'
+                : isEmberRoad
+                  ? '寒雾山路 · 探索与战况推演'
+                  : '多 Agent 中文文字冒险'}
             </p>
             <h1>{heroTitle}</h1>
             <p className={styles.premise}>{heroPremise}</p>

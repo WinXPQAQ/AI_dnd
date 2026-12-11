@@ -13,20 +13,48 @@
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: #687064;
+  color: var(--muted);
 }
 
 .sceneHeading h2 {
   font: 700 clamp(21px, 2.2vw, 29px)/1.35 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
   margin: 5px 0;
 }
 
+.sceneTimeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .sceneTime {
-  color: #53694f;
+  color: var(--sage);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   line-height: 1.65;
+}
+
+.sceneTimeUrgent .sceneTime {
+  color: var(--danger-ink);
+  font-weight: 650;
+}
+
+.urgentBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
 }
 
 .weather {
@@ -35,16 +63,17 @@
   gap: 8px;
   font: 14px/1.65 var(--serif);
   margin-top: 8px;
-  color: #576356;
+  color: var(--ink-soft);
 }
 
 .weather svg {
   align-self: start;
   margin-top: 4px;
+  color: var(--muted);
 }
 
 .notebook section {
-  border-top: 1px solid #c7c8b5;
+  border-top: 1px solid var(--line);
   padding: 14px 0;
 }
 
@@ -62,7 +91,7 @@
   gap: 6px;
   font-size: 12.5px;
   font-weight: 650;
-  color: #45583e;
+  color: var(--side-title-ink);
   margin-bottom: 8px;
   letter-spacing: 0.08em;
 }
@@ -73,13 +102,13 @@
 
 .hint {
   font-size: 11px;
-  color: #778072;
+  color: var(--muted);
 }
 
 .notebook section p,
 .clues {
   font: 14.5px/1.72 var(--serif);
-  color: #364439;
+  color: var(--ink-soft);
 }
 
 .quiet {
@@ -89,10 +118,66 @@
 }
 
 .appointmentBox {
-  background: rgba(246, 235, 212, 0.45);
+  background: var(--gold-soft);
   margin-inline: -10px;
   padding: 12px 10px !important;
   border-radius: 3px;
+  border: 1px solid transparent;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.appointmentHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.appointmentHead h3 {
+  margin-bottom: 0;
+}
+
+.appointmentUrgent {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border) !important;
+  box-shadow: 0 0 14px rgba(207, 74, 58, 0.22), inset 3px 0 0 var(--rust);
+  animation: urgentGlow 3.6s ease-in-out infinite;
+}
+
+.appointmentUrgent h3 {
+  color: var(--danger-ink);
+}
+
+.urgentPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: var(--rust);
+  color: #fdf6ee;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+@keyframes urgentGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 8px rgba(207, 74, 58, 0.14), inset 3px 0 0 var(--rust);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(207, 74, 58, 0.34), inset 3px 0 0 var(--rust);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appointmentUrgent {
+    animation: none;
+  }
 }
 
 .linkBtn {
@@ -102,7 +187,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--rust);
+  color: var(--rust-ink);
   font-size: 13px;
   font-weight: 600;
   text-decoration: underline;
@@ -110,7 +195,7 @@
 }
 
 .linkBtn:hover:not(:disabled) {
-  color: var(--forest);
+  color: var(--heading-ink);
 }
 
 /* Interactive chips */
@@ -123,7 +208,7 @@
 .splitChip {
   display: inline-flex;
   align-items: stretch;
-  border: 1px solid #bfbfa8;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
   background: var(--paper-bright);
   overflow: hidden;
@@ -131,7 +216,7 @@
 }
 
 .splitChip:hover {
-  border-color: #8f9a82;
+  border-color: var(--rust-border);
   box-shadow: var(--shadow-card);
 }
 
@@ -140,13 +225,13 @@
   background: transparent;
   padding: 5px 9px;
   font: 500 13.5px/1.35 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .chipMain:hover:not(:disabled) {
-  background: #f1ede0;
-  color: var(--rust);
+  background: var(--surface-hover);
+  color: var(--rust-ink);
 }
 
 .chipGo {
@@ -154,67 +239,93 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-left: 1px solid #d7d6c3;
-  background: #f0ede0;
-  color: #4b5e4c;
+  border-left: 1px solid var(--line-soft);
+  background: var(--cream);
+  color: var(--muted);
   padding: 0 7px;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .chipGo:hover:not(:disabled) {
   background: var(--forest-btn);
-  color: #f7f2df;
+  color: var(--btn-ink);
 }
 
 .npcChip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid #c9bca6;
+  border: 1px solid var(--rust-border);
   border-radius: 3px;
-  background: #fbf7ec;
-  color: #5b3b24;
+  background: var(--paper-bright);
+  color: var(--heading-ink);
   padding: 5px 10px;
   font: 500 13.5px/1.35 var(--serif);
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .npcChip svg {
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .npcChip:hover:not(:disabled) {
   border-color: var(--rust);
   background: var(--rust-soft);
-  color: var(--rust);
+  color: var(--rust-ink);
 }
 
 .boundPlaceChip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid #aeb89f;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
   background: var(--paper-bright);
   padding: 5px 9px;
   font: 500 13.5px/1.35 var(--serif);
-  color: var(--forest);
+  color: var(--heading-ink);
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
 .boundPlaceChip:hover:not(:disabled) {
-  border-color: var(--forest);
+  border-color: var(--forest-btn);
   background: var(--forest-btn);
-  color: #f7f2df;
+  color: var(--btn-ink);
 }
 
 .boundPlaceChip:hover:not(:disabled) .directTag {
-  background: rgba(247, 242, 223, 0.16);
+  background: rgba(255, 255, 255, 0.16);
   color: var(--gold);
 }
 
+.boundPlaceChip:hover:not(:disabled) .costBadge {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--btn-ink);
+}
+
 .npcBoundChip {
-  border-color: #c2a988;
+  border-color: var(--rust-border);
+}
+
+.costBadge {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--cream);
+  color: var(--muted);
+  border: 1px solid var(--line-soft);
+  line-height: 1.4;
+}
+
+.microCost {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 .directTag {
@@ -247,9 +358,9 @@
   justify-content: space-between;
   gap: 8px;
   padding: 6px 9px;
-  border: 1px solid #d1d0bc;
+  border: 1px solid var(--line);
   border-radius: 3px;
-  background: rgba(252, 249, 239, 0.72);
+  background: var(--paper-bright);
 }
 
 .inventoryName {
@@ -267,10 +378,10 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  border: 1px solid #c7c7b2;
+  border: 1px solid var(--line-strong);
   border-radius: 2px;
-  background: var(--paper);
-  color: #48584a;
+  background: var(--cream);
+  color: var(--ink-soft);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 6px;
@@ -280,11 +391,11 @@
 .microBtn:hover:not(:disabled) {
   border-color: var(--forest-btn);
   background: var(--forest-btn);
-  color: #f7f2df;
+  color: var(--btn-ink);
 }
 
 .microBtnDirect {
-  border-color: #b0bd9f;
+  border-color: var(--sage-border);
   background: var(--sage-soft);
   color: var(--sage);
 }
@@ -322,7 +433,7 @@
   position: absolute;
   top: 0.73em;
   left: 1px;
-  border: 1px solid #9d623a;
+  border: 1px solid var(--rust-ink);
   transform: rotate(45deg);
 }
 
@@ -330,4 +441,23 @@
   margin-top: 3px;
   font-size: 13px !important;
   color: var(--muted) !important;
+}
+
+:global([data-story-theme='night_train']) .directTag {
+  background: rgba(217, 164, 91, 0.16);
+  color: var(--gold);
+}
+
+:global([data-story-theme='night_train']) .npcChip {
+  border-color: rgba(217, 164, 91, 0.28);
+}
+
+:global([data-story-theme='night_train']) .npcChip svg {
+  color: var(--gold);
+}
+
+:global([data-story-theme='night_train']) .npcChip:hover:not(:disabled) {
+  border-color: var(--rust);
+  background: rgba(207, 74, 58, 0.18);
+  color: #f4ece0;
 }

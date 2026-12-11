@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Backpack,
+  Clock,
   CloudRain,
   Compass,
   Eye,
@@ -11,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ActionOption, TurnActionInput, WorldView } from '../types';
+import { getRemainingMinutes } from '../utils/timePressure';
 import { CombatPanel } from './CombatPanel';
 import styles from './NotebookSidebar.module.css';
 
@@ -32,6 +34,10 @@ export function NotebookSidebar({
   const explorationInteractive = interactive && !inCombat;
   const actionOptions = world.action_options ?? [];
 
+  const remainingMinutes = getRemainingMinutes(world);
+  const isTimeCritical =
+    !world.finished && remainingMinutes !== null && remainingMinutes > 0 && remainingMinutes <= 10;
+
   const findOption = (kind: string, targetId: string): ActionOption | undefined =>
     actionOptions.find((opt) => opt.kind === kind && opt.target_id === targetId);
 
@@ -48,7 +54,18 @@ export function NotebookSidebar({
           {world.finished ? '收场时所在' : '此刻所在'}
         </p>
         <h2>{world.location.name}</h2>
-        <p className={styles.sceneTime}>{world.time}</p>
+        <div
+          className={`${styles.sceneTimeRow} ${isTimeCritical ? styles.sceneTimeUrgent : ''}`}
+          data-testid="scene-time-row"
+        >
+          <p className={styles.sceneTime}>{world.time}</p>
+          {isTimeCritical && (
+            <span className={styles.urgentBadge} data-testid="time-urgent-badge">
+              <Clock size={11} />
+              仅余 {remainingMinutes} 分钟
+            </span>
+          )}
+        </div>
         {world.weather && (
           <p className={styles.weather}>
             <CloudRain size={15} />
@@ -68,8 +85,16 @@ export function NotebookSidebar({
       )}
 
       {world.appointment && (
-        <section className={styles.appointmentBox}>
-          <h3>{world.appointment.label}</h3>
+        <section
+          className={`${styles.appointmentBox} ${isTimeCritical ? styles.appointmentUrgent : ''}`}
+          data-testid="appointment-box"
+        >
+          <div className={styles.appointmentHead}>
+            <h3>{world.appointment.label}</h3>
+            {isTimeCritical && (
+              <span className={styles.urgentPill}>仅余 {remainingMinutes} 分钟</span>
+            )}
+          </div>
           <p>
             {world.appointment.when} · {world.appointment.where}
           </p>
@@ -125,7 +150,13 @@ export function NotebookSidebar({
                     type="button"
                     className={styles.boundPlaceChip}
                     disabled={!explorationInteractive}
-                    title={inCombat ? '交战中暂不可离开' : `快捷直达：${moveOpt.label}`}
+                    title={
+                      inCombat
+                        ? '交战中暂不可离开'
+                        : moveOpt.cost_minutes && moveOpt.cost_minutes > 0
+                          ? `快捷直达：${moveOpt.label}（约耗时 ${moveOpt.cost_minutes} 分钟）`
+                          : `快捷直达：${moveOpt.label}`
+                    }
                     onClick={() =>
                       onExecuteAction({
                         action_id: moveOpt.id,
@@ -134,6 +165,9 @@ export function NotebookSidebar({
                     }
                   >
                     <span>{place.name}</span>
+                    {moveOpt.cost_minutes != null && moveOpt.cost_minutes > 0 && (
+                      <span className={styles.costBadge}>≈{moveOpt.cost_minutes}分</span>
+                    )}
                     <span className={styles.directTag}>
                       <Zap size={10} />
                       直达
@@ -196,7 +230,13 @@ export function NotebookSidebar({
                     type="button"
                     className={`${styles.npcChip} ${styles.npcBoundChip}`}
                     disabled={!explorationInteractive}
-                    title={inCombat ? '交战中暂不可交谈' : `快捷直聊：${talkOpt.label}`}
+                    title={
+                      inCombat
+                        ? '交战中暂不可交谈'
+                        : talkOpt.cost_minutes && talkOpt.cost_minutes > 0
+                          ? `快捷直聊：${talkOpt.label}（约耗时 ${talkOpt.cost_minutes} 分钟）`
+                          : `快捷直聊：${talkOpt.label}`
+                    }
                     onClick={() =>
                       onExecuteAction({
                         action_id: talkOpt.id,
@@ -206,6 +246,9 @@ export function NotebookSidebar({
                   >
                     <MessageSquare size={12} />
                     <span>{npc.name}</span>
+                    {talkOpt.cost_minutes != null && talkOpt.cost_minutes > 0 && (
+                      <span className={styles.costBadge}>≈{talkOpt.cost_minutes}分</span>
+                    )}
                     <span className={styles.directTag}>
                       <Zap size={10} />
                       直发
@@ -264,7 +307,13 @@ export function NotebookSidebar({
                           type="button"
                           className={`${styles.microBtn} ${styles.microBtnDirect}`}
                           disabled={!explorationInteractive}
-                          title={inCombat ? '交战中暂不可出示物品' : `快捷出示：${showOpt.label}`}
+                          title={
+                            inCombat
+                              ? '交战中暂不可出示物品'
+                              : showOpt.cost_minutes && showOpt.cost_minutes > 0
+                                ? `快捷出示：${showOpt.label}（约耗时 ${showOpt.cost_minutes} 分钟）`
+                                : `快捷出示：${showOpt.label}`
+                          }
                           onClick={() =>
                             onExecuteAction({
                               action_id: showOpt.id,
@@ -274,6 +323,9 @@ export function NotebookSidebar({
                         >
                           <Hand size={11} />
                           出示
+                          {showOpt.cost_minutes != null && showOpt.cost_minutes > 0 && (
+                            <span className={styles.microCost}>≈{showOpt.cost_minutes}分</span>
+                          )}
                           <Zap size={9} />
                         </button>
                       ) : (

@@ -9,8 +9,10 @@ import {
   ScrollText,
   SlidersHorizontal,
   TrainFront,
+  Wrench,
 } from 'lucide-react';
 import { useDebugToken } from './hooks/useDebugToken';
+import { useDevMode } from './hooks/useDevMode';
 import { useGameEngine } from './hooks/useGameEngine';
 import { useModelConfig } from './hooks/useModelConfig';
 import type {
@@ -20,6 +22,7 @@ import type {
   TurnActionInput,
 } from './types';
 import { buildMastheadModelBadge } from './utils/modelDisplay';
+import { resolveStoryTheme } from './utils/storyTheme';
 import { buildSuggestedActions } from './utils/suggestedActions';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
@@ -68,6 +71,7 @@ function App() {
   } = useGameEngine();
 
   const { debugToken, setDebugToken, clearDebugToken } = useDebugToken();
+  const { devMode, toggleDevMode } = useDevMode();
   const modelConfig = useModelConfig();
 
   const [observedModels, setObservedModels] = useState<ObservedModelsMap>({});
@@ -102,21 +106,19 @@ function App() {
   const activeLandingStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
   let storyTheme: string | undefined;
   if (world && session?.session_id) {
-    storyTheme = reader?.theme || (session.story_id === 'blood_key' ? 'night_train' : undefined);
-  } else if (activeLandingStory?.theme) {
-    storyTheme = activeLandingStory.theme;
-  } else if (activeLandingStory?.id === 'blood_key') {
-    storyTheme = 'night_train';
-  } else if (
-    !activeLandingStory ||
-    !session?.story_id ||
-    activeLandingStory.id === session.story_id
-  ) {
-    storyTheme = reader?.theme;
+    storyTheme = resolveStoryTheme(reader?.theme, session.story_id);
+  } else if (activeLandingStory) {
+    const sameAsSession = !session?.story_id || activeLandingStory.id === session.story_id;
+    storyTheme = resolveStoryTheme(
+      activeLandingStory.theme || (sameAsSession ? reader?.theme : undefined),
+      activeLandingStory.id,
+    );
+  } else {
+    storyTheme = resolveStoryTheme(reader?.theme, session?.story_id);
   }
 
   useEffect(() => {
-    if (storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost') {
+    if (storyTheme) {
       document.documentElement.dataset.storyTheme = storyTheme;
     } else {
       delete document.documentElement.dataset.storyTheme;
@@ -125,6 +127,9 @@ function App() {
       delete document.documentElement.dataset.storyTheme;
     };
   }, [storyTheme]);
+
+  const activeInspectorOpen = devMode && inspectorOpen;
+  const activeModal = !devMode && modal === 'models' ? null : modal;
 
   const suggestions = useMemo(() => buildSuggestedActions(world), [world]);
 
@@ -257,7 +262,7 @@ function App() {
     setInspectorOpen(true);
   };
 
-  const archiveDialog = modal === 'archive' && (
+  const archiveDialog = activeModal === 'archive' && (
     <Modal title="冒险存档" close={() => setModal(null)}>
       <ArchivesList
         items={archives}
@@ -308,6 +313,26 @@ function App() {
           </button>
         </div>
       </form>
+      <div className={styles.devToggleRow}>
+        <div className={styles.devToggleInfo}>
+          <span className={styles.devToggleTitle}>
+            <Wrench size={13} />
+            开发者工具
+          </span>
+          <span className={styles.devToggleHint}>
+            模型路由与导演透视（快捷键 Ctrl+Shift+D）
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={devMode}
+          className={`${styles.devToggleBtn} ${devMode ? styles.devToggleBtnOn : ''}`}
+          onClick={toggleDevMode}
+        >
+          {devMode ? '已开启' : '已关闭'}
+        </button>
+      </div>
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -316,7 +341,7 @@ function App() {
     </Modal>
   );
 
-  const modelsDialog = modal === 'models' && (
+  const modelsDialog = activeModal === 'models' && (
     <ModelConfigModal
       data={modelConfig.data}
       status={modelConfig.status}
@@ -343,6 +368,7 @@ function App() {
         <LandingView
           reader={reader}
           storyTheme={storyTheme}
+          devMode={devMode}
           stories={stories}
           selectedStoryId={selectedStoryId}
           onSelectStory={setSelectedStoryId}
@@ -369,10 +395,7 @@ function App() {
     );
   }
 
-  const effectiveThemeAttr =
-    storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost'
-      ? storyTheme
-      : undefined;
+  const effectiveThemeAttr = storyTheme;
 
   return (
     <div className={styles.reader} data-story-theme={effectiveThemeAttr}>
@@ -380,57 +403,66 @@ function App() {
         <div className={styles.mastheadBrand}>
           <h1>
             {effectiveThemeAttr === 'night_train' ? (
-              <TrainFront size={22} />
+              <TrainFront size={22} className={styles.nightTrainIcon} />
             ) : (
               <FlameKindling size={22} />
             )}
-            {world.title}
-          </h1>
-          <button
-            type="button"
-            className={`${styles.modelPill} ${mastheadModelBadge.isDual ? styles.modelPillDual : ''}`}
-            title={mastheadModelBadge.title}
-            aria-label={mastheadModelBadge.ariaLabel}
-            onClick={() => setModal('models')}
-          >
-            {mastheadModelBadge.isDual ? (
-              <>
-                <span className={styles.pillRole}>DM</span>
-                <span className={styles.pillCode}>{mastheadModelBadge.dmShort}</span>
-                <span className={styles.pillSep} aria-hidden="true">
-                  ·
-                </span>
-                <span className={styles.pillRole}>NPC</span>
-                <span className={styles.pillCode}>{mastheadModelBadge.npcShort}</span>
-              </>
-            ) : (
-              <span className={styles.pillSingle}>{mastheadModelBadge.singleText}</span>
+            <span>{world.title}</span>
+            {effectiveThemeAttr === 'night_train' && (
+              <span className={styles.emergencyDot} aria-hidden="true" />
             )}
-          </button>
+          </h1>
+          {devMode && (
+            <button
+              type="button"
+              className={`${styles.modelPill} ${mastheadModelBadge.isDual ? styles.modelPillDual : ''}`}
+              title={mastheadModelBadge.title}
+              aria-label={mastheadModelBadge.ariaLabel}
+              onClick={() => setModal('models')}
+            >
+              {mastheadModelBadge.isDual ? (
+                <>
+                  <span className={styles.pillRole}>DM</span>
+                  <span className={styles.pillCode}>{mastheadModelBadge.dmShort}</span>
+                  <span className={styles.pillSep} aria-hidden="true">
+                    ·
+                  </span>
+                  <span className={styles.pillRole}>NPC</span>
+                  <span className={styles.pillCode}>{mastheadModelBadge.npcShort}</span>
+                </>
+              ) : (
+                <span className={styles.pillSingle}>{mastheadModelBadge.singleText}</span>
+              )}
+            </button>
+          )}
         </div>
 
         <nav className={styles.nav} aria-label="工作台操作">
           <button
             type="button"
-            className={`${styles.notesBtn} ${inspectorOpen ? styles.showNotesOnDesktop : ''}`}
+            className={`${styles.notesBtn} ${activeInspectorOpen ? styles.showNotesOnDesktop : ''}`}
             onClick={() => setModal('notes')}
           >
             <Compass size={16} />
             手记
           </button>
-          <button type="button" onClick={() => setModal('models')}>
-            <SlidersHorizontal size={16} />
-            模型
-          </button>
-          <button
-            type="button"
-            className={inspectorOpen ? styles.navActive : ''}
-            aria-pressed={inspectorOpen}
-            onClick={() => setInspectorOpen((v) => !v)}
-          >
-            <ScanEye size={16} />
-            导演透视
-          </button>
+          {devMode && (
+            <>
+              <button type="button" onClick={() => setModal('models')}>
+                <SlidersHorizontal size={16} />
+                模型
+              </button>
+              <button
+                type="button"
+                className={activeInspectorOpen ? styles.navActive : ''}
+                aria-pressed={activeInspectorOpen}
+                onClick={() => setInspectorOpen((v) => !v)}
+              >
+                <ScanEye size={16} />
+                导演透视
+              </button>
+            </>
+          )}
           <button type="button" onClick={openArchives} disabled={busy}>
             <FolderOpen size={16} />
             存档
@@ -439,7 +471,7 @@ function App() {
       </header>
 
       <div
-        className={`${styles.readerLayout} ${inspectorOpen ? styles.layoutWithInspector : ''}`}
+        className={`${styles.readerLayout} ${activeInspectorOpen ? styles.layoutWithInspector : ''}`}
       >
         <main className={styles.story}>
           <StoryTranscript
@@ -463,8 +495,9 @@ function App() {
             busy={busy}
             statusText={statusText}
             turnDiffs={turnDiffs}
+            devMode={devMode}
             selectedInspectTurn={selectedInspectTurn}
-            inspectorOpen={inspectorOpen}
+            inspectorOpen={activeInspectorOpen}
             onInspectTurn={handleInspectTurn}
           />
 
@@ -493,7 +526,7 @@ function App() {
         </main>
 
         <aside
-          className={`${styles.sidebar} ${inspectorOpen ? styles.sidebarHiddenWhenInspect : ''}`}
+          className={`${styles.sidebar} ${activeInspectorOpen ? styles.sidebarHiddenWhenInspect : ''}`}
           aria-label="现场手记"
         >
           <div className={styles.sideTitle}>
@@ -510,10 +543,10 @@ function App() {
           />
         </aside>
 
-        {inspectorOpen && (
+        {activeInspectorOpen && (
           <div className={styles.inspectorSlot}>
             <InspectorDrawer
-              open={inspectorOpen}
+              open={activeInspectorOpen}
               onClose={() => setInspectorOpen(false)}
               sessionId={session.session_id}
               selectedTurn={selectedInspectTurn}
@@ -534,7 +567,7 @@ function App() {
         )}
       </div>
 
-      {modal === 'notes' && (
+      {activeModal === 'notes' && (
         <Modal title="现场手记" close={() => setModal(null)}>
           <NotebookSidebar
             world={world}

@@ -127,7 +127,11 @@ export function ActionComposer({
                     type="button"
                     className={boundChipClass(item.kind)}
                     disabled={busy || archiveChanged}
-                    title={`快捷直发：${item.label}`}
+                    title={
+                      item.costMinutes && item.costMinutes > 0
+                        ? `快捷直发：${item.label}（约耗时 ${item.costMinutes} 分钟）`
+                        : `快捷直发：${item.label}`
+                    }
                     onClick={() =>
                       onExecuteAction({
                         action_id: item.actionId!,
@@ -137,6 +141,9 @@ export function ActionComposer({
                   >
                     {suggestionIcon(item.kind)}
                     <span>{item.label}</span>
+                    {item.costMinutes != null && item.costMinutes > 0 && (
+                      <span className={styles.costBadge}>≈{item.costMinutes}分</span>
+                    )}
                     <Zap size={10} className={styles.boundBolt} aria-hidden="true" />
                   </button>
                 ) : (
