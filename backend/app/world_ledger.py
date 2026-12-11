@@ -595,10 +595,12 @@ class WorldLedger:
             return item if template == "@item" else template.replace("/@item","/"+item).replace("{item}",self.state["items"][item]["name"])
         return template
 
-    def enact(self, rule_id, item=None, *, agreement=None, words=None, ruling=None, at_deadline=False):
+    def enact(self, rule_id, item=None, *, agreement=None, words=None, ruling=None, at_deadline=False, from_probe=False):
         rule = self.seed.get("rules", {}).get(rule_id)
         if not rule:
             return "眼下没有可以照这个办法动用的东西。", "blocked"
+        if rule.get("probe_only") and not from_probe:
+            return "对方仍在等你亲自回应。", "blocked"
         if words:
             for method in rule.get("declined_methods", ()):
                 if declares_rule(words, method["terms"]):

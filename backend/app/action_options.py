@@ -42,7 +42,7 @@ class ActionOptions:
                             minutes if timed else None, bool(timed and 0 < remaining <= minutes))
 
     def available(self, world_view, turn, *, world=None):
-        if world_view["finished"]:
+        if world_view["finished"] or world_view.get("probe"):
             return
         remaining = world_view.get("remaining_minutes")
         if world_view.get("deadline_choice") and world is not None:

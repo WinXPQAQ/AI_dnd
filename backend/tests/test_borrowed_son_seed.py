@@ -5,7 +5,8 @@ from shutil import copy2
 
 import pytest
 
-from game_engine import GameEngine
+from game_engine import GameEngine, TurnConflict
+from llm_client import AdventureError
 from scenario_world import ScenarioWorld
 
 
@@ -17,6 +18,34 @@ class NoStoryModel:
         pytest.fail("Scripted borrowed_son route should resolve without an LLM call")
 
     call_stream = call
+
+
+class ProbeModel:
+    def __init__(self, passed, *, responded=True):
+        self.passed = passed
+        self.responded = responded
+        self.prompts = []
+
+    def call(self, messages, model, *, response_format, **options):
+        assert response_format == {"type": "json_object"}
+        payload = json.loads(messages[-1]["content"])
+        self.prompts.append(payload)
+        checks = {key: key in self.passed for key in payload["判定项"]}
+        return json.dumps({"responded": self.responded, "checks": checks})
+
+
+PROBE_PASS = ("consistent", "grounded")
+
+
+def answer(engine, words, passed=PROBE_PASS, **turn_options):
+    assert engine.get_world_view()["probe"]
+    assert engine.get_world_view()["action_options"] == []
+    previous = engine.registry.client
+    engine.registry.client = ProbeModel(passed)
+    try:
+        return engine.process_turn(words, include_details=True, **turn_options)
+    finally:
+        engine.registry.client = previous
 
 
 @pytest.fixture
@@ -179,6 +208,114 @@ def test_ferry_observations_resolve_free_input(island):
     assert island.world_state.flags["knot_inspected"]
 
 
+def test_dog_and_azhen_followup_advance_suspicion_once_each(island):
+    choose(island, "move", "pier")
+    choose(island, "move", "arcade")
+    entered = choose(island, "move", "shop")
+    assert entered["world_view"]["probe"]["id"] == "black_dog"
+    assert entered["world_view"]["action_options"] == []
+    assert "扑向你膝边" in entered["narration"]
+    assert island.world_state.enact("dog_probe_calm")[1] == "blocked"
+    assert not island.world_state.knows("player", "f_dog_false")
+
+    reopened = GameEngine(str(island.story_dir), conversation_id=island.session_id,
+                          llm=NoStoryModel(), action_secret="borrowed-son-test")
+    assert reopened.get_world_view()["probe"] == entered["world_view"]["probe"]
+    turn = reopened.turn_counter
+    words = "黑仔一扑，我下意识退到柜边。"
+    failed = answer(reopened, words, ("grounded",), request_id="black-dog", expected_turn=turn)
+    assert "许望从来不怕狗" in failed["narration"]
+    assert failed["world_view"]["npcs"][0]["suspicion"] == 1
+    assert reopened.world_state.knows("player", "f_dog_false")
+    assert "probe" not in failed["world_view"]
+    repeated = reopened.process_turn(words, request_id="black-dog", expected_turn=turn, include_details=True)
+    assert repeated == failed
+    assert reopened.world_state.flags["azhen_suspicion"] == 1
+
+    compared = choose(reopened, "inspect", "compare_handwriting")
+    assert compared["world_view"]["probe"]["id"] == "old_debt"
+    invented = answer(reopened, "我记得是拿走了你祖母的银镯。", ())
+    assert invented["world_view"]["npcs"][0]["suspicion"] == 2
+    assert "他从来不会记错" in invented["narration"]
+    assert "银镯" not in invented["narration"]
+
+
+def test_soup_failure_leaves_no_suspicion_and_lang_pressure_is_bounded(island):
+    choose(island, "move", "pier")
+    choose(island, "move", "arcade")
+    entered = choose(island, "move", "hall")
+    assert entered["world_view"]["probe"]["id"] == "fishball_soup"
+    failed = answer(island, "我连葱花一口全喝了。", ("grounded",))
+    assert island.world_state.flags["soup_done"] is True
+    assert not island.world_state.flags.get("mother_trust")
+    assert "suspicion" not in next(npc for npc in failed["world_view"]["npcs"] if npc["id"] == "mother")
+    world = island.world_state
+    world.state["clock"] = 1000
+    world.flags["lang_suspicion"] = 2
+    island._store(world, island.get_transcript_entries(), island.turn_counter)
+    choose(island, "move", "arcade")
+    pier = choose(island, "move", "pier")
+    assert pier["world_view"]["probe"]["id"] == "helmsman"
+    after = answer(island, "谁说的？你是不是在骗我？", ("grounded",))
+    assert "笑着拍拍你的肩" in after["narration"]
+    assert island.world_state.flags["lang_suspicion"] == 2
+    assert not island.world_state.knows("player", "f_harbor_log")
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_unsuccessful_model_call_keeps_knot_probe_and_hides_answer_buttons(island, malformed):
+    choose(island, "move", "pier")
+    arrived = choose(island, "move", "breakwater")
+    assert arrived["world_view"]["probe"]["id"] == "sailor_knot"
+    assert arrived["world_view"]["action_options"] == []
+    before = island.get_world_view()
+
+    class UnusableModel:
+        def call(self, *args, **kwargs):
+            if malformed:
+                return '{"responded":true,"checks":{"consistent":"true"}}'
+            raise AdventureError("model connection failed")
+
+    island.registry.client = UnusableModel()
+    result = island.process_turn("蔡伯教的，我把手上的结打给你看。")
+    assert result["world_view"]["minute"] == before["minute"]
+    assert result["world_view"]["probe"] == before["probe"]
+    assert not island.world_state.flags.get("knot_probe_done")
+    assert "pending_probe" in island.world_state.state
+    with pytest.raises(TurnConflict):
+        island.process_turn(action_id="old-choice", expected_turn=island.turn_counter, request_id="stale-1")
+
+
+def test_lighthouse_requires_two_grounded_arguments_and_hands_over_bankbook_after_second_failure(island):
+    world = island.world_state
+    world.state.update(clock=1005, location="breakwater", relocations={"wang": "breakwater"})
+    world.flags["wang_met"] = True
+    world.learn("f_red_cloth", "player", "读到红布")
+    world.state["pending_probe"] = {"id": "lighthouse"}
+    island._store(world, island.get_transcript_entries(), island.turn_counter)
+    model = ProbeModel(("dossier", "waiting", "responsibility"))
+    island.registry.client = model
+    first = island.process_turn("我一本正经编了两条她从没说过的话。这次让阿朗自己担下。")
+    assert set(model.prompts[0]["判定项"]) == {"forgiveness", "responsibility"}
+    assert first["world_view"]["probe"]["id"] == "lighthouse"
+    assert island.world_state.state["pending_probe"]["attempts"] == 1
+    assert island.world_state._holder("bankbook") == "wang"
+    second = island.process_turn("我还是只说，让阿朗自己担下。")
+    assert "probe" not in second["world_view"]
+    assert island.world_state._holder("bankbook") == "player"
+    assert not island.world_state.flags.get("wang_persuaded")
+    assert "替我把这个给她" in second["narration"]
+
+
+def test_borrowed_son_weather_changes_with_light_not_signal(island):
+    world = island.world_state
+    for at, weather, signal in ((1039, "正午强光，无风", 3), (1040, "天光发黄，风起，八号风球预警", 3),
+                                (1065, "天光发黄，风起，八号风球预警", 8), (1080, "八号风球，风雨压住屋檐", 8)):
+        world.state["clock"] = at
+        view = world.player_view()
+        assert view["weather"] == weather and view["typhoon_signal"] == signal
+
+
 def _reach_persuaded_wang(engine):
     choose(engine, "inspect", "inspect_lighter")
     choose(engine, "move", "pier")
@@ -187,8 +324,8 @@ def _reach_persuaded_wang(engine):
     choose(engine, "inspect", "inspect_contract_clause7")
     choose(engine, "move", "arcade")
     choose(engine, "move", "hall")
+    answer(engine, "阿妈，我挑开葱花再吃。")
     choose(engine, "inspect", "inspect_altar")
-    choose(engine, "inspect", "eat_fishball_soup")
     choose(engine, "inspect", "show_lighter_mother")
     choose(engine, "inspect", "inspect_hall_drawer")
     choose(engine, "move", "upstairs")
@@ -197,19 +334,20 @@ def _reach_persuaded_wang(engine):
     choose(engine, "move", "hall")
     choose(engine, "move", "arcade")
     choose(engine, "move", "shop")
-    choose(engine, "inspect", "dog_probe_calm")
+    answer(engine, "我稳稳站着，放低手掌让黑仔闻。")
     choose(engine, "inspect", "compare_handwriting")
+    answer(engine, "我不记得了。你愿意告诉我吗？")
     choose(engine, "move", "arcade")
     choose(engine, "move", "temple")
     choose(engine, "inspect", "inspect_red_cloth")
     choose(engine, "move", "arcade")
     choose(engine, "move", "pier")
     choose(engine, "move", "breakwater")
-    choose(engine, "inspect", "tie_sailor_knot")
+    answer(engine, "蔡伯教的。我用左手把绳绕两圈，反手收口。")
     choose(engine, "inspect", "read_harbor_log")
     choose(engine, "inspect", "enter_lighthouse")
-    persuaded = choose(engine, "inspect", "persuade_wang")
-    assert "她还记得？" in persuaded["narration"]
+    persuaded = answer(engine, "阿妈从来没把你当死人，还在等你。这次让阿朗自己认吧。", ("waiting", "responsibility"))
+    assert "我回去。" in persuaded["narration"]
     assert engine.world_state.flags["wang_persuaded"] is True
 
 
@@ -254,6 +392,7 @@ def test_brothers_ending_with_harbor_log(island):
     choose(island, "move", "arcade")
     choose(island, "move", "pier")
     choose(island, "move", "breakwater")
+    answer(island, "我连绳头也绕不明白。", ("grounded",))
     choose(island, "inspect", "show_lighter_caibo")
     choose(island, "inspect", "read_harbor_log")
     _advance_to_shrine_stage(island)

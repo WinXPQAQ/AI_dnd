@@ -10,6 +10,7 @@ import meetings
 import note_relay
 from world_ledger import WorldLedger
 import companion_offer
+import social_probe
 
 
 class ScenarioWorld(WorldLedger):
@@ -129,9 +130,11 @@ class ScenarioWorld(WorldLedger):
 
     def _time_view(self):
         day, minute = divmod(self.clock, 1440)
-        phase = next(v["name"] for v in reversed(self.seed["scenario"]["phases"]) if v["at"] <= self.clock)
-        return {"phase": phase, "day": day + 1, "minute": minute,
-                "time": f"{phase} · {minute // 60:02d}:{minute % 60:02d}"}
+        story = self.seed["scenario"]
+        phase = next(row for row in reversed(story["phases"]) if row["at"] <= self.clock)
+        return {"phase": phase["name"], "day": day + 1, "minute": minute,
+                "weather": phase.get("weather", story.get("weather", "")),
+                "time": f"{phase['name']} · {minute // 60:02d}:{minute % 60:02d}"}
 
     def _appointment(self):
         story = self.seed["scenario"]
@@ -167,17 +170,18 @@ class ScenarioWorld(WorldLedger):
         signal = next((row["signal"] for row in reversed(seed["scenario"].get("typhoon_signals", ()))
                        if row["at"] <= self.clock), None)
         dossier = seed.get("dossier")
+        probe = social_probe.player_view(self)
         return {
             "title":seed["world_meta"]["title"], **self._time_view(),
             **({"typhoon_signal": signal} if signal is not None else {}),
             **({"dossier": [{"id": row["id"], "text": row["text"]} for row in dossier]}
                if dossier is not None else {}),
+            **({"probe": probe} if probe is not None else {}),
             **({"combat": adventure_combat.player_view(self)} if "combat" in seed else {}),
             **({"remaining_minutes": max(0, self.time_limit() - self.clock)}
                if "deadline_choice" in seed["scenario"] and not ended else {}),
             **({"deadline_choice": {"label": deadline_choice["label"], "prompt": deadline_choice["prompt"]}}
                if deadline_choice else {}),
-            "weather":seed["scenario"].get("weather",""),
             "appointment":None if ended or deadline_choice else self._appointment(),
             "location":{"id":self.location,"name":self.location_name(),"connections":[
                 {"id":k,"name":seed["locations"][k]["name"]} for k in place["connections"]
@@ -482,11 +486,18 @@ class ScenarioWorld(WorldLedger):
             line = result["text"]
         ruling["beats"].append(line)
 
-    def apply(self, p, text, *, typed=False):
+    def apply(self, p, text, *, typed=False, probe_result=None):
         story = self.seed["scenario"]
         beats = []
         ruling = {"beats":beats,"audience":[],"speakers":[],"npc_cues":{},"finished":False,"outcome":"success"}
         scene = self.deadline_choice()
+        if probe_result is not None:
+            cost = social_probe.settle(self, text, probe_result, ruling)
+            if cost:
+                ruling["interrupted"] = bool(self._advance(cost, beats))
+                ruling["finished"] = bool(self.state["ending"])
+                social_probe.offer(self, beats)
+            return ruling
         if p["action"] == "dm_adjudicate":
             if scene:
                 ruling.update(outcome="blocked", adjudication="deadline")
@@ -494,6 +505,10 @@ class ScenarioWorld(WorldLedger):
                 ruling.update(outcome="blocked", adjudication="combat")
             else:
                 ruling["adjudication"] = "scene"
+            return ruling
+        if social_probe.active(self):
+            ruling["beats"].append("对方还等着你的回应。")
+            ruling["outcome"] = "blocked"
             return ruling
         if scene:
             choice = scene["choices"].get(p.get("choice")) if p["action"] == "deadline_choice" else None
@@ -814,4 +829,7 @@ class ScenarioWorld(WorldLedger):
         ruling["interrupted"] = bool(self._advance(0 if ruling["outcome"] == "blocked" else cost,beats,
                                                   stop_at_meeting=action in ("wait","attend"),shore_help=aid_event))
         ruling["finished"] = bool(self.state["ending"])
+        if social_probe.offer(self, beats):
+            ruling["authored_speech"] = True
+            ruling["interrupted"] = True
         return ruling

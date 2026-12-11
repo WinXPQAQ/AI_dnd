@@ -392,6 +392,7 @@ def _local_rule_intent(world, words):
     here = world["player"]["location"]["id"]
     rules = [(key, local) for key, rule in world.get("rules", {}).items()
              if (local := rule.get("local_intent"))
+             and not rule.get("probe_only")
              and (local.get("at") == here or here in local.get("places", ()))]
     if not rules or declared_destination(words, world["locations"]) not in (None, here):
         return None

@@ -19,7 +19,7 @@ from uuid import uuid4
 from action_options import ActionOptions
 from agent_conf import AgentLLMRegistry
 from agents import DMAgent
-from dm_adjudication import adjudicate, is_gibberish, missing_equipment, needs_rule_adjudication
+from dm_adjudication import adjudicate, interface_question, is_gibberish, missing_equipment, needs_rule_adjudication
 from dialogue_platform import DialoguePlatform, NPCStageDirection, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
@@ -36,6 +36,7 @@ import pickup_receipt
 import vehicle_encounter
 import evidence_journey
 import desk_visit
+import social_probe
 from intent import convoy_invitation
 from intent import separate_addressed_question
 from intent import via_route, handover_then_request, addressed_actor, addressed_lending, loan_with_trial, object_record, request_at_counter, question_to_focus, after_travel, ordered_stages, immediate_question, direct_trip
@@ -364,7 +365,11 @@ class GameEngine:
             trace["request_id"] = request_id
         gibberish = bound_action is None and is_gibberish(text)
         proposal = bound_action
-        if (not gibberish and proposal is None and isinstance(state, ScenarioWorld)
+        probe_result = None
+        if not gibberish and proposal is None and before.get("probe") and not interface_question(text):
+            probe_result = social_probe.judge(state, text, registry)
+            proposal = {"action": "answer_probe"}
+        elif (not gibberish and proposal is None and isinstance(state, ScenarioWorld)
                 and needs_rule_adjudication(state, before, text)):
             proposal = {"action": "dm_adjudicate"}
         combat = before.get("combat")
@@ -399,8 +404,12 @@ class GameEngine:
         else:
             dialogue = DialoguePlatform(registry)
             yield from self._settle_step(state, history, entries, proposal, text, text, turn, dialogue, trace,
-                                         typed=bound_action is not None)
-            if not _uses_improvised_response(trace):
+                                         typed=bound_action is not None, probe_result=probe_result)
+            if probe_result is not None:
+                trace["dm"].update(intent_source="probe", model=probe_result["model"],
+                                   latency_ms=probe_result["latency_ms"], probe=probe_result["probe"],
+                                   probe_outcome=probe_result["outcome"])
+            elif not _uses_improvised_response(trace):
                 trace["dm"].update(model="", latency_ms=0, intent_source="rule")
         after = state.player_view()
         if before.get("deadline_choice") or after.get("deadline_choice"):
@@ -532,14 +541,16 @@ class GameEngine:
             source = "llm"
         trace["dm"].update(model=model, latency_ms=dm.model_latency_ms, intent_source=source)
 
-    def _settle_step(self, state, history, entries, proposal, words, authorization, turn, dialogue, trace, *, typed=False):
+    def _settle_step(self, state, history, entries, proposal, words, authorization, turn, dialogue, trace, *,
+                     typed=False, probe_result=None):
         before = state.visible_changes()
-        if (not typed and proposal["action"] != "dm_adjudicate" and isinstance(state, ScenarioWorld)
+        if (probe_result is None and not typed and proposal["action"] != "dm_adjudicate" and isinstance(state, ScenarioWorld)
                 and missing_equipment(state, state.player_view(), words)):
             proposal = {"action": "dm_adjudicate"}
         action = {key: value for key, value in proposal.items() if key != "director_cues"}
         spoken = action.get("utterance", words) if typed else words
-        ruling = state.apply({**action, "_rule_text": authorization}, spoken, typed=typed)
+        options = {"probe_result": probe_result} if probe_result is not None else {}
+        ruling = state.apply({**action, "_rule_text": authorization}, spoken, typed=typed, **options)
         trace["dm"]["proposed_steps"].append(action["action"])
         if action["action"] == "story_rule" and ruling["outcome"] == "success":
             trace["dm"]["completed_story_rule"] = True
