@@ -4,8 +4,11 @@
 def _events(dm, diff):
     events = []
     if dm.get("proposed_steps"):
-        events.append({"kind": "dm_steps", "steps": " → ".join(dm["proposed_steps"]),
-                       "intent_source": dm.get("intent_source")})
+        event = {"kind": "dm_steps", "steps": " → ".join(dm["proposed_steps"]),
+                 "intent_source": dm.get("intent_source")}
+        if dm.get("adjudication_kind"):
+            event["adjudication_kind"] = dm["adjudication_kind"]
+        events.append(event)
     if diff.get("time_delta_min", 0) or diff.get("time_from") != diff.get("time_to"):
         events.append({"kind": "world_clock_advanced", "from": diff["time_from"], "to": diff["time_to"],
                        "delta_min": diff.get("time_delta_min", 0)})

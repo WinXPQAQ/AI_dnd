@@ -141,7 +141,7 @@ def award_xp(world, amount):
 
 def _attack(world, target, ruling):
     if target not in _available(world):
-        return _block(ruling, "眼下没有这个可以攻击的对手。请选择当前场景中的敌人。")
+        return _block(ruling, "你的视线扫过眼前，却找不到要出手的对手。")
     record = world.state["combat"]
     enemy = world.seed["combat"]["encounters"][target]
     if not record["active"]:

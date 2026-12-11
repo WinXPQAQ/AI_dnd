@@ -13,6 +13,10 @@ class AdventureError(RuntimeError):
     """An explanation safe to show to players. Never include provider request details."""
 
 
+class ModelOutputError(AdventureError):
+    """The provider answered, but its response cannot be used."""
+
+
 class LLMClient:
     def __init__(self, *, base_url: Optional[str] = None, api_key: Optional[str] = None,
                  timeout: Optional[float] = None, config: Optional[LLMConfig] = None,
@@ -76,12 +80,12 @@ class LLMClient:
                 response = self.client.chat.completions.create(messages=messages, stream=False, **options)
             choice = response.choices[0] if response.choices else None
             if not choice or choice.finish_reason != "stop" or not choice.message.content:
-                raise AdventureError("主持人没有完成裁定。请重试本回合。")
+                raise ModelOutputError("主持人没有完成裁定。请重试本回合。")
             return choice.message.content
         except APIError as exc:
             raise self._describe(exc) from None
         except (AttributeError, TypeError, ValueError):
-            raise AdventureError("模型服务返回了无法读取的裁定。") from None
+            raise ModelOutputError("模型服务返回了无法读取的裁定。") from None
 
     def list_models(self) -> list:
         try:

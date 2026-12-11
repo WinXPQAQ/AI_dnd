@@ -6,7 +6,7 @@ from time import monotonic
 from .model_output import model_object
 from director_cue import cue_candidate
 
-from llm_client import AdventureError
+from llm_client import ModelOutputError
 import document_custody
 import note_relay
 import receipt_signature
@@ -26,6 +26,7 @@ REFEREE = """只解析玩家刚发的这句话，输出一个 JSON 对象。规�
 玩家明确说了几个独立动作时，用 steps（最多三步），每步的 source_text 是原句中完整且不重叠的一段。只问怎么办、能不能、会怎样时，保留问题。"""
 
 _EXTRA_INTENTS = """对质只提交这次明说的 evidence。现场动作可以用 improvise 加 effect，op 只选 mark、distract、place、give、take、observe，附实际的 item、target、detail。
+没有合适的规则动作，或玩家在问自己所见、纯思考、做非常规尝试时，用 {"action":"dm_adjudicate"}。此时无需猜测行动、人物、地点、物品或证词。
 写、递、读、回忆自拟便条用 write_note、deliver_note、read_note、recall_note。谈约定用 agreement，加 agreement、target、mode（offer/accept/decline/recall/settle）；问条件只是问，按约做事仍用相应的动作。
 可选 director_cues 只用 npc_id、pacing（brief/probe/evasive/leave/normal）、focus_fact_ids。只提醒怎么接话。"""
 
@@ -291,6 +292,15 @@ _QUESTION_ACTION = re.compile(
     r"(?:把|拿|摸出|捡起|掏出|取|推门|开门|关门|进门|去|前往|回|走|等|查看|检查|递|交给|"
     r"请(?!问)|让|叫|帮我|替我)"
 )
+_DM_ASIDE = re.compile(
+    r"^(?:(?:我)?(?:想问|请问|问)\s*)?(?:DM|主持人|裁判)(?=[：:，,\s])"
+    r"|^(?:我)?(?:在)?(?:心[里中](?:问|想|寻思)|心想|暗想|默想|暗自(?:想|猜|怀疑))",
+    re.IGNORECASE,
+)
+_QUESTION_WORD = re.compile(r"为什么|是不是|哪个|几(?:个|间)|什么(?:时候|地方)|是(?:谁|什么)|在哪[儿里]?")
+_SENSORY_ATTEMPT = re.compile(
+    r"闻闻|嗅|(?:贴|伏|附).{0,16}听|(?:趴|蹲).{0,12}闻|摸摸|(?:摸|碰|试).{0,12}(?:冷不冷|凉不凉|烫不烫)|翻翻"
+)
 
 
 def _spoken_question(plan, target, words):
@@ -385,6 +395,21 @@ def _question_without_interpretation(world, recent, words):
     return _spoken_question({}, target, words) if target in present else None
 
 
+def _open_scene_adjudication(world, words):
+    """Let the referee respond to pure thought and questions without an audience."""
+    if not world.get("scenario"):
+        return False
+    words = words.strip()
+    if _CONTINUED_ACTION.search(words) or _SOCIAL_ACTION.search(words):
+        return False
+    if _DM_ASIDE.match(words):
+        return True
+    if world["player"]["npcs"] or _QUESTION_ACTION.search(words):
+        return False
+    tail = words.rstrip("”」\"")
+    return bool(tail.endswith(("?", "？")) or _SPOKEN_QUESTION.search(tail) or _QUESTION_WORD.search(tail))
+
+
 def _social_intent(world, recent, words):
     """Resolve unambiguous social speech without depending on a referee response."""
     present = {person["id"] for person in world["player"]["npcs"]}
@@ -459,7 +484,7 @@ def _ground_scene_conversation(plan, world, words):
 
 
 def _with_director_cues(proposal, cues):
-    if not isinstance(cues, list) or not cues:
+    if proposal["action"] == "dm_adjudicate" or not isinstance(cues, list) or not cues:
         return proposal
     candidates = [cue_candidate(cue) for cue in cues[:4]]
     if proposal["action"] != "sequence":
@@ -504,10 +529,14 @@ class DMAgent:
         explicit = self.explicit_intent(world,words)
         if explicit:
             return explicit
+        if _open_scene_adjudication(world, words):
+            return {"action": "dm_adjudicate"}
         local_question = _local_scene_question(world, words)
         if local_question:
             return local_question
         part = {k:v for k,v in proposal.items() if not k.startswith("_") and k != "director_cues"}
+        if part["action"] == "dm_adjudicate":
+            return {"action": "dm_adjudicate"}
         if part["action"]=="sequence":
             return {"action":"improvise"}
         if part["action"] in world.get("rules",{}):
@@ -520,7 +549,11 @@ class DMAgent:
         if part.get("action")=="story_rule" and part.get("rule") not in world.get("rules",{}):
             return {"action":"improvise"}
         if world.get("scenario") or part["action"] in ("story_rule","fold") or part.get("site"):
-            return enforce_scope(part,world,words)
+            part = enforce_scope(part,world,words)
+            if world.get("scenario") and part.get("destination") in (None, world["player"]["location"]["id"]):
+                if part["action"] == "reflect" or (part["action"] == "inspect" and _SENSORY_ATTEMPT.search(words)):
+                    return {"action": "dm_adjudicate"}
+            return part
         if not (part.get("action") in {"ask","talk"} and re.search(r"(?:该|要|能|应当).{0,6}(?:给谁|由谁|归谁|找谁)",words)):
             part = explicit_action(part,words,world)
         return enforce_scope(clean_entities(part,world,words),world,words)
@@ -529,6 +562,8 @@ class DMAgent:
         explicit = self.explicit_intent(world,player_text)
         if explicit:
             return explicit
+        if _open_scene_adjudication(world, player_text):
+            return {"action": "dm_adjudicate"}
         if world.get("scenario"):
             local_question = _local_scene_question(world, player_text.strip(), recent)
             if local_question:
@@ -565,14 +600,18 @@ class DMAgent:
             try:
                 raw = self.llm.call(request, self.model, response_format={"type": "json_object"},
                                     max_tokens=450, temperature=0.1)
+            except ModelOutputError:
+                raw = ""
             finally:
                 self.model_latency_ms += (monotonic() - started) * 1000
             try:
-                response = model_object(raw)
+                response = model_object(raw) if isinstance(raw, str) else {}
                 proposal = response.get("proposal", response)
                 if isinstance(proposal, dict) and isinstance(proposal.get("action"), str):
                     cues = response.get("director_cues", proposal.get("director_cues"))
                     proposal = {k: v for k, v in proposal.items() if k != "director_cues" and not k.startswith("_")}
+                    if proposal["action"] == "dm_adjudicate":
+                        proposal = {"action": "dm_adjudicate"}
                     result = self._interpret(world, scene, player_text, proposal)
                     return _with_director_cues(result, cues)
             except (ValueError, TypeError):
@@ -582,7 +621,7 @@ class DMAgent:
         if local_question := _question_without_interpretation(world, recent, player_text):
             self.used_dialogue_fallback = True
             return local_question
-        raise AdventureError("主持人未能理解这一步。可以重试，或把先做的动作单独说一次。")
+        return {"action": "dm_adjudicate"}
 
     def _interpret(self, world, scene, player_text, proposal):
         for phrase,instant in world.get("time_phrases",{}).items():

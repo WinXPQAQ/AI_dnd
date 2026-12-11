@@ -371,7 +371,7 @@ def _turn_input():
     uses_action = "action_id" in data
     if uses_action and ("player_text" in data or not isinstance(action, str) or not action.strip() or len(action) > 128):
         raise ValueError("请选择单个快捷行动，或输入一条行动。")
-    if not uses_action and (not isinstance(text, str) or not text.strip()):
+    if not uses_action and not isinstance(text, str):
         raise ValueError("请输入想说的话或想做的事。")
     turn = data.get("expected_turn")
     if turn is not None and (type(turn) is not int or turn < 0):

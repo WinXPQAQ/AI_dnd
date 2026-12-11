@@ -18,6 +18,7 @@ from uuid import uuid4
 from action_options import ActionOptions
 from agent_conf import AgentLLMRegistry
 from agents import DMAgent
+from dm_adjudication import adjudicate, is_gibberish
 from dialogue_platform import DialoguePlatform, NPCStageDirection, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
@@ -80,7 +81,12 @@ def _entry(kind: str, speaker: str, text: str, **extra) -> dict:
 
 
 def _uses_authored_narration(trace):
-    return any(trace.get(key) for key in ("orientation", "combat_turn", "deadline_choice", "authored_speech"))
+    return (_uses_improvised_response(trace)
+            or any(trace.get(key) for key in ("orientation", "combat_turn", "deadline_choice", "authored_speech")))
+
+
+def _uses_improvised_response(trace):
+    return trace["dm"].get("intent_source") in ("dm_adjudicate", "gibberish")
 
 
 class GameEngine:
@@ -253,7 +259,7 @@ class GameEngine:
                     expected_turn: Optional[int] = None, runtime=None,
                     include_details=False) -> Iterator[dict]:
         if action_id is None:
-            if not isinstance(player_text, str) or not player_text.strip():
+            if not isinstance(player_text, str):
                 raise ValueError("请先写下你的行动。")
             text = player_text.strip()
         else:
@@ -330,7 +336,7 @@ class GameEngine:
         if player_text is None:
             player_text = record["trace"]["player_text"]
             bound_action = record.get("bound_action")
-        if not isinstance(player_text, str) or not player_text.strip():
+        if not isinstance(player_text, str):
             raise ValueError("请先写下你的行动。")
         state = self.world_type.from_dict(record["world_before"], self.seed, self.pc)
         history = snapshot["entries"][:record["entry_count"]]
@@ -348,31 +354,37 @@ class GameEngine:
     def _run_turn(self, state, history, text, turn, request_id, registry, *, bound_action=None, previous_trace=None):
         entries = [_entry("player", self.player_display_name, text, request_id=request_id)]
         before, clock = state.player_view(), state.clock
+        log_count = len(state.state.get("turn_log", ()))
         trace = {"turn": turn, "player_text": text,
                  "dm": {"proposed_steps": [], "director_cues": []},
                  "npcs": [], "world_diff": {"committed_facts": [], "rejected_actions": []}}
         if request_id:
             trace["request_id"] = request_id
+        gibberish = bound_action is None and is_gibberish(text)
         proposal = bound_action
         combat = before.get("combat")
         engaged = combat is not None and combat["encounter"] is not None
         crossing = None
-        if proposal is None and combat is not None:
+        if not gibberish and proposal is None and combat is not None:
             proposal = adventure_combat.explicit_intent(state, text)
             if proposal is None:
                 if engaged:
-                    proposal = {"action": "improvise"}
+                    proposal = {"action": "dm_adjudicate"}
                 else:
                     crossing = adventure_combat.crossing_intent(state, text)
                     proposal = crossing
         combat_turn = engaged or (proposal is not None and proposal["action"].startswith("combat_"))
         if combat_turn:
             trace["combat_turn"] = True
-        if proposal is None and isinstance(state, ScenarioWorld):
+        if not gibberish and proposal is None and isinstance(state, ScenarioWorld):
             proposal = state.deadline_proposal(text) or state.spoken_proposal(text)
         public_setup = self.seed["world_meta"].get("orientation", {})
-        recap = None if proposal is not None else player_orientation(text, self.player_display_name, before, public_setup)
-        if recap:
+        recap = None if gibberish or proposal is not None else player_orientation(text, self.player_display_name, before, public_setup)
+        if gibberish:
+            message = "刚才那串字符没听明白。换个说法，我接着听。"
+            entries.append(_entry("system", "", message))
+            trace["dm"].update(model="", latency_ms=0, intent_source="gibberish")
+        elif recap:
             entries.append(_entry("dm", "DM", recap))
             trace["dm"].update(model="", latency_ms=0, intent_source="rule", proposed_steps=["orientation"])
             trace["orientation"] = "requested"
@@ -381,18 +393,20 @@ class GameEngine:
             yield from self._resolve(state, history, text, entries, turn, registry, trace)
         else:
             dialogue = DialoguePlatform(registry)
-            yield from self._settle_step(state, entries, proposal, text, text, turn, dialogue, trace,
+            yield from self._settle_step(state, history, entries, proposal, text, text, turn, dialogue, trace,
                                          typed=bound_action is not None)
-            trace["dm"].update(model="", latency_ms=0, intent_source="rule")
+            if not _uses_improvised_response(trace):
+                trace["dm"].update(model="", latency_ms=0, intent_source="rule")
         after = state.player_view()
         if before.get("deadline_choice") or after.get("deadline_choice"):
             trace["deadline_choice"] = True
-        if not recap and state.state.get("turn_log"):
+        if len(state.state.get("turn_log", ())) > log_count:
             state.state["turn_log"][-1]["public_view"] = after
         facts, rejected = trace["world_diff"]["committed_facts"], trace["world_diff"]["rejected_actions"]
         trace["world_diff"] = world_diff(before, after, state.clock - clock, facts, rejected)
         changes = player_changes(before, after, state.clock - clock)
         trace["stalled"] = bool(public_setup and not recap and not combat_turn and not crossing and not trace.get("deadline_choice")
+                                and not _uses_improvised_response(trace)
                                 and scene_stalled(before, after, changes, trace))
         if trace["stalled"] and previous_trace and previous_trace.get("stalled") and not previous_trace.get("orientation"):
             recap = orientation_text(self.player_display_name, after, public_setup, include_stakes=True)
@@ -480,7 +494,7 @@ class GameEngine:
                 focus = assistance["person"]
             if private_audience(words):
                 part = {**part,"private":True}
-            ruling = yield from self._settle_step(state, entries, part, words, authorization, turn, dialogue, trace)
+            ruling = yield from self._settle_step(state, history, entries, part, words, authorization, turn, dialogue, trace)
             if ruling["finished"]:
                 break
             if ruling.get("interrupted") or ruling["outcome"] in ("blocked","missed","setback"):
@@ -498,6 +512,11 @@ class GameEngine:
                     yield {"type":"narration","text":pending}
                 break
 
+        if _uses_improvised_response(trace):
+            trace["dm"]["latency_ms"] += dm.model_latency_ms
+            if dm.model_calls and not trace["dm"]["model"]:
+                trace["dm"]["model"] = model
+            return
         if dm.used_dialogue_fallback:
             source = "dialogue_fallback"
         elif dm.model_calls == 0:
@@ -508,7 +527,7 @@ class GameEngine:
             source = "llm"
         trace["dm"].update(model=model, latency_ms=dm.model_latency_ms, intent_source=source)
 
-    def _settle_step(self, state, entries, proposal, words, authorization, turn, dialogue, trace, *, typed=False):
+    def _settle_step(self, state, history, entries, proposal, words, authorization, turn, dialogue, trace, *, typed=False):
         before = state.visible_changes()
         action = {key: value for key, value in proposal.items() if key != "director_cues"}
         spoken = action.get("utterance", words) if typed else words
@@ -524,6 +543,16 @@ class GameEngine:
         if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")
         yield from self._publish(state, entries, proposal, ruling, words, dialogue, trace, typed=typed)
+        if window := ruling.get("adjudication"):
+            result = adjudicate(state, words, history + entries[1:], dialogue.registry,
+                                stage=window if window != "scene" else None)
+            narration = result["text"]
+            dm = trace["dm"]
+            dm.update(intent_source="dm_adjudicate", adjudication_kind=result["kind"],
+                      model=result["model"] or dm.get("model", ""),
+                      latency_ms=dm.get("latency_ms", 0) + result["latency_ms"])
+            entries.append(_entry("dm", "DM", narration))
+            yield {"type": "narration", "text": narration}
         if ruling.get("hint") and "hint" not in trace:
             trace["hint"] = ruling["hint"]
             yield {"type": "hint", "text": ruling["hint"]}

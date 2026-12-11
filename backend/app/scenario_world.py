@@ -444,11 +444,18 @@ class ScenarioWorld(WorldLedger):
         beats = []
         ruling = {"beats":beats,"audience":[],"speakers":[],"npc_cues":{},"finished":False,"outcome":"success"}
         scene = self.deadline_choice()
+        if p["action"] == "dm_adjudicate":
+            if scene:
+                ruling.update(outcome="blocked", adjudication="deadline")
+            elif self.state.get("combat", {}).get("active"):
+                ruling.update(outcome="blocked", adjudication="combat")
+            else:
+                ruling["adjudication"] = "scene"
+            return ruling
         if scene:
             choice = scene["choices"].get(p.get("choice")) if p["action"] == "deadline_choice" else None
             if choice is None or not self.matches(choice.get("if", {})):
-                beats.append(scene["prompt"])
-                ruling["outcome"] = "blocked"
+                ruling.update(outcome="blocked", adjudication="deadline")
                 return ruling
             self.settle()
             if (lead_in := choice.get("before_result")) and self.matches(lead_in.get("if", {})):
@@ -704,8 +711,7 @@ class ScenarioWorld(WorldLedger):
                 ruling["audience"] = [who]
                 ruling["voiced"] = True
             elif who not in self.present:
-                ruling["outcome"] = "blocked"
-                beats.append(self.seed["locations"][self.location]["name"]+"这里见不到要找的人。")
+                ruling.update(outcome="blocked", adjudication="scene")
             elif action == "share" and fact and self.knows("player",fact):
                 self.learn(fact,who,"玩家当面转告")
                 ruling["audience"] = [who]
@@ -749,14 +755,17 @@ class ScenarioWorld(WorldLedger):
             elif allowed and action == "place" and owner == "player":
                 self._give(item,self.location)
                 beats.append(self.state["items"][item]["name"]+"留在了"+self.seed["locations"][self.location]["name"]+"。")
-            else:
+            elif item in self.state["items"]:
                 ruling["outcome"] = "blocked"
-                beats.append("你伸手的地方没有这件能拿起的物品。")
+                beats.append("你伸手找了一圈。那件东西眼下不在手边。")
+            else:
+                ruling.update(outcome="blocked", adjudication="scene")
         elif action == "inspect":
             beats.append(self.description())
         else:
-            ruling["outcome"] = "blocked"
-            beats.append("这件事还没办成。先写下你打算从谁或哪件东西入手。")
+            ruling.update(outcome="blocked", adjudication="scene")
+        if ruling.get("adjudication"):
+            return ruling
         ruling["interrupted"] = bool(self._advance(0 if ruling["outcome"] == "blocked" else cost,beats,
                                                   stop_at_meeting=action in ("wait","attend"),shore_help=aid_event))
         ruling["finished"] = bool(self.state["ending"])

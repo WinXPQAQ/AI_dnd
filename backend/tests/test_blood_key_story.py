@@ -4,6 +4,7 @@ from shutil import copy2
 
 import pytest
 
+from agents import DMAgent
 from game_engine import GameEngine
 from llm_client import AdventureError
 
@@ -149,23 +150,20 @@ def test_shen_answers_the_original_question_when_the_referee_cannot_parse_it(tra
     assert train.world_state.location == "cabin_2"
 
 
-@pytest.mark.parametrize(("others", "words"), [
-    ([], "我把封条拿起来，底片你打算怎么办？"),
-    ([], "我在心里想：底片你打算怎么办？"),
-    ([], "赵明远，底片你打算怎么办？"),
-    (["zhao"], "底片你打算怎么办？"),
+@pytest.mark.parametrize(("others", "words", "model_calls"), [
+    ([], "我把封条拿起来，底片你打算怎么办？", 2),
+    ([], "我在心里想：底片你打算怎么办？", 0),
+    ([], "赵明远，底片你打算怎么办？", 2),
+    (["zhao"], "底片你打算怎么办？", 2),
 ])
-def test_unreadable_intent_does_not_guess_conversational_targets_or_swallow_actions(train, others, words):
+def test_unreadable_intent_does_not_guess_conversational_targets_or_swallow_actions(train, others, words, model_calls):
     world = train.world_state
     world.state.setdefault("relocations", {}).update({who: "cabin_2" for who in ["shen", *others]})
-    train._store(world, train.get_transcript_entries(), train.turn_counter)
     model = UnreadableIntentModel()
-    train.registry.client = model
 
-    with pytest.raises(AdventureError, match="主持人未能理解"):
-        train.process_turn(words)
+    assert DMAgent(model, "gemma").propose(world.dm_view(), [], words) == {"action": "dm_adjudicate"}
 
-    assert model.intents == 2
+    assert model.intents == model_calls
     assert not model.questions
     assert train.turn_counter == 0
 

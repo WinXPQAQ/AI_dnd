@@ -1144,11 +1144,15 @@ class WorldState(WorldLedger):
         action = str(p.get("action") or "ask")
         target = str(p.get("target") or "")
         dest = str(p.get("destination") or "")
+        origin = self.location
         beats = []
         result = {"beats":beats,"speakers":[],"audience":[],"npc_cues":{},"outcome":"success",
                   "interrupted":False,"finished":bool(self.state["ending"])}
         if result["finished"]:
             result["outcome"] = "finished"
+            return result
+        if action == "dm_adjudicate":
+            result["adjudication"] = "scene"
             return result
         if action == "companion_reply":
             line, result["outcome"] = companion_offer.settle_reply(self,p)
@@ -1238,7 +1242,7 @@ class WorldState(WorldLedger):
             elif not beats:
                 beats.append("风从屋檐底下穿过。等候的这段时间过去了。")
             return result
-        self.flags.pop("wait_window", None)
+        previous_wait_window = self.flags.pop("wait_window", None)
         if action == "move":
             if dest == self.location and not p.get("site") and self.state.pop("site",None):
                 self.leave_observers()
@@ -1279,6 +1283,11 @@ class WorldState(WorldLedger):
             line, outcome = self.show_carried(p.get("item"))
         else:
             line, outcome = self._action(action,p,target,audience)
+        if outcome == "uncertain":
+            if previous_wait_window is not None and self.location == origin:
+                self.flags["wait_window"] = previous_wait_window
+            result.update(outcome="blocked", adjudication="scene", audience=[])
+            return result
         if action == "inspect" and self.state["marks"].get(self.location):
             line += " 之前留下的记号仍在：" + "、".join(self.state["marks"][self.location]) + "。"
         result["outcome"] = outcome

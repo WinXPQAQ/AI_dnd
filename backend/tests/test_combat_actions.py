@@ -94,7 +94,8 @@ def test_free_combat_turns_and_blocked_travel_are_deterministic(game):
     assert blocked["world_view"]["combat"] == focus
     assert blocked["world_view"]["minute"] == minute
     assert blocked["world_view"]["location"]["id"] == "office"
-    assert "战斗还在进行" in blocked["narration"]
+    assert "石灵" in blocked["narration"] and "没能" in blocked["narration"]
+    assert blocked["trace"]["dm"]["intent_source"] == "dm_adjudicate"
     status = game.process_turn("查看属性")
     assert status["world_view"]["combat"] == focus and status["world_view"]["minute"] == minute
     assert "14/16" in status["narration"]
