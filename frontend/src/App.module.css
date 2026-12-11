@@ -565,19 +565,33 @@
   .masthead {
     min-height: 52px;
     padding: 0 10px 0 14px;
+    gap: 8px;
+  }
+  .mastheadBrand {
+    gap: 7px;
+    overflow: hidden;
   }
   .masthead h1 {
-    gap: 7px;
-    font-size: 16.5px;
+    gap: 6px;
+    font-size: 16px;
     letter-spacing: 0.02em;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .masthead h1 > span:first-of-type {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .masthead h1 svg {
-    width: 19px;
+    width: 18px;
+    flex: none;
   }
   .nav button {
-    padding: 0 7px;
+    padding: 0 6px;
     gap: 4px;
-    font-size: 12.5px;
+    font-size: 12px;
+    white-space: nowrap;
   }
   .inspectorSlot {
     inset: 52px 0 0 0;
