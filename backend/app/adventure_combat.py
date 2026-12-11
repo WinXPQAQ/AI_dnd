@@ -5,6 +5,7 @@ import re
 
 _UPGRADES = {"攻击": "attack", "防御": "defense", "生命": "hp"}
 _COMBAT_ACTIONS = {"combat_attack", "combat_upgrade", "combat_status"}
+_DESCRIBED_ATTACK = re.compile(r"我?(?:(?:握紧|举起)(?:兵刃|武器)(?:迎上去|冲上去)?|迎上去|冲上去)攻击(.+)")
 
 
 def initialize(world):
@@ -67,11 +68,12 @@ def explicit_intent(world, text):
     if words in ("攻击", "继续攻击"):
         available = _available(world)
         return {"action": "combat_attack", "target": available[0] if len(available) == 1 else None}
-    if words.startswith("攻击"):
-        name = words[2:].strip()
+    described = _DESCRIBED_ATTACK.fullmatch(words)
+    if described or words.startswith("攻击"):
+        name = (described[1] if described else words[2:]).strip()
         enemies = world.seed["combat"]["encounters"]
         matches = [key for key in _available(world) if enemies[key]["name"] == name]
-        if matches or re.fullmatch(r"[\w·-]{1,16}", name):
+        if matches or (not described and re.fullmatch(r"[\w·-]{1,16}", name)):
             return {"action": "combat_attack", "target": matches[0] if len(matches) == 1 else None}
     return None
 

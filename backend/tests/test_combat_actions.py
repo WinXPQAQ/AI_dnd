@@ -103,3 +103,23 @@ def test_free_combat_turns_and_blocked_travel_are_deterministic(game):
     upgraded = game.process_turn("加生命")
     stats = upgraded["world_view"]["combat"]
     assert (stats["hp"], stats["max_hp"], stats["unspent_points"]) == (18, 20, 0)
+
+
+def test_ember_road_described_attack_costs_one_round_and_stays_on_the_bridge(tmp_path):
+    story = Path(__file__).resolve().parents[1] / "data" / "stories" / "ember_road"
+    for source in story.glob("*.json"):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
+    game = GameEngine(str(tmp_path), llm=NoModel(), action_secret="test-combat")
+    view = game.get_world_view()
+    lamp = option(view, "inspect", "take_lamp")
+    lit = game.process_turn(action_id=lamp["id"], expected_turn=0, request_id="take-lamp")
+    bridge = option(lit["world_view"], "move", "bridge")
+    arrived = game.process_turn(action_id=bridge["id"], expected_turn=1, request_id="go-bridge")
+
+    turn = game.process_turn("我握紧兵刃迎上去攻击灰脊狼！")
+    view = turn["world_view"]
+    assert turn["trace"]["dm"]["proposed_steps"] == ["combat_attack"]
+    assert turn["trace"]["dm"]["intent_source"] == "rule"
+    assert view["location"]["id"] == "bridge"
+    assert view["minute"] == arrived["world_view"]["minute"] + 1
+    assert (view["combat"]["hp"], view["combat"]["encounter"]["hp"]) == (14, 3)

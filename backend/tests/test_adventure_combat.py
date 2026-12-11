@@ -50,6 +50,22 @@ def test_named_unavailable_target_blocks_with_no_hint_or_world_change(words, wor
     assert explicit_intent(world, "攻击余烬妖会怎样？") is None
 
 
+@pytest.mark.parametrize("words", [
+    "如果我握紧兵刃迎上去攻击余烬妖呢？",
+    "我握紧兵刃迎上去攻击余烬妖吗？",
+    "我握紧兵刃但不攻击余烬妖。",
+    "“我握紧兵刃迎上去攻击余烬妖！”",
+    "我握紧兵刃迎上去攻击余烬妖，再退回帆布棚。",
+    "我握紧兵刃迎上去攻击石像守卫。",
+])
+def test_described_attack_requires_an_affirmative_command_against_a_local_target(words, world):
+    before = world.to_dict()
+    assert explicit_intent(world, words) is None
+    ruling = world.apply({"action": "combat_attack", "target": "wisp"}, words)
+    assert ruling["outcome"] == "blocked"
+    assert world.to_dict() == before
+
+
 def test_rounds_and_retries_use_ledger_custody(world):
     clock = world.clock
     assert stats(world)["available_encounters"] == [
