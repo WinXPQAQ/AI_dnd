@@ -3,6 +3,7 @@ from shutil import copy2
 
 import pytest
 
+from agents.dm_agent import DMAgent
 from game_engine import GameEngine
 
 
@@ -36,6 +37,10 @@ def actions(engine, *choices):
         choose(engine, kind, target)
 
 
+def save_checkpoint(engine, world):
+    engine._store(world, engine.get_transcript_entries(), engine.turn_counter)
+
+
 def test_ember_road_free_dialogue_does_not_require_a_passenger_service(ember_road):
     class BrinModel:
         def call(self, messages, model, **kwargs):
@@ -66,6 +71,66 @@ def test_dual_questions_can_stay_with_the_named_npc_without_dm_json(ember_road):
     assert [line["npc_id"] for line in turn["npc_lines"]] == ["brin"]
 
 
+@pytest.mark.parametrize("words", [
+    "行，那我把你手边这盏灰玻璃灯领走，准备上山。",
+    "领走灰玻璃灯",
+    "布林，把灰玻璃灯给我吧。",
+])
+def test_ember_road_lamp_requests_use_the_authored_pickup(ember_road, words):
+    turn = ember_road.process_turn(words)
+    assert turn["world_view"]["location"]["id"] == "post"
+    assert ember_road.world_state.state["items"]["grey_lamp"]["holder"] == "player"
+
+
+@pytest.mark.parametrize("words", ["能不能领走灰玻璃灯？", "把灰灯给我看看。", "我不领走灰玻璃灯。"])
+def test_ember_road_lamp_discussion_does_not_authorize_pickup(ember_road, words):
+    assert DMAgent.explicit_intent(ember_road.world_state.dm_view(), words) is None
+
+
+@pytest.mark.parametrize(("location", "words", "fact"), [
+    ("bridge", "我先弯腰看看桥钉上缠着的红绳。", "rope_mark"),
+    ("forest", "我蹲下身辨认树根间那半截砍断的向导杖。", "staff_mark"),
+])
+def test_ember_road_scene_objects_respond_to_free_text(ember_road, location, words, fact):
+    choose(ember_road, "inspect", "take_lamp")
+    world = ember_road.world_state
+    world.state["location"] = location
+    save_checkpoint(ember_road, world)
+    turn = ember_road.process_turn(words)
+    assert turn["world_view"]["location"]["id"] == location
+    assert ember_road.world_state.knows("player", fact)
+
+
+@pytest.mark.parametrize("words", [
+    "旧炉工坊那边是不是有个什么旧誓？",
+    "多谢这半块饼，塔任老师傅！我从灰炬驿站一路提着灰玻璃灯上来的——山下九个人还困在雾里，"
+    "得在六点前敲响白钟。听墙边这架势，旧炉工坊那边是不是有个什么旧誓？白钟到底怎么才敲得响？",
+])
+def test_ember_road_asks_taren_about_the_workshop_oath_in_place(ember_road, words):
+    world = ember_road.world_state
+    world.state["location"] = "archive"
+    save_checkpoint(ember_road, world)
+    turn = ember_road.process_turn(words)
+    assert turn["world_view"]["location"]["id"] == "archive"
+    assert ember_road.world_state.knows("player", "oath")
+    assert not ember_road.world_state.knows("brin", "oath")
+
+
+@pytest.mark.parametrize(("has_record", "hint"), [(False, "石匠档室"), (True, "回炭棚问向导芮娜")])
+def test_ember_road_release_hint_identifies_missing_evidence(ember_road, has_record, hint):
+    world = ember_road.world_state
+    world.state["location"] = "tower"
+    world.flags["heard_echo"] = True
+    world.flags["winch_free"] = True
+    if has_record:
+        world.learn("keeper_record", "player", "读过旧账页")
+    save_checkpoint(ember_road, world)
+    turn = ember_road.process_turn("黛薇！我看见旧账页了，我已经卸掉了下面的反扣，我来还你名字！")
+    assert turn["world_view"]["location"]["id"] == "tower"
+    assert any(hint in entry["text"] for entry in turn["turn_entries"])
+    assert not ember_road.world_state.flags.get("echo_released")
+
+
 def reach_the_peak_without_combat(engine):
     opening = engine.get_world_view()
     assert opening["location"]["id"] == "post"
@@ -86,6 +151,16 @@ def reach_the_peak_without_combat(engine):
             ("inspect", "open_shutter"), ("move", "under_tower"), ("inspect", "inspect_winch"),
             ("inspect", "release_winch"), ("move", "tower"), ("inspect", "hear_echo"),
             ("inspect", "calm_echo"), ("move", "peak"), ("inspect", "mark_trail"))
+
+
+def test_ember_road_lets_the_bell_keeper_go_without_leaving_peak(ember_road):
+    reach_the_peak_without_combat(ember_road)
+    start = ember_road.world_state.clock
+    turn = ember_road.process_turn("我抓起白钟的绳，对着裂口轻声唤出守钟人黛薇的名字，放她走。")
+    assert turn["world_view"]["location"]["id"] == "peak"
+    assert ember_road.world_state.clock == start + 3
+    assert ember_road.world_state.flags["bell_freed"]
+    assert choose(ember_road, "appointment", "peak")["world_view"]["ending"]["title"] == "最后一次白钟"
 
 
 @pytest.mark.parametrize(("decision", "other", "title"), [

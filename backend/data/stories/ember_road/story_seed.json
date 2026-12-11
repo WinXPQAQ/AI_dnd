@@ -185,14 +185,16 @@
       "testimony": {"nira": "是黛薇。雾里我什么都看不见，她喊着给我指了炭棚。她说，如果你看见断绳，先叫她的名字。"}
     },
     "oath": {
-      "mentions": ["工坊旧誓怎么说", "石甲认得什么", "停工的誓句"],
-      "disclosure_mentions": ["工坊旧誓怎么说", "石甲认得什么", "停工的誓句"],
+      "local_question": true,
+      "mentions": ["工坊旧誓怎么说", "石甲认得什么", "停工的誓句", "有个什么旧誓", "有个旧誓", "旧誓是什么"],
+      "disclosure_mentions": ["工坊旧誓怎么说", "石甲认得什么", "停工的誓句", "有个什么旧誓", "有个旧誓", "旧誓是什么"],
       "testimony": {"taren": "就一句，术火已歇，给归家人让路。先去找它胸口那枚停工刻印。是干过活的人才认得的地方。"}
     }
   },
   "rules": {
     "take_lamp": {
       "intent": "从布林手边领一盏灰玻璃灯",
+      "local_intent": {"at": "post", "terms": [["领走", "领一盏", "拿走", "带走", "给我吧", "给我一盏", "递给我", "交给我"], ["灰玻璃灯", "灰灯"]]},
       "requires": [{"if": {"at": "post"}, "otherwise": "那件事得到了现场才能做。"}],
       "minutes": 3,
       "text": "布林把灰玻璃灯往你手里一塞。罩子摸着不烫，里面那簇火连一点烟都没有。",
@@ -209,6 +211,7 @@
     },
     "inspect_bridge": {
       "intent": "查看桥钉上的红绳和能落脚的地方",
+      "local_intent": {"at": "bridge", "terms": [["看看", "查看", "观察", "辨认"], ["红绳"]]},
       "requires": [{"if": {"at": "bridge"}, "otherwise": "那件事得到了现场才能做。"}],
       "minutes": 3,
       "text": "你低举提灯，照出桥底一条旧检修线。三块石背还露着，沿绳能从狼看不见的地方绕开断口。",
@@ -232,6 +235,7 @@
     },
     "inspect_staff": {
       "intent": "辨认半截向导杖上的路标",
+      "local_intent": {"at": "forest", "terms": [["看看", "查看", "观察", "辨认"], ["向导杖"]]},
       "requires": [{"if": {"at": "forest"}, "otherwise": "那件事得到了现场才能做。"}],
       "minutes": 3,
       "text": "杖折处满是新木刺，上面划着三道短记号。芮娜用它标记过右侧通往镜水渠的林路。",
@@ -369,10 +373,11 @@
     },
     "calm_echo": {
       "intent": "叫黛薇的名字，照向导转告的话松开白钟断绳",
+      "local_intent": {"at": "tower", "terms": [["叫出守钟", "叫出黛薇", "唤出守钟", "唤出黛薇", "还你名字"]]},
       "requires": [
         {"if": {"at": "tower"}, "otherwise": "那件事得到了现场才能做。"},
-        {"if": {"knows": ["player", "rescuer"]}, "otherwise": "先弄清守钟者是谁。"},
-        {"if": {"knows": ["player", "keeper_record"]}, "otherwise": "你还有一段旧诺没弄明白。"},
+        {"if": {"knows": ["player", "keeper_record"]}, "otherwise": "先查石匠档室里刻着白钟的旧账页，弄清是谁被缚在钟上。"},
+        {"if": {"knows": ["player", "rescuer"]}, "otherwise": "旧账页交代了守钟者是谁。回炭棚问向导芮娜，是谁在雾里给她指路。"},
         {"if": {"flag": ["heard_echo", true]}, "otherwise": "先走到钟前，听她说完。"},
         {"if": {"flag": ["echo_won", false]}, "otherwise": "白钟回声已经停了。"}
       ],
@@ -394,6 +399,7 @@
     },
     "release_bell": {
       "intent": "敲最后一次钟，把守钟者从旧誓里放出去",
+      "local_intent": {"at": "peak", "terms": [["放她走", "让她走", "放守钟者离开", "放守钟人离开"], ["钟", "黛薇", "守钟者", "守钟人"]]},
       "requires": [
         {"if": {"at": "peak"}, "otherwise": "那件事得到了现场才能做。"},
         {
@@ -401,8 +407,8 @@
           "otherwise": "白钟的去向已经定下。"
         },
         {"if": {"flag": ["trail_marked", true]}, "otherwise": "还没通知山口车队。"},
-        {"if": {"flag": ["scout_ready", true]}, "otherwise": "要有人从山下认出你留下的路。"},
-        {"if": {"flag": ["echo_released", true]}, "otherwise": "得先让守钟者听见你。"}
+        {"if": {"flag": ["scout_ready", true]}, "otherwise": "山下的车队还需要人认路。回炭棚替芮娜处理冻伤，她认得你留下的信号。"},
+        {"if": {"flag": ["echo_released", true]}, "otherwise": "得先在白钟廊叫出守钟者的名字，让她听见你。"}
       ],
       "minutes": 3,
       "text": "你用手掌托住松绳，敲了最后一响。没有人应声了。灰灯的火沿石阶往下照，那九盏灯开始一盏接一盏地动。",

@@ -15,7 +15,7 @@ import pickup_receipt
 import vehicle_encounter
 import scene_observation
 from intent import character_labels, direct_trip, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
-from intent import asks_for_recollection, rendezvous_request
+from intent import asks_for_recollection, declared_destination, declares_rule, rendezvous_request
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -300,6 +300,19 @@ def _recent_targets(recent, present):
     return targets or present
 
 
+def _local_rule_intent(world, words):
+    """Bind an authored on-site declaration before a model can infer travel."""
+    here = world["player"]["location"]["id"]
+    rules = [(key, rule["local_intent"]) for key, rule in world.get("rules", {}).items()
+             if rule.get("local_intent", {}).get("at") == here]
+    if not rules or declared_destination(words, world["locations"]) not in (None, here):
+        return None
+    matches = [key for key, local in rules if declares_rule(words, local["terms"])]
+    if len(matches) == 1:
+        return {"action": "story_rule", "rule": matches[0]}
+    return None
+
+
 def _local_scene_question(world, words, recent=()):
     """Keep a named speaker's local question separate from its subject's location."""
     if not world.get("scenario") or _CONTINUED_ACTION.search(words) or _SOCIAL_ACTION.search(words):
@@ -314,6 +327,14 @@ def _local_scene_question(world, words, recent=()):
         addressed = _scenario_addressee(world, followup, allow_approach=False)
         if addressed and addressed != target:
             return None
+    present = {person["id"] for person in world["player"]["npcs"]}
+    if len(present) == 1 and (not target or target in present):
+        speaker = next(iter(present))
+        for topic in world.get("questions", {}).values():
+            if (topic.get("local_question") and speaker in topic.get("testimony", {})
+                    and any(phrase in words for phrase in topic.get("disclosure_mentions", ()))
+                    and not declared_destination(words, world["locations"])):
+                return _spoken_question({}, speaker, words)
     if target and len(re.findall(r"[？?]", words)) > 1:
         return _spoken_question({}, target, words)
     places = (label for place, name in world["locations"].items()
@@ -326,7 +347,6 @@ def _local_scene_question(world, words, recent=()):
         return None
     if not re.match(r"(?:刚才|先前|此前|之前|当时|(?:停电|断电|开车)前|昨[天晚夜]|(?:到底)?谁)", words):
         return None
-    present = {person["id"] for person in world["player"]["npcs"]}
     targets = _recent_targets(recent, present)
     if len(targets) != 1 or not targets.issubset(present):
         return None
@@ -436,7 +456,7 @@ class DMAgent:
                      vehicle_encounter.intent, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group,
                      request_at_counter, show_inscription_copy, object_record, exhibit_intent, inspect_contents, requested_demonstration, favor_intent, addressed_question, addressed_handover,
                      addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, perform_inspected_work, load_at_station, passenger_intent, pickup_after_travel, carrying_trip, travel_inquiry, route_question, rendezvous_request,
-                     relay_receipt)
+                     relay_receipt, _local_rule_intent)
         for resolve in resolvers:
             intent = resolve(world,player_text)
             if intent:
