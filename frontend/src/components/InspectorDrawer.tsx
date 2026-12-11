@@ -44,6 +44,7 @@ import type {
   WorldView,
 } from '../types';
 import { createSampleV1Trace } from '../utils/defaultPresets';
+import { summarizeTraceRoleModels } from '../utils/modelDisplay';
 import styles from './InspectorDrawer.module.css';
 
 type SectionFilter = 'all' | 'events' | 'cues' | 'model_calls' | 'replay';
@@ -470,6 +471,10 @@ export function InspectorDrawer({
     ? displayedTrace.cues.filter((c) => c.decision === 'rejected').length
     : 0;
 
+  const traceRoleSummary = displayedTrace
+    ? summarizeTraceRoleModels(displayedTrace.model_calls)
+    : null;
+
   return (
     <aside className={styles.drawer} aria-label="导演透视抽屉">
       <header className={styles.header}>
@@ -629,6 +634,32 @@ export function InspectorDrawer({
             <div className={styles.metaCellWide}>
               <span>request_id</span>
               <code className={styles.reqCode}>{displayedTrace.request_id}</code>
+            </div>
+          )}
+          {traceRoleSummary && traceRoleSummary.chips.length > 0 && (
+            <div className={styles.metaModelRow} aria-label="本回合角色模型调用概览">
+              {traceRoleSummary.isDualModel && (
+                <span className={styles.metaDualBadge}>双模型混跑</span>
+              )}
+              {traceRoleSummary.chips.map((chip) => (
+                <span
+                  key={chip.role}
+                  className={`${styles.metaModelChip} ${
+                    chip.role === 'dm'
+                      ? styles.metaModelDm
+                      : chip.role === 'npc'
+                        ? styles.metaModelNpc
+                        : styles.metaModelNarrator
+                  }`}
+                  title={`${chip.label}: ${chip.model} · 共 ${chip.callCount} 次调用 · 耗时 ${chip.totalDurationMs} ms${chip.minFirstTextMs !== null ? ` · 最快首字 ${chip.minFirstTextMs} ms` : ''}`}
+                >
+                  <strong>{chip.label}:</strong>
+                  <code>{chip.model}</code>
+                  {chip.minFirstTextMs !== null && (
+                    <em className={styles.metaTtft}>· TTFT {chip.minFirstTextMs}ms</em>
+                  )}
+                </span>
+              ))}
             </div>
           )}
         </div>

@@ -25,6 +25,7 @@
   align-items: center;
   gap: 14px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .masthead h1 {
@@ -34,6 +35,7 @@
   font: 700 19.5px/1.35 var(--serif);
   letter-spacing: 0.08em;
   white-space: nowrap;
+  flex: none;
 }
 
 .masthead h1 svg {
@@ -43,17 +45,62 @@
 .modelPill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 9px;
-  border-radius: 2px;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 3px;
   background: var(--masthead-pill-bg);
   border: 1px solid var(--masthead-pill-border);
   color: var(--masthead-pill-ink);
   font-family: var(--mono);
   font-size: 11px;
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
+  max-width: 260px;
+  min-width: 0;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.modelPill:hover {
+  border-color: var(--gold);
+  background: rgba(242, 236, 216, 0.16);
+  color: #f6efda;
+}
+
+.modelPillDual {
+  background: rgba(231, 186, 113, 0.14);
+  border-color: rgba(231, 186, 113, 0.44);
+  color: #f4ebd3;
+}
+
+.modelPillDual:hover {
+  background: rgba(231, 186, 113, 0.22);
+  border-color: var(--gold);
+}
+
+.pillRole {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--gold);
+  flex: none;
+}
+
+.pillCode {
+  font-weight: 650;
+  color: #f6efdc;
+  flex: none;
+}
+
+.pillSep {
+  color: rgba(231, 186, 113, 0.58);
+  flex: none;
+}
+
+.pillSingle {
+  overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 220px;
 }
 
 .nav {
@@ -254,6 +301,19 @@
 }
 
 @media (max-width: 1040px) {
+  .masthead {
+    padding: 0 18px;
+    gap: 10px;
+  }
+  .mastheadBrand {
+    gap: 10px;
+  }
+  .modelPill {
+    max-width: 210px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
   .readerLayout {
     grid-template-columns: minmax(0, 1fr) minmax(276px, 32%);
   }
@@ -263,9 +323,6 @@
 }
 
 @media (max-width: 980px) {
-  .modelPill {
-    display: none;
-  }
   .layoutWithInspector {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -278,6 +335,9 @@
 }
 
 @media (max-width: 760px) {
+  .modelPill {
+    display: none;
+  }
   .readerLayout {
     display: flex;
   }

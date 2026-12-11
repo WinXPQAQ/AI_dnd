@@ -155,6 +155,8 @@ export interface SafeModelPreset {
   label: string;
   model?: string;
   note?: string;
+  roles?: Partial<Record<ModelRoleKey, string>>;
+  narrator_mode?: NarratorMode;
 }
 
 export interface SafeRoleRouting {

@@ -1,7 +1,324 @@
 .wrap {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+}
+
+/* Current Role Routing Overview Strip */
+.routingOverview {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 4px;
+  border: 1px solid #cfc9b2;
+  background: linear-gradient(180deg, #faf6e8 0%, #f3efe0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.overviewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.overviewTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 13px/1.3 var(--serif);
+  letter-spacing: 0.05em;
+  color: var(--forest);
+}
+
+.overviewTitle svg {
+  color: var(--rust);
+}
+
+.overviewBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.routingModeBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.routingModeDual {
+  background: var(--forest);
+  color: #f4e6c1;
+  border: 1px solid #0e1e1a;
+}
+
+.routingModeSingle {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border: 1px solid #b8ccb6;
+}
+
+.routingModeManaged {
+  background: var(--cream);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.unsavedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #dcc495;
+}
+
+.overviewCapsules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.roleCapsule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  background: var(--paper-bright);
+  border: 1px solid var(--line-soft);
+  min-width: 0;
+}
+
+.capsuleRoleTag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: none;
+}
+
+.capsuleRoleDm {
+  background: #e5eee7;
+  color: var(--forest);
+  border: 1px solid #bdd0c2;
+}
+
+.capsuleRoleNpc {
+  background: var(--rust-soft);
+  color: var(--rust);
+  border: 1px solid #dfbfa9;
+}
+
+.capsuleRoleNarrator {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #dfcaa0;
+}
+
+.capsuleBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.capsuleLabel {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.capsuleModel {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--forest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Recommended Dual-Model Combo Feature Card */
+.comboCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 16px;
+  padding: 13px 15px;
+  border-radius: 4px;
+  border: 1px solid #cfb887;
+  border-inline-start: 4px solid var(--gold);
+  background: linear-gradient(135deg, #fbf6e6 0%, #f5eed9 100%);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.comboCardSelected {
+  border-color: #b79c63;
+  border-inline-start-color: var(--rust);
+  background: linear-gradient(135deg, #fcf6e5 0%, #f6ebd6 100%);
+}
+
+.comboCardActive {
+  border-color: #9cb5a1;
+  border-inline-start-color: var(--forest);
+  background: linear-gradient(135deg, #f3f7ee 0%, #eaf1e4 100%);
+}
+
+.comboMain {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.comboHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.comboEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--rust);
+}
+
+.comboStateLive,
+.comboStateDraft {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.comboStateLive {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border: 1px solid #b5cab3;
+}
+
+.comboStateDraft {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #d9c08e;
+}
+
+.comboTitle {
+  font: 700 15.5px/1.35 var(--serif);
+  color: var(--forest);
+  letter-spacing: 0.02em;
+}
+
+.comboNote {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.comboRoutes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.comboRouteChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(255, 253, 246, 0.82);
+  border: 1px solid #d6ccb3;
+  font-size: 11px;
+}
+
+.comboRouteChip em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.comboRouteChip code {
+  font-family: var(--mono);
+  font-weight: 650;
+  color: var(--forest);
+}
+
+.comboActions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: none;
+  min-width: 146px;
+}
+
+.comboDraftBtn,
+.comboSaveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 3px;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.comboDraftBtn {
+  border: 1px solid #b8af96;
+  background: var(--paper-bright);
+  color: var(--forest);
+}
+
+.comboDraftBtn:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: #edf0e6;
+}
+
+.comboDraftBtn:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.comboSaveBtn {
+  border: 0;
+  background: var(--forest-btn);
+  color: #f7f2df;
+}
+
+.comboSaveBtn:hover:not(:disabled) {
+  background: var(--forest-mid);
+}
+
+.comboSaveBtn:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 
 .securityBanner,
@@ -563,9 +880,24 @@
 }
 
 @media (max-width: 680px) {
+  .overviewCapsules,
   .presetGrid,
   .modeToggle {
     grid-template-columns: 1fr;
+  }
+  .comboCard {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .comboActions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .comboDraftBtn,
+  .comboSaveBtn {
+    flex: 1 1 130px;
   }
   .tokenControls {
     flex-wrap: wrap;

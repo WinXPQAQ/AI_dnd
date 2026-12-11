@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Activity,
   AlertCircle,
+  Award,
   CheckCircle2,
   Cpu,
   KeyRound,
+  Layers,
   Loader2,
   Lock,
   RefreshCw,
@@ -22,10 +24,12 @@ import type {
   ModelRoleKey,
   NarratorMode,
   ObservedModelsMap,
+  SafeModelPreset,
 } from '../types';
 import type { DevModelsStatus } from '../hooks/useModelConfig';
 import { resolveRoleModelName, resolveRolePresetId } from '../hooks/useModelConfig';
 import { ROLE_META } from '../utils/defaultPresets';
+import { findRecommendedDualCombo } from '../utils/modelDisplay';
 import { Modal } from './Modal';
 import styles from './ModelConfigModal.module.css';
 
@@ -123,16 +127,28 @@ export function ModelConfigModal({
     onClearDebugToken();
   };
 
-  const applyPresetToAll = (presetId: string) => {
+  const applyPresetCard = (preset: SafeModelPreset) => {
+    if (preset.roles && (preset.roles.dm || preset.roles.npc || preset.roles.narrator)) {
+      setRolePresets((prev) => ({
+        dm: preset.roles?.dm || prev.dm,
+        npc: preset.roles?.npc || prev.npc,
+        narrator: preset.roles?.narrator || prev.narrator,
+      }));
+      if (preset.narrator_mode) {
+        setNarratorMode(preset.narrator_mode);
+      }
+      return;
+    }
     setRolePresets({
-      dm: presetId,
-      npc: presetId,
-      narrator: presetId,
+      dm: preset.preset_id,
+      npc: preset.preset_id,
+      narrator: preset.preset_id,
     });
   };
 
   const isReady = status === 'ready' && data !== null;
-  const presets = data?.presets ?? [];
+  const presets = useMemo(() => data?.presets ?? [], [data?.presets]);
+  const recommendedCombo = useMemo(() => findRecommendedDualCombo(presets), [presets]);
 
   const resolveEffectivePresetId = (roleKey: ModelRoleKey): string => {
     return rolePresets[roleKey] || resolveRolePresetId(data, roleKey);
@@ -145,6 +161,70 @@ export function ModelConfigModal({
       if (matched?.model) return matched.model;
     }
     return resolveRoleModelName(data, roleKey) || observedModels[roleKey] || '';
+  };
+
+  const effectiveDmModel = resolveEffectiveModelName('dm');
+  const effectiveNpcModel = resolveEffectiveModelName('npc');
+  const effectiveNarratorModel = resolveEffectiveModelName('narrator');
+  const isDualActive = Boolean(
+    effectiveDmModel && effectiveNpcModel && effectiveDmModel !== effectiveNpcModel,
+  );
+  const hasAnyKnownModel = Boolean(effectiveDmModel || effectiveNpcModel || effectiveNarratorModel);
+
+  const hasUnsavedChanges = Boolean(
+    isReady &&
+      (narratorMode !== data.narrator_mode ||
+        rolePresets.dm !== resolveRolePresetId(data, 'dm') ||
+        rolePresets.npc !== resolveRolePresetId(data, 'npc') ||
+        rolePresets.narrator !== resolveRolePresetId(data, 'narrator')),
+  );
+
+  const comboSelectedInDraft = Boolean(
+    recommendedCombo &&
+      rolePresets.dm === recommendedCombo.dmPresetId &&
+      rolePresets.npc === recommendedCombo.npcPresetId &&
+      narratorMode === recommendedCombo.narratorMode,
+  );
+
+  const comboActiveOnServer = Boolean(
+    recommendedCombo &&
+      isReady &&
+      resolveRolePresetId(data, 'dm') === recommendedCombo.dmPresetId &&
+      resolveRolePresetId(data, 'npc') === recommendedCombo.npcPresetId &&
+      data.narrator_mode === recommendedCombo.narratorMode,
+  );
+
+  const applyRecommendedDraft = () => {
+    if (!recommendedCombo) return;
+    setRolePresets((prev) => ({
+      dm: recommendedCombo.dmPresetId,
+      npc: recommendedCombo.npcPresetId,
+      narrator: recommendedCombo.narratorPresetId || prev.narrator || recommendedCombo.dmPresetId,
+    }));
+    setNarratorMode(recommendedCombo.narratorMode);
+  };
+
+  const applyAndSaveRecommended = async () => {
+    if (!recommendedCombo) return;
+    const nextNarrator =
+      recommendedCombo.narratorPresetId || rolePresets.narrator || recommendedCombo.dmPresetId;
+    setRolePresets({
+      dm: recommendedCombo.dmPresetId,
+      npc: recommendedCombo.npcPresetId,
+      narrator: nextNarrator,
+    });
+    setNarratorMode(recommendedCombo.narratorMode);
+    await onSave(
+      {
+        narrator_mode: recommendedCombo.narratorMode,
+        roles: {
+          dm: { preset_id: recommendedCombo.dmPresetId },
+          npc: { preset_id: recommendedCombo.npcPresetId },
+          ...(nextNarrator ? { narrator: { preset_id: nextNarrator } } : {}),
+        },
+      },
+      debugToken,
+    );
   };
 
   const handleSave = async () => {
@@ -170,6 +250,67 @@ export function ModelConfigModal({
       close={onClose}
     >
       <div className={styles.wrap}>
+        {/* Current Role Routing Overview Strip */}
+        <section className={styles.routingOverview} aria-label="当前角色路由总览">
+          <div className={styles.overviewHead}>
+            <span className={styles.overviewTitle}>
+              <Layers size={14} />
+              当前角色路由总览
+            </span>
+            <div className={styles.overviewBadges}>
+              <span
+                className={`${styles.routingModeBadge} ${
+                  isDualActive
+                    ? styles.routingModeDual
+                    : hasAnyKnownModel
+                      ? styles.routingModeSingle
+                      : styles.routingModeManaged
+                }`}
+              >
+                {isDualActive
+                  ? '双模型混跑'
+                  : hasAnyKnownModel
+                    ? '单模型统一'
+                    : '服务端托管'}
+              </span>
+              {hasUnsavedChanges && <span className={styles.unsavedBadge}>待保存</span>}
+            </div>
+          </div>
+          <div className={styles.overviewCapsules}>
+            <div className={styles.roleCapsule}>
+              <span className={`${styles.capsuleRoleTag} ${styles.capsuleRoleDm}`}>DM</span>
+              <div className={styles.capsuleBody}>
+                <span className={styles.capsuleLabel}>导演裁定</span>
+                <code className={styles.capsuleModel}>
+                  {effectiveDmModel || '服务端默认'}
+                </code>
+              </div>
+            </div>
+            <div className={styles.roleCapsule}>
+              <span className={`${styles.capsuleRoleTag} ${styles.capsuleRoleNpc}`}>NPC</span>
+              <div className={styles.capsuleBody}>
+                <span className={styles.capsuleLabel}>对白生成</span>
+                <code className={styles.capsuleModel}>
+                  {effectiveNpcModel || '服务端默认'}
+                </code>
+              </div>
+            </div>
+            <div className={styles.roleCapsule}>
+              <span className={`${styles.capsuleRoleTag} ${styles.capsuleRoleNarrator}`}>旁白</span>
+              <div className={styles.capsuleBody}>
+                <span className={styles.capsuleLabel}>
+                  {isReady ? (narratorMode === 'template' ? '确定性模板' : 'LLM 润色') : '叙事模式'}
+                </span>
+                <code className={styles.capsuleModel}>
+                  {isReady && narratorMode === 'template'
+                    ? 'template（零延迟）'
+                    : effectiveNarratorModel || (isReady ? '服务端默认' : '模板直出')}
+                </code>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Security Boundary Banner */}
         <div className={styles.securityBanner}>
           <ShieldCheck size={16} />
@@ -311,9 +452,72 @@ export function ModelConfigModal({
           </section>
         )}
 
-        {/* Ready State: Whitelist Preset Switching + Live Probe ({preset_id}) */}
+        {/* Ready State: Recommended Dual-Model Card + Whitelist Preset Switching + Live Probe ({preset_id}) */}
         {isReady && (
           <>
+            {recommendedCombo && (
+              <section
+                className={`${styles.comboCard} ${comboActiveOnServer ? styles.comboCardActive : comboSelectedInDraft ? styles.comboCardSelected : ''}`}
+                aria-label="双盲实测推荐双模型组合"
+              >
+                <div className={styles.comboMain}>
+                  <div className={styles.comboHeaderRow}>
+                    <span className={styles.comboEyebrow}>
+                      <Award size={13} />
+                      双盲实测推荐 · 混跑黄金组合
+                    </span>
+                    {comboActiveOnServer ? (
+                      <span className={styles.comboStateLive}>
+                        <CheckCircle2 size={12} />
+                        当前已生效
+                      </span>
+                    ) : comboSelectedInDraft ? (
+                      <span className={styles.comboStateDraft}>已填入待保存</span>
+                    ) : null}
+                  </div>
+                  <h3 className={styles.comboTitle}>{recommendedCombo.title}</h3>
+                  <p className={styles.comboNote}>{recommendedCombo.metricsNote}</p>
+                  <div className={styles.comboRoutes}>
+                    <span className={styles.comboRouteChip}>
+                      <em>DM</em>
+                      <code>{recommendedCombo.dmModel}</code>
+                    </span>
+                    <span className={styles.comboRouteChip}>
+                      <em>NPC</em>
+                      <code>{recommendedCombo.npcModel}</code>
+                    </span>
+                    <span className={styles.comboRouteChip}>
+                      <em>旁白</em>
+                      <code>{recommendedCombo.narratorMode}</code>
+                    </span>
+                  </div>
+                </div>
+                <div className={styles.comboActions}>
+                  <button
+                    type="button"
+                    className={styles.comboDraftBtn}
+                    disabled={saving || comboSelectedInDraft}
+                    onClick={applyRecommendedDraft}
+                  >
+                    {comboSelectedInDraft ? '已填入配置' : '一键填入待保存'}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.comboSaveBtn}
+                    disabled={saving || comboActiveOnServer}
+                    onClick={() => void applyAndSaveRecommended()}
+                  >
+                    {saving ? (
+                      <Loader2 size={13} className={styles.spin} />
+                    ) : (
+                      <Sparkles size={13} />
+                    )}
+                    {comboActiveOnServer ? '已启用此组合' : '一键装配并保存'}
+                  </button>
+                </div>
+              </section>
+            )}
+
             {presets.length > 0 && (
               <section className={styles.section}>
                 <div className={styles.sectionHead}>
@@ -325,16 +529,22 @@ export function ModelConfigModal({
                 </div>
                 <div className={styles.presetGrid}>
                   {presets.map((preset) => {
-                    const allMatched =
-                      rolePresets.dm === preset.preset_id &&
-                      rolePresets.npc === preset.preset_id &&
-                      rolePresets.narrator === preset.preset_id;
+                    const isComboPreset = Boolean(
+                      preset.roles && (preset.roles.dm || preset.roles.npc || preset.roles.narrator),
+                    );
+                    const allMatched = isComboPreset
+                      ? (!preset.roles?.dm || rolePresets.dm === preset.roles.dm) &&
+                        (!preset.roles?.npc || rolePresets.npc === preset.roles.npc) &&
+                        (!preset.roles?.narrator || rolePresets.narrator === preset.roles.narrator)
+                      : rolePresets.dm === preset.preset_id &&
+                        rolePresets.npc === preset.preset_id &&
+                        rolePresets.narrator === preset.preset_id;
                     return (
                       <button
                         key={preset.preset_id}
                         type="button"
                         className={`${styles.presetCard} ${allMatched ? styles.presetActive : ''}`}
-                        onClick={() => applyPresetToAll(preset.preset_id)}
+                        onClick={() => applyPresetCard(preset)}
                       >
                         <div className={styles.presetTitle}>{preset.label}</div>
                         <div className={styles.presetMeta}>

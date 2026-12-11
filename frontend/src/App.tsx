@@ -12,13 +12,14 @@ import {
 } from 'lucide-react';
 import { useDebugToken } from './hooks/useDebugToken';
 import { useGameEngine } from './hooks/useGameEngine';
-import { resolveRoleModelName, useModelConfig } from './hooks/useModelConfig';
+import { useModelConfig } from './hooks/useModelConfig';
 import type {
   ModelRoleKey,
   ObservedModelsMap,
   TraceModelCallItem,
   TurnActionInput,
 } from './types';
+import { buildMastheadModelBadge } from './utils/modelDisplay';
 import { buildSuggestedActions } from './utils/suggestedActions';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
@@ -80,6 +81,20 @@ function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
+  const syncedModelTokenRef = useRef<string>('');
+
+  const { refresh: refreshModelConfig } = modelConfig;
+
+  useEffect(() => {
+    const trimmed = debugToken.trim();
+    if (!trimmed) {
+      syncedModelTokenRef.current = '';
+      return;
+    }
+    if (syncedModelTokenRef.current === trimmed) return;
+    syncedModelTokenRef.current = trimmed;
+    void refreshModelConfig(trimmed);
+  }, [debugToken, refreshModelConfig]);
 
   const world = session?.world_view;
   const reader = session?.reader;
@@ -148,21 +163,10 @@ function App() {
     return merged;
   }, [observedModels, sseTraces]);
 
-  const mastheadModelLabel = useMemo(() => {
-    const primaryModel =
-      effectiveObservedModels.npc ||
-      effectiveObservedModels.dm ||
-      resolveRoleModelName(modelConfig.data, 'npc') ||
-      resolveRoleModelName(modelConfig.data, 'dm');
-    const base = primaryModel || '服务端托管路由';
-    if (modelConfig.data?.narrator_mode === 'template') {
-      return `${base} · 模板旁白`;
-    }
-    if (modelConfig.data?.narrator_mode === 'llm') {
-      return `${base} · LLM 旁白`;
-    }
-    return base;
-  }, [effectiveObservedModels, modelConfig.data]);
+  const mastheadModelBadge = useMemo(
+    () => buildMastheadModelBadge(modelConfig.data, effectiveObservedModels),
+    [modelConfig.data, effectiveObservedModels],
+  );
 
   useEffect(() => {
     if (reader) document.title = `${reader.title} · 交互式中文叙事工作台`;
@@ -382,9 +386,27 @@ function App() {
             )}
             {world.title}
           </h1>
-          <span className={styles.modelPill} title="当前模型状态与旁白模式">
-            {mastheadModelLabel}
-          </span>
+          <button
+            type="button"
+            className={`${styles.modelPill} ${mastheadModelBadge.isDual ? styles.modelPillDual : ''}`}
+            title={mastheadModelBadge.title}
+            aria-label={mastheadModelBadge.ariaLabel}
+            onClick={() => setModal('models')}
+          >
+            {mastheadModelBadge.isDual ? (
+              <>
+                <span className={styles.pillRole}>DM</span>
+                <span className={styles.pillCode}>{mastheadModelBadge.dmShort}</span>
+                <span className={styles.pillSep} aria-hidden="true">
+                  ·
+                </span>
+                <span className={styles.pillRole}>NPC</span>
+                <span className={styles.pillCode}>{mastheadModelBadge.npcShort}</span>
+              </>
+            ) : (
+              <span className={styles.pillSingle}>{mastheadModelBadge.singleText}</span>
+            )}
+          </button>
         </div>
 
         <nav className={styles.nav} aria-label="工作台操作">
