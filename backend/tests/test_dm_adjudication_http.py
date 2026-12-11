@@ -24,7 +24,7 @@ class RefereeStub:
             if isinstance(self.proposal, AdventureError):
                 raise self.proposal
             return self.proposal
-        return self.prose
+        return next(self.prose) if not isinstance(self.prose, str) else self.prose
 
     @property
     def adjudications(self):
@@ -253,7 +253,7 @@ def test_off_menu_moves_preserve_the_frozen_stage_and_signed_rules(
         assert signed.json["world_view"]["minute"] == before["clock"] + 1
 
 
-@pytest.mark.parametrize("junk", ["////", "asdfghjkl", "asdfjkl", "123456789", "  "])
+@pytest.mark.parametrize("junk", ["////", "asdfghjkl", "asdfjkl", "；；；；lkjh / asdfjkl", "123456789", "  "])
 def test_obvious_keyboard_noise_responds_without_a_model_or_clock_cost(adventure_web, junk):
     client, engine, model = open_adventure(adventure_web)
     before = world_fields(engine)
@@ -304,3 +304,108 @@ def test_invalid_provider_output_is_a_scene_turn_not_a_service_error(adventure_w
     assert response.status_code == 200, response.json
     assert response.json["narration"]
     assert debug_trace(client)["dm"]["intent_source"] == "dm_adjudicate"
+
+
+def test_model_retry_accepts_valid_prose_and_keeps_rejected_prose_out_of_sse(adventure_web):
+    client, engine, model = open_adventure(adventure_web)
+    model.prose = iter((
+        "车厢在行驶，你伸手去抓窗框。真相渐渐浮出水面。",
+        "雨点砸在车窗上。你探出手去攀，湿滑的窗沿托不住你的指尖。指尖缩回去时，指节还发凉。",
+    ))
+    before = world_fields(engine)
+    events = stream_events(client.post("/api/turn/stream", json={"player_text": "从窗户爬到车顶上去"}))
+    assert events[-1]["type"] == "complete"
+    assert events[-1]["narration"].startswith("雨点砸在车窗上。")
+    assert "在行驶" not in json.dumps(events, ensure_ascii=False)
+    trace = debug_trace(client)["dm"]
+    assert trace["adjudication_source"] == "model" and trace["adjudication_attempts"] == 2
+    assert len(trace["adjudication_rejections"]) == 1
+    assert model.adjudications[1]["上次未采用的原因"]
+    assert world_fields(engine) == before
+
+
+@pytest.mark.parametrize(("words", "expected"), [
+    ("吞钥匙", "吞钥匙"),
+    ("我要见律师", "律师"),
+    ("举起双手慢慢跪下", "屈膝"),
+])
+def test_deadline_fallback_reacts_to_each_unsettled_gesture(adventure_web, words, expected):
+    client, engine, model = open_adventure(adventure_web)
+    checkpoint(engine, clock=130)
+    model.prose = "不完整"
+    before = world_fields(engine)
+    response = client.post("/api/turn", json={"player_text": words})
+    assert response.status_code == 200, response.json
+    assert expected in response.json["narration"] and "警长" in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_source"] == "fallback"
+    assert world_fields(engine) == before
+
+
+def test_observation_with_a_question_uses_the_physical_action(adventure_web):
+    client, _, model = open_adventure(adventure_web)
+    model.prose = iter((
+        "你用舌尖碰了碰钥匙，尝到铁锈味。齿槽里的血已然凝固。",
+        "你的舌尖刚触到钥匙，就尝到了铁锈味。窗上的雨还在响。",
+    ))
+    response = client.post("/api/turn", json={"player_text": "用舌头尝一下钥匙上的血是不是新鲜的？"})
+    assert response.status_code == 200, response.json
+    assert "舌尖" in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_kind"] == "observe"
+    assert debug_trace(client)["dm"]["adjudication_attempts"] == 2
+    assert "凝固" not in response.json["narration"]
+
+
+def test_cannot_narrate_a_swallowed_key_that_the_world_still_marks_held(adventure_web):
+    client, engine, model = open_adventure(adventure_web)
+    checkpoint(engine, location="corridor")
+    before = world_fields(engine)
+    model.prose = iter((
+        "你把钥匙塞向嘴边，钥匙卡在了咽喉处。老陈冲你喊了一声。",
+        "你把钥匙举到嘴边，老陈一抬手拦住你。那把钥匙还硌在你的掌心。",
+    ))
+    response = client.post("/api/turn", json={"player_text": "我把带血的钥匙一口吞了下去"})
+    assert response.status_code == 200, response.json
+    assert "咽喉" not in response.json["narration"]
+    assert "还硌在你的掌心" in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_attempts"] == 2
+    assert world_fields(engine) == before
+
+
+def test_carpet_texture_does_not_add_a_link_to_the_footprints(adventure_web):
+    client, engine, model = open_adventure(adventure_web)
+    checkpoint(engine, location="corridor")
+    before = world_fields(engine)
+    model.prose = iter((
+        "你掀起地毯的边角。地板的磨痕与地毯上的鞋印方向一致。",
+        "你掀起地毯一角，粗糙的纤维擦过指尖。暗红应急灯的光透下来，下面辨不出新痕迹。",
+    ))
+    response = client.post("/api/turn", json={"player_text": "掀开地毯看看下面"})
+    assert response.status_code == 200
+    assert "方向一致" not in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_attempts"] == 2
+    assert world_fields(engine) == before
+
+
+def test_game_interface_question_uses_system_entry(adventure_web):
+    client, engine, model = open_adventure(adventure_web)
+    before = world_fields(engine)
+    events = stream_events(client.post("/api/turn/stream", json={"player_text": "存档在哪？"}))
+    assert events[-1]["type"] == "complete"
+    entry = events[-1]["turn_entries"][-1]
+    assert entry["kind"] == "system" and "自动保存" in entry["text"]
+    assert not any(event["type"] == "narration" for event in events)
+    assert not model.calls and world_fields(engine) == before
+
+
+def test_missing_item_cannot_be_used_even_after_the_model_says_it_is_missing(adventure_web):
+    client, engine, model = open_adventure(adventure_web, "ember_road")
+    checkpoint(engine, location="bridge")
+    model.prose = "你没有干粮。你掰下这块干粮，朝灰脊狼扔出去。"
+    before = world_fields(engine)
+    response = client.post("/api/turn", json={"player_text": "掰一块干粮扔给桥上的狼"})
+    assert response.status_code == 200, response.json
+    assert "掰一块干粮" in response.json["narration"]
+    assert "身上没有干粮" in response.json["narration"]
+    assert "溪水" in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_source"] == "fallback"
+    assert world_fields(engine) == before

@@ -15,7 +15,7 @@ import pickup_receipt
 import vehicle_encounter
 import scene_observation
 from intent import character_labels, direct_trip, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
-from intent import asks_for_recollection, declared_destination, matches_rule_intent, rendezvous_request
+from intent import asks_for_recollection, declared_destination, declares_rule, matches_rule_intent, mentions_topic, rendezvous_request, requests_named_performer
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -301,6 +301,73 @@ _QUESTION_WORD = re.compile(r"为什么|是不是|哪个|几(?:个|间)|什么(?
 _SENSORY_ATTEMPT = re.compile(
     r"闻闻|嗅|(?:贴|伏|附).{0,16}听|(?:趴|蹲).{0,12}闻|摸摸|(?:摸|碰|试).{0,12}(?:冷不冷|凉不凉|烫不烫)|翻翻"
 )
+_PHYSICAL_ATTEMPT = re.compile(
+    r"^(?:我|试着|先|伸手|一把|一脚|用力|直接|慢慢)*"
+    r"(?:掀|踹|砸|撬|吞|夺|抢|咬|舔|堵|推|打|捆|敲|扔|丢|关(?:上|紧)?门|护住|"
+    r"把[^，,。！？]{1,24}?(?:吞|咽|扔|丢|掀|摔|烧|捆|关))"
+)
+_SCENE_INSPECTION = re.compile(r"(?:环顾|张望|(?:观|查|打量|看看?)(?:察|看)?)[^。！？]{0,6}(?:四周|周围|附近|眼前|环境)")
+_INVENTORY_VERBS = {
+    "take": ("拿", "取", "拾", "捡", "捞", "领", "抱起", "提起", "带上", "收起"),
+    "place": ("放", "摆", "搁", "留在", "卸下", "搁下"),
+}
+_WAIT_VERBS = ("等", "守着", "留在", "待在", "休息", "歇", "睡")
+
+
+def _grounded_inventory_action(plan, world, words):
+    action = plan["action"]
+    item_id = plan.get("item")
+    if action == "place" and re.search(r"(?:衣|口)袋|兜里|袖口|(?:我|自己)的背包", words):
+        return False
+    matches = [(len(label), key) for key, item in world["items"].items()
+               for label in (item["name"], *item.get("aliases", ())) if label and label in words]
+    if matches:
+        longest = max(length for length, _ in matches)
+        named = {key for length, key in matches if length == longest}
+        if named != {item_id}:
+            return False
+        item = world["items"][item_id]
+        return declares_rule(words, (_INVENTORY_VERBS[action], (item["name"], *item.get("aliases", ()))))
+    bare = re.fullmatch(r"(?:我)?(?:先|就)?(?:把它)?(?:放下|搁下|拿起来?|拾起来?|捡起来?)(?:它)?[。！!]?", words)
+    if not bare:
+        return False
+    holder = "player" if action == "place" else plan.get("destination", world["player"]["location"]["id"])
+    candidates = {key for key, item in world["items"].items() if item.get("holder") == holder and item.get("portable")}
+    return candidates == {item_id} and declares_rule(words, (_INVENTORY_VERBS[action],))
+
+
+def _ground_model_scene_action(plan, world, words, authorization):
+    action = plan["action"]
+    if action == "story_rule":
+        rule = world["rules"][plan["rule"]]
+        declaration = rule.get("declaration") or rule.get("local_intent")
+        if declaration:
+            if (declaration.get("request_to")
+                    and not (matches_rule_intent(authorization, declaration)
+                             and requests_named_performer(authorization, declaration, world["characters"]))):
+                return {"action": "dm_adjudicate"}
+        elif rule.get("verbs") and rule.get("objects"):
+            inspection = rule.get("inspection")
+            performed = inspection and declares_rule(authorization, (inspection["perform"], inspection["subject"]))
+            if not performed and not declares_rule(authorization, (rule["verbs"], rule["objects"])):
+                return {"action": "dm_adjudicate"}
+    if action in _INVENTORY_VERBS and not _grounded_inventory_action(plan, world, authorization):
+        return {"action": "dm_adjudicate"}
+    if action == "inspect" and not plan.get("destination") and not _SCENE_INSPECTION.search(words):
+        return {"action": "dm_adjudicate"}
+    if action == "wait" and not declares_rule(authorization, (_WAIT_VERBS,)):
+        return {"action": "dm_adjudicate"}
+    if action == "attend" and not declares_rule(authorization, (("参加", "赴约", "听完", "等到", "接应车队"),)):
+        return {"action": "dm_adjudicate"}
+    if action in ("ask", "talk", "share"):
+        if _PHYSICAL_ATTEMPT.match(words.strip()) and not re.search(r"[，,。；;]\s*(?:我)?(?:再|然后|顺便)?(?:问|对.+说|说)", words):
+            return {"action": "dm_adjudicate"}
+        if action == "ask" and (fact := plan.get("fact")):
+            if not mentions_topic(authorization, world.get("questions", {}).get(fact, {})):
+                plan.pop("fact")
+        if action == "share" and not re.search(r"告诉|告知|转告|解释|说给|讲给|报告|说[：:]", authorization):
+            return {"action": "dm_adjudicate"}
+    return plan
 
 
 def _spoken_question(plan, target, words):
@@ -545,14 +612,28 @@ class DMAgent:
             part["rule"] = part["rule_id"]
         if world.get("scenario"):
             part = _ground_scene_conversation(part, world, words)
+            # A model may infer that a named character or object implies a
+            # visit. Only grounding against the player's words can move them.
+            part.pop("destination", None)
+            part.pop("site", None)
         part = concrete_action(ground_plan(part,world,words),world,words)
         if part.get("action")=="story_rule" and part.get("rule") not in world.get("rules",{}):
             return {"action":"improvise"}
         if world.get("scenario") or part["action"] in ("story_rule","fold") or part.get("site"):
             part = enforce_scope(part,world,words)
+            context = proposal.get("_clause_source", words)
+            if world.get("scenario") and part.get("destination") and context != words:
+                whole = enforce_scope(ground_plan({"action": "move"}, world, context), world, context)
+                if (whole.get("destination"), whole.get("site")) != (part["destination"], part.get("site")):
+                    part.pop("destination", None)
+                    part.pop("site", None)
+            if world.get("scenario") and part["action"] == "move" and not part.get("destination"):
+                return {"action": "dm_adjudicate"}
             if world.get("scenario") and part.get("destination") in (None, world["player"]["location"]["id"]):
                 if part["action"] == "reflect" or (part["action"] == "inspect" and _SENSORY_ATTEMPT.search(words)):
                     return {"action": "dm_adjudicate"}
+            if world.get("scenario"):
+                part = _ground_model_scene_action(part, world, words, context)
             return part
         if not (part.get("action") in {"ask","talk"} and re.search(r"(?:该|要|能|应当).{0,6}(?:给谁|由谁|归谁|找谁)",words)):
             part = explicit_action(part,words,world)

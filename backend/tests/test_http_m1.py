@@ -331,3 +331,32 @@ def test_director_trace_records_authored_testimony_without_a_model_call(web_libr
     for read_model in (legacy, replay.json["trace"]):
         assert read_model["npcs"] == []
         assert any("六封回执" in text for text in read_model["world_diff"]["committed_facts"])
+
+
+@pytest.mark.parametrize(("words", "intent", "kind"), [
+    ("3号失踪客人林牧，就是3号车厢里的客人吗？", "dm_adjudicate", "clarify"),
+    ("asdfjkl", "gibberish", None),
+])
+def test_director_trace_projects_deterministic_free_turns(web_library, monkeypatch, words, intent, kind):
+    main, client = web_library
+    headers = {"X-Debug-Token": "test-debug-token"}
+    monkeypatch.setenv("AIDND_DEBUG_TOKEN", headers["X-Debug-Token"])
+    story = main.STORY_LIBRARY / "blood_key"
+    story.mkdir()
+    bundled = Path(__file__).resolve().parents[1] / "data" / "stories" / story.name
+    for path in bundled.glob("*.json"):
+        shutil.copy(path, story)
+    archive = client.post("/api/session/start", json={"story_id": story.name}).json["session_id"]
+    engine = main._engine(main._story_catalog()[1][story.name], archive)
+    engine.registry.client = object()  # Any unexpected model call fails before reaching a provider.
+
+    response = client.post("/api/turn", json={"player_text": words})
+    assert response.status_code == 200 and "trace" not in response.json
+    trace = client.get(f"/api/dev/sessions/{archive}/turns/1/trace", headers=headers).json
+    call, = trace["model_calls"]
+    event, = trace["events"]
+    assert (call["role"], call["model"], call["duration_ms"], call["intent_source"]) == ("dm", "deterministic", 0, intent)
+    assert (event["kind"], event["intent_source"]) == ("dm_steps", intent)
+    assert call.get("adjudication_kind") == event.get("adjudication_kind") == kind
+    if kind:
+        assert (call["adjudication_source"], call["adjudication_attempts"], call["adjudication_rejections"]) == ("rule", 0, [])

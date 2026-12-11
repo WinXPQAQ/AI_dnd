@@ -89,6 +89,136 @@ def test_cabin_lock_narration_only_streams_when_entering(train):
     assert lock not in travel("corridor")
 
 
+class RefereeProposalModel:
+    def __init__(self, proposal):
+        self.proposal = proposal
+
+    def call(self, messages, model, *, response_format=None, **options):
+        if response_format:
+            return json.dumps(self.proposal, ensure_ascii=False)
+        return "你在门前停下。雨点敲着走廊的窗。"
+
+
+@pytest.mark.parametrize(("words", "action"), [
+    ("敲4号包厢的门找赵明远", "move"),
+    ("去4号包厢找赵明远", "move"),
+    ("敲3号包厢的门找赵明远", "improvise"),
+    ("我到3号包厢门口贴耳朵听", "move"),
+    ("我要去3号包厢吗？", "move"),
+    ("我试着把钥匙扔进3号包厢", "move"),
+])
+def test_referee_cannot_turn_a_cabin_mention_into_entry(train, words, action):
+    move(train, "corridor")
+    world = train.world_state
+    assert world._holder("bloody_key") == "player"
+    assert not world.flags.get("cabin3_unlocked")
+    train.registry.client = RefereeProposalModel({"action": action, "destination": "cabin_3"})
+
+    result = train.process_turn(words, include_details=True)
+
+    assert result["trace"]["dm"]["intent_source"] == "dm_adjudicate"
+    assert train.world_state.location == "corridor"
+    assert train.world_state._holder("bloody_key") == "player"
+    assert not train.world_state.flags.get("cabin3_unlocked")
+    assert "锁舌发出一声沉闷的咔嗒" not in result["narration"]
+
+
+def test_model_cannot_remove_the_negation_from_a_travel_step(train):
+    move(train, "corridor")
+    train.registry.client = RefereeProposalModel({"action": "move", "steps": [
+        {"action": "move", "destination": "cabin_3", "source_text": "去3号包厢"},
+        {"action": "dm_adjudicate", "source_text": "原地吹声口哨"},
+    ]})
+
+    result = train.process_turn("别去3号包厢，原地吹声口哨。", include_details=True)
+
+    assert train.world_state.location == "corridor"
+    assert "move" not in result["trace"]["dm"]["proposed_steps"]
+
+
+def test_declared_travel_uses_the_players_destination_and_respects_the_cabin_lock(train):
+    inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+    train.registry.client = RefereeProposalModel({"action": "move", "destination": "dining_link"})
+
+    blocked = train.process_turn("我进三号包厢。", include_details=True)
+
+    assert train.world_state.location == "corridor"
+    assert "从外面锁死了" in blocked["narration"]
+
+    inspect(train, "ask_chen_open_cabin3")
+    entered = train.process_turn("我进三号包厢。", include_details=True)
+
+    assert train.world_state.location == "cabin_3"
+    assert entered["narration"].count("锁舌发出一声沉闷的咔嗒") == 1
+
+
+@pytest.mark.parametrize(("words", "proposal"), [
+    ("我把带血的钥匙一口吞了下去", {"action": "place", "item": "bloody_key"}),
+    ("我把钥匙放回大衣口袋", {"action": "place", "item": "bloody_key"}),
+    ("掀开地毯看看下面", {"action": "inspect"}),
+    ("关上门", {"action": "wait", "until_minute": 130}),
+    ("关上门", {"action": "attend"}),
+    ("敲4号包厢的门找赵明远", {"action": "story_rule", "rule": "ask_chen_open_cabin3"}),
+    ("一把夺过老陈腰间的钥匙串", {"action": "ask", "target": "chen", "fact": "f_patrol_0130"}),
+])
+def test_referee_cannot_replace_a_free_attempt_with_a_state_change(train, words, proposal):
+    move(train, "corridor")
+    world = train.world_state
+    train.registry.client = RefereeProposalModel(proposal)
+
+    result = train.process_turn(words, include_details=True)
+
+    assert result["trace"]["dm"]["intent_source"] == "dm_adjudicate"
+    assert train.world_state.clock == world.clock
+    assert train.world_state.location == world.location
+    assert train.world_state.state["items"] == world.state["items"]
+    assert train.world_state.state["facts"] == world.state["facts"]
+    assert train.world_state.flags == world.flags
+
+
+def test_explicitly_setting_down_a_present_item_remains_supported(train):
+    move(train, "corridor")
+    train.registry.client = RefereeProposalModel({"action": "place", "item": "bloody_key"})
+
+    train.process_turn("我把带血的钥匙放到脚边。")
+
+    assert train.world_state._holder("bloody_key") == "corridor"
+
+
+@pytest.mark.parametrize("words", ["请老陈拿备用钥匙打开三号包厢。", "老陈，帮我把3号包厢打开。"])
+def test_kicking_a_locked_door_does_not_request_a_spare_key(train, words):
+    inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+    world = train.world_state
+    train.registry.client = RefereeProposalModel({"action": "story_rule", "rule": "ask_chen_open_cabin3"})
+
+    kick = train.process_turn("一脚踹开3号包厢的门", include_details=True)
+
+    assert kick["trace"]["dm"]["intent_source"] == "dm_adjudicate"
+    assert train.world_state.clock == world.clock
+    assert train.world_state.location == "corridor"
+    assert train.world_state.flags == world.flags
+    assert not train.world_state.knows("player", "f_key_missing")
+
+    train.registry.client = TrainModel()
+    open_door = train.process_turn(words, include_details=True)
+
+    assert open_door["trace"]["dm"]["intent_source"] == "rule"
+    assert train.world_state.flags["cabin3_unlocked"]
+    assert train.world_state.knows("player", "f_key_missing")
+
+
+def test_single_character_wait_does_not_need_a_model(train):
+    clock = train.world_state.clock
+
+    result = train.process_turn("等", include_details=True)
+
+    assert result["trace"]["dm"]["proposed_steps"] == ["wait"]
+    assert result["trace"]["dm"]["intent_source"] == "rule"
+    assert train.world_state.clock == clock + 5
+
+
 def private_witness(engine):
     move(engine, "dining_link")
     inspect(engine, "invite_shen_cabin2")

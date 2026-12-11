@@ -136,7 +136,8 @@ def test_ember_road_typed_attacks_keep_stats_and_use_authored_beats(ember_bridge
     victory = ember_bridge.process_turn("再砍一刀")
     stats = victory["world_view"]["combat"]
     assert (stats["hp"], stats["xp"], stats["level"], stats["unspent_points"]) == (14, 6, 2, 1)
-    assert "它伏下去，没再扑来" in victory["narration"] and "喘匀了气" in victory["narration"]
+    assert "它伏下去，没再扑来" in victory["narration"] and "掌根已经不抖了" in victory["narration"]
+    assert "刚才用上了什么功夫" not in victory["narration"]
     assert "点经验" not in victory["narration"]
 
     upgraded = ember_bridge.process_turn("加攻击")

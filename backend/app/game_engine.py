@@ -18,7 +18,7 @@ from uuid import uuid4
 from action_options import ActionOptions
 from agent_conf import AgentLLMRegistry
 from agents import DMAgent
-from dm_adjudication import adjudicate, is_gibberish
+from dm_adjudication import adjudicate, interface_question, is_gibberish
 from dialogue_platform import DialoguePlatform, NPCStageDirection, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
@@ -362,6 +362,8 @@ class GameEngine:
             trace["request_id"] = request_id
         gibberish = bound_action is None and is_gibberish(text)
         proposal = bound_action
+        if proposal is None and isinstance(state, ScenarioWorld) and interface_question(text):
+            proposal = {"action": "dm_adjudicate"}
         combat = before.get("combat")
         engaged = combat is not None and combat["encounter"] is not None
         crossing = None
@@ -544,15 +546,20 @@ class GameEngine:
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")
         yield from self._publish(state, entries, proposal, ruling, words, dialogue, trace, typed=typed)
         if window := ruling.get("adjudication"):
-            result = adjudicate(state, words, history + entries[1:], dialogue.registry,
+            result = adjudicate(state, words, dialogue.registry,
                                 stage=window if window != "scene" else None)
             narration = result["text"]
             dm = trace["dm"]
             dm.update(intent_source="dm_adjudicate", adjudication_kind=result["kind"],
+                      adjudication_source=result["source"], adjudication_attempts=result["attempts"],
+                      adjudication_rejections=result["rejections"],
                       model=result["model"] or dm.get("model", ""),
                       latency_ms=dm.get("latency_ms", 0) + result["latency_ms"])
-            entries.append(_entry("dm", "DM", narration))
-            yield {"type": "narration", "text": narration}
+            if result.get("entry_kind") == "system":
+                entries.append(_entry("system", "", narration))
+            else:
+                entries.append(_entry("dm", "DM", narration))
+                yield {"type": "narration", "text": narration}
         if ruling.get("hint") and "hint" not in trace:
             trace["hint"] = ruling["hint"]
             yield {"type": "hint", "text": ruling["hint"]}

@@ -71,6 +71,23 @@ def test_dual_questions_can_stay_with_the_named_npc_without_dm_json(ember_road):
     assert [line["npc_id"] for line in turn["npc_lines"]] == ["brin"]
 
 
+@pytest.mark.parametrize("question", ["黛薇是谁？", "布林，你听过黛薇这个名字吗？", "黛薇跟芮娜一起上山了吗？"])
+def test_brin_cannot_identify_the_keeper_from_a_name(ember_road, question):
+    class BrinModel(NoStoryModel):
+        def call(self, messages, model, **kwargs):
+            return '{"action":"ask","target":"brin","fact":"rescuer"}'
+
+    engine = GameEngine(str(ember_road.story_dir), conversation_id=ember_road.session_id,
+                        llm=BrinModel(), action_secret="ember-road-test")
+    choose(engine, "inspect", "take_lamp")
+    turn = engine.process_turn(question)
+
+    assert "这个名字，我说不准" in turn["narration"]
+    assert "那盏灯是守钟人留下的" in turn["narration"]
+    assert not engine.world_state.knows("player", "rescuer")
+    assert not engine.world_state.knows("brin", "rescuer")
+
+
 @pytest.mark.parametrize("words", [
     "行，那我把你手边这盏灰玻璃灯领走，准备上山。",
     "领走灰玻璃灯",
@@ -226,7 +243,9 @@ def test_ember_road_authored_journey_survives_reload_and_has_distinct_endings(em
 
 def fight(engine, target, rounds):
     for _ in range(rounds):
-        current = choose(engine, "combat_attack", target)["world_view"]["combat"]
+        turn = choose(engine, "combat_attack", target)
+    current = turn["world_view"]["combat"]
+    assert turn["narration"].endswith("你松了松僵住的手指，再握拢时，掌根已经不抖了。")
     assert current["encounter"] is None
     assert target not in {encounter["id"] for encounter in current["available_encounters"]}
     return current

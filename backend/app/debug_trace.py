@@ -1,11 +1,16 @@
 """The director drawer's v1 read model, separate from the saved trace format."""
 
 
+_VISIBLE_RULE_INTENTS = {"dm_adjudicate", "gibberish"}
+
+
 def _events(dm, diff):
     events = []
-    if dm.get("proposed_steps"):
-        event = {"kind": "dm_steps", "steps": " → ".join(dm["proposed_steps"]),
-                 "intent_source": dm.get("intent_source")}
+    intent = dm.get("intent_source")
+    steps = dm.get("proposed_steps")
+    if steps or intent in _VISIBLE_RULE_INTENTS:
+        event = {"kind": "dm_steps", "steps": " → ".join(steps or (intent,)),
+                 "intent_source": intent}
         if dm.get("adjudication_kind"):
             event["adjudication_kind"] = dm["adjudication_kind"]
         events.append(event)
@@ -43,7 +48,7 @@ def _cue(cue):
 
 
 def _model_call(role, entry, **details):
-    return {"role": role, "model": entry["model"], "duration_ms": round(entry.get("latency_ms", 0)),
+    return {"role": role, "model": entry.get("model") or "deterministic", "duration_ms": round(entry.get("latency_ms", 0)),
             "first_text_ms": entry.get("first_text_ms"), "allowed_fact_ids": [], **details}
 
 
@@ -57,8 +62,11 @@ def director_trace(session_id, trace):
     dm = trace["dm"]
     narrator = trace["narrator"]
     calls = []
-    if dm.get("model") and dm.get("intent_source") != "rule":
-        calls.append(_model_call("dm", dm, intent_source=dm.get("intent_source")))
+    intent = dm.get("intent_source")
+    if intent in _VISIBLE_RULE_INTENTS or (dm.get("model") and intent != "rule"):
+        provenance = {key: dm[key] for key in ("adjudication_kind", "adjudication_source",
+                                               "adjudication_attempts", "adjudication_rejections") if key in dm}
+        calls.append(_model_call("dm", dm, intent_source=intent, **provenance))
     for npc in trace["npcs"]:
         if not npc.get("model"):
             continue

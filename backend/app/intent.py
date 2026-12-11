@@ -2,13 +2,14 @@
 import re
 
 
-_MOVE = re.compile(r"(?:折返|去|走到|走进|赶往|前往|赶到|回到|回|来到|进入|进|抵达|下到|到|往)(?:那座|那个)?$")
+_MOVE = re.compile(r"(?:折返|返回|去|走到|走进|走向|走回|赶往|前往|赶到|回到|回|来到|进入|进|抵达|绕到|下到|到|往)(?:那座|那个)?$")
 _LOOK = re.compile(r"看看?|观察|检查|查看|核对|看清|辨认|查验|打量|摸清")
 _COMMIT = re.compile(r"夺|扣下|截下|拿走|拿回|取走|带走|取出|收下|没收|拦下|交给|交还|装(?:上|船)|搬上|捆上|卸下|盖章|照抄|抄下|放进")
 _NEGATION = re.compile(r"(?:不|别|不用|不要|不想|不必|不打算|不急着|能否|能不能)$")
 _SIGHT = re.compile(r"见过|看见|看到|见到|目睹|撞见|听见|听到|看没看见|见没见过|听没听到")
 _DIRECTIONS = re.compile(r"怎么(?:去|走|到|过|回)|往哪(?:里|边|儿)|哪条(?:路|道)|从哪(?:里|儿|边)|多(?:久|长时间)|能不能走|路.{0,4}通不通")
 _EVIDENCE_SOURCE = r"[^，,。！？!?；;\n]{0,36}?(?:拿|取|找|捡|拾|撕|摘|搜|发现|看到|看见|见到|拍|抄)(?:下|出|到|过|见|走|回|来|起来)?的"
+_PROJECT_OBJECT = r"扔|丢|掷|投|抛|塞|伸|洒|照"
 
 
 def asks_for_recollection(words):
@@ -105,21 +106,26 @@ def declared_destination(text, locations):
     speech = re.search(r"询问|打听|问|(?:你|您|有没有)(?:昨天|昨晚|以前|是否|有没有)?(?:看见|看到|见过|听见|听到)",text)
     if speech and (asks_for_recollection(text[speech.start():]) or _DIRECTIONS.search(text[speech.start():])):
         text = text[:speech.start()]
-    places = sorted(((label,key) for key,label in locations.items()),key=lambda pair:-len(pair[0]))
-    for label,key in places:
-        start = text.find(label)
-        if start < 0:
-            continue
-        prefix = text[:start]
+    places = {label: key for key, label in locations.items()}
+    if not places:
+        return None
+    names = "|".join(map(re.escape, sorted(places, key=len, reverse=True)))
+    for place in re.finditer(names, text):
+        prefix = text[:place.start()]
         motion = _MOVE.search(prefix) or re.search(r"(?:去|回|到|赶往)[^，。；]{1,12}(?:边|侧|旁|面)的$",prefix)
         if motion:
-            suffix = text[start + len(label):]
-            if re.match(r"(?:东|南|西|北|旁|对面|里面|外面).{0,3}的",suffix):
+            suffix = text[place.end():]
+            if re.match(r"(?:东|南|西|北|旁|对面|里面|外面).{0,3}的|(?:的)?(?:门口|门外|门前|窗外)|(?:吗|么|行不行|好不好)[。！？!?]*$", suffix):
                 continue
             clause = re.split(r"[，,。！？；;]",prefix[:motion.start()])[-1]
-            if _NEGATION.search(clause) or re.search(r"如果|要是|假如|能否|能不能|可不可以|有没有人|问.{0,16}|(?:让|托|叫|请).{1,14}$",clause):
+            if (motion[0] in ("进", "到", "往", "回")
+                    and (re.search(rf"(?:{_PROJECT_OBJECT})$", clause)
+                         or re.match(rf"(?:里|内)?(?:{_PROJECT_OBJECT})", suffix))):
                 continue
-            return key
+            if (_NEGATION.search(clause) or re.search(
+                    r"如果|要是|假如|能否|能不能|可不可以|打算|考虑|有没有人|谁(?:刚|偷偷)?$|问.{0,16}|(?:让|托|叫|请).{1,14}$", clause)):
+                continue
+            return places[place[0]]
     return None
 
 
@@ -143,14 +149,10 @@ def _travel_context(world, text):
     return text, labels, sources
 
 
-def _mentions_crossing(edge, words, labels, destination, sources):
-    # A separate mention of the same source still needs a travel instruction.
-    for term in edge.get("mentions", ()):
-        if term in words:
-            places = {key.split("|", 1)[0] for key, label in labels.items() if label == term}
-            if not (places & sources) or destination in places:
-                return True
-    return False
+def _mentions_crossing(edge, words, labels):
+    # A named place requires a travel instruction. A passage can also declare
+    # a specific way of crossing (for example, 走过旧石堤).
+    return any(term not in labels.values() and term in words for term in edge.get("mentions", ()))
 
 
 def observing(text):
@@ -323,14 +325,20 @@ def separate_addressed_question(world, words):
 
 def requests_named_performer(words, declaration, people):
     """Bind an immediate request to the person asked to carry it out."""
-    request = re.match(r"(?:我)?(?:现在|再|当场)?(?:请|让|叫|麻烦)(.+)",words)
-    if not request or re.search(r"要是|假如|如果|回头|下次|过会儿|明天|到时候|先别|不要|不必|不想|[？?“「]", words):
+    if re.search(r"要是|假如|如果|回头|下次|过会儿|明天|到时候|先别|不要|不必|不想|[？?“「]", words):
         return False
     labels = character_labels({"characters":people})
-    name = next((label for label in sorted(labels,key=len,reverse=True)
-                 if request[1].startswith(label)),None)
+    request = re.match(r"(?:我)?(?:现在|再|当场)?(?:请|让|叫|麻烦)(.+)", words)
+    if not request:
+        direct = re.match(r"^([^，,：:]+)[，,：:]\s*(.+)", words)
+        if not direct or labels.get(direct[1]) != {declaration["request_to"]}:
+            return False
+        verbs = "|".join(map(re.escape, declaration["terms"][0]))
+        return bool(re.match(rf"(?:(?:请你|麻烦(?:你)?|劳驾|帮我|你来|你先)\s*)?(?:把[^，,。]{{1,18}})?(?:{verbs})", direct[2]))
     if re.search(r"问|转告|告诉|提起|谈谈|说说|讲讲|回忆|记得|提醒",request[1]):
         return False
+    name = next((label for label in sorted(labels,key=len,reverse=True)
+                 if request[1].startswith(label)),None)
     if name:
         return labels[name] == {declaration["request_to"]}
     return (re.match(r"(?:他们|她们|他俩|她俩|她|他)",request[1]) is not None
@@ -1144,13 +1152,11 @@ def ground_plan(plan, world, text):
                 and plan.get("action") not in {"reflect","share","talk","ask"}):
             return {"action":"story_rule","rule":check["rule"],
                     "destination":declared_destination(text,world["locations"])}
-    travel_words, labels, sources = _travel_context(world, text)
-    destination = declared_destination(travel_words, labels)
-    destination = destination.split("|", 1)[0] if destination else None
+    travel_words, labels, _ = _travel_context(world, text)
     for edge in world.get("passages",[]):
         here = scene["location"]["id"]
         if (here in edge["ends"]
-                and _mentions_crossing(edge, travel_words, labels, destination, sources)
+                and _mentions_crossing(edge, travel_words, labels)
                 and not re.search(r"能否|能不能|吗|让|拜托|请|不|别|要是|如果|问",text)):
             other = next(place for place in edge["ends"] if place != here)
             plan["destination"] = other
@@ -1385,7 +1391,7 @@ def enforce_scope(plan, world, text):
     destination = declared_destination(travel_words, labels)
     destination = destination.split("|", 1)[0] if destination else None
     crossing = any(plan.get("destination") in edge["ends"]
-                   and _mentions_crossing(edge, travel_words, labels, destination, sources)
+                   and _mentions_crossing(edge, travel_words, labels)
                    for edge in world.get("passages",[]))
     if destination and not crossing:
         plan["destination"] = destination
@@ -1497,6 +1503,8 @@ def _clock_number(value):
 
 
 def clock_wait(world, words):
+    if world.get("scenario") and words.strip().rstrip("。！!") == "等":
+        return {"action": "wait"}
     assistance = shore_departure(world,words)
     if assistance:
         return assistance
