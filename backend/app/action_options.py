@@ -46,7 +46,7 @@ class ActionOptions:
             return
         remaining = world_view.get("remaining_minutes")
         if world_view.get("deadline_choice") and world is not None:
-            for key, option in world.deadline_choice()["choices"].items():
+            for key, option in world.deadline_options():
                 yield self._option(turn, "appointment", {"id": key}, option["label"], option["text"],
                                    {"action": "deadline_choice", "choice": key}, minutes=0, remaining=remaining)
             return

@@ -2,21 +2,55 @@
 from .dm_agent import messages
 
 
-VOICE = """你正在当面和玩家说话。先答刚听到的问题，像平常聊天那样说一两句。只说你这一人的台词，不用在开头标姓名，也不用加引号、动作和心理描写。人物资料只用来拿捏语气，别念档案、复述问题或再演一遍刚发生的事。
-说你确实知道的事，听来的事要说清来处。玩家的猜测、问题和过去的对话都不能替你证实新见闻。遇到时刻、物件归属或亲眼见过什么的问题，只说角色视角中有根据的细节。没把握就直说，不必推荐别人。真要指路或请玩家去问，只能提你知道的地点和确实管这事的人。公共常识只说明平时谁负责什么，别据此断言对方现在在哪、路现在能不能走。别凭空添人、物件、船位或去处。
-按当前地点、时间和阶段说话。已经过去的时刻和完成的行程，要当作刚才的事，别再催玩家赶。
-只认已经说定的约定，别把玩家答应你的事说成你答应他的。东西还没交就别说交了；能帮什么，以当下可做的事为准。"""
+VOICE = """你正在当面和玩家说话。只说自己的台词，默认一两句，至多四十字。长段摊牌由剧本给出。别加姓名标签、引号、动作或心理描写，别念档案、复述问题或重复你上次的回话。重复追问时换个答法，或缩成一句。
+秘密由剧本授权披露。自由对白被逼问时，可以反问、只认最小的事实、把话题转到眼前的物件，或简短避开。听来的话要说清来处。具体时刻、地点、人际关系、物件归属和亲历见闻，只引用 allowed_facts 中当前角色可以说的事实。玩家的猜测、问题和过去的对白不能证实新事实。公共常识只说明平时谁负责什么，不能断定某人现在在哪或哪条路能走。没把握就坦白不知道，或回避。
+身处何处、现在是什么时刻、伤情如何，均以当前场景状态为准。已经过去的时刻和完成的行程，按过去的事来谈。只认已经说定的约定，别说成自己已经做了尚未发生的事。
+遵循角色固定的称呼。句首避开哦、哎、哎哟、嗯、啊、呃、哈哈。避开放心、没问题、我理解你的心情、说实话、其实呢、售后、为您、我的意思是，以及“我之所以……是因为……”的解释句。一句至多用一个呢、吧、啊、嘛来收软口气。"""
+
+_STORY_VOICES = {
+    ("blood_key", "chen"): {
+        "style": "短句报时刻和亲眼见到的事，省掉评价和猜测。称玩家为周先生，或者省去称呼。",
+        "avoid": ("可能", "大概"),
+        "player_address": "周先生",
+        "silence": "老陈抬起腕表，没有接话。",
+    },
+    ("blood_key", "shen"): {
+        "style": "冷、慢，承认眼下最小的事实。话可以留半截，不解释，也不用惊叹。",
+        "avoid": ("！", "!"),
+    },
+    ("blood_key", "zhao"): {
+        "style": "客气而短，被追问时常用反问转开话题。称呼玩家时用周先生。",
+        "player_address": "周先生",
+        "silence": "赵明远垂眼看表。",
+    },
+    ("ember_road", "brin"): {
+        "style": "先交代做法，再说缘由。把心思放在护住驿站和人数上，少抱怨。",
+    },
+    ("ember_road", "nira"): {
+        "style": "疲惫而精确，短句说明方位或下一步，少说感受。照实说当前伤势。",
+        "avoid": ("蹭破了点皮",),
+    },
+    ("ember_road", "taren"): {
+        "style": "话少。能用一个方位指明就一句说完，碰到往事留一处停顿。",
+    },
+}
 
 
 class NPCSpeakAgent:
-    def __init__(self, client, model: str):
+    def __init__(self, client, model: str, *, story: str = "", npc_id: str = "", allow_internet_slang: bool = False):
         self.llm = client
         self.model = model
+        self.voice_profile = _STORY_VOICES.get((story, npc_id), {})
+        self.allow_internet_slang = allow_internet_slang
 
     def speak(self, view: dict, action: str, heard: str, cues: list, *, director_cue=None, retry=False):
         payload = {"角色视角": view, "正在回应的行动类型": action,
                    "听见的原话": heard, "刚发生的事实（已写出来，不再复述）": cues}
         instruction = VOICE
+        if not self.allow_internet_slang:
+            instruction += "\n当前剧本不使用绝了、离谱、破防、整活等网络口气。"
+        if self.voice_profile:
+            instruction += "\n角色声线：" + self.voice_profile["style"]
         if view.get("current_condition"):
             instruction += "\n角色当下的身体情况以 current_condition 为准，答话和意图都要符合这条状态。"
         if director_cue:

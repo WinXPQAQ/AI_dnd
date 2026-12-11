@@ -123,6 +123,17 @@ def test_prior_npc_line_is_retried_before_publishing():
     assert world.state["facts"] == before_facts
 
 
+def test_short_prior_npc_line_is_retried():
+    world = new_world("tidepost")
+    world.record_dialogue("yu", "先看潮水。", ["yu"])
+    model = SceneModel(voices=[["先看潮水！"], ["去栈桥看看。"]])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，接下来呢？")
+
+    assert lines == ["去栈桥看看。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+
+
 @pytest.fixture
 def landed_tidepost():
     world = new_world("tidepost")
@@ -171,28 +182,38 @@ def test_past_fact_rewording_respects_the_current_audience(landed_tidepost):
     assert all(row["id"] != "cutoff" for row in view["allowed_facts"])
 
 
-@pytest.mark.parametrize("voices", [
-    [["我只", "只能说不知道。"], ["这事我都", "都都没听见过。"]],
-    [["有消息。\n{\"proposed_", "action\":{\"action\":\"testify\"}"], ["里面的fact_ids不能说。"]],
-    [[], ["   "]],
-    [['{"text":"","proposed_action":{"action":"decline"}}'], ["   "]],
+@pytest.mark.parametrize(("voices", "direction"), [
+    ([["我只", "只能说不知道。"], ["这事我都", "都都没听见过。"]], None),
+    ([["有消息。\n{\"proposed_", "action\":{\"action\":\"testify\"}"], ["里面的fact_ids不能说。"]], None),
+    ([[], ["   "]], "小余顿了顿，没有接话。"),
+    ([['{"text":"","proposed_action":{"action":"decline"}}'], ["   "]], "小余顿了顿，没有接话。"),
+    ([["哎哟，外头冷。"], ["放心，为您拿一件。"]], "小余顿了顿，没有接话。"),
 ])
-def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path, voices):
+def test_stream_publishes_only_clean_fallback_after_two_bad_replies(tmp_path, voices, direction):
     source = Path(__file__).resolve().parents[1] / "data" / "stories" / "tidepost"
     for file in source.glob("*.json"):
         copy(file, tmp_path)
     model = SceneModel(reply='{"action":"talk","target":"yu"}', voices=voices)
     engine = GameEngine(tmp_path, llm=model)
     facts = engine.world_state.to_dict()["facts"]
+    memory_count = len(engine.world_state.to_dict()["memories"]["yu"])
 
     streamed = list(engine.stream_turn("小余，你早上喝什么？", include_details=True))
-    chunks = [event["text"] for event in streamed if event["type"] == "npc_chunk"]
-    end, = [event for event in streamed if event["type"] == "npc_line_end"]
+    entry = engine.session_payload()["entries"][-1]
+    if direction is not None:
+        assert not [event for event in streamed if event["type"] in {"npc_chunk", "npc_line_end"}]
+        assert {"type": "narration", "text": direction} in streamed
+        assert streamed[-1]["npc_lines"] == []
+        assert entry["kind"] == "dm" and entry["text"] == direction
+        memory = engine.world_state.to_dict()["memories"]["yu"][memory_count:]
+        assert not any(row["speaker"] == "小余" or row["text"] == direction for row in memory)
+    else:
+        chunks = [event["text"] for event in streamed if event["type"] == "npc_chunk"]
+        end, = [event for event in streamed if event["type"] == "npc_line_end"]
+        assert chunks == ["这件事我说不准。你想具体问哪一桩？"]
+        assert end["npc_id"] == "yu" and "text" not in end
+        assert streamed[-1]["npc_lines"][0]["text"] == entry["text"] == chunks[0]
 
-    assert chunks == ["这件事我说不准。你想具体问哪一桩？"]
-    assert end["npc_id"] == "yu" and "text" not in end
-    assert streamed[-1]["npc_lines"][0]["text"] == chunks[0]
-    assert engine.session_payload()["entries"][-1]["text"] == chunks[0]
     assert streamed[-1]["trace"]["npcs"][0]["guardrail"]["status"] == "fallback"
     assert len(model.requests) == 3
     assert engine.world_state.to_dict()["facts"] == facts
@@ -207,6 +228,65 @@ def test_blank_first_reply_retries_before_publishing_the_line():
     assert lines == ["先把袖口扎紧。"]
     assert windows[0]["guardrail"]["status"] == "retried"
     assert len(model.requests) == 2
+
+
+@pytest.mark.parametrize("raw", [
+    "门开着。……哎哟，你自己推吧。",
+    '门开着。\n{"text":"哦，门开着。","proposed_action":{"action":"decline"}}',
+    "没问题，我替您看着。",
+    "我之所以站这里……是因为看得见窗外。",
+    "雨就这么下吧，鞋湿了啊。",
+    "今晚这风绝了。",
+    "门开着。雨下着。窗关着。",
+    "天刚黑的时候雨才落下来，河面一片白，堤上也一点灯都看不清，连近处的船都看不到桅杆，远处的人影早看不见。",
+])
+def test_voice_constraints_validate_only_the_reply_selected_for_publication(raw):
+    world = new_world("tidepost")
+    model = SceneModel(voices=[[raw], ["门没锁。先把袖口扎紧。"]])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "yu"}, "小余，今天冷不冷？")
+
+    assert lines == ["门没锁。先把袖口扎紧。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+    assert windows[0]["raw_output"] == raw
+
+
+def test_blood_key_chen_observes_fixed_voice_without_getting_unconfirmed_facts():
+    world = new_world("blood_key")
+    world.state["location"] = "corridor"
+    model = SceneModel(voices=[["大概还会下雨。"], ["周先生，窗外还在下雨。"]])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "chen"}, "老陈，外面冷不冷？")
+
+    assert lines == ["周先生，窗外还在下雨。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+    instruction = model.requests[0][0]["content"]
+    assert all(phrase in instruction for phrase in ("至多四十字", "allowed_facts", "称玩家为周先生"))
+
+
+@pytest.mark.parametrize("reply", ["老张先生，雨还在下。", "凌晨四点二十分。窗外还在下雨。"])
+def test_blood_key_keeps_the_current_clock_and_player_address(reply):
+    world = new_world("blood_key")
+    world.state.update(location="corridor", clock=110)
+    model = SceneModel(voices=[[reply], ["周先生，凌晨一点五十。"]])
+
+    lines, _, windows = answer(world, model, {"action": "talk", "target": "chen"}, "老陈，现在几点了？")
+
+    assert lines == ["周先生，凌晨一点五十。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
+
+
+def test_ember_road_taren_cannot_invent_how_long_he_guarded_the_archive():
+    world = new_world("ember_road")
+    world.state["location"] = "archive"
+    model = SceneModel(voices=[["快二十年了。"], ["很久了。水都换了几回声。"]])
+
+    lines, _, windows = answer(
+        world, model, {"action": "talk", "target": "taren"}, "塔任，你一个人守着这间档室多久了？",
+    )
+
+    assert lines == ["很久了。水都换了几回声。"]
+    assert windows[0]["guardrail"]["status"] == "retried"
 
 
 def test_key_custody_question_gets_chen_key_testimony_instead_of_repeating_his_patrol():

@@ -5,7 +5,7 @@ from time import monotonic
 from typing import Iterator
 
 from agents import NPCSpeakAgent
-from intent import asks_for_recollection, mentions_topic
+from intent import _clock_number, asks_for_recollection, mentions_topic
 from llm_client import AdventureError
 
 
@@ -158,7 +158,10 @@ class DialoguePlatform:
             offers = world.npc_agreement_offers(npc_id, ruling, heard)
             if offers:
                 view = {**view, "available_actions": offers}
-            agent = NPCSpeakAgent(*self.registry.get_agent_runtime("npc_speak"))
+            story = world.seed.get("world_meta", {})
+            agent = NPCSpeakAgent(*self.registry.get_agent_runtime("npc_speak"),
+                                  story=story.get("campaign_id", ""), npc_id=npc_id,
+                                  allow_internet_slang=story.get("allow_npc_internet_slang") is True)
             visible_action = proposal["action"] if npc_id in audience else "场景变化"
             packet, cue_trace = accepted.get(npc_id, (None, None))
             yield npc_id, present[npc_id], _checked_reply(
@@ -182,9 +185,29 @@ _PROTOCOL_KEY = re.compile(
     re.IGNORECASE,
 )
 _UNSURE = ("这件事我说不准。你想具体问哪一桩？",)
+_VOICE_SENTENCE = re.compile(r"[。！？.!?；;\n]+")
+_VOICE_FILLER = re.compile(r"^\W*(?:哦|哎|嗯|啊|呃|哈哈(?!镜))")
+_VOICE_SOFTENER = re.compile(r"[呢吧啊嘛]+(?=[，,、：:…~～\s‘’“”「」『』\"']|$)")
+_VOICE_SERVICE = ("放心", "没问题", "我理解你的心情", "说实话", "其实呢", "售后", "为您", "我的意思是")
+_VOICE_INTERNET = ("绝了", "离谱", "破防", "整活")
+_TIME_NUMBER = r"[零一二两三四五六七八九十0-9]{1,3}"
+_SPOKEN_DURATION = re.compile(rf"({_TIME_NUMBER}|半)\s*(?:个)?(年|月|天|日|小时|分钟|时辰|刻钟)")
+_SPOKEN_CLOCK = re.compile(
+    rf"(凌晨|上午|中午|下午|晚上)?\s*({_TIME_NUMBER})(?:[:：]([0-5][0-9])"
+    rf"|点(?:(半|{_TIME_NUMBER})(?:分|(?=[时到了，。！？,!?\s]|$))|(?=[时整，。！？,!?\s]|$)))"
+)
+_VOCATIVE = re.compile(r"^\s*([\u4e00-\u9fff]{1,3}(?:先生|女士|小姐))\s*(?=[，,：:])")
+
+
+class NPCStageDirection(str):
+    """An authored nonverbal response emitted through the narration stream."""
 
 
 class _OutdatedTimeClaim(ValueError):
+    pass
+
+
+class _UnpublishableVoice(ValueError):
     pass
 
 
@@ -315,11 +338,62 @@ def _scene_reply(chunks, protected, heard, voice, prior_reply, *, stale_claims=(
     reply = _speech_key(raw)
     if _echoes_question(reply, heard):
         raise ValueError("台词重复了玩家的话。")
-    if len(reply) >= 12 and _trigram_overlap(reply, prior_reply, 5, 6):
+    if (len(reply) >= 4 and reply == prior_reply
+            or len(reply) >= 12 and _trigram_overlap(reply, prior_reply, 5, 6)):
         raise ValueError("台词重复了角色的上一句。")
     if any(phrase in reply for phrase in (_speech_key(part) for part in re.split(r"[，。；,;]", voice)) if len(phrase) >= 8):
         raise ValueError("台词复述了角色档案。")
     return chunks, action
+
+
+def _explicit_times(text):
+    values = set()
+    for number, unit in _SPOKEN_DURATION.findall(text):
+        try:
+            values.add(("duration", unit, 0.5 if number == "半" else _clock_number(number)))
+        except ValueError:
+            continue
+    for period, hour, digits, chinese in _SPOKEN_CLOCK.findall(text):
+        try:
+            hour = _clock_number(hour)
+            minute = 30 if chinese == "半" else _clock_number(digits or chinese or "0")
+        except ValueError:
+            continue
+        if period in ("中午", "下午", "晚上") and 1 <= hour < 12:
+            hour += 12
+        elif period == "凌晨" and hour == 12:
+            hour = 0
+        if hour < 24 and minute < 60:
+            values.add(("clock", hour, minute))
+    return values
+
+
+def _check_voice(reply, agent, view):
+    text = "".join(reply)
+    audible = _speech_key(text)
+    if not audible:
+        raise _UnpublishableVoice("角色没有给出可公布的台词。")
+    sentences = [part for part in _VOICE_SENTENCE.split(text) if _speech_key(part)]
+    if len(audible) > 40 or len(sentences) > 2:
+        raise _UnpublishableVoice("台词超过两句或四十字。")
+    if (any(_VOICE_FILLER.match(part) for part in sentences)
+            or any(phrase in audible for phrase in _VOICE_SERVICE)
+            or re.search(r"我之所以[^。！？!?]*是因为", text)):
+        raise _UnpublishableVoice("台词用了与剧本声线不符的口癖。")
+    if not agent.allow_internet_slang and any(phrase in audible for phrase in _VOICE_INTERNET):
+        raise _UnpublishableVoice("台词用了当前剧本不适用的网络口气。")
+    if any(sum(map(len, _VOICE_SOFTENER.findall(part))) > 1 for part in sentences):
+        raise _UnpublishableVoice("同一句台词反复用了收软语气的助词。")
+    if any(phrase in text for phrase in agent.voice_profile.get("avoid", ())):
+        raise _UnpublishableVoice("台词违背了本角色的声线约束。")
+    if address := agent.voice_profile.get("player_address"):
+        if (salutation := _VOCATIVE.match(text)) and salutation[1] != address:
+            raise _UnpublishableVoice("台词用了与剧本不符的玩家称呼。")
+    if agent.voice_profile and (claims := _explicit_times(text)):
+        known = set().union(*(_explicit_times(row["text"]) for row in view["allowed_facts"]))
+        known.update(_explicit_times(view.get("current_time_label", "")))
+        if claims - known:
+            raise _UnpublishableVoice("台词用了当前场景与可公开事实均没有的时刻或时长。")
 
 
 def _npc_context(view):
@@ -384,15 +458,16 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                 committed_text = world.disclose_in_speech(npc_id, ruling, listeners, heard, requested)
             else:
                 committed_text = world.apply_npc_action(npc_id, ruling, heard, action)
-        if not (committed_text or "".join(reply)).strip():
-            raise ValueError("角色没有给出可公布的台词。")
+        if not committed_text:
+            _check_voice(reply, agent, view)
     except ValueError as exc:
         guardrail = {"status": "retried", "reason": str(exc)}
         try:
             replacement = tuple(agent.speak(view, visible_action, heard, cues, director_cue=packet, retry=True))
             reply, action = _scene_reply(replacement, protected, heard, voice, prior_reply, stale_claims=stale_claims)
-            if action is not None or not "".join(reply).strip():
+            if action is not None:
                 raise ValueError("重试没有给出可公布的普通回应。")
+            _check_voice(reply, agent, view)
         except (AdventureError, ValueError) as retry_error:
             guardrail["status"] = "fallback"
             reply = _UNSURE
@@ -400,6 +475,9 @@ def _checked_reply(world, ruling, npc_id, name, agent, view, visible_action, hea
                 key = "landed_reply" if view["current_stage"] == timing.get("landed") else "after_cutoff_reply"
                 if timing.get(key):
                     reply = (timing[key],)
+            elif isinstance(exc, _UnpublishableVoice) or isinstance(retry_error, _UnpublishableVoice):
+                direction = agent.voice_profile.get("silence", f"{name}顿了顿，没有接话。")
+                reply = (NPCStageDirection(direction),)
     if committed_text:
         reply = (committed_text,)
     if traces is not None:

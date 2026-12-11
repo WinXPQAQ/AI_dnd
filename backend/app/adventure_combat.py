@@ -126,6 +126,18 @@ def _upgrade(world, stat, ruling):
     ruling["beats"].append(narration.get(stat) or _summary(world))
 
 
+def award_xp(world, amount, beats):
+    record = world.state["combat"]
+    previous_level = _level(world)
+    record["xp"] += amount
+    level = _level(world)
+    gained = level - previous_level
+    record["unspent_points"] += gained
+    if gained:
+        level_up = world.seed["combat"].get("narration", {}).get("level_up")
+        beats.append(level_up or f"你升到 {level} 级，获得 {gained} 点。可以提升攻击、防御或生命。")
+
+
 def _attack(world, target, ruling):
     if target not in _available(world):
         return _block(ruling, "眼下没有这个可以攻击的对手。请选择当前场景中的敌人。")
@@ -146,15 +158,8 @@ def _attack(world, target, ruling):
         record["defeated"].append(target)
         if enemy.get("victory_flag"):
             world.flags[enemy["victory_flag"]] = True
-        previous_level = _level(world)
-        record["xp"] += enemy["xp"]
-        level = _level(world)
-        gained = level - previous_level
-        record["unspent_points"] += gained
         ruling["beats"].append(narration.get("victory") or f"你击败了{name}，获得 {enemy['xp']} 点经验。")
-        if gained:
-            level_up = world.seed["combat"].get("narration", {}).get("level_up")
-            ruling["beats"].append(level_up or f"你升到 {level} 级，获得 {gained} 点。可以提升攻击、防御或生命。")
+        award_xp(world, enemy["xp"], ruling["beats"])
     else:
         damage = min(record["hp"], max(1, enemy["attack"] - record["defense"]))
         record["hp"] -= damage

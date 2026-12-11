@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 import adventure_combat
-from intent import accompanies_carrier, inspect_receipts, shore_departure
+from intent import accompanies_carrier, declared_destination, inspect_receipts, matches_rule_intent, shore_departure
 import desk_visit
 import scene_observation
 import vehicle_encounter
@@ -89,6 +89,21 @@ class ScenarioWorld(WorldLedger):
         choice = next((key for key, option in scene["choices"].items()
                        if words in (option["label"], *option.get("aliases", ()))), None)
         return {"action": "deadline_choice", "choice": choice}
+
+    def deadline_options(self):
+        scene = self.deadline_choice()
+        for key, option in scene["choices"].items():
+            if self.matches(option.get("if", {})) and self.matches(option.get("visible_if", {})):
+                yield key, option
+
+    def spoken_proposal(self, text):
+        for key, rule in self.seed["rules"].items():
+            local = rule.get("local_intent", {})
+            if rule.get("spoken_default") and local.get("at") == self.location and matches_rule_intent(text, local):
+                labels = {key: place["name"] for key, place in self.seed["locations"].items()}
+                if declared_destination(text, labels) in (None, self.location):
+                    return {"action": "story_rule", "rule": key}
+        return None
 
     def _passage_to(self, destination):
         ends = {self.location, destination}
@@ -420,14 +435,22 @@ class ScenarioWorld(WorldLedger):
         scene = self.deadline_choice()
         if scene:
             choice = scene["choices"].get(p.get("choice")) if p["action"] == "deadline_choice" else None
-            if choice is None:
+            if choice is None or not self.matches(choice.get("if", {})):
                 beats.append(scene["prompt"])
                 ruling["outcome"] = "blocked"
                 return ruling
             self.settle()
-            result = next(row for row in choice["results"] if self.matches(row.get("if", {})))
-            self.flags.update(result.get("set", {}))
-            beats.append(result["text"])
+            if rule := choice.get("rule"):
+                line, ruling["outcome"] = self.enact(rule, ruling=ruling, at_deadline=True)
+                beats.append(line)
+                if ruling["outcome"] != "success" or choice.get("continues"):
+                    return ruling
+            else:
+                result = next(row for row in choice["results"] if self.matches(row.get("if", {})))
+                self.flags.update(result.get("set", {}))
+                for item, recipient in result.get("transfer", {}).items():
+                    self._give(item, recipient)
+                beats.append(result["text"])
             self._finish()
             ruling["finished"] = True
             return ruling
@@ -616,10 +639,17 @@ class ScenarioWorld(WorldLedger):
                         beats.append(check["otherwise"])
                         ruling["outcome"] = "blocked"
                         return ruling
-            line,ruling["outcome"] = self.enact(key,p.get("item"),words=p.get("_rule_text",text))
+            declared = p.get("_rule_text", text)
+            line,ruling["outcome"] = self.enact(key,p.get("item"),words=declared,ruling=ruling)
+            if ruling["outcome"] == "success" and rule.get("spoken_default"):
+                spoken = rule["spoken_default"] if typed else declared
+                line = f"你说：“{spoken}”\n\n{line}"
+                ruling["authored_speech"] = True
             beats.append(line)
             if ruling["outcome"] == "success":
                 cost = rule["minutes"]
+                if reward := rule.get("xp"):
+                    adventure_combat.award_xp(self, reward, beats)
                 if accompanies:
                     beats.append(journey["crossing"])
                     self.state.pop("site",None)

@@ -105,7 +105,7 @@ def read_scene(engine):
     move(engine, "corridor")
 
 
-def prepare_accusation(engine):
+def prepare_accusation(engine, *, testify=True):
     inspect(engine, "hide_bloody_key")
     inspect(engine, "inspect_letter")
     move(engine, "corridor")
@@ -113,7 +113,8 @@ def prepare_accusation(engine):
     private_witness(engine)
     inspect(engine, "bring_shen_testify")
     move(engine, "corridor")
-    inspect(engine, "shen_testify_to_chen")
+    if testify:
+        inspect(engine, "shen_testify_to_chen")
 
 
 def speak_with_proposal(engine, words, proposal):
@@ -255,10 +256,12 @@ def test_last_minute_invitation_opens_a_final_choice_without_extra_travel(train)
     assert before["remaining_minutes"] == 1
     assert invitation["minutes"] == 1 and invitation["reaches_deadline"]
 
-    arrived = inspect(train, "invite_shen_cabin2")["world_view"]
+    closing = inspect(train, "invite_shen_cabin2")
+    assert "谁是 2 号包厢的周沉" in closing["narration"]
+    arrived = closing["world_view"]
     assert not arrived["finished"] and arrived["minute"] == 130
     assert arrived["location"]["connections"] == []
-    assert {option["target_id"] for option in arrived["action_options"]} == {"present_evidence", "comply"}
+    assert {option["target_id"] for option in arrived["action_options"]} == {"comply"}
     assert arrived["inventory"] == before["inventory"]
     reopened = GameEngine(str(train.story_dir), conversation_id=train.session_id,
                           llm=TrainModel(), action_secret="blood-key-test")
@@ -269,6 +272,10 @@ def test_last_minute_invitation_opens_a_final_choice_without_extra_travel(train)
     assert blocked["world_view"]["location"]["id"] == "dining_link"
     assert blocked["world_view"]["inventory"] == arrived["inventory"]
     assert blocked["trace"]["world_diff"]["rejected_actions"] == ["deadline_choice (blocked)"]
+    missing_key = train.process_turn("把钥匙交给铁警", include_details=True)
+    assert missing_key["trace"]["world_diff"]["rejected_actions"] == ["deadline_choice (blocked)"]
+    assert not missing_key["world_view"]["finished"]
+    assert train.world_state._holder("bloody_key") == "cabin_2_hidden"
     final = train.process_turn("配合搜身")
     assert final["world_view"]["ending"]["title"] == "侥幸过关"
     assert final["world_view"]["minute"] == 130
@@ -285,10 +292,77 @@ def test_complete_evidence_can_be_submitted_to_police_after_the_deadline(train):
 
 def test_a_late_accusation_does_not_create_missing_evidence(train):
     move(train, "corridor")
-    train.process_turn("我在软卧走廊等到02:10。")
-    result = choose(train, "appointment", "present_evidence")
+    arrival = train.process_turn("我在软卧走廊等到02:10。")["world_view"]
+    assert {option["target_id"] for option in arrival["action_options"]} == {"hand_over_key", "comply"}
+    result = train.process_turn("当众指认赵明远")
     assert "先验你身上的东西" in result["narration"]
     assert result["world_view"]["ending"]["title"] == "铁窗末班车"
+    assert not train.world_state.flags.get("zhao_exposed")
+
+
+def test_deadline_can_call_a_present_witness_before_the_final_accusation(train):
+    prepare_accusation(train, testify=False)
+    arrival = train.process_turn("我在软卧走廊等到02:10。")["world_view"]
+    assert {option["target_id"] for option in arrival["action_options"]} == {"present_evidence", "call_witness", "comply"}
+    assert not train.world_state.knows("chen", "f_shen_witness_plant")
+
+    called = choose(train, "appointment", "call_witness")
+    closing = called["world_view"]
+    assert "我看见赵明远进了 3 号" in called["narration"]
+    assert closing["minute"] == 130 and not closing["finished"]
+    assert train.world_state.knows("chen", "f_shen_witness_plant")
+    assert {option["target_id"] for option in closing["action_options"]} == {"present_evidence", "comply"}
+
+    blocked = train.process_turn("请沈微作证", include_details=True)
+    assert blocked["trace"]["world_diff"]["rejected_actions"] == ["deadline_choice (blocked)"]
+    assert not blocked["world_view"]["finished"]
+    assert choose(train, "appointment", "present_evidence")["world_view"]["ending"]["title"] == "隧道尽头的证人"
+
+
+def test_deadline_cannot_call_a_witness_in_another_compartment(train):
+    prepare_accusation(train, testify=False)
+    move(train, "dining_link")
+    arrival = train.process_turn("我在餐车过道等到02:10。")["world_view"]
+    assert arrival["location"]["id"] == "dining_link"
+    assert {option["target_id"] for option in arrival["action_options"]} == {"present_evidence", "comply"}
+
+    blocked = train.process_turn("看向沈微", include_details=True)
+    assert blocked["trace"]["world_diff"]["rejected_actions"] == ["deadline_choice (blocked)"]
+    assert not train.world_state.knows("chen", "f_shen_witness_plant")
+    assert not blocked["world_view"]["finished"]
+
+
+def test_deadline_can_take_physical_custody_of_the_key(train):
+    arrival = train.process_turn("在2号包厢等到02:10。")["world_view"]
+    assert arrival["minute"] == 130
+    assert train.world_state._holder("bloody_key") == "player"
+    handed_over = choose(train, "appointment", "hand_over_key")
+
+    assert "你把黄铜钥匙递给警长" in handed_over["narration"]
+    assert train.world_state._holder("bloody_key") == "railway_police"
+    assert train.world_state.flags["key_confiscated"]
+    assert handed_over["world_view"]["ending"]["title"] == "铁窗末班车"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_failed_accusation_publishes_hint_separately_from_the_story(train, stream, monkeypatch):
+    move(train, "corridor")
+    proposal = {"action": "story_rule", "rule": "accuse_zhao_to_chen", "target": "chen"}
+    monkeypatch.setattr(train.registry.client, "call", lambda *args, **kwargs: json.dumps(proposal))
+    request = {"player_text": "老陈，我要举证指认赵明远！", "request_id": "accusation-hint"}
+    hint = "先勘察 3 号包厢的暗窗。"
+    if stream:
+        events = list(train.stream_turn(**request))
+        assert [event["text"] for event in events if event["type"] == "hint"] == [hint]
+        assert all(hint not in event["text"] for event in events if event["type"] == "narration")
+        result = events[-1]
+    else:
+        result = train.process_turn(**request)
+
+    assert result["hint"] == hint
+    assert "光凭推测我不能扣人" in result["narration"] and hint not in result["narration"]
+    assert all(hint not in entry["text"] for entry in result["turn_entries"])
+    assert not result["world_view"]["finished"]
     assert not train.world_state.flags.get("zhao_exposed")
 
 
@@ -301,9 +375,15 @@ def test_shoe_stash_does_not_silently_use_the_mattress(train):
     assert result["trace"]["dm"]["intent_source"] == "rule"
 
 
-def test_witness_discloses_to_player_privately_without_teaching_bystander(train):
-    inspect(train, "inspect_letter")
+@pytest.mark.parametrize("proof", ["letter", "thread"])
+def test_witness_discloses_to_player_privately_without_teaching_bystander(train, proof):
+    if proof == "letter":
+        inspect(train, "inspect_letter")
     move(train, "corridor")
+    if proof == "thread":
+        move(train, "cabin_3")
+        inspect(train, "inspect_cabin3_window")
+        move(train, "corridor")
     move(train, "dining_link")
     answer = choose(train, "talk", "shen")
     assert not {"f_shen_witness_plant", "f_shen_film"} & {
@@ -312,7 +392,14 @@ def test_witness_discloses_to_player_privately_without_teaching_bystander(train)
     inspect(train, "invite_shen_cabin2")
     move(train, "corridor")
     move(train, "cabin_2")
-    inspect(train, "trust_shen_private")
+    private = inspect(train, "trust_shen_private")
+    narration = private["narration"]
+    beats = ("信是我寄的", "3 号窗扣勾的", "底片在我身上", "手一直在抖")
+    assert [narration.index(beat) for beat in beats] == sorted(narration.index(beat) for beat in beats)
+    assert ("断口严丝合缝" in narration) == (proof == "letter")
+    assert "砸伤" not in narration
+    witness, = [clue["text"] for clue in private["world_view"]["clues"] if clue["id"] == "f_shen_witness_plant"]
+    assert "听见林牧喊了一声" in witness
 
     for fact in ("f_shen_witness_plant", "f_shen_film"):
         assert train.world_state.knows("player", fact)

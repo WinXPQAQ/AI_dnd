@@ -11,7 +11,7 @@ from collections import deque
 from copy import deepcopy
 from director_cue import cue_candidate
 from intent import mentions_topic
-from intent import withheld_station_action, declares_rule, declares_transcription, handover_address, requests_named_performer
+from intent import withheld_station_action, declares_rule, declares_transcription, handover_address, matches_rule_intent, requests_named_performer
 
 
 class WorldLedger:
@@ -591,7 +591,7 @@ class WorldLedger:
             return item if template == "@item" else template.replace("/@item","/"+item).replace("{item}",self.state["items"][item]["name"])
         return template
 
-    def enact(self, rule_id, item=None, *, agreement=None, words=None):
+    def enact(self, rule_id, item=None, *, agreement=None, words=None, ruling=None, at_deadline=False):
         rule = self.seed.get("rules", {}).get(rule_id)
         if not rule:
             return "眼下没有可以照这个办法动用的东西。", "blocked"
@@ -605,7 +605,7 @@ class WorldLedger:
         local = rule.get("local_intent", {})
         declaration = rule.get("declaration") or (local if local.get("otherwise") else None)
         if declaration and words is not None:
-            if not declares_rule(words, declaration["terms"], questions=declaration.get("questions", ())):
+            if not matches_rule_intent(words, declaration):
                 return declaration["otherwise"],"blocked"
             if declaration.get("request_to") and not requests_named_performer(words,declaration,self.seed["npcs"]):
                 return declaration["otherwise"],"blocked"
@@ -629,10 +629,12 @@ class WorldLedger:
             return rule["already"], "already"
         for check in rule.get("requires", []):
             if not self.matches(check["if"]):
+                if ruling is not None and check.get("hint"):
+                    ruling["hint"] = check["hint"]
                 return check["otherwise"], "blocked"
         deadline = self.seed.get("scenario",{}).get("deadline")
         duration = max(rule["minutes"],rule.get("arrival",{}).get("minutes",0))
-        if deadline is not None and self.clock + duration > deadline:
+        if not at_deadline and deadline is not None and self.clock + duration > deadline:
             return "照眼下的时间，来不及在收场前把这件事办完。", "blocked"
         if self.state["items"].keys() & rule.get("produce", {}).keys():
             return rule["already"], "already"

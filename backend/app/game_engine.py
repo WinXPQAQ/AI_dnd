@@ -18,7 +18,7 @@ from uuid import uuid4
 from action_options import ActionOptions
 from agent_conf import AgentLLMRegistry
 from agents import DMAgent
-from dialogue_platform import DialoguePlatform, private_audience
+from dialogue_platform import DialoguePlatform, NPCStageDirection, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
 from orientation import orientation_text, player_orientation, scene_stalled
@@ -77,6 +77,10 @@ def _read_json(path: Path):
 
 def _entry(kind: str, speaker: str, text: str, **extra) -> dict:
     return dict(kind=kind, speaker=speaker, text=text, timestamp=time.time(), **extra)
+
+
+def _uses_authored_narration(trace):
+    return any(trace.get(key) for key in ("orientation", "combat_turn", "deadline_choice", "authored_speech"))
 
 
 class GameEngine:
@@ -227,6 +231,8 @@ class GameEngine:
         trace = record.get("trace")
         if trace is not None:
             result["trace"] = visible_trace(trace, include_details)
+            if hint := trace.get("hint"):
+                result["hint"] = hint
         return result
 
     def history_traces(self, *, include_details=False):
@@ -275,6 +281,8 @@ class GameEngine:
                         yield {"type": "narration", "text": e["text"]}
                     elif e["kind"] == "npc":
                         yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"]}
+                if hint := record.get("trace", {}).get("hint"):
+                    yield {"type": "hint", "text": hint}
                 complete = self._complete(state, history[prior:], turn, record, include_details)
             else:
                 if expected_turn is not None and expected_turn != turn:
@@ -303,7 +311,7 @@ class GameEngine:
                         record.update(action_id=action_id, bound_action=bound_action)
                     records[str(turn)] = record
                     self._store(state, history + entries, turn, records)
-                    if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn") or trace.get("deadline_choice")):
+                    if mode == "llm" and not _uses_authored_narration(trace):
                         narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
                             yield {"type": "narration", "text": narration}
@@ -331,9 +339,10 @@ class GameEngine:
             runner = self._run_turn(state, history, player_text.strip(), turn, None, registry, bound_action=bound_action,
                                     previous_trace=previous_trace)
             entries, trace, _ = _consume_turn(runner)
-            if mode == "llm" and not (trace.get("orientation") or trace.get("combat_turn") or trace.get("deadline_choice")):
+            if mode == "llm" and not _uses_authored_narration(trace):
                 self._narrate(state, trace, entries, registry)
         return {"dry_run": True, "turn": turn, "entries": entries,
+                **({"hint": trace["hint"]} if "hint" in trace else {}),
                 "trace": visible_trace(trace, include_details)}
 
     def _run_turn(self, state, history, text, turn, request_id, registry, *, bound_action=None, previous_trace=None):
@@ -360,7 +369,7 @@ class GameEngine:
         if combat_turn:
             trace["combat_turn"] = True
         if proposal is None and isinstance(state, ScenarioWorld):
-            proposal = state.deadline_proposal(text)
+            proposal = state.deadline_proposal(text) or state.spoken_proposal(text)
         public_setup = self.seed["world_meta"].get("orientation", {})
         recap = None if proposal is not None else player_orientation(text, self.player_display_name, before, public_setup)
         if recap:
@@ -507,10 +516,15 @@ class GameEngine:
             trace["dm"]["completed_story_rule"] = True
         if ruling.get("shortcut_reply"):
             trace["dm"]["published_shortcut_reply"] = True
+        if ruling.get("authored_speech"):
+            trace["authored_speech"] = True
         trace["world_diff"]["committed_facts"].extend(beat for beat in ruling["beats"] if beat)
         if ruling["outcome"] in ("blocked", "missed", "setback", "unconfirmed"):
             trace["world_diff"]["rejected_actions"].append(f"{action['action']} ({ruling['outcome']})")
         yield from self._publish(state, entries, proposal, ruling, words, dialogue, trace, typed=typed)
+        if ruling.get("hint") and "hint" not in trace:
+            trace["hint"] = ruling["hint"]
+            yield {"type": "hint", "text": ruling["hint"]}
         state.trace_turn(turn, before, action, ruling)
         return ruling
 
@@ -534,6 +548,11 @@ class GameEngine:
         ):
             chunks = []
             for token in stream:
+                if isinstance(token, NPCStageDirection):
+                    direction = str(token)
+                    entries.append(_entry("dm", "DM", direction))
+                    yield {"type": "narration", "text": direction}
+                    continue
                 chunks.append(token)
                 yield {"type": "npc_chunk", "npc_id": npc_id, "name": name, "text": token}
             line = "".join(chunks).strip()

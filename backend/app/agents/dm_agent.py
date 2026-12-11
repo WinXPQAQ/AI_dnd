@@ -15,7 +15,7 @@ import pickup_receipt
 import vehicle_encounter
 import scene_observation
 from intent import character_labels, direct_trip, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
-from intent import asks_for_recollection, declared_destination, declares_rule, rendezvous_request
+from intent import asks_for_recollection, declared_destination, matches_rule_intent, rendezvous_request
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -312,8 +312,7 @@ def _local_rule_intent(world, words):
              and (local.get("at") == here or here in local.get("places", ()))]
     if not rules or declared_destination(words, world["locations"]) not in (None, here):
         return None
-    matches = [key for key, local in rules
-               if declares_rule(words, local["terms"], questions=local.get("questions", ()))]
+    matches = [key for key, local in rules if matches_rule_intent(words, local)]
     if len(matches) == 1:
         return {"action": "story_rule", "rule": matches[0]}
     return None

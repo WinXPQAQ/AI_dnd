@@ -51,6 +51,28 @@ def declares_rule(words, groups, *, questions=()):
     return False
 
 
+def matches_rule_intent(words, declaration):
+    speech = declaration.get("speech")
+    if speech:
+        # Quoting a record or planning a ritual is different from speaking it here.
+        if re.match(r"(?:我)?(?:如果|假如|要是|先别|别|不|打算|想|准备|等会|待会|刚才|之前)", words.strip()):
+            return False
+        spoken = words.strip().lstrip("“「『‘\"")
+        aloud = re.match(r"(?:我(?:把|将|按|向|对|冲|朝)[^。！？!?]{1,48}?[，,]?)?"
+                         r"(?:我)?(?:低声|大声|轻声|缓缓|慢慢|当面|开口)?"
+                         r"(?:说|念(?:出|道)?|叫(?:出|道)?|喊(?:出|道)?|唤(?:道)?|读(?:出|道)?)"
+                         r"\s*[：:，,]\s*", spoken)
+        if aloud:
+            spoken = spoken[aloud.end():].lstrip("“「『‘\"")
+        bare = re.sub(r"[\s，,。！!、；;：:“”「」『』‘’\"]", "", spoken)
+        if bare.replace("请", "") in speech.get("phrases", ()):
+            return True
+        address = speech.get("address")
+        if address and (bare == address or re.match(re.escape(address) + r"\s*[，,。！!：:、]", spoken)):
+            return True
+    return declares_rule(words, declaration["terms"], questions=declaration.get("questions", ()))
+
+
 def declared_destination(text, locations):
     # A reported journey is inside the question. Only the approach to its
     # speaker can authorize travel; later explicit actions are separate steps.

@@ -17,12 +17,15 @@ def enter_crime_scene(train):
 
 def test_initial_letter_and_crime_scene_offer_observations_without_verdicts(train):
     letter = inspect(train, "inspect_letter")
-    assert "康宁劣药底片，速来" in letter["narration"]
-    assert "记者" not in (letter["narration"] + clues(letter)["f_letter_linmu"])
+    letter_text = letter["narration"] + clues(letter)["f_letter_linmu"]
+    assert "能把三年前那件事翻过来" in letter["narration"]
+    assert "康宁医药厂" in letter_text and "“林”字" in letter_text
+    assert all(word not in letter_text for word in ("记者", "林牧", "底片"))
 
     enter_crime_scene(train)
     window = inspect(train, "inspect_cabin3_window")
-    assert "窗扣尖上挂着一缕酒红丝绒" in window["narration"]
+    assert "窗扣尖角上挂着一缕线头" in window["narration"]
+    assert "酒红色，丝绒" in window["narration"]
     assert "沈微" not in (window["narration"] + clues(window)["f_velvet_thread"])
     assert "林牧" not in (window["narration"] + clues(window)["f_window_escape"])
     assert "f_window_hypothesis" not in clues(window)
@@ -52,6 +55,20 @@ def test_player_can_voice_a_hypothesis_without_proving_survival(train, text):
     assert "还得找个亲眼见过他的人" in hypothesis["narration"]
     assert "仍待查证" in clues(hypothesis)["f_window_hypothesis"]
     assert not train.world_state.knows("player", "f_shen_witness_plant")
+
+
+def test_player_can_voice_a_hypothesis_away_from_the_window(train):
+    enter_crime_scene(train)
+    inspect(train, "inspect_cabin3_window")
+    move(train, "corridor")
+    original_time = train.world_state.clock
+
+    hypothesis = train.process_turn("林牧还活着。", include_details=True)
+
+    assert "仍待查证" in clues(hypothesis)["f_window_hypothesis"]
+    assert hypothesis["trace"]["dm"]["intent_source"] == "rule"
+    assert train.world_state.clock == original_time
+    assert train.world_state.location == "corridor"
 
 
 @pytest.mark.parametrize("free_text", [None, "沈微，这线头跟你袖口的勾丝对得上吗？"])
@@ -105,24 +122,27 @@ def test_signed_show_requires_seeing_the_cuff_and_never_substitutes_a_hypothesis
 
 
 def test_legacy_fact_text_is_refreshed_without_changing_sources_or_proof_ids(train):
+    inspect(train, "inspect_letter")
     enter_crime_scene(train)
     inspect(train, "inspect_cabin3_window")
     inspect(train, "inspect_cabin3_medcase")
     world = train.world_state
     seen = world.to_dict()
+    seen["facts"]["f_letter_linmu"]["text"] = "林牧 · 704次夜车3号厢，康宁劣药底片，速来。"
     seen["facts"]["f_window_escape"]["text"] = "林牧没死，负伤跳窗逃生。"
     seen["facts"]["f_velvet_thread"]["text"] = "这就是沈微大衣袖口的线头。"
     seen["facts"]["f_med_case"]["text"] = "现场物证和赵明远的手伤吻合。"
 
     restored = ScenarioWorld.from_dict(seen, world.seed, world.pc)
     cards = {row["id"]: row["text"] for row in restored.facts_for("player")}
-    for key in ("f_window_escape", "f_velvet_thread", "f_med_case"):
+    for key in ("f_letter_linmu", "f_window_escape", "f_velvet_thread", "f_med_case"):
         assert cards[key] == world.seed["facts"][key]["text"]
         assert restored.state["facts"][key]["sources"] == seen["facts"][key]["sources"]
         assert restored.knows("player", key)
     assert "沈微" not in cards["f_velvet_thread"]
     assert "赵明远" not in cards["f_med_case"]
     assert "林牧" not in cards["f_window_escape"]
+    assert "林牧" not in cards["f_letter_linmu"]
 
 
 def test_asking_zhao_what_he_wanted_leads_to_an_authored_evasion(train):
