@@ -5,6 +5,7 @@ import type {
   NarratorMode,
   ObservedModelsMap,
   SafeModelPreset,
+  SafeRoutingProfile,
   TraceModelCallItem,
 } from '../types';
 
@@ -128,6 +129,7 @@ export function buildMastheadModelBadge(
 }
 
 export interface RecommendedDualCombo {
+  profileId?: string;
   dmPresetId: string;
   npcPresetId: string;
   narratorPresetId?: string;
@@ -153,11 +155,34 @@ function matchesModelToken(preset: SafeModelPreset, idNeedle: string, modelPatte
  */
 export function findRecommendedDualCombo(
   presets: SafeModelPreset[],
+  profiles?: SafeRoutingProfile[],
 ): RecommendedDualCombo | null {
-  if (!presets.length) return null;
-
   const findPresetById = (id?: string) =>
     id ? presets.find((p) => p.preset_id === id) : undefined;
+
+  // Prefer server-managed hybrid routing profile (e.g. ollama_gemma_hybrid from 790e4a5)
+  const serverProfile =
+    profiles?.find((p) => p.id === 'ollama_gemma_hybrid' && p.roles?.dm?.preset_id && p.roles?.npc?.preset_id) ??
+    profiles?.find((p) => Boolean(p.roles?.dm?.preset_id && p.roles?.npc?.preset_id));
+  if (serverProfile?.roles?.dm?.preset_id && serverProfile.roles.npc?.preset_id) {
+    const dmId = serverProfile.roles.dm.preset_id;
+    const npcId = serverProfile.roles.npc.preset_id;
+    const dmModel = serverProfile.roles.dm.model || findPresetById(dmId)?.model || dmId;
+    const npcModel = serverProfile.roles.npc.model || findPresetById(npcId)?.model || npcId;
+    return {
+      profileId: serverProfile.id,
+      dmPresetId: dmId,
+      npcPresetId: npcId,
+      narratorPresetId: serverProfile.roles.narrator?.preset_id,
+      dmModel,
+      npcModel,
+      narratorMode: serverProfile.narrator_mode ?? 'template',
+      title: serverProfile.label || `DM ${dmModel} + NPC ${npcModel}`,
+      metricsNote: 'NPC 首字延迟减半 · 中文对白双盲高 5.25 分（4090 双模型零驱逐常驻）',
+    };
+  }
+
+  if (!presets.length) return null;
 
   // Forward-compatible: direct server combo preset carrying explicit role preset_id bindings
   const directCombo = presets.find((p) => p.roles?.dm && p.roles?.npc);

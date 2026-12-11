@@ -165,14 +165,23 @@ export interface SafeRoleRouting {
   label?: string;
 }
 
+export interface SafeRoutingProfile {
+  id: string;
+  label: string;
+  roles: Partial<Record<ModelRoleKey, SafeRoleRouting>>;
+  narrator_mode?: NarratorMode;
+}
+
 export interface DevModelsResponse {
   narrator_mode: NarratorMode;
   roles: Partial<Record<ModelRoleKey, SafeRoleRouting | string>>;
   presets: SafeModelPreset[];
+  profiles?: SafeRoutingProfile[];
 }
 
 export interface DevModelsUpdatePayload {
   narrator_mode?: NarratorMode;
+  profile_id?: string;
   roles?: Partial<Record<ModelRoleKey, { preset_id: string }>>;
 }
 

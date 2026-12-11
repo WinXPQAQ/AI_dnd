@@ -148,7 +148,11 @@ export function ModelConfigModal({
 
   const isReady = status === 'ready' && data !== null;
   const presets = useMemo(() => data?.presets ?? [], [data?.presets]);
-  const recommendedCombo = useMemo(() => findRecommendedDualCombo(presets), [presets]);
+  const profiles = useMemo(() => data?.profiles ?? [], [data?.profiles]);
+  const recommendedCombo = useMemo(
+    () => findRecommendedDualCombo(presets, profiles),
+    [presets, profiles],
+  );
 
   const resolveEffectivePresetId = (roleKey: ModelRoleKey): string => {
     return rolePresets[roleKey] || resolveRolePresetId(data, roleKey);
@@ -214,6 +218,16 @@ export function ModelConfigModal({
       narrator: nextNarrator,
     });
     setNarratorMode(recommendedCombo.narratorMode);
+    if (recommendedCombo.profileId) {
+      await onSave(
+        {
+          narrator_mode: recommendedCombo.narratorMode,
+          profile_id: recommendedCombo.profileId,
+        },
+        debugToken,
+      );
+      return;
+    }
     await onSave(
       {
         narrator_mode: recommendedCombo.narratorMode,
