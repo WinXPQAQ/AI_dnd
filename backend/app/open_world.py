@@ -49,7 +49,7 @@ def folded(text):
 
 CLUE_SIGNALS = (
     re.compile(r"血(?:迹|泊|手印|溅|流|腥)|鲜血"),
-    re.compile(r"挣扎|搏斗|打斗|拖拽|遇害|尸体|第二个受害|主人.{0,5}(?:离开|离去)|(?:慌忙|匆忙)(?:离开|离去)"),
+    re.compile(r"挣扎|搏斗|打斗|拖拽|遇害|尸体|第二个受害|一个身影|蜷缩.{0,6}(?:铺|地|角落)|一动不动|倒在(?:血泊|地上|铺)|主人.{0,5}(?:离开|离去)|(?:慌忙|匆忙)(?:离开|离去)"),
     re.compile(r"可疑(?:的)?翻找|有人翻(动|找)过|被翻找过|(?:只是|刚才|我在|偷偷)(?:在)?翻找"),
     re.compile(r"暗窗|气窗|半开(?:的)?(?:车窗|窗户|窗)"),
 )
@@ -641,12 +641,12 @@ class OpenWorld:
         obj = self.visible_items(actor).get(identifier(item))
         require(obj and obj["holder"] == actor, "手上没有这件东西。")
         where = words(where, 80)
-        require(type(carried) is bool and not (carried and in_item), "藏放位置不明确。")
+        require(type(carried) is bool, "藏放位置不明确。")
         personal = carried or any(term in where for term in ("袜筒", "我的口袋", "自己的口袋", "我衣袋", "我身上"))
         holder = actor if personal else self.position(actor)
-        if in_item is not None:
-            require(in_item in self.visible_items(actor) and in_item != item, "摸不到那个容器。")
-            holder = in_item
+        if in_item is not None and not personal:
+            if isinstance(in_item, str) and in_item in self.visible_items(actor) and in_item != item:
+                holder = in_item
         obj.update(holder=holder, hidden=True, concealment=where)
         text = f"{self.subject(actor)}把{obj['name']}藏在{where}。"
         self.record(text, self.place_name(self.position(actor)), [actor])
