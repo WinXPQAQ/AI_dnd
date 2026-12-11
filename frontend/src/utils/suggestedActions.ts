@@ -2,7 +2,7 @@ import type { SuggestedAction, WorldView } from '../types';
 import { getActionMinutes } from './timePressure';
 
 export function buildSuggestedActions(world: WorldView | null | undefined): SuggestedAction[] {
-  if (!world || world.finished) return [];
+  if (!world || world.finished || world.mode === 'open_trpg') return [];
 
   if (Array.isArray(world.action_options) && world.action_options.length > 0) {
     const limit = world.deadline_choice ? world.action_options.length : world.combat ? 8 : 6;

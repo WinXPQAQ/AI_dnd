@@ -82,6 +82,9 @@ const KNOWN_EVENT_LABELS: Record<string, string> = {
   npc_entered: '人物入场',
   npc_left: '人物离场',
   action_rejected: '动作被规则驳回',
+  dm_tool_call: 'DM 工具调用',
+  npc_autonomous_action: 'NPC 自主行动',
+  clock_delta_adjudicated: 'DM 时钟裁定',
 };
 
 const KNOWN_CUE_REASONS: Record<string, string> = {
@@ -1143,6 +1146,127 @@ export function InspectorDrawer({
           </div>
         ) : displayedTrace ? (
           <>
+            {/* 0. OPEN TRPG TOOL CALLS, CLOCK DELTA & AUTONOMOUS NPC ACTIONS */}
+            {(filter === 'all' || filter === 'events') &&
+              (Boolean(displayedTrace.tool_calls?.length) ||
+                Boolean(displayedTrace.npc_actions?.length) ||
+                displayedTrace.clock_delta != null) && (
+                <section
+                  className={styles.sectionCard}
+                  aria-label="开放跑团裁定明细"
+                  data-testid="open-trpg-trace-card"
+                >
+                  <div className={styles.cardHead}>
+                    <h3>
+                      <Sparkles size={14} className={styles.iconRust} />
+                      开放跑团裁定（DM 工具 &amp; NPC 自主行动）
+                    </h3>
+                    {displayedTrace.clock_delta != null && (
+                      <span className={styles.clockDeltaPill} data-testid="trace-clock-delta">
+                        <Clock size={11} />
+                        {displayedTrace.clock_delta.minutes === 0
+                          ? '0 分钟'
+                          : `+${displayedTrace.clock_delta.minutes} 分钟`}
+                        {displayedTrace.clock_delta.reason
+                          ? ` · ${displayedTrace.clock_delta.reason}`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  {!!displayedTrace.tool_calls?.length && (
+                    <div className={styles.openTraceBlock}>
+                      <span className={styles.subLabel}>
+                        DM 世界工具调用（{displayedTrace.tool_calls.length} 次）
+                      </span>
+                      <ul className={styles.openTraceList}>
+                        {displayedTrace.tool_calls.map((call, idx) => (
+                          <li
+                            key={`${call.tool}-${idx}`}
+                            className={`${styles.openTraceRow} ${
+                              call.ok ? styles.openTraceOk : styles.openTraceFail
+                            }`}
+                          >
+                            <div className={styles.openTraceTop}>
+                              <code className={styles.eventKindBadge}>{call.tool}</code>
+                              <span
+                                className={`${styles.decisionBadge} ${
+                                  call.ok ? styles.badgeAccepted : styles.badgeRejected
+                                }`}
+                              >
+                                {call.ok ? '通过' : '驳回'}
+                              </span>
+                            </div>
+                            {call.args && Object.keys(call.args).length > 0 && (
+                              <div className={styles.extraFieldRow}>
+                                {Object.entries(call.args).map(([k, v]) => (
+                                  <span key={k} className={styles.kvChip}>
+                                    <em>{k}</em>=
+                                    {typeof v === 'string' ||
+                                    typeof v === 'number' ||
+                                    typeof v === 'boolean'
+                                      ? String(v)
+                                      : JSON.stringify(v)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {call.reason && <p className={styles.openTraceReason}>{call.reason}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {!!displayedTrace.npc_actions?.length && (
+                    <div className={styles.openTraceBlock}>
+                      <span className={styles.subLabel}>
+                        NPC 自主决策（{displayedTrace.npc_actions.length} 位）
+                      </span>
+                      <ul className={styles.openTraceList}>
+                        {displayedTrace.npc_actions.map((act, idx) => {
+                          const decisionLabel =
+                            act.decision === 'speak'
+                              ? '发言'
+                              : act.decision === 'silent'
+                                ? '沉默'
+                                : act.decision === 'act'
+                                  ? '行动'
+                                  : act.decision;
+                          return (
+                            <li key={`${act.npc_id}-${idx}`} className={styles.openTraceRow}>
+                              <div className={styles.openTraceTop}>
+                                <span className={styles.cueNpc}>
+                                  <Bot size={13} />
+                                  <code className={styles.npcIdCode}>
+                                    {act.name} ({act.npc_id})
+                                  </code>
+                                </span>
+                                <span
+                                  className={`${styles.decisionBadge} ${
+                                    act.decision === 'silent'
+                                      ? styles.badgeNeutral
+                                      : styles.badgeAccepted
+                                  }`}
+                                >
+                                  {decisionLabel}
+                                </span>
+                              </div>
+                              {act.action && (
+                                <p className={styles.openTraceAction}>{act.action}</p>
+                              )}
+                              {act.reason && (
+                                <p className={styles.openTraceReason}>{act.reason}</p>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </section>
+              )}
+
             {/* 1. EVENTS */}
             {(filter === 'all' || filter === 'events') && (
               <section className={styles.sectionCard} aria-label="引擎事件 events">

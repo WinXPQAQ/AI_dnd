@@ -171,11 +171,13 @@ export function LandingView({
                     <div className={styles.storyCardHead}>
                       <strong>{story.title}</strong>
                       <span className={styles.engineBadge}>
-                        {story.engine === 'scenario_world'
-                          ? '通用世界轨'
-                          : story.engine === 'emberlight'
-                            ? '灰烬灯节轨'
-                            : story.engine}
+                        {story.engine === 'open_trpg'
+                          ? '开放跑团轨'
+                          : story.engine === 'scenario_world'
+                            ? '通用世界轨'
+                            : story.engine === 'emberlight'
+                              ? '灰烬灯节轨'
+                              : story.engine}
                       </span>
                     </div>
                     <p>{story.summary}</p>

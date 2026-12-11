@@ -73,6 +73,7 @@ export function ActionComposer({
   world,
   reader,
 }: ActionComposerProps) {
+  const isOpenTrpg = world.mode === 'open_trpg';
   const hasBoundOptions = suggestions.some((item) => Boolean(item.actionId));
   const inCombat = Boolean(world.combat?.encounter);
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
@@ -114,7 +115,10 @@ export function ActionComposer({
   };
 
   return (
-    <footer className={styles.composer}>
+    <footer
+      className={styles.composer}
+      data-open-trpg={isOpenTrpg ? 'true' : undefined}
+    >
       {error && (
         <p className={styles.error} role="alert">
           {error}{' '}
@@ -143,7 +147,7 @@ export function ActionComposer({
         </div>
       ) : (
         <div className={styles.composeInner}>
-          {suggestions.length > 0 && (
+          {!isOpenTrpg && suggestions.length > 0 && (
             <div
               className={`${styles.suggestionsBar} ${
                 deadlineChoice ? styles.suggestionsBarDeadline : ''
@@ -229,11 +233,13 @@ export function ActionComposer({
                 rows={2}
                 value={draft}
                 placeholder={
-                  inCombat
-                    ? '交战中：点选上方迎战，或自由写下你的应对与尝试…'
-                    : deadlineChoice
-                      ? '时钟已冻结：点选上方最终抉择，或用自己的话回应此刻局面…'
-                      : '写下你想说、想做、想试或想确认的任何事…（Enter 发送，Shift+Enter 换行）'
+                  isOpenTrpg
+                    ? '自由写下你想说的话、想做的行动、想去的车厢或想找的人…（Enter 发送，Shift+Enter 换行）'
+                    : inCombat
+                      ? '交战中：点选上方迎战，或自由写下你的应对与尝试…'
+                      : deadlineChoice
+                        ? '时钟已冻结：点选上方最终抉择，或用自己的话回应此刻局面…'
+                        : '写下你想说、想做、想试或想确认的任何事…（Enter 发送，Shift+Enter 换行）'
                 }
                 onChange={(e) => onDraftChange(e.target.value)}
                 readOnly={busy}

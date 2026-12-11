@@ -16,6 +16,23 @@ export interface NamedThing {
 
 export interface WorldNpc extends NamedThing {
   suspicion?: 0 | 1 | 2;
+  role?: string;
+  status?: string;
+  dynamic?: boolean;
+}
+
+export interface DiscoveredLocation extends NamedThing {
+  dynamic?: boolean;
+}
+
+export interface WorldInventoryItem extends NamedThing {
+  state?: string;
+}
+
+export interface WorldClueItem {
+  id: string;
+  text: string;
+  source?: string;
 }
 
 export interface CombatEnemy {
@@ -80,6 +97,7 @@ export interface DeadlineChoice {
 
 export interface WorldView {
   title: string;
+  mode?: 'open_trpg' | string;
   phase: string;
   day: number;
   minute: number;
@@ -89,13 +107,14 @@ export interface WorldView {
   remaining_minutes?: number | null;
   deadline_choice?: DeadlineChoice | null;
   location: NamedThing & { connections: NamedThing[] };
+  discovered_locations?: DiscoveredLocation[];
   npcs: WorldNpc[];
-  inventory: NamedThing[];
+  inventory: WorldInventoryItem[];
   witnesses?: { id: string; text: string }[];
   receipts?: { item: string; at: number; text: string }[];
   meetings?: { id: string; text: string; status: string }[];
   agreements?: { id: string; text: string; status: string; followup?: string }[];
-  clues: { id: string; text: string }[];
+  clues: WorldClueItem[];
   ending: { title: string; text: string; scene?: string; afterword?: { label: string; text: string } } | null;
   finished: boolean;
   combat?: CombatState | null;
@@ -270,6 +289,26 @@ export interface BackendWorldDiff {
   npcs_left: string[];
 }
 
+export interface BackendDmToolCall {
+  tool: string;
+  args?: Record<string, unknown>;
+  ok: boolean;
+  reason?: string;
+}
+
+export interface BackendNpcActionTrace {
+  npc_id: string;
+  name: string;
+  decision: 'speak' | 'silent' | 'act' | string;
+  action?: string;
+  reason?: string;
+}
+
+export interface BackendClockDelta {
+  minutes: number;
+  reason?: string;
+}
+
 export interface BackendTurnTrace {
   turn: number;
   player_text: string;
@@ -277,6 +316,7 @@ export interface BackendTurnTrace {
   dm: {
     proposed_steps: string[];
     director_cues: BackendDirectorCueTrace[];
+    tool_calls?: BackendDmToolCall[];
     model?: string;
     latency_ms?: number;
     first_text_ms?: number | null;
@@ -284,6 +324,8 @@ export interface BackendTurnTrace {
     adjudication_kind?: string;
   };
   npcs: BackendNpcWindowTrace[];
+  npc_actions?: BackendNpcActionTrace[];
+  clock_delta?: BackendClockDelta | null;
   world_diff: BackendWorldDiff;
   narrator: {
     mode: NarratorMode | string;
@@ -341,6 +383,9 @@ export interface TurnTraceV1 {
   events: TraceEventItem[];
   cues: TraceCueItem[];
   model_calls: TraceModelCallItem[];
+  tool_calls?: BackendDmToolCall[];
+  npc_actions?: BackendNpcActionTrace[];
+  clock_delta?: BackendClockDelta | null;
 }
 
 /* ---------- Turn Dry-Run Replay (POST /api/turn/replay) ---------- */
