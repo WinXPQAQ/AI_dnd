@@ -123,3 +123,16 @@ def test_legacy_fact_text_is_refreshed_without_changing_sources_or_proof_ids(tra
     assert "沈微" not in cards["f_velvet_thread"]
     assert "赵明远" not in cards["f_med_case"]
     assert "林牧" not in cards["f_window_escape"]
+
+
+def test_asking_zhao_what_he_wanted_leads_to_an_authored_evasion(train):
+    move(train, "corridor")
+    choose(train, "talk", "chen")
+    move(train, "dining_link")
+
+    answer = train.process_turn("（对赵明远）一点三十五，你在三号门口敲门。你找林牧要什么？", include_details=True)
+
+    assert "老陈看错人了" in answer["narration"]
+    assert answer["trace"]["dm"]["intent_source"] == "rule"
+    assert "testimony:zhao_avoids_motive" in clues(answer)
+    assert "f_zhao_alibi_lie" not in clues(answer)

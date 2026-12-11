@@ -249,6 +249,10 @@ def _scenario_addressee(world, words, *, allow_approach=True):
     if allow_approach and trip and direct_trip(trip[1].strip(), world):
         words = words[trip.end():]
     names = "|".join(map(re.escape, sorted(labels, key=len, reverse=True)))
+    apart = re.match(r"^(?:（对\s*(" + names + r")）|\(对\s*(" + names + r")\))", words)
+    if apart:
+        targets = labels[apart[1] or apart[2]]
+        return next(iter(targets)) if len(targets) == 1 else None
     address = re.match(
         r"^(?:我)?(?:先|现在)?(?:单独|悄悄|低声|私下)?(?:(?:请问|问问|问|和|跟|同|找|向|对)\s*(" + names
         + r")(?=[，,：:。！？?你]|聊|谈|说|问|打听)|(" + names + r")(?=[，,：:你]))", words,
@@ -330,11 +334,13 @@ def _local_scene_question(world, words, recent=()):
         if addressed and addressed != target:
             return None
     present = {person["id"] for person in world["player"]["npcs"]}
-    if len(present) == 1 and (not target or target in present):
+    speaker = target
+    if not speaker and len(present) == 1:
         speaker = next(iter(present))
+    if speaker in present:
         for topic in world.get("questions", {}).values():
             if (topic.get("local_question") and speaker in topic.get("testimony", {})
-                    and any(phrase in words for phrase in topic.get("disclosure_mentions", ()))
+                    and any(phrase in words for phrase in (*topic.get("mentions", ()), *topic.get("disclosure_mentions", ())))
                     and not declared_destination(words, world["locations"])):
                 return _spoken_question({}, speaker, words)
     if target and len(re.findall(r"[？?]", words)) > 1:
