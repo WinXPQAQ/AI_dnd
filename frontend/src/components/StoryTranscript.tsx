@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import {
   ArrowDown,
   Award,
+  ChevronRight,
   Clock,
   FlameKindling,
   Handshake,
@@ -163,10 +164,14 @@ export function StoryTranscript({
             if (line.kind === 'hint') {
               return (
                 <Fragment key={index}>
-                  <details className={styles.hintDisclosure}>
+                  <details
+                    className={styles.hintDisclosure}
+                    data-testid="turn-hint-disclosure"
+                  >
                     <summary>
                       <HelpCircle size={12} />
                       <span>线索提示</span>
+                      <ChevronRight size={12} className={styles.hintChevron} />
                     </summary>
                     <p>{line.text}</p>
                   </details>
@@ -214,10 +219,14 @@ export function StoryTranscript({
                     </p>
                   </div>
                   {line.hint && (
-                    <details className={styles.hintDisclosure}>
+                    <details
+                      className={styles.hintDisclosure}
+                      data-testid="turn-hint-disclosure"
+                    >
                       <summary>
                         <HelpCircle size={12} />
-                        <span>提示</span>
+                        <span>线索提示</span>
+                        <ChevronRight size={12} className={styles.hintChevron} />
                       </summary>
                       <p>{line.hint}</p>
                     </details>
@@ -232,10 +241,14 @@ export function StoryTranscript({
                 <div className={styles[line.kind]}>
                   <p className={styles.passageText}>{line.text}</p>
                   {line.hint && (
-                    <details className={styles.hintDisclosure}>
+                    <details
+                      className={styles.hintDisclosure}
+                      data-testid="turn-hint-disclosure"
+                    >
                       <summary>
                         <HelpCircle size={12} />
-                        <span>提示</span>
+                        <span>线索提示</span>
+                        <ChevronRight size={12} className={styles.hintChevron} />
                       </summary>
                       <p>{line.hint}</p>
                     </details>

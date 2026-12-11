@@ -155,6 +155,14 @@
   color: var(--ink-soft);
 }
 
+.hintChevron {
+  transition: transform 160ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.hintDisclosure[open] .hintChevron {
+  transform: rotate(90deg);
+}
+
 .hintDisclosure p {
   margin: 5px 0 0 17px;
   padding-left: 10px;

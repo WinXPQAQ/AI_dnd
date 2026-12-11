@@ -14,6 +14,10 @@ export interface NamedThing {
   name: string;
 }
 
+export interface WorldNpc extends NamedThing {
+  suspicion?: 0 | 1 | 2;
+}
+
 export interface CombatEnemy {
   id: string;
   name: string;
@@ -85,7 +89,7 @@ export interface WorldView {
   remaining_minutes?: number | null;
   deadline_choice?: DeadlineChoice | null;
   location: NamedThing & { connections: NamedThing[] };
-  npcs: NamedThing[];
+  npcs: WorldNpc[];
   inventory: NamedThing[];
   witnesses?: { id: string; text: string }[];
   receipts?: { item: string; at: number; text: string }[];

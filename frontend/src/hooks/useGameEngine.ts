@@ -218,33 +218,87 @@ export function useGameEngine() {
           return;
         }
 
+        if (event.type === 'hint') {
+          const hintText = (event.text || event.hint || '').trim();
+          if (!hintText) return;
+          active = null;
+          const existingIdx = entries.findIndex(
+            (line) => line.kind === 'hint' && line.request_id === requestId,
+          );
+          if (existingIdx >= 0) {
+            entries[existingIdx] = { ...entries[existingIdx], text: hintText };
+          } else {
+            entries.push({ kind: 'hint', text: hintText, request_id: requestId });
+          }
+          setPreview([...entries]);
+          return;
+        }
+
         if (event.type === 'complete') {
           if (!event.world_view || typeof event.turn_counter !== 'number') {
             throw new Error('未能确认回合结果。');
           }
 
           let committedEntries: DialogueLine[];
+          let turnSliceStart = current.entries.length;
           if (Array.isArray(event.turn_entries) && event.turn_entries.length > 0) {
             committedEntries = [...current.entries, ...event.turn_entries];
           } else if (Array.isArray(event.entries)) {
-            committedEntries = event.entries;
+            committedEntries = [...event.entries];
+            turnSliceStart = Math.max(0, committedEntries.length - 1);
+            for (let i = committedEntries.length - 1; i >= 0; i--) {
+              if (committedEntries[i].kind === 'player') {
+                turnSliceStart = i;
+                break;
+              }
+            }
           } else if (
-            entries.length === current.entries.length + 1 &&
+            entries.filter((line) => !(line.kind === 'hint' && line.request_id === requestId))
+              .length ===
+              current.entries.length + 1 &&
             (event.narration || event.npc_lines?.length)
           ) {
-            committedEntries = [...entries];
+            committedEntries = entries.filter(
+              (line) => !(line.kind === 'hint' && line.request_id === requestId),
+            );
             if (event.narration) {
               committedEntries.push({ kind: 'dm', text: event.narration });
             }
             if (Array.isArray(event.npc_lines)) {
               for (const line of event.npc_lines) {
                 if (line.text) {
-                  committedEntries.push({ kind: 'npc', speaker: line.name, text: line.text });
+                  committedEntries.push({
+                    kind: 'npc',
+                    speaker: line.name,
+                    npc_id: line.npc_id,
+                    text: line.text,
+                    ...(line.whisper ? { whisper: true } : {}),
+                  });
                 }
               }
             }
           } else {
-            committedEntries = [...entries];
+            committedEntries = entries.filter(
+              (line) => !(line.kind === 'hint' && line.request_id === requestId),
+            );
+          }
+
+          const confirmedHint =
+            typeof event.hint === 'string' && event.hint.trim() ? event.hint.trim() : null;
+          if (confirmedHint) {
+            const turnSlice = committedEntries.slice(turnSliceStart);
+            const alreadyPresent = turnSlice.some(
+              (line) =>
+                (line.kind === 'hint' && line.text.trim() === confirmedHint) ||
+                (typeof line.hint === 'string' && line.hint.trim() === confirmedHint),
+            );
+            if (!alreadyPresent) {
+              committedEntries.push({
+                kind: 'hint',
+                text: confirmedHint,
+                request_id: requestId,
+              });
+            }
           }
 
           const diff = computeTurnDiff(
@@ -280,6 +334,15 @@ export function useGameEngine() {
         }
 
         if (event.type === 'narration_end' || event.type === 'npc_line_end') {
+          if (
+            event.type === 'npc_line_end' &&
+            event.whisper &&
+            active !== null &&
+            entries[active]?.kind === 'npc'
+          ) {
+            entries[active] = { ...entries[active], whisper: true };
+            setPreview([...entries]);
+          }
           active = null;
           return;
         }
@@ -300,10 +363,20 @@ export function useGameEngine() {
           entries[active].kind !== kind ||
           entries[active].speaker !== event.name
         ) {
-          entries.push({ kind, text: event.text, speaker: event.name });
+          entries.push({
+            kind,
+            text: event.text,
+            speaker: event.name,
+            npc_id: event.npc_id,
+            ...(kind === 'npc' && event.whisper ? { whisper: true } : {}),
+          });
           active = chunk ? entries.length - 1 : null;
         } else {
-          entries[active] = { ...entries[active], text: entries[active].text + event.text };
+          entries[active] = {
+            ...entries[active],
+            text: entries[active].text + event.text,
+            ...(kind === 'npc' && event.whisper ? { whisper: true } : {}),
+          };
         }
         setPreview([...entries]);
       });

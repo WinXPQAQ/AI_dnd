@@ -30,6 +30,8 @@ export type StartOptions =
 export interface TurnStreamEvent {
   type: string;
   text?: string;
+  hint?: string;
+  whisper?: boolean;
   message?: string;
   status?: number;
   name?: string;
@@ -38,7 +40,7 @@ export interface TurnStreamEvent {
   player_name?: string;
   world_view?: WorldView;
   narration?: string;
-  npc_lines?: { npc_id?: string; name?: string; text: string }[];
+  npc_lines?: { npc_id?: string; name?: string; text: string; whisper?: boolean }[];
   turn_entries?: DialogueLine[];
   entries?: DialogueLine[];
   changes?: TurnChange[];
