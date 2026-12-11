@@ -101,7 +101,12 @@
     }
   },
   "locations": {
-    "post": {"name": "灰炬驿站", "arrival": "最后一把柴烧得正旺。靠火近一点，能听见等你的人在用脚跟互相让位。布林正把灰玻璃灯擦干。", "connections": ["bridge"]},
+    "post": {
+      "name": "灰炬驿站",
+      "arrival": "最后一把柴烧得正旺。靠火近一点，能听见等你的人在用脚跟互相让位。布林正把灰玻璃灯擦干。",
+      "connections": ["bridge"],
+      "views": [{"if": {"holder": ["grey_lamp", "player"]}, "text": "驿站炉边的柴火还在响。布林守在门边，等候山上的消息。"}]
+    },
     "bridge": {
       "name": "断梁桥",
       "arrival": "两块桥板垂进溪里。桥钉上缠着红绳，一只灰脊狼站在完整的板面上，盯着从你袖口漏出的灯光。",
@@ -114,9 +119,15 @@
     "forest": {
       "name": "杉影林",
       "arrival": "最后一截桥板在身后响了一下。前面分两条路，左手有炭棚的屋顶，右手那条被落枝堵住。树根间压着半截向导杖。",
-      "connections": ["bridge", "camp", "mirror"]
+      "connections": ["bridge", "camp", "mirror"],
+      "views": [{"if": {"flag": ["forest_open", true]}, "text": "杉树根间的雾贴着地皮缓缓流动。左手通向炭棚，右手清出的林路直通镜水渠。"}]
     },
-    "camp": {"name": "炭棚", "arrival": "帘子一动，里面的人立刻攥住一把短刀。认出灰玻璃灯后，芮娜才把刀放在膝上。她的靴沿已经冻硬。", "connections": ["forest"]},
+    "camp": {
+      "name": "炭棚",
+      "arrival": "帘子一动，里面的人立刻攥住一把短刀。认出灰玻璃灯后，芮娜才把刀放在膝上。她的靴沿已经冻硬。",
+      "connections": ["forest"],
+      "views": [{"if": {"flag": ["scout_ready", true]}, "text": "炭棚里的火盆暖着。芮娜包扎好脚踝，正倚在帘边听山上的动静。"}]
+    },
     "mirror": {
       "name": "镜水渠",
       "arrival": "山壁退开，露出一面黑得发亮的水。石渠拐角有个空灯座，断掉的石桥在水下若隐若现。",
@@ -126,7 +137,8 @@
     "archive": {
       "name": "石匠档室",
       "arrival": "门缝里透着油灯。塔任把半块饼掰给你，腾出墙边的位置。那里挂着账页和一把生铁钥匙。",
-      "connections": ["mirror", "workshop"]
+      "connections": ["mirror", "workshop"],
+      "views": [{"if": {"knows": ["player", "keeper_record"]}, "text": "石匠档室的油灯还亮着。塔任坐在桌边，墙边留着挂过账页的空钉。"}]
     },
     "workshop": {
       "name": "旧炉工坊",
@@ -137,7 +149,8 @@
     "under_tower": {
       "name": "塔下绞盘",
       "arrival": "三圈旧绳挂在绞盘上，最细的一股还紧绷着。每响一次空轮，楼上就落下一层石粉。",
-      "connections": ["workshop", "tower"]
+      "connections": ["workshop", "tower"],
+      "views": [{"if": {"flag": ["winch_free", true]}, "text": "绞盘上的绳子已经垂落，通往白钟廊的石梯敞开着。"}]
     },
     "tower": {
       "name": "白钟廊",
@@ -546,6 +559,12 @@
         {"if": {"flag": ["echo_released", true]}, "otherwise": "得先在白钟廊叫出守钟者的名字，让她听见你。"}
       ],
       "minutes": 3,
+      "views": [
+        {
+          "if": {"after": 330},
+          "text": "你用手掌托住那股松开的绳，敲了最后一响。\n\n钟声往下走，走得很慢，像一个人一级一级地下台阶。\n\n没有人再应声了。\n\n灰灯的火沿着石阶往下照。山脚下，七盏车灯一盏接一盏地动起来。过了一会儿，雾里又亮起两盏。"
+        }
+      ],
       "text": "你用手掌托住那股松开的绳，敲了最后一响。\n\n钟声往下走，走得很慢，像一个人一级一级地下台阶。\n\n没有人再应声了。\n\n灰灯的火沿着石阶往下照。山脚下，九盏车灯一盏接一盏地动起来。",
       "already": "这一步已经办妥，现场还保持原样。",
       "set": {"bell_freed": true}
