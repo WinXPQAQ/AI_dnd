@@ -13,8 +13,13 @@ _SEARCH = re.compile(r"^(?:我)?(?:先|仔细|认真)?(?:翻找|翻查|翻一下
                      r"掀开|检查一下|搜(?:索)?一下|(?:蹲下|弯腰)(?:看|瞧))")
 _MOVE = re.compile(r"^(?:我)?(?:想|先|再|继续|试着|打算)?(?:沿着?|顺着?|走(?:到|向|出|进|过去|往)?|"
                    r"去|前往|钻(?:出|进|过去)|爬(?:出|进|过去)|跑(?:到|向|去)|往)")
+_DOOR_EXIT = re.compile(r"^(?:我)?(?:先|再)?(?:打开|拉开|推开|开)门[，,、\s]*"
+                        r"(?:再|然后|接着)?(?:出去|走出|走去)")
 _WHERE = re.compile(r"(?:在哪(?:里|儿)?|去哪了|去了哪里|还(?:在|没在)这)[。！!？?\s]*$|"
-                    r"(?<![管随理别])(?:人|女人|男人|姑娘|旅客|乘务员|师傅|他|她)呢[？?，,]|(?<![管随理别][他她它])呢[？?]")
+                    r"(?:人|女人|男人|姑娘|旅客|乘务员|师傅|(?<![管随理别])[他她])呢[。！!？?，,]|"
+                    r"(?<![管随理别][他她它])呢[？?]")
+_WHERE_ACTION = re.compile(r"(?:^|[，,。；;])\s*(?:我)?(?:先|再)?(?:把.{1,20}(?:塞|藏|放|拿|递)|"
+                           r"(?:躺下|睡觉|(?:打|推|拉)?开门|关门|出去|走出|敲门)(?!的))")
 _INDIRECT = re.compile(r"^(?:我)?(?:想|轻声|低声|悄悄|先|压低声音|小声|贴近|凑近)*(?:问(?:问|一下|向)?|对|跟|向|冲|朝|喊|请|拜托)")
 _QUIET = re.compile(r"悄悄|贴耳|耳语|压低声音|低声|小声|轻声")
 _QUOTED = re.compile(r"^[“「『](.+)[”」』][。！？!?]?$", re.S)
@@ -96,7 +101,7 @@ def directed_speech(world, text):
         return None
     direct = re.search(r"(?:^|[。！!，,])(?:[“「『])?(?:你|您|麻烦你|请你|谢谢你)", utterance)
     spoken_aside = separator and re.search(r"喊|说|问|声音|盯着.{0,18}(?:手|脸|鞋|衣服)|给.{0,6}看", aside)
-    if (direct or spoken_aside) and not _MOVE.match(text) and not re.match(r"^(?:我)?(?:打开|拉开|推开|开)门(?:出去|走出|走去)", text) and candidates:
+    if (direct or spoken_aside) and not (_MOVE.match(text) or _DOOR_EXIT.match(text)) and candidates:
         pool = local if local else candidates
         prior = next((row.get("addressed_to") for row in reversed(world.knows("player"))
                       if row.get("speaker") == "player" and row.get("addressed_to") in pool), None)
@@ -252,7 +257,7 @@ def direct_plan(world, text):
 
 
 def location_question(text):
-    if re.search(r"把.{1,20}(?:塞|藏|放|拿|递)|躺下|睡觉|开门|关门|出去|走出|敲门", text):
+    if _WHERE_ACTION.search(text):
         return False
     return bool(_WHERE.search(text) and not _MOVE.match(text) and not re.search(r"然后|接着|之后", text))
 
