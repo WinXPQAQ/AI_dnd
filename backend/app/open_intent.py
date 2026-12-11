@@ -15,9 +15,13 @@ _MOVE = re.compile(r"^(?:我)?(?:想|先|再|继续|试着|打算)?(?:沿着?|�
                    r"去|前往|钻(?:出|进|过去)|爬(?:出|进|过去)|跑(?:到|向|去)|往)")
 _WHERE = re.compile(r"(?:在哪(?:里|儿)?|去哪了|去了哪里|还(?:在|没在)这)[。！!？?\s]*$|"
                     r"(?:人|女人|男人|姑娘|旅客|乘务员|师傅|他|她)呢[。！!？?，,]|呢[？?]")
-_INDIRECT = re.compile(r"^(?:我)?(?:想|轻声|低声|悄悄|先)?(?:问(?:问|一下|向)?|对|跟|向|冲|朝|喊|请|拜托)")
-_QUIET = re.compile(r"悄悄|贴耳|耳语|压低声音|低声|小声")
+_INDIRECT = re.compile(r"^(?:我)?(?:想|轻声|低声|悄悄|先|压低声音|小声|贴近|凑近)*(?:问(?:问|一下|向)?|对|跟|向|冲|朝|喊|请|拜托)")
+_QUIET = re.compile(r"悄悄|贴耳|耳语|压低声音|低声|小声|轻声")
 _QUOTED = re.compile(r"^[“「『](.+)[”」』][。！？!?]?$", re.S)
+_WAIT_UNTIL = re.compile(r"^(?:那我|那就|我)?(?:在[^，。]{1,18})?(?:一直|继续|先|再)?等(?:待)?到")
+_HOUR = re.compile(r"([0-9０-９零〇一二两三四五六七八九十]+)(?:[:：]|(?:点|時|时))"
+                   r"([0-9０-９零〇一二两三四五六七八九十]+|半)?")
+_KNOCK = re.compile(r"(?:敲(?:了|一敲|一下|几下|重重地)?|拍(?:了|一拍|一下|几下)?)[^，。！？]{0,18}门|拍门|敲门")
 
 
 def command(tool, **args):
@@ -29,12 +33,31 @@ def spoken_words(text):
     return quote.group(1) if quote else text.strip()
 
 
+def quiet_speech(text):
+    return bool(_QUIET.search(re.split(r"[“「『]", text, maxsplit=1)[0]))
+
+
+def addressed_actor(world, text, candidates):
+    matches = []
+    for actor in candidates:
+        npc = world.people[actor]
+        names = [npc["name"], *world.seed["npcs"].get(actor, {}).get("aliases", ())]
+        if len(npc["name"]) > 1:
+            names.extend(npc["name"][0] + title for title in ("先生", "小姐", "女士", "师傅"))
+        matches.extend((text.find(name), -len(name), actor) for name in names if name in text)
+        matches.extend((text.find(cue), -len(cue), actor)
+                       for cue in world.seed["npcs"].get(actor, {}).get("visible_cues", ()) if cue in text)
+    return min(matches)[2] if matches else None
+
+
 def directed_speech(world, text):
     local = world.here("player")
     audible = set(world.visible_places("player"))
     candidates = [actor for actor in world.people if actor in local or world.position(actor) in audible]
     for actor, npc in sorted(world.people.items(), key=lambda item: -len(item[1]["name"])):
         names = [npc["name"], *world.seed["npcs"].get(actor, {}).get("aliases", ())]
+        if len(npc["name"]) > 1:
+            names.extend(npc["name"][0] + title for title in ("先生", "小姐", "女士"))
         if sum(other["role"] == npc["role"] for other in world.people.values()) == 1:
             names.append(npc["role"])
         for name in names:
@@ -55,8 +78,7 @@ def directed_speech(world, text):
                     continue
                 said = text[stage.end():]
             if said:
-                return command("speak", text=spoken_words(said), to=actor,
-                               quiet=bool(_QUIET.search(text[:addressed.end() + len(name)])) if addressed else False,
+                return command("speak", text=spoken_words(said), to=actor, quiet=quiet_speech(text),
                                medium="local" if actor in local else "call")
     aside, separator, utterance = re.split(r"([：:])", text, maxsplit=1) if re.search(r"[：:]", text) else ("", "", text)
     seeking_unknown = re.search(r"哪位是|有没有人|有人吗|里面的人|谁在", text)
@@ -67,14 +89,14 @@ def directed_speech(world, text):
     direct = re.search(r"(?:^|[。！!，,])(?:[“「『])?(?:你|您|麻烦你|请你|谢谢你)", utterance)
     spoken_aside = separator and re.search(r"喊|说|问|声音|盯着.{0,18}(?:手|脸|鞋|衣服)|给.{0,6}看", aside)
     if (direct or spoken_aside) and not _MOVE.match(text) and candidates:
+        pool = local if local else candidates
         prior = next((row.get("addressed_to") for row in reversed(world.knows("player"))
-                      if row.get("speaker") == "player" and row.get("addressed_to") in candidates), None)
-        named = next((actor for actor in candidates if world.name(actor) in utterance or
-                      any(cue in aside for cue in world.seed["npcs"].get(actor, {}).get("visible_cues", ()))), None)
-        target = named or prior or (candidates[0] if len(candidates) == 1 else None)
+                      if row.get("speaker") == "player" and row.get("addressed_to") in pool), None)
+        named = addressed_actor(world, text, pool)
+        target = named or prior or (pool[0] if len(pool) == 1 else None)
         if target is None and not local:
             return None
-        return command("speak", text=spoken_words(utterance), to=target, quiet=bool(target and _QUIET.search(aside)),
+        return command("speak", text=spoken_words(utterance), to=target, quiet=quiet_speech(text),
                        medium="call" if target and target not in local else "local")
     return None
 
@@ -97,10 +119,79 @@ def wait_minutes(text):
     return _DIGITS.index(digits) if digits in tuple(_DIGITS[1:]) else 5
 
 
+def _number(text):
+    text = folded(text).replace("两", "二").replace("〇", "零")
+    if text.isdecimal():
+        return int(text)
+    if "十" in text:
+        tens, ones = text.split("十", 1)
+        return (10 * (_DIGITS.index(tens) if tens else 1)) + (_DIGITS.index(ones) if ones else 0)
+    return int("".join(str(_DIGITS.index(digit)) for digit in text))
+
+
+def wait_until(world, text):
+    if not _WAIT_UNTIL.match(text):
+        return None
+    clock = _HOUR.search(text)
+    if clock:
+        try:
+            hour = _number(clock[1])
+            minute = 30 if clock[2] == "半" else _number(clock[2]) if clock[2] else 0
+        except ValueError:
+            return None
+        if hour < 24 and minute < 60:
+            return max(world.clock, world.clock // 1440 * 1440 + hour * 60 + minute)
+    for event in world.seed.get("events", ()):
+        if any(alias in text for alias in event.get("wait_aliases", ())):
+            return max(world.clock, event["at"])
+    return None
+
+
+def knock_target(world, text):
+    if not _KNOCK.search(text) or re.search(r"让|拜托|请(?:你|她|他|老陈|列车长)|听见|有人敲", text):
+        return None
+    return world.resolve_place("player", text, partial=True)
+
+
+def enter_requested(text):
+    if re.search(r"没人应|无人应|等[^，。]{0,12}(?:回应|开门|允许)|如果", text):
+        return False
+    return bool(re.search(r"(?:然后|接着|再|就|等[^，。]{0,12}后)(?:我)?(?:进|走进|进去)|"
+                          r"(?:敲[^，。；]{0,16}门后|敲门并)(?:我)?(?:进|走进)", text))
+
+
 def direct_plan(world, text):
     speech = directed_speech(world, text)
+    if re.search(r"(?:出示|拿出|递上)(?:我的)?(?:证件|身份证|车票)", text):
+        officer = world.state.get("boarding", {}).get("actor")
+        local = world.here("player")
+        if officer in local and (local == [officer] or (speech and speech["args"]["to"] == officer)
+                                 or world.name(officer) in text or "铁警" in text):
+            shown = next((item for item, obj in world.visible_items("player").items()
+                          if world.seed["items"].get(item, {}).get("registration_document") and any(
+                              name in text and name in obj["name"] for name in ("车票", "证件", "身份证")
+                          )), None)
+            if shown:
+                return [*([speech] if speech else []), command("show", item=shown, to=officer)]
     if speech:
         return [speech]
+    for passage, _, edge in world.neighbors(world.location):
+        if edge.get("bolt_from") != world.location or not re.search(r"门闩|内闩|门栓", text):
+            continue
+        if re.match(r"^(?:我)?(?:从里面)?(?:拨开|拉开|拉回|解开|拉掉)", text):
+            tools = [command("unlock", passage=passage)] if edge.get("locked") else []
+            if re.search(r"打开|拉开门|推开门", text) and edge.get("closed"):
+                tools.append(command("open", passage=passage))
+            return tools
+        if re.match(r"^(?:我)?(?:关上|关好|关紧|关门|从里面扣上|扣上门闩)", text) and not edge.get("locked"):
+            tools = [command("close", passage=passage)] if not edge.get("closed") else []
+            tools.append(command("lock", passage=passage))
+            return tools
+    if (until := wait_until(world, text)) is not None:
+        return [command("wait", until=until)]
+    if (room := knock_target(world, text)) and not enter_requested(text):
+        if any(place == room and edge.get("name") for _, place, edge in world.neighbors(world.location)):
+            return [command("knock", passage=room)]
     if re.search(r"(?:然后|接着|之后)(?:我|再|就|便)?", text):
         return None
     clauses = re.split(r"[，,。；;]", text)

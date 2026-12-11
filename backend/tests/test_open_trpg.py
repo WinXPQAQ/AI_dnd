@@ -110,6 +110,8 @@ def test_retry_refresh_and_dry_run_do_not_duplicate_entities(engine):
 
 def test_offstage_npc_action_and_time_event_keep_private_state(engine):
     model = engine.registry.client
+    model.tools = [tool("close", passage="cabin_2"), tool("lock", passage="cabin_2")]
+    engine.process_turn("关门，从里面扣上门闩。")
     model.tools = [tool("wait", minutes=30)]
     model.npc_tools["shen"] = [tool("hide", item="film_can", where="凳下")]
     result = engine.process_turn("在包厢里等半小时。", include_details=True)
@@ -117,6 +119,10 @@ def test_offstage_npc_action_and_time_event_keep_private_state(engine):
     assert engine.world_state.state["items"]["film_can"]["holder"] == "vestibule"
     assert "胶卷" not in json.dumps(result, ensure_ascii=False)
     assert engine.world_state.state["fired_events"] == ["cop"]
+    assert engine.world_state.state["boarding"]["contact"] == "cabin_2"
+    assert engine.world_state.position("cop") == "sleeper"
+    assert engine.world_state.state["passages"]["sleeper_cabin_2"]["locked"]
+    assert any("铁警登车" in entry["text"] for entry in result["turn_entries"])
     model.tools = [tool("wait", minutes=10)]
     engine.process_turn("再等十分钟。")
     assert engine.world_state.state["fired_events"] == ["cop"]
