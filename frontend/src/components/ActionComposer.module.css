@@ -12,6 +12,53 @@
   margin-inline: auto;
 }
 
+.deadlineBanner {
+  margin-bottom: 9px;
+  padding: 9px 12px;
+  border-radius: 3px;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  box-shadow: inset 3px 0 0 var(--rust);
+}
+
+.deadlineHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.deadlineTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--danger-ink);
+}
+
+.deadlineTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: var(--rust);
+  color: #fdf6ee;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.deadlinePrompt {
+  margin: 0;
+  font: 13.5px/1.6 var(--serif);
+  color: var(--ink);
+}
+
 .suggestionsBar {
   display: flex;
   flex-wrap: wrap;
@@ -110,6 +157,13 @@
   flex: none;
 }
 
+.costBadgeDanger {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+  font-weight: 700;
+}
+
 .boundChip:hover:not(:disabled) {
   border-color: var(--forest-btn);
   background: var(--forest-btn);
@@ -174,6 +228,38 @@
 
 .boundChipUpgrade:hover:not(:disabled) svg {
   color: #fdf7ea;
+}
+
+.boundChipDeadline {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  font-weight: 650;
+}
+
+.boundChipDeadline svg:first-child,
+.boundChipDeadline .boundBolt {
+  color: var(--rust);
+}
+
+.boundChipDeadline:hover:not(:disabled) {
+  border-color: var(--rust);
+  background: var(--rust);
+  color: #fdf6ee;
+}
+
+.boundChipDeadline:hover:not(:disabled) svg {
+  color: #f6d39c;
+}
+
+.boundChipReachesDeadline {
+  border-color: var(--danger-border);
+}
+
+.boundChipReachesDeadline:hover:not(:disabled) {
+  border-color: var(--rust);
+  background: var(--rust);
+  color: #fdf6ee;
 }
 
 .actionLabel {
@@ -272,6 +358,16 @@
   background: #1f2633;
   border-color: rgba(218, 212, 200, 0.18);
   color: #e6e1d6;
+}
+
+:global([data-story-theme='night_train']) .boundChipDeadline {
+  background: rgba(207, 74, 58, 0.18);
+  border-color: rgba(207, 74, 58, 0.56);
+  color: #ffd5cd;
+}
+
+:global([data-story-theme='night_train']) .boundChipReachesDeadline {
+  border-color: rgba(207, 74, 58, 0.52);
 }
 
 :global([data-story-theme='night_train']) .boundChip:hover:not(:disabled) {

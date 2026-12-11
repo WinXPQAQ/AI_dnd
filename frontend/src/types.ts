@@ -39,7 +39,9 @@ export interface ActionOption {
   label: string;
   kind: 'move' | 'talk' | 'show' | 'inspect' | 'appointment' | 'combat_attack' | 'combat_upgrade' | string;
   target_id?: string;
+  minutes?: number;
   cost_minutes?: number;
+  reaches_deadline?: boolean;
 }
 
 export type TurnActionInput =
@@ -62,6 +64,12 @@ export interface SuggestedAction {
   actionId?: string;
   targetId?: string;
   costMinutes?: number;
+  reachesDeadline?: boolean;
+}
+
+export interface DeadlineChoice {
+  label: string;
+  prompt: string;
 }
 
 export interface WorldView {
@@ -72,6 +80,8 @@ export interface WorldView {
   time: string;
   weather: string;
   appointment?: { label: string; when: string; where: string; action: string } | null;
+  remaining_minutes?: number | null;
+  deadline_choice?: DeadlineChoice | null;
   location: NamedThing & { connections: NamedThing[] };
   npcs: NamedThing[];
   inventory: NamedThing[];

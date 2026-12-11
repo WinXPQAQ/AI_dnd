@@ -308,6 +308,10 @@
   border-color: var(--rust-border);
 }
 
+.boundChipReachesDeadline {
+  border-color: var(--danger-border);
+}
+
 .costBadge {
   font-family: var(--mono);
   font-size: 10.5px;
@@ -319,6 +323,13 @@
   color: var(--muted);
   border: 1px solid var(--line-soft);
   line-height: 1.4;
+}
+
+.costBadgeDanger {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+  font-weight: 700;
 }
 
 .microCost {
@@ -398,6 +409,12 @@
   border-color: var(--sage-border);
   background: var(--sage-soft);
   color: var(--sage);
+}
+
+.microBtnDanger {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
 }
 
 .boundPlaceChip:disabled,

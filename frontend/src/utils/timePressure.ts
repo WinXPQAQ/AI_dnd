@@ -1,4 +1,14 @@
-import type { WorldView } from '../types';
+import type { ActionOption, WorldView } from '../types';
+
+/**
+ * Resolves server-provided action duration in minutes (`minutes` preferred, fallback `cost_minutes`).
+ */
+export function getActionMinutes(opt?: Pick<ActionOption, 'minutes' | 'cost_minutes'> | null): number | undefined {
+  if (!opt) return undefined;
+  if (typeof opt.minutes === 'number' && !Number.isNaN(opt.minutes)) return opt.minutes;
+  if (typeof opt.cost_minutes === 'number' && !Number.isNaN(opt.cost_minutes)) return opt.cost_minutes;
+  return undefined;
+}
 
 /**
  * Parses an appointment deadline string (e.g. "今日 02:10", "17:00", "06:00")
@@ -24,11 +34,15 @@ export function parseDeadlineMinutes(when?: string | null): number | null {
 }
 
 /**
- * Calculates remaining minutes until the active appointment deadline.
- * Returns null if the story is finished, has no appointment time, or lacks minute tracking.
+ * Returns remaining minutes until the active deadline.
+ * Prefers authoritative `world.remaining_minutes` from backend; falls back to parsing `appointment.when`.
  */
 export function getRemainingMinutes(world: WorldView): number | null {
-  if (world.finished || !world.appointment?.when) return null;
+  if (world.finished) return null;
+  if (typeof world.remaining_minutes === 'number' && !Number.isNaN(world.remaining_minutes)) {
+    return world.remaining_minutes;
+  }
+  if (!world.appointment?.when) return null;
   if (typeof world.minute !== 'number' || Number.isNaN(world.minute)) return null;
 
   const deadlineMinutes = parseDeadlineMinutes(world.appointment.when);

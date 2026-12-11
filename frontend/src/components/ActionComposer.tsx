@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CalendarClock,
   Check,
+  Clock,
   Compass,
   Eye,
   Feather,
@@ -74,15 +75,36 @@ export function ActionComposer({
 }: ActionComposerProps) {
   const hasBoundOptions = suggestions.some((item) => Boolean(item.actionId));
   const inCombat = Boolean(world.combat?.encounter);
+  const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
 
-  const boundChipClass = (kind?: SuggestedAction['kind']) => {
-    if (kind === 'combat_attack') {
+  const boundChipClass = (item: SuggestedAction) => {
+    if (item.kind === 'combat_attack') {
       return `${styles.boundChip} ${styles.boundChipAttack}`;
     }
-    if (kind === 'combat_upgrade') {
+    if (item.kind === 'combat_upgrade') {
       return `${styles.boundChip} ${styles.boundChipUpgrade}`;
     }
+    if (deadlineChoice && item.kind === 'appointment') {
+      return `${styles.boundChip} ${styles.boundChipDeadline}`;
+    }
+    if (item.reachesDeadline) {
+      return `${styles.boundChip} ${styles.boundChipReachesDeadline}`;
+    }
     return styles.boundChip;
+  };
+
+  const boundChipTitle = (item: SuggestedAction) => {
+    const mins = item.costMinutes != null && item.costMinutes > 0 ? item.costMinutes : null;
+    if (mins !== null && item.reachesDeadline) {
+      return `快捷直发：${item.label}（约耗时 ${mins} 分钟，此步将抵达截止时间）`;
+    }
+    if (mins !== null) {
+      return `快捷直发：${item.label}（约耗时 ${mins} 分钟）`;
+    }
+    if (item.reachesDeadline) {
+      return `快捷直发：${item.label}（此步将抵达截止时间）`;
+    }
+    return `快捷直发：${item.label}`;
   };
 
   return (
@@ -115,23 +137,43 @@ export function ActionComposer({
         </div>
       ) : (
         <div className={styles.composeInner}>
+          {deadlineChoice && (
+            <div
+              className={styles.deadlineBanner}
+              data-testid="deadline-choice-banner"
+              role="region"
+              aria-label={deadlineChoice.label}
+            >
+              <div className={styles.deadlineHeader}>
+                <span className={styles.deadlineTitle}>
+                  <Clock size={13} />
+                  {deadlineChoice.label}
+                </span>
+                <span className={styles.deadlineTag}>时钟已冻结 · 最后抉择</span>
+              </div>
+              <p className={styles.deadlinePrompt}>{deadlineChoice.prompt}</p>
+            </div>
+          )}
+
           {suggestions.length > 0 && (
             <div
               className={styles.suggestionsBar}
-              aria-label={hasBoundOptions ? '本回合快捷行动选项' : '快捷情境建议'}
+              aria-label={
+                deadlineChoice
+                  ? '最终抉择行动选项'
+                  : hasBoundOptions
+                    ? '本回合快捷行动选项'
+                    : '快捷情境建议'
+              }
             >
               {suggestions.map((item, idx) =>
                 item.actionId ? (
                   <button
                     key={`${item.actionId}-${idx}`}
                     type="button"
-                    className={boundChipClass(item.kind)}
+                    className={boundChipClass(item)}
                     disabled={busy || archiveChanged}
-                    title={
-                      item.costMinutes && item.costMinutes > 0
-                        ? `快捷直发：${item.label}（约耗时 ${item.costMinutes} 分钟）`
-                        : `快捷直发：${item.label}`
-                    }
+                    title={boundChipTitle(item)}
                     onClick={() =>
                       onExecuteAction({
                         action_id: item.actionId!,
@@ -141,8 +183,19 @@ export function ActionComposer({
                   >
                     {suggestionIcon(item.kind)}
                     <span>{item.label}</span>
-                    {item.costMinutes != null && item.costMinutes > 0 && (
-                      <span className={styles.costBadge}>≈{item.costMinutes}分</span>
+                    {((item.costMinutes != null && item.costMinutes > 0) ||
+                      item.reachesDeadline) && (
+                      <span
+                        className={`${styles.costBadge} ${
+                          item.reachesDeadline ? styles.costBadgeDanger : ''
+                        }`}
+                      >
+                        {item.costMinutes != null && item.costMinutes > 0
+                          ? item.reachesDeadline
+                            ? `≈${item.costMinutes}分 · 触线`
+                            : `≈${item.costMinutes}分`
+                          : '触线'}
+                      </span>
                     )}
                     <Zap size={10} className={styles.boundBolt} aria-hidden="true" />
                   </button>
@@ -188,7 +241,9 @@ export function ActionComposer({
                 placeholder={
                   inCombat
                     ? '战斗进行中：点击上方攻击，或输入“攻击” / “查看属性”'
-                    : '写下你想说的话，或要做的事…（Enter 发送，Shift+Enter 换行）'
+                    : deadlineChoice
+                      ? '时钟已冻结：点选上方结案行动，或写下你的最终抉择…'
+                      : '写下你想说的话，或要做的事…（Enter 发送，Shift+Enter 换行）'
                 }
                 onChange={(e) => onDraftChange(e.target.value)}
                 readOnly={busy}

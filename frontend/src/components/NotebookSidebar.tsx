@@ -12,7 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ActionOption, TurnActionInput, WorldView } from '../types';
-import { getRemainingMinutes } from '../utils/timePressure';
+import { getActionMinutes, getRemainingMinutes } from '../utils/timePressure';
 import { CombatPanel } from './CombatPanel';
 import styles from './NotebookSidebar.module.css';
 
@@ -35,6 +35,8 @@ export function NotebookSidebar({
   const actionOptions = world.action_options ?? [];
 
   const remainingMinutes = getRemainingMinutes(world);
+  const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
+  const isDeadlineStage = Boolean(deadlineChoice);
   const isTimeCritical =
     !world.finished && remainingMinutes !== null && remainingMinutes > 0 && remainingMinutes <= 10;
 
@@ -55,15 +57,24 @@ export function NotebookSidebar({
         </p>
         <h2>{world.location.name}</h2>
         <div
-          className={`${styles.sceneTimeRow} ${isTimeCritical ? styles.sceneTimeUrgent : ''}`}
+          className={`${styles.sceneTimeRow} ${
+            isTimeCritical || isDeadlineStage ? styles.sceneTimeUrgent : ''
+          }`}
           data-testid="scene-time-row"
         >
           <p className={styles.sceneTime}>{world.time}</p>
-          {isTimeCritical && (
-            <span className={styles.urgentBadge} data-testid="time-urgent-badge">
+          {isDeadlineStage ? (
+            <span className={styles.urgentBadge} data-testid="deadline-frozen-badge">
               <Clock size={11} />
-              仅余 {remainingMinutes} 分钟
+              时钟冻结 · 最后对质
             </span>
+          ) : (
+            isTimeCritical && (
+              <span className={styles.urgentBadge} data-testid="time-urgent-badge">
+                <Clock size={11} />
+                仅余 {remainingMinutes} 分钟
+              </span>
+            )
           )}
         </div>
         {world.weather && (
@@ -84,30 +95,43 @@ export function NotebookSidebar({
         />
       )}
 
-      {world.appointment && (
+      {deadlineChoice ? (
         <section
-          className={`${styles.appointmentBox} ${isTimeCritical ? styles.appointmentUrgent : ''}`}
-          data-testid="appointment-box"
+          className={`${styles.appointmentBox} ${styles.appointmentUrgent}`}
+          data-testid="deadline-choice-box"
         >
           <div className={styles.appointmentHead}>
-            <h3>{world.appointment.label}</h3>
-            {isTimeCritical && (
-              <span className={styles.urgentPill}>仅余 {remainingMinutes} 分钟</span>
-            )}
+            <h3>{deadlineChoice.label}</h3>
+            <span className={styles.urgentPill}>时钟冻结</span>
           </div>
-          <p>
-            {world.appointment.when} · {world.appointment.where}
-          </p>
-          <button
-            type="button"
-            className={styles.linkBtn}
-            disabled={!explorationInteractive}
-            title={inCombat ? '交战中暂不可赴会' : undefined}
-            onClick={() => onPrefillAction(world.appointment!.action)}
-          >
-            把赴会写入行动
-          </button>
+          <p>{deadlineChoice.prompt}</p>
         </section>
+      ) : (
+        world.appointment && (
+          <section
+            className={`${styles.appointmentBox} ${isTimeCritical ? styles.appointmentUrgent : ''}`}
+            data-testid="appointment-box"
+          >
+            <div className={styles.appointmentHead}>
+              <h3>{world.appointment.label}</h3>
+              {isTimeCritical && (
+                <span className={styles.urgentPill}>仅余 {remainingMinutes} 分钟</span>
+              )}
+            </div>
+            <p>
+              {world.appointment.when} · {world.appointment.where}
+            </p>
+            <button
+              type="button"
+              className={styles.linkBtn}
+              disabled={!explorationInteractive}
+              title={inCombat ? '交战中暂不可赴会' : undefined}
+              onClick={() => onPrefillAction(world.appointment!.action)}
+            >
+              把赴会写入行动
+            </button>
+          </section>
+        )
       )}
 
       {!!world.meetings?.length && (
@@ -144,18 +168,26 @@ export function NotebookSidebar({
             {world.location.connections.map((place) => {
               const moveOpt = findOption('move', place.id);
               if (moveOpt) {
+                const moveMins = getActionMinutes(moveOpt);
+                const moveReaches = Boolean(moveOpt.reaches_deadline);
                 return (
                   <button
                     key={place.id}
                     type="button"
-                    className={styles.boundPlaceChip}
+                    className={`${styles.boundPlaceChip} ${
+                      moveReaches ? styles.boundChipReachesDeadline : ''
+                    }`}
                     disabled={!explorationInteractive}
                     title={
                       inCombat
                         ? '交战中暂不可离开'
-                        : moveOpt.cost_minutes && moveOpt.cost_minutes > 0
-                          ? `快捷直达：${moveOpt.label}（约耗时 ${moveOpt.cost_minutes} 分钟）`
-                          : `快捷直达：${moveOpt.label}`
+                        : moveMins != null && moveMins > 0
+                          ? `快捷直达：${moveOpt.label}（约耗时 ${moveMins} 分钟${
+                              moveReaches ? '，此步将抵达截止时间' : ''
+                            }）`
+                          : moveReaches
+                            ? `快捷直达：${moveOpt.label}（此步将抵达截止时间）`
+                            : `快捷直达：${moveOpt.label}`
                     }
                     onClick={() =>
                       onExecuteAction({
@@ -165,8 +197,18 @@ export function NotebookSidebar({
                     }
                   >
                     <span>{place.name}</span>
-                    {moveOpt.cost_minutes != null && moveOpt.cost_minutes > 0 && (
-                      <span className={styles.costBadge}>≈{moveOpt.cost_minutes}分</span>
+                    {((moveMins != null && moveMins > 0) || moveReaches) && (
+                      <span
+                        className={`${styles.costBadge} ${
+                          moveReaches ? styles.costBadgeDanger : ''
+                        }`}
+                      >
+                        {moveMins != null && moveMins > 0
+                          ? moveReaches
+                            ? `≈${moveMins}分 · 触线`
+                            : `≈${moveMins}分`
+                          : '触线'}
+                      </span>
                     )}
                     <span className={styles.directTag}>
                       <Zap size={10} />
@@ -203,7 +245,9 @@ export function NotebookSidebar({
             })}
           </div>
         ) : (
-          <p className={styles.quiet}>此处没有岔路。</p>
+          <p className={styles.quiet}>
+            {isDeadlineStage ? '此刻已封锁，请直接做出最终抉择。' : '此处没有岔路。'}
+          </p>
         )}
       </section>
 
@@ -224,18 +268,26 @@ export function NotebookSidebar({
             {world.npcs.map((npc) => {
               const talkOpt = findOption('talk', npc.id);
               if (talkOpt) {
+                const talkMins = getActionMinutes(talkOpt);
+                const talkReaches = Boolean(talkOpt.reaches_deadline);
                 return (
                   <button
                     key={npc.id}
                     type="button"
-                    className={`${styles.npcChip} ${styles.npcBoundChip}`}
+                    className={`${styles.npcChip} ${styles.npcBoundChip} ${
+                      talkReaches ? styles.boundChipReachesDeadline : ''
+                    }`}
                     disabled={!explorationInteractive}
                     title={
                       inCombat
                         ? '交战中暂不可交谈'
-                        : talkOpt.cost_minutes && talkOpt.cost_minutes > 0
-                          ? `快捷直聊：${talkOpt.label}（约耗时 ${talkOpt.cost_minutes} 分钟）`
-                          : `快捷直聊：${talkOpt.label}`
+                        : talkMins != null && talkMins > 0
+                          ? `快捷直聊：${talkOpt.label}（约耗时 ${talkMins} 分钟${
+                              talkReaches ? '，此步将抵达截止时间' : ''
+                            }）`
+                          : talkReaches
+                            ? `快捷直聊：${talkOpt.label}（此步将抵达截止时间）`
+                            : `快捷直聊：${talkOpt.label}`
                     }
                     onClick={() =>
                       onExecuteAction({
@@ -246,8 +298,18 @@ export function NotebookSidebar({
                   >
                     <MessageSquare size={12} />
                     <span>{npc.name}</span>
-                    {talkOpt.cost_minutes != null && talkOpt.cost_minutes > 0 && (
-                      <span className={styles.costBadge}>≈{talkOpt.cost_minutes}分</span>
+                    {((talkMins != null && talkMins > 0) || talkReaches) && (
+                      <span
+                        className={`${styles.costBadge} ${
+                          talkReaches ? styles.costBadgeDanger : ''
+                        }`}
+                      >
+                        {talkMins != null && talkMins > 0
+                          ? talkReaches
+                            ? `≈${talkMins}分 · 触线`
+                            : `≈${talkMins}分`
+                          : '触线'}
+                      </span>
                     )}
                     <span className={styles.directTag}>
                       <Zap size={10} />
@@ -303,31 +365,49 @@ export function NotebookSidebar({
                         查看
                       </button>
                       {showOpt ? (
-                        <button
-                          type="button"
-                          className={`${styles.microBtn} ${styles.microBtnDirect}`}
-                          disabled={!explorationInteractive}
-                          title={
-                            inCombat
-                              ? '交战中暂不可出示物品'
-                              : showOpt.cost_minutes && showOpt.cost_minutes > 0
-                                ? `快捷出示：${showOpt.label}（约耗时 ${showOpt.cost_minutes} 分钟）`
-                                : `快捷出示：${showOpt.label}`
-                          }
-                          onClick={() =>
-                            onExecuteAction({
-                              action_id: showOpt.id,
-                              display_text: showOpt.label,
-                            })
-                          }
-                        >
-                          <Hand size={11} />
-                          出示
-                          {showOpt.cost_minutes != null && showOpt.cost_minutes > 0 && (
-                            <span className={styles.microCost}>≈{showOpt.cost_minutes}分</span>
-                          )}
-                          <Zap size={9} />
-                        </button>
+                        (() => {
+                          const showMins = getActionMinutes(showOpt);
+                          const showReaches = Boolean(showOpt.reaches_deadline);
+                          return (
+                            <button
+                              type="button"
+                              className={`${styles.microBtn} ${styles.microBtnDirect} ${
+                                showReaches ? styles.microBtnDanger : ''
+                              }`}
+                              disabled={!explorationInteractive}
+                              title={
+                                inCombat
+                                  ? '交战中暂不可出示物品'
+                                  : showMins != null && showMins > 0
+                                    ? `快捷出示：${showOpt.label}（约耗时 ${showMins} 分钟${
+                                        showReaches ? '，此步将抵达截止时间' : ''
+                                      }）`
+                                    : showReaches
+                                      ? `快捷出示：${showOpt.label}（此步将抵达截止时间）`
+                                      : `快捷出示：${showOpt.label}`
+                              }
+                              onClick={() =>
+                                onExecuteAction({
+                                  action_id: showOpt.id,
+                                  display_text: showOpt.label,
+                                })
+                              }
+                            >
+                              <Hand size={11} />
+                              出示
+                              {((showMins != null && showMins > 0) || showReaches) && (
+                                <span className={styles.microCost}>
+                                  {showMins != null && showMins > 0
+                                    ? showReaches
+                                      ? `≈${showMins}分·触线`
+                                      : `≈${showMins}分`
+                                    : '触线'}
+                                </span>
+                              )}
+                              <Zap size={9} />
+                            </button>
+                          );
+                        })()
                       ) : (
                         <button
                           type="button"

@@ -1,17 +1,19 @@
 import type { SuggestedAction, WorldView } from '../types';
+import { getActionMinutes } from './timePressure';
 
 export function buildSuggestedActions(world: WorldView | null | undefined): SuggestedAction[] {
   if (!world || world.finished) return [];
 
   if (Array.isArray(world.action_options) && world.action_options.length > 0) {
-    const limit = world.combat ? 8 : 6;
+    const limit = world.deadline_choice ? world.action_options.length : world.combat ? 8 : 6;
     return world.action_options.slice(0, limit).map((opt) => ({
       label: opt.label,
       text: opt.label,
       kind: opt.kind,
       actionId: opt.id,
       targetId: opt.target_id,
-      costMinutes: opt.cost_minutes,
+      costMinutes: getActionMinutes(opt),
+      reachesDeadline: Boolean(opt.reaches_deadline),
     }));
   }
 
