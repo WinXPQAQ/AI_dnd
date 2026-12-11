@@ -48,6 +48,7 @@ def _local_model_presets(shared, routes):
     for preset_id, label, family, model in (
         ("ollama_gemma3_27b", "Ollama · Gemma 3 27B", "ollama", "gemma3:27b"),
         ("ollama_gemma3_12b", "Ollama · Gemma 3 12B", "ollama", "gemma3:12b"),
+        ("ollama_gemma4_26b", "Ollama · Gemma 4 26B", "ollama", "gemma4:26b"),
         ("ollama_gemma4_e2b", "Ollama · Gemma 4 E2B", "ollama", "gemma4:e2b"),
         ("vllm_gemma3_27b", "vLLM · Gemma 3 27B", "vllm", "google/gemma-3-27b-it"),
     ):

@@ -98,6 +98,23 @@ def test_replay_model_override_is_preset_only_and_leaves_session_snapshot_unchan
         runtime.with_override({"roles": {"dm": {"api_key": "supplied"}}})
 
 
+def test_gemma4_26b_replay_uses_the_managed_ollama_endpoint(app, monkeypatch):
+    endpoint = "http://gemma-box:11111/v1"
+    monkeypatch.setenv("AIDND_OLLAMA_BASE_URL", endpoint)
+    browser = app.test_client()
+    original = browser.get("/api/dev/models", headers=AUTH)
+    catalog = original.json
+    preset = next(item for item in catalog["presets"] if item["preset_id"] == "ollama_gemma4_26b")
+    assert preset["model"] == "gemma4:26b" and endpoint not in original.get_data(as_text=True)
+
+    runtime = model_runtime.RuntimeConfig.defaults()
+    changed = runtime.with_override({"roles": {"npc": {"preset_id": "ollama_gemma4_26b"}}})
+    assert changed.roles["npc"].base_url == endpoint
+    assert changed.roles["npc"].model_default == "gemma4:26b"
+    assert changed.roles["dm"] == runtime.roles["dm"]
+    assert browser.get("/api/dev/models", headers=AUTH).json == catalog
+
+
 def test_probe_and_config_reject_raw_routes_and_keep_paid_probe_behind_auth(app, monkeypatch):
     lan = "http://gemma-box:11111/v1"
     monkeypatch.setenv("AIDND_OLLAMA_BASE_URL", lan)
