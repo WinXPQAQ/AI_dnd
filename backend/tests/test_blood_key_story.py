@@ -65,6 +65,28 @@ def move(engine, destination):
     return choose(engine, "move", destination)
 
 
+def test_cabin_lock_narration_only_streams_when_entering(train):
+    inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+    assert not any(option["target_id"] == "cabin_3" and option["kind"] == "move"
+                   for option in train.get_world_view()["action_options"])
+    inspect(train, "ask_chen_open_cabin3")
+
+    def travel(destination):
+        option = next(option for option in train.get_world_view()["action_options"]
+                      if option["kind"] == "move" and option["target_id"] == destination)
+        turn = train.turn_counter
+        events = list(train.stream_turn(action_id=option["id"], expected_turn=turn,
+                                        request_id=f"blood-key-crossing-{turn}"))
+        assert events[-1]["type"] == "complete"
+        assert events[-1]["world_view"]["location"]["id"] == destination
+        return "\n".join(event["text"] for event in events if event["type"] == "narration")
+
+    lock = "锁舌发出一声沉闷的咔嗒"
+    assert travel("cabin_3").count(lock) == 1
+    assert lock not in travel("corridor")
+
+
 def private_witness(engine):
     move(engine, "dining_link")
     inspect(engine, "invite_shen_cabin2")

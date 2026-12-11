@@ -449,7 +449,7 @@ class ScenarioWorld(WorldLedger):
                     beats.append(blocker["otherwise"])
                     return ruling
                 minutes = edge["minutes"] if edge else story["travel"]
-                if edge and self.clock + minutes <= self.time_limit():
+                if edge and edge.get("crossing_to", step) == step and self.clock + minutes <= self.time_limit():
                     beats.append(edge["crossing"])
                 if self.clock + minutes <= self.time_limit():
                     self.state.pop("site",None)
