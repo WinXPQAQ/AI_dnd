@@ -83,8 +83,9 @@ PLAYER_TOOLS = (
 NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,facts?)",
              "follow(target?)", "order(target,text)", "intervene(target,status)", "intend(next_step)")
 TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
-_NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|(?:他|她|对方|乘务长|旅客|男人|女人|列车长|老陈|沈微|赵明远|林牧)[^。；，]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问)|(?:回答|应声|转述|告诉你|宣称|许诺|希望你|你和周沉)''')
-_BORROWED_SPEECH = re.compile(r'''[“”「」『』"？?]|(?:他|她|对方|乘务长|旅客|男人|女人|列车长|老陈|沈微|赵明远|林牧)[^。；，]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问)|(?:回答|应声|转述|告诉你|宣称|许诺|希望你|已离开|走过去|走进|来到|你和周沉)''')
+_NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你|你和周沉''')
+_NPC_REACTION = r"[^。；，\n]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问|同意|拒绝|解释)"
+_UNVERIFIED_MOVEMENT = re.compile(r"已离开|走过去|走进|来到")
 _CONSEQUENTIAL_CLAIM = re.compile(r"没死|还活着|被(?:杀|抓|害)|亲眼看见|能作证|拿到了证据|"
                                   r"有人(?:跟踪|潜入)|马上报警|凶手是|有危险")
 NEXT_STEP = """你是这位 NPC。刚刚发生了一次影响你目标的谈话。你已经说过话了。
@@ -165,6 +166,22 @@ def apply(world, actor, call):
             if type(value) in (str, int):
                 args[key] = value
     return outcome, {"tool": tool, "args": args, "ok": True}
+
+
+def narration_text(world, narration, *, grounded=False):
+    candidate = narration.get("text")
+    if not isinstance(candidate, str):
+        return None
+    candidate = candidate.strip()
+    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(candidate):
+        return None
+    if not grounded and _UNVERIFIED_MOVEMENT.search(candidate):
+        return None
+    subjects = {"他", "她", "对方", "男人", "女人"}
+    for person in world.people.values():
+        subjects.update((person["name"], person["role"]))
+    attribution = "(?:" + "|".join(re.escape(subject) for subject in sorted(subjects) if subject) + ")"
+    return None if re.search(attribution + _NPC_REACTION, candidate) else candidate
 
 
 def run(world, text, turn, request_id, registry, entry):
@@ -249,7 +266,7 @@ def run(world, text, turn, request_id, registry, entry):
     if world.state["ending"] is None:
         scene = {**post_player_scene,
                  "known": [note for note in post_player_scene["known"] if note["kind"] != "speech"]}
-        if raw_prose:
+        if raw_prose and not errors:
             narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                 "minutes_elapsed": elapsed, "minutes_to_police": max(0, 130 - world.clock),
@@ -257,27 +274,22 @@ def run(world, text, turn, request_id, registry, entry):
                 "encountered": list(world.state["encountered"].values()),
                 "world_constraints": world.seed["common_sense"],
             }, retry=False)
-            candidate = narration.get("text")
-            if isinstance(candidate, str) and 0 < len(candidate.strip()) <= 420 and not _NPC_SPEECH_LEAK.search(candidate):
-                prose = candidate.strip()
-        elif not npc_entries:
+            prose = narration_text(world, narration, grounded=True) or raw_prose
+        elif not raw_prose and not npc_entries:
             if player_spoke:
                 prose = "话音落下，暂时没人接话。"
             elif asking_where:
                 prose = whereabouts(world, text)
+            elif errors:
+                prose = "你停在原处。"
             else:
                 narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                     "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                     "minutes_to_police": max(0, 130 - world.clock),
-                    "blocked_observations": errors,
                     "encountered": list(world.state["encountered"].values()),
                     "world_constraints": world.seed["common_sense"],
                 }, retry=False)
-                candidate = narration.get("text")
-                if isinstance(candidate, str) and 0 < len(candidate.strip()) <= 360 and not _BORROWED_SPEECH.search(candidate):
-                    prose = candidate.strip()
-                else:
-                    prose = "你停在原处。" if errors else dm_context["place"]["scene"]
+                prose = narration_text(world, narration) or dm_context["place"]["scene"]
     if prose:
         entries.append(entry("dm", "DM", prose))
     entries.extend(npc_entries)
