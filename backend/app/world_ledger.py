@@ -10,7 +10,7 @@ import receipt_signature
 from collections import deque
 from copy import deepcopy
 from director_cue import cue_candidate
-from intent import mentions_topic
+from intent import mentions_topic, mentions_witness_limit
 from intent import withheld_station_action, declares_rule, declares_transcription, handover_address, matches_rule_intent, requests_named_performer
 
 
@@ -1042,8 +1042,7 @@ class WorldLedger:
                 return self.name(who)+"说：“"+obs["testimony"]+"”"
         supplementary = []
         for limit in self.seed.get("witness_limits",{}).values():
-            if (who == limit["speaker"] and any(x in words for x in limit["subject"])
-                    and any(x in words for x in limit["ask"])):
+            if who == limit["speaker"] and mentions_witness_limit(words, limit):
                 if not limit.get("append"):
                     return limit["text"]
                 supplementary.append(limit["text"])

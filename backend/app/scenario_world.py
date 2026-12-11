@@ -183,6 +183,7 @@ class ScenarioWorld(WorldLedger):
         desk = self.seed["scenario"].get("follow_through",{}).get("receipt_desk")
         return {"player":self.player_view(), "vehicles":self.seed.get("vehicles",{}), "cargo_holds":self.seed.get("cargo_holds",{}), "closing_terms":self.available_closings(), "scene_observations":self.seed.get("scene_observations",{}),
                 "receipt_desk":desk if self.state.get("follow_through") else None, "meeting_hours":self.seed.get("meeting_hours",{}), "reading_groups":self.seed.get("reading_groups",[]), "question_groups":self.seed.get("question_groups",[]), "signal_topics":self.seed.get("signal_topics",{}), "departures":self.recent_departures(), "public_departures":self.seed.get("public_departures",[]), "questions":self.seed.get("questions",{}), "passenger_service":self.seed.get("passenger_service"), "agreements":self.seed.get("agreements",{}), "exhibits":self.seed.get("exhibits",{}), "companions":self.seed.get("companions",{}), "time_phrases":self.seed.get("time_phrases",{}), "errands":self.seed.get("errands",[]), "loans":self.seed.get("loans",{}),"scenario":True,"place_aliases":self.seed.get("place_aliases",{}),"landmarks":self.seed.get("landmarks",{}),"passages":self.seed.get("passages",[]),"foldable":self.seed.get("foldable",{}), "rules":self.seed["rules"],
+                "witness_limits":self.seed.get("witness_limits",{}),
                 "locations":{k:v["name"] for k,v in self.seed["locations"].items()},
                 "characters":{k:{"name":v["name"],"aliases":v.get("aliases",[]),"place":self.positions()[k]} for k,v in self.seed["npcs"].items()},
                 "items":self.state["items"],"facts":self.state["facts"]}
@@ -543,7 +544,9 @@ class ScenarioWorld(WorldLedger):
                     return ruling
                 minutes = edge["minutes"] if edge else story["travel"]
                 if edge and edge.get("crossing_to", step) == step and self.clock + minutes <= self.time_limit():
-                    beats.append(edge["crossing"])
+                    line = next((row["text"] for row in edge.get("crossing_views", ())
+                                 if self.matches(row["if"])), edge["crossing"])
+                    beats.append(line)
                 if self.clock + minutes <= self.time_limit():
                     self.state.pop("site",None)
                     self.leave_observers()

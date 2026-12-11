@@ -18,7 +18,7 @@ from uuid import uuid4
 from action_options import ActionOptions
 from agent_conf import AgentLLMRegistry
 from agents import DMAgent
-from dm_adjudication import adjudicate, interface_question, is_gibberish
+from dm_adjudication import adjudicate, is_gibberish, missing_equipment, needs_rule_adjudication
 from dialogue_platform import DialoguePlatform, NPCStageDirection, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
@@ -362,7 +362,8 @@ class GameEngine:
             trace["request_id"] = request_id
         gibberish = bound_action is None and is_gibberish(text)
         proposal = bound_action
-        if proposal is None and isinstance(state, ScenarioWorld) and interface_question(text):
+        if (not gibberish and proposal is None and isinstance(state, ScenarioWorld)
+                and needs_rule_adjudication(state, before, text)):
             proposal = {"action": "dm_adjudicate"}
         combat = before.get("combat")
         engaged = combat is not None and combat["encounter"] is not None
@@ -531,6 +532,9 @@ class GameEngine:
 
     def _settle_step(self, state, history, entries, proposal, words, authorization, turn, dialogue, trace, *, typed=False):
         before = state.visible_changes()
+        if (not typed and proposal["action"] != "dm_adjudicate" and isinstance(state, ScenarioWorld)
+                and missing_equipment(state, state.player_view(), words)):
+            proposal = {"action": "dm_adjudicate"}
         action = {key: value for key, value in proposal.items() if key != "director_cues"}
         spoken = action.get("utterance", words) if typed else words
         ruling = state.apply({**action, "_rule_text": authorization}, spoken, typed=typed)

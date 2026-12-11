@@ -15,7 +15,7 @@ import pickup_receipt
 import vehicle_encounter
 import scene_observation
 from intent import character_labels, direct_trip, requested_demonstration, passenger_and_testimony, station_visit, travel_inquiry
-from intent import asks_for_recollection, declared_destination, declares_rule, matches_rule_intent, mentions_topic, rendezvous_request, requests_named_performer
+from intent import asks_for_recollection, declared_destination, declares_rule, matches_rule_intent, mentions_topic, mentions_witness_limit, rendezvous_request, requests_named_performer
 from intent import take_and_read, inspect_receipts, quoted_acceptance, meeting_intent, clock_wait, passenger_intent, approach_container, attend_event, closing_request, follow_departure, follow_trace, report_observation, named_guide, ask_about_group, read_group, request_at_counter, show_inscription_copy, object_record, inspect_contents, route_question, relay_receipt, carrying_trip, pickup_after_travel, favor_intent, exhibit_intent, addressed_question, addressed_lending, addressed_reclaim, attach_for_trial, assist_person, fulfill_offered_commission, load_at_station, addressed_handover, perform_inspected_work, loan_intent, errand_intent, trial_intent, invitation_intent, agreement_intent, ground_plan, safe_clauses, enforce_scope, concrete_action
 
 
@@ -419,11 +419,13 @@ def _local_scene_question(world, words, recent=()):
     speaker = target
     if not speaker and len(present) == 1:
         speaker = next(iter(present))
-    if speaker in present:
+    if speaker in present and not declared_destination(words, world["locations"]):
+        if any(limit["speaker"] == speaker and (target or limit.get("implicit_addressee"))
+               and mentions_witness_limit(words, limit) for limit in world.get("witness_limits", {}).values()):
+            return _spoken_question({}, speaker, words)
         for topic in world.get("questions", {}).values():
             if (topic.get("local_question") and speaker in topic.get("testimony", {})
-                    and any(phrase in words for phrase in (*topic.get("mentions", ()), *topic.get("disclosure_mentions", ())))
-                    and not declared_destination(words, world["locations"])):
+                    and any(phrase in words for phrase in (*topic.get("mentions", ()), *topic.get("disclosure_mentions", ())))):
                 return _spoken_question({}, speaker, words)
     if target and len(re.findall(r"[？?]", words)) > 1:
         return _spoken_question({}, target, words)

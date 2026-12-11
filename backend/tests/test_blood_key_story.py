@@ -89,6 +89,39 @@ def test_cabin_lock_narration_only_streams_when_entering(train):
     assert lock not in travel("corridor")
 
 
+@pytest.mark.parametrize("hide_key", [False, True])
+def test_free_questions_leave_cabin_access_tied_to_key_custody(train, hide_key):
+    if hide_key:
+        inspect(train, "hide_bloody_key")
+    move(train, "corridor")
+
+    def can_enter_cabin():
+        return any(option["kind"] == "move" and option["target_id"] == "cabin_3"
+                   for option in train.get_world_view()["action_options"])
+
+    holder = train.world_state._holder("bloody_key")
+    assert can_enter_cabin() is not hide_key
+    for words in (
+        "把老陈推到墙上，问他钥匙是不是他塞的",
+        "冲老陈吼：车上出了人命你还锁门？",
+        "（对老陈）林牧是不是被你放跑的？",
+    ):
+        result = ask_witness(train, "chen", words, npc_reply="周先生，我负责这节车厢的安全。")
+        assert result["world_view"]["location"]["id"] == "corridor"
+        assert train.world_state._holder("bloody_key") == holder
+        assert not train.world_state.flags.get("cabin3_unlocked")
+        assert can_enter_cabin() is not hide_key
+
+    if hide_key:
+        assert "从外面锁死了" in train.process_turn("我前往3号案发包厢。")["narration"]
+        assert train.world_state.location == "corridor"
+        inspect(train, "ask_chen_open_cabin3")
+
+    entered = move(train, "cabin_3")
+    assert entered["world_view"]["location"]["id"] == "cabin_3"
+    assert ("黄铜钥匙插进锁孔" in entered["narration"]) is not hide_key
+
+
 class RefereeProposalModel:
     def __init__(self, proposal):
         self.proposal = proposal

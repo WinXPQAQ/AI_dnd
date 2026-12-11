@@ -397,15 +397,111 @@ def test_game_interface_question_uses_system_entry(adventure_web):
     assert not model.calls and world_fields(engine) == before
 
 
-def test_missing_item_cannot_be_used_even_after_the_model_says_it_is_missing(adventure_web):
+@pytest.mark.parametrize(("story_id", "location", "words", "item"), [
+    ("blood_key", "cabin_2", "打开手电筒照一照床底", "手电筒"),
+    ("blood_key", "cabin_2", "我把手电筒打开，照一下床底", "手电筒"),
+    ("blood_key", "corridor", "掏出小刀撬车门", "刀"),
+    ("ember_road", "forest", "用斧头把落枝劈开", "斧头"),
+    ("ember_road", "forest", "把手里的斧头举起来劈落枝", "斧头"),
+    ("ember_road", "bridge", "掰一块干粮扔给桥上的狼", "干粮"),
+    ("ember_road", "bridge", "用激光测距仪量一量桥的宽度", "激光测距仪"),
+])
+def test_missing_tools_are_blocked_before_any_model_call(adventure_web, story_id, location, words, item):
+    client, engine, model = open_adventure(adventure_web, story_id)
+    checkpoint(engine, location=location)
+    model.proposal = '{"action":"story_rule","rule":"clear_forest"}'
+    model.prose = "你拿出了工具。床底有一团黑乎乎的东西。"
+    before = world_fields(engine)
+    events = stream_events(client.post("/api/turn/stream", json={"player_text": words}))
+    assert events[-1]["type"] == "complete"
+    assert item in events[-1]["narration"] and any(
+        fragment in events[-1]["narration"] for fragment in ("没有", "没找到")
+    )
+    assert "一团黑乎乎" not in events[-1]["narration"]
+    trace = debug_trace(client)["dm"]
+    assert trace["adjudication_source"] == "rule" and trace["adjudication_kind"] == "absent_target"
+    assert not model.calls
+    assert world_fields(engine) == before
+
+
+def test_equipment_present_in_inventory_can_be_used_in_an_improvised_attempt(adventure_web):
+    client, engine, model = open_adventure(adventure_web, "ember_road")
+    world = engine.world_state
+    world.state["location"] = "forest"
+    world.state["items"]["axe"] = {"name": "斧头", "holder": "player", "portable": True}
+    engine._store(world, engine.get_transcript_entries(), engine.turn_counter)
+    model.prose = "你把斧头靠到枝条边，木皮擦过斧背。你收回斧头，落枝还横在原处。"
+    before = world_fields(engine)
+    response = client.post("/api/turn", json={"player_text": "用斧头把落枝劈开"})
+    assert response.status_code == 200, response.json
+    assert "斧背" in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_source"] == "model"
+    assert world_fields(engine) == before
+
+
+def test_blocked_jump_retries_until_the_player_remains_on_the_bridge(adventure_web):
     client, engine, model = open_adventure(adventure_web, "ember_road")
     checkpoint(engine, location="bridge")
-    model.prose = "你没有干粮。你掰下这块干粮，朝灰脊狼扔出去。"
+    model.proposal = '{"action":"story_rule","rule":"bypass_bridge"}'
+    model.prose = iter((
+        "你助跑几步，一跃而起。你离另一边还差一臂，身体停滞在半空。",
+        "你才跑了两步，脚下湿木打滑。断口比你想的宽，你赶紧收步。你的双脚仍踩在这一侧的桥板上。",
+    ))
     before = world_fields(engine)
-    response = client.post("/api/turn", json={"player_text": "掰一块干粮扔给桥上的狼"})
+    response = client.post("/api/turn", json={"player_text": "助跑几步，跳过断口"})
     assert response.status_code == 200, response.json
-    assert "掰一块干粮" in response.json["narration"]
-    assert "身上没有干粮" in response.json["narration"]
-    assert "溪水" in response.json["narration"]
+    assert response.json["narration"].endswith("这一侧的桥板上。")
+    assert debug_trace(client)["dm"]["adjudication_attempts"] == 2
+    assert all(form is None for form, _ in model.calls)
+    assert world_fields(engine) == before
+
+
+@pytest.mark.parametrize(("words", "details"), [
+    ("用皮鞋跟砸碎头顶的应急灯", ("鞋跟", "脚放回地面", "灯还亮着")),
+    ("撬开包厢顶上的通风口钻进去", ("格栅", "没撬开", "你收回了手")),
+])
+def test_train_fixture_fallback_finishes_the_specific_attempt(adventure_web, words, details):
+    client, engine, model = open_adventure(adventure_web)
+    before = world_fields(engine)
+    model.prose = "你的手还悬在半空。天花板传来无形的力量。"
+    response = client.post("/api/turn", json={"player_text": words})
+    assert response.status_code == 200, response.json
+    assert all(detail in response.json["narration"] for detail in details)
     assert debug_trace(client)["dm"]["adjudication_source"] == "fallback"
+    assert world_fields(engine) == before
+
+
+@pytest.mark.parametrize("forbidden", ["行驶", "摇晃", "轰鸣", "颠簸", "无形的力量", "空气墙"])
+def test_stopped_train_and_actual_lock_ground_a_blocked_exit(adventure_web, forbidden):
+    client, engine, model = open_adventure(adventure_web)
+    checkpoint(engine, location="corridor")
+    model.prose = iter((
+        f"你冲到车门前，被{forbidden}拦住了。车门还锁着。",
+        "你拉住尽头车门的把手，铁皮硌得指节疼。锁舌没松，门还反锁着。",
+    ))
+    before = world_fields(engine)
+    response = client.post("/api/turn", json={"player_text": "从尽头那扇车门跳下车"})
+    assert response.status_code == 200, response.json
+    assert forbidden not in response.json["narration"]
+    assert response.json["narration"].endswith("门还反锁着。")
+    assert debug_trace(client)["dm"]["adjudication_attempts"] == 2
+    assert world_fields(engine) == before
+
+
+@pytest.mark.parametrize("read_ledger", [False, True])
+def test_unaddressed_world_lore_uses_only_the_players_read_clues(adventure_web, read_ledger):
+    client, engine, model = open_adventure(adventure_web, "ember_road")
+    world = engine.world_state
+    world.state["location"] = "archive"
+    if read_ledger:
+        world.learn("keeper_record", "player", "读过旧账")
+    engine._store(world, engine.get_transcript_entries(), engine.turn_counter)
+    model.prose = "塔任开口说，他喜欢把魂锁在钟里。"
+    before = world_fields(engine)
+    response = client.post("/api/turn", json={"player_text": "白钟为什么要绑住人的魂？"})
+    assert response.status_code == 200, response.json
+    assert ("取出反扣" in response.json["narration"]) is read_ledger
+    assert "喜欢" not in response.json["narration"]
+    assert debug_trace(client)["dm"]["adjudication_source"] == "rule"
+    assert not model.calls
     assert world_fields(engine) == before

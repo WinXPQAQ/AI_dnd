@@ -1655,6 +1655,11 @@ def mentions_topic(question, topic):
              any(term in question for term in topic.get("questions",[]))))
 
 
+def mentions_witness_limit(words, limit):
+    return (any(term in words for term in limit["subject"])
+            and any(term in words for term in limit["ask"]))
+
+
 def passenger_and_testimony(world, words):
     """Keep both questions when a player consults the same operator on two subjects."""
     service = world.get("passenger_service") or {}

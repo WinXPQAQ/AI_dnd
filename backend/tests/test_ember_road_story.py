@@ -88,6 +88,29 @@ def test_brin_cannot_identify_the_keeper_from_a_name(ember_road, question):
     assert not engine.world_state.knows("brin", "rescuer")
 
 
+@pytest.mark.parametrize("question", ["九个人里有小孩吗？", "布林，孩子还在这儿吗？"])
+def test_brin_uses_the_roster_to_answer_about_children(ember_road, question):
+    choose(ember_road, "inspect", "take_lamp")
+    turn = ember_road.process_turn(question, include_details=True)
+
+    assert "老人和孩子都留在火边" in turn["narration"]
+    assert "巡山人" not in turn["narration"]
+    assert turn["trace"]["dm"]["proposed_steps"] == ["talk"]
+    assert turn["trace"]["world_diff"]["clues_added"] == []
+
+
+def test_asking_taren_about_the_binding_does_not_confirm_its_origin(ember_road):
+    world = ember_road.world_state
+    world.state["location"] = "archive"
+    save_checkpoint(ember_road, world)
+    choose(ember_road, "inspect", "read_note")
+    turn = ember_road.process_turn("塔任，白钟为什么要绑住人的魂？", include_details=True)
+
+    assert "为什么，我说不上来。账上也没写。" in turn["narration"]
+    assert turn["trace"]["dm"]["proposed_steps"] == ["talk"]
+    assert turn["trace"]["world_diff"]["clues_added"] == []
+
+
 @pytest.mark.parametrize("words", [
     "行，那我把你手边这盏灰玻璃灯领走，准备上山。",
     "领走灰玻璃灯",
