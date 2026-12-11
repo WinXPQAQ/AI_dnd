@@ -1,0 +1,532 @@
+import { useState } from 'react';
+import {
+  ArrowRight,
+  Backpack,
+  Clock,
+  CloudRain,
+  Compass,
+  Eye,
+  Flame,
+  Hand,
+  MapPin,
+  MessageSquare,
+  Users,
+} from 'lucide-react';
+import type { ActionOption, TurnActionInput, WorldView } from '../types';
+import { getActionMinutes, getRemainingMinutes } from '../utils/timePressure';
+import { CombatPanel } from './CombatPanel';
+import styles from './NotebookSidebar.module.css';
+
+interface NotebookSidebarProps {
+  world: WorldView;
+  busy: boolean;
+  storyTheme?: string;
+  onPrefillAction: (text: string) => void;
+  onExecuteAction: (input: TurnActionInput) => void;
+}
+
+export function NotebookSidebar({
+  world,
+  busy,
+  storyTheme,
+  onPrefillAction,
+  onExecuteAction,
+}: NotebookSidebarProps) {
+  const interactive = !world.finished && !busy;
+  const inCombat = Boolean(world.combat?.encounter);
+  const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
+  const isDeadlineStage = Boolean(deadlineChoice);
+  const explorationInteractive = interactive && !inCombat && !isDeadlineStage;
+  const actionOptions = world.action_options ?? [];
+
+  const remainingMinutes = getRemainingMinutes(world);
+  const isTimeCritical =
+    !world.finished && remainingMinutes !== null && remainingMinutes > 0 && remainingMinutes <= 10;
+
+  // Track newly added clue IDs without flashing clues that were already present on initial load
+  const [seenClueIds, setSeenClueIds] = useState<string[]>(() => world.clues.map((c) => c.id));
+  const [freshClueIds, setFreshClueIds] = useState<string[]>([]);
+  const currentClueIds = world.clues.map((c) => c.id);
+  const newlyAdded = currentClueIds.filter((id) => !seenClueIds.includes(id));
+  if (newlyAdded.length > 0) {
+    setSeenClueIds((prev) => [...prev, ...newlyAdded]);
+    setFreshClueIds(newlyAdded);
+  } else if (currentClueIds.length < seenClueIds.length) {
+    setSeenClueIds(currentClueIds);
+    setFreshClueIds([]);
+  }
+
+  const isLampItem = (name: string) => storyTheme === 'ember_road' && /灯/.test(name);
+
+  const findOption = (kind: string, targetId: string): ActionOption | undefined =>
+    actionOptions.find((opt) => opt.kind === kind && opt.target_id === targetId);
+
+  return (
+    <div className={styles.notebook}>
+      <div className={styles.sceneHeading}>
+        <p className={styles.tag}>
+          <MapPin size={14} />
+          {world.finished ? '收场时所在' : '此刻所在'}
+        </p>
+        <h2>{world.location.name}</h2>
+        <div
+          className={`${styles.sceneTimeRow} ${
+            isTimeCritical || isDeadlineStage ? styles.sceneTimeUrgent : ''
+          }`}
+          data-testid="scene-time-row"
+        >
+          <p className={styles.sceneTime}>{world.time}</p>
+          {isDeadlineStage ? (
+            <span className={styles.urgentBadge} data-testid="deadline-frozen-badge">
+              <Clock size={11} />
+              时钟冻结 · 最后对质
+            </span>
+          ) : (
+            isTimeCritical && (
+              <span
+                className={`${styles.urgentBadge} ${styles.urgentBadgePulse}`}
+                data-testid="time-urgent-badge"
+              >
+                <Clock size={11} />
+                仅余 {remainingMinutes} 分钟
+              </span>
+            )
+          )}
+        </div>
+        {world.weather && (
+          <p className={styles.weather}>
+            <CloudRain size={15} />
+            <span>{world.weather}</span>
+          </p>
+        )}
+      </div>
+
+      {world.combat && (
+        <CombatPanel
+          combat={world.combat}
+          actionOptions={actionOptions}
+          interactive={interactive}
+          finished={world.finished}
+          onExecuteAction={onExecuteAction}
+        />
+      )}
+
+      {/* Hide appointment card during 02:10 deadline stage (single stage card lives in transcript) */}
+      {!deadlineChoice && world.appointment && (
+        <section
+          className={`${styles.appointmentBox} ${isTimeCritical ? styles.appointmentUrgent : ''}`}
+          data-testid="appointment-box"
+        >
+          <div className={styles.appointmentHead}>
+            <h3>{world.appointment.label}</h3>
+          </div>
+          <p>
+            {world.appointment.when} · {world.appointment.where}
+          </p>
+          <button
+            type="button"
+            className={styles.linkBtn}
+            disabled={!explorationInteractive}
+            title={inCombat ? '交战中暂不可赴约' : undefined}
+            onClick={() => onPrefillAction(world.appointment!.action)}
+          >
+            {world.appointment.action}
+          </button>
+        </section>
+      )}
+
+      {!!world.meetings?.length && (
+        <section>
+          <h3>约见</h3>
+          <ul className={styles.clues}>
+            {world.meetings.map((meeting) => (
+              <li key={meeting.id}>
+                {meeting.status} · {meeting.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <div className={styles.sectionHeader}>
+          <h3>
+            <Compass size={13} />
+            相连的路
+          </h3>
+          {interactive && world.location.connections.length > 0 && (inCombat || isDeadlineStage) && (
+            <span className={styles.hint}>
+              {inCombat ? '交战中暂不可离开' : '收场阶段暂不可离开'}
+            </span>
+          )}
+        </div>
+        {world.location.connections.length > 0 ? (
+          <div className={styles.chipGroup}>
+            {world.location.connections.map((place) => {
+              const moveOpt = findOption('move', place.id);
+              if (moveOpt) {
+                const moveMins = getActionMinutes(moveOpt);
+                const moveReaches = Boolean(moveOpt.reaches_deadline);
+                return (
+                  <button
+                    key={place.id}
+                    type="button"
+                    className={`${styles.boundPlaceChip} ${
+                      moveReaches ? styles.boundChipReachesDeadline : ''
+                    }`}
+                    disabled={!explorationInteractive}
+                    title={
+                      inCombat
+                        ? '交战中暂不可离开'
+                        : isDeadlineStage
+                          ? '收场阶段暂不可离开'
+                          : moveMins != null && moveMins > 0
+                            ? `${moveOpt.label}（约耗时 ${moveMins} 分钟${
+                                moveReaches ? '，此步将抵达截止时间' : ''
+                              }）`
+                            : moveReaches
+                              ? `${moveOpt.label}（此步将抵达截止时间）`
+                              : moveOpt.label
+                    }
+                    onClick={() =>
+                      onExecuteAction({
+                        action_id: moveOpt.id,
+                        display_text: moveOpt.label,
+                      })
+                    }
+                  >
+                    <span>{place.name}</span>
+                    {((moveMins != null && moveMins > 0) || moveReaches) && (
+                      <span
+                        className={`${styles.costBadge} ${
+                          moveReaches ? styles.costBadgeDanger : ''
+                        }`}
+                      >
+                        {moveMins != null && moveMins > 0
+                          ? moveReaches
+                            ? `≈${moveMins}分 · 触线`
+                            : `≈${moveMins}分`
+                          : '触线'}
+                      </span>
+                    )}
+                  </button>
+                );
+              }
+              return (
+                <div key={place.id} className={styles.splitChip}>
+                  <button
+                    type="button"
+                    className={styles.chipMain}
+                    disabled={!explorationInteractive}
+                    title={
+                      inCombat
+                        ? '交战中暂不可离开'
+                        : isDeadlineStage
+                          ? '收场阶段暂不可离开'
+                          : `前往${place.name}`
+                    }
+                    onClick={() => onPrefillAction(`前往${place.name}`)}
+                  >
+                    <span>{place.name}</span>
+                  </button>
+                  {!world.finished && (
+                    <button
+                      type="button"
+                      className={styles.chipGo}
+                      disabled={!explorationInteractive}
+                      aria-label={`前往${place.name}`}
+                      title={
+                        inCombat
+                          ? '交战中暂不可离开'
+                          : isDeadlineStage
+                            ? '收场阶段暂不可离开'
+                            : `前往${place.name}`
+                      }
+                      onClick={() => onExecuteAction({ player_text: `前往${place.name}` })}
+                    >
+                      <ArrowRight size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className={styles.quiet}>
+            {isDeadlineStage ? '此刻已封锁，请直接做出最终抉择。' : '此处没有岔路。'}
+          </p>
+        )}
+      </section>
+
+      <section>
+        <div className={styles.sectionHeader}>
+          <h3>
+            <Users size={13} />
+            {world.finished ? '收场时在场' : '眼前的人'}
+          </h3>
+          {interactive && world.npcs.length > 0 && (inCombat || isDeadlineStage) && (
+            <span className={styles.hint}>
+              {inCombat ? '交战中暂不可交谈' : '收场阶段请直接抉择'}
+            </span>
+          )}
+        </div>
+        {world.npcs.length > 0 ? (
+          <div className={styles.chipGroup}>
+            {world.npcs.map((npc) => {
+              const talkOpt = findOption('talk', npc.id);
+              if (talkOpt) {
+                const talkMins = getActionMinutes(talkOpt);
+                const talkReaches = Boolean(talkOpt.reaches_deadline);
+                return (
+                  <button
+                    key={npc.id}
+                    type="button"
+                    className={`${styles.npcChip} ${
+                      talkReaches ? styles.boundChipReachesDeadline : ''
+                    }`}
+                    disabled={!explorationInteractive}
+                    title={
+                      inCombat
+                        ? '交战中暂不可交谈'
+                        : isDeadlineStage
+                          ? '收场阶段请直接做出最终抉择'
+                          : talkMins != null && talkMins > 0
+                            ? `${talkOpt.label}（约耗时 ${talkMins} 分钟${
+                                talkReaches ? '，此步将抵达截止时间' : ''
+                              }）`
+                            : talkReaches
+                              ? `${talkOpt.label}（此步将抵达截止时间）`
+                              : talkOpt.label
+                    }
+                    onClick={() =>
+                      onExecuteAction({
+                        action_id: talkOpt.id,
+                        display_text: talkOpt.label,
+                      })
+                    }
+                  >
+                    <MessageSquare size={12} />
+                    <span>{npc.name}</span>
+                    {((talkMins != null && talkMins > 0) || talkReaches) && (
+                      <span
+                        className={`${styles.costBadge} ${
+                          talkReaches ? styles.costBadgeDanger : ''
+                        }`}
+                      >
+                        {talkMins != null && talkMins > 0
+                          ? talkReaches
+                            ? `≈${talkMins}分 · 触线`
+                            : `≈${talkMins}分`
+                          : '触线'}
+                      </span>
+                    )}
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={npc.id}
+                  type="button"
+                  className={styles.npcChip}
+                  disabled={!explorationInteractive}
+                  title={
+                    inCombat
+                      ? '交战中暂不可交谈'
+                      : isDeadlineStage
+                        ? '收场阶段请直接做出最终抉择'
+                        : `向${npc.name}询问…`
+                  }
+                  onClick={() => onPrefillAction(`向${npc.name}询问：`)}
+                >
+                  <MessageSquare size={12} />
+                  <span>{npc.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className={styles.quiet}>此刻只有你自己。</p>
+        )}
+      </section>
+
+      <section>
+        <div className={styles.sectionHeader}>
+          <h3>
+            <Backpack size={13} />
+            随身物品
+          </h3>
+          {interactive && world.inventory.length > 0 && (inCombat || isDeadlineStage) && (
+            <span className={styles.hint}>
+              {inCombat ? '交战中暂不可操作' : '收场阶段请直接抉择'}
+            </span>
+          )}
+        </div>
+        {world.inventory.length > 0 ? (
+          <ul className={styles.inventoryList}>
+            {world.inventory.map((item) => {
+              const showOpt = findOption('show', item.id);
+              const lampAccent = isLampItem(item.name);
+              return (
+                <li
+                  key={item.id}
+                  className={`${styles.inventoryItem} ${lampAccent ? styles.inventoryItemLamp : ''}`}
+                >
+                  <span className={styles.inventoryName}>
+                    {lampAccent && <Flame size={12} className={styles.lampIcon} />}
+                    <span>{item.name}</span>
+                  </span>
+                  {!world.finished && (
+                    <span className={styles.itemActions}>
+                      <button
+                        type="button"
+                        className={styles.microBtn}
+                        disabled={!explorationInteractive}
+                        title={
+                          inCombat
+                            ? '交战中暂不可查看物品'
+                            : isDeadlineStage
+                              ? '收场阶段请直接做出最终抉择'
+                              : `查看${item.name}`
+                        }
+                        onClick={() => onPrefillAction(`仔细查看${item.name}`)}
+                      >
+                        <Eye size={11} />
+                        查看
+                      </button>
+                      {showOpt ? (
+                        (() => {
+                          const showMins = getActionMinutes(showOpt);
+                          const showReaches = Boolean(showOpt.reaches_deadline);
+                          return (
+                            <button
+                              type="button"
+                              className={`${styles.microBtn} ${styles.microBtnDirect} ${
+                                showReaches ? styles.microBtnDanger : ''
+                              }`}
+                              disabled={!explorationInteractive}
+                              title={
+                                inCombat
+                                  ? '交战中暂不可出示物品'
+                                  : isDeadlineStage
+                                    ? '收场阶段请直接做出最终抉择'
+                                    : showMins != null && showMins > 0
+                                      ? `${showOpt.label}（约耗时 ${showMins} 分钟${
+                                          showReaches ? '，此步将抵达截止时间' : ''
+                                        }）`
+                                      : showReaches
+                                        ? `${showOpt.label}（此步将抵达截止时间）`
+                                        : showOpt.label
+                              }
+                              onClick={() =>
+                                onExecuteAction({
+                                  action_id: showOpt.id,
+                                  display_text: showOpt.label,
+                                })
+                              }
+                            >
+                              <Hand size={11} />
+                              出示
+                              {((showMins != null && showMins > 0) || showReaches) && (
+                                <span className={styles.microCost}>
+                                  {showMins != null && showMins > 0
+                                    ? showReaches
+                                      ? `≈${showMins}分·触线`
+                                      : `≈${showMins}分`
+                                    : '触线'}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })()
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.microBtn}
+                          disabled={!explorationInteractive}
+                          title={
+                            inCombat
+                              ? '交战中暂不可出示物品'
+                              : isDeadlineStage
+                                ? '收场阶段请直接做出最终抉择'
+                                : `出示${item.name}`
+                          }
+                          onClick={() => onPrefillAction(`出示${item.name}给眼前的人看`)}
+                        >
+                          <Hand size={11} />
+                          出示
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className={styles.quiet}>空着手。</p>
+        )}
+      </section>
+
+      {!!world.witnesses?.length && (
+        <section>
+          <h3>见证人</h3>
+          <ul className={styles.clues}>
+            {world.witnesses.map((entry) => (
+              <li key={entry.id}>{entry.text}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!!world.receipts?.length && (
+        <section>
+          <h3>经手记录</h3>
+          <ul className={styles.clues}>
+            {world.receipts.map((entry) => (
+              <li key={entry.item}>{entry.text}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!!world.agreements?.length && (
+        <section>
+          <h3>当面约定</h3>
+          <ul className={styles.clues}>
+            {world.agreements.map((deal) => (
+              <li key={deal.id}>
+                {deal.followup ? `${world.time} · ` : ''}
+                {deal.status} · {deal.text}
+                {deal.followup && <p className={styles.followup}>{deal.followup}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <h3>已知线索</h3>
+        {world.clues.length ? (
+          <ul className={styles.clues}>
+            {world.clues.map((clue) => {
+              const isLinkCard = /^对照[：:]/.test(clue.text.trim());
+              const isFresh = freshClueIds.includes(clue.id);
+              return (
+                <li
+                  key={clue.id}
+                  className={`${isLinkCard ? styles.clueLinkCard : ''} ${
+                    isFresh ? styles.clueFresh : ''
+                  }`}
+                >
+                  {clue.text}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className={styles.quiet}>还没有记下线索。</p>
+        )}
+      </section>
+    </div>
+  );
+}

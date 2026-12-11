@@ -1,0 +1,961 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Current Role Routing Overview Strip */
+.routingOverview {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--paper-bar);
+}
+
+.overviewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.overviewTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 13px/1.3 var(--serif);
+  letter-spacing: 0.05em;
+  color: var(--forest);
+}
+
+.overviewTitle svg {
+  color: var(--rust);
+}
+
+.overviewBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.routingModeBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.routingModeDual {
+  background: var(--masthead-bg);
+  color: #f4e6c1;
+  border: 1px solid var(--masthead-border);
+}
+
+.routingModeSingle {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border: 1px solid #b8ccb6;
+}
+
+.routingModeManaged {
+  background: var(--cream);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.unsavedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #dcc495;
+}
+
+.overviewCapsules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.roleCapsule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  background: var(--paper-bright);
+  border: 1px solid var(--line-soft);
+  min-width: 0;
+}
+
+.capsuleRoleTag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: none;
+}
+
+.capsuleRoleDm {
+  background: #e5eee7;
+  color: var(--forest);
+  border: 1px solid #bdd0c2;
+}
+
+.capsuleRoleNpc {
+  background: var(--rust-soft);
+  color: var(--rust);
+  border: 1px solid #dfbfa9;
+}
+
+.capsuleRoleNarrator {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #dfcaa0;
+}
+
+.capsuleBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.capsuleLabel {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.capsuleModel {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--forest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Recommended Dual-Model Combo Feature Card */
+.comboCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 15px;
+  border-radius: 4px;
+  border: 1px solid #cfb887;
+  border-inline-start: 4px solid var(--gold);
+  background: linear-gradient(135deg, #fbf6e6 0%, #f5eed9 100%);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.comboCardSelected {
+  border-color: #b79c63;
+  border-inline-start-color: var(--rust);
+  background: linear-gradient(135deg, #fcf6e5 0%, #f6ebd6 100%);
+}
+
+.comboCardActive {
+  border-color: #9cb5a1;
+  border-inline-start-color: var(--forest);
+  background: linear-gradient(135deg, #f3f7ee 0%, #eaf1e4 100%);
+}
+
+.comboMain {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.comboHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.comboEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--rust);
+}
+
+.comboStateLive,
+.comboStateDraft {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.comboStateLive {
+  background: var(--sage-soft);
+  color: var(--sage);
+  border: 1px solid #b5cab3;
+}
+
+.comboStateDraft {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid #d9c08e;
+}
+
+.comboTitle {
+  font: 700 15.5px/1.35 var(--serif);
+  color: var(--forest);
+  letter-spacing: 0.02em;
+}
+
+.comboNote {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.comboRoutes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.comboRouteChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(255, 253, 246, 0.82);
+  border: 1px solid #d6ccb3;
+  font-size: 11px;
+}
+
+.comboRouteChip em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.comboRouteChip code {
+  font-family: var(--mono);
+  font-weight: 650;
+  color: var(--forest);
+}
+
+.comboActions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: none;
+  min-width: 146px;
+}
+
+.comboDraftBtn,
+.comboSaveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 3px;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.comboDraftBtn {
+  border: 1px solid #b8af96;
+  background: var(--paper-bright);
+  color: var(--forest);
+}
+
+.comboDraftBtn:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: #edf0e6;
+}
+
+.comboDraftBtn:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.comboSaveBtn {
+  border: 0;
+  background: var(--forest-btn);
+  color: #f7f2df;
+}
+
+.comboSaveBtn:hover:not(:disabled) {
+  background: var(--forest-mid);
+}
+
+.comboSaveBtn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.securityBanner,
+.managedBanner,
+.successBanner,
+.errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 3px;
+  font-size: 12.5px;
+  line-height: 1.58;
+}
+
+.securityBanner svg,
+.managedBanner svg,
+.successBanner svg,
+.errorBanner svg {
+  margin-top: 2px;
+  flex: none;
+}
+
+.securityBanner strong,
+.managedBanner strong,
+.errorBanner strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.securityBanner code,
+.managedBanner code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 0 4px;
+  background: rgba(255, 255, 255, 0.58);
+  border-radius: 2px;
+}
+
+.securityBanner {
+  background: var(--sage-soft);
+  border: 1px solid #b8ccb6;
+  color: #254832;
+}
+
+.managedBanner {
+  background: var(--amber-soft);
+  border: 1px solid #dccaa6;
+  color: #6b4a13;
+}
+
+.successBanner {
+  background: var(--sage-soft);
+  border: 1px solid #b9ccb7;
+  color: var(--sage);
+}
+
+.errorBanner {
+  background: var(--rust-soft);
+  border: 1px solid #dbb39c;
+  color: var(--rust);
+}
+
+/* Debug Token Bar */
+.tokenBar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 13px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+}
+
+.tokenLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--forest);
+}
+
+.tokenLabel svg {
+  color: var(--rust);
+}
+
+.tokenControls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.tokenControls input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface-input);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.syncBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 7px 12px;
+  border-radius: 3px;
+  border: 1px solid #aeb49d;
+  background: var(--paper-bright);
+  color: var(--forest);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.syncBtn:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: #e7eadf;
+}
+
+.clearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 3px;
+  border: 1px solid #cebda7;
+  background: var(--paper-bright);
+  color: var(--rust);
+  flex: none;
+}
+
+.clearBtn:hover {
+  background: var(--rust-soft);
+  border-color: var(--rust);
+}
+
+/* Sections */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sectionHead h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 700 15px/1.4 var(--serif);
+  color: var(--forest);
+  letter-spacing: 0.04em;
+}
+
+.sectionHead h3 svg {
+  color: var(--rust);
+}
+
+.sectionHint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Presets */
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.presetCard {
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--paper-bright);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.presetCard:hover {
+  border-color: #9e8a6b;
+  background: #faf6e8;
+}
+
+.presetActive {
+  border-color: var(--forest);
+  background: #eff2e8;
+  box-shadow: inset 3px 0 0 var(--forest);
+}
+
+.presetTitle {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--forest);
+  margin-bottom: 5px;
+}
+
+.presetMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.presetMeta code {
+  font-family: var(--mono);
+  color: var(--rust);
+  font-size: 11.5px;
+}
+
+/* Narrator Mode */
+.modeToggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.modeOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--paper-bright);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.modeOption svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.modeOption strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--forest);
+}
+
+.modeOption span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.modeActive {
+  border-color: var(--rust);
+  background: #f9f2e6;
+}
+
+.modeActive svg {
+  color: var(--rust);
+}
+
+/* Role Cards */
+.roleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.roleCard {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper-bright);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.roleCardMuted {
+  opacity: 0.72;
+  background: #f2efe3;
+}
+
+.roleHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.roleHeader h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 700 14.5px/1.35 var(--serif);
+  color: var(--forest);
+}
+
+.roleHeader p {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.roleTag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--cream);
+  color: var(--ink-soft);
+  border: 1px solid var(--line-soft);
+}
+
+.mutedTag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.modelStatusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.observedBadge {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--sage-soft);
+  border: 1px solid #b8ccb6;
+  color: var(--sage);
+}
+
+.modelCode {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: #f1efe3;
+  border: 1px solid #d0ceb8;
+  color: var(--forest);
+}
+
+.managedPill {
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.selectField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.selectField span {
+  font-weight: 600;
+}
+
+.selectField select {
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface-input);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.roleControlsRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.roleControlsRow .selectField {
+  flex: 1;
+  min-width: 0;
+}
+
+.roleMetaStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.endpointCode {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-soft);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.keyBadge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--sage-soft);
+  border: 1px solid #b8ccb6;
+  color: var(--sage);
+}
+
+.keylessBadge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: #f0eee0;
+  border: 1px solid #d5d2be;
+  color: var(--muted);
+}
+
+.probeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 7px 11px;
+  border-radius: 3px;
+  border: 1px solid #aeb49d;
+  background: var(--paper-bright);
+  color: var(--forest);
+  font-size: 12px;
+  font-weight: 600;
+  height: 34px;
+}
+
+.probeBtn:hover:not(:disabled) {
+  border-color: var(--forest);
+  background: #e7eadf;
+}
+
+.probeResultOk,
+.probeResultFail {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.probeResultOk {
+  background: #edf5ea;
+  border: 1px solid #b6cdb3;
+  color: #235032;
+}
+
+.probeResultFail {
+  background: var(--rust-soft);
+  border: 1px solid #dcb29e;
+  color: var(--rust);
+}
+
+.probeResultOk code,
+.probeResultFail code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 0 4px;
+  background: rgba(255, 255, 255, 0.65);
+  border-radius: 2px;
+}
+
+/* Footer */
+.footerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.footerNote {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.footerButtons {
+  display: flex;
+  gap: 9px;
+}
+
+.secondaryBtn,
+.primaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 3px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.secondaryBtn {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.secondaryBtn:hover {
+  background: var(--cream);
+}
+
+.primaryBtn {
+  border: 0;
+  background: var(--forest-btn);
+  color: #f7f2df;
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: var(--forest-mid);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 680px) {
+  .overviewCapsules,
+  .presetGrid,
+  .modeToggle {
+    grid-template-columns: 1fr;
+  }
+  .comboCard {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .comboActions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .comboDraftBtn,
+  .comboSaveBtn {
+    flex: 1 1 130px;
+  }
+  .tokenControls {
+    flex-wrap: wrap;
+  }
+}
+
+:global([data-story-theme='night_train']) .comboCard,
+:global([data-story-theme='night_train']) .comboCardSelected,
+:global([data-story-theme='night_train']) .comboCardActive {
+  background: #1b222e;
+  border-color: var(--line-strong);
+}
+
+:global([data-story-theme='night_train']) .comboRouteChip {
+  background: #141922;
+  border-color: var(--line);
+}
+
+:global([data-story-theme='night_train']) .capsuleRoleDm {
+  background: rgba(130, 184, 165, 0.14);
+  color: #a9d5c5;
+  border-color: rgba(130, 184, 165, 0.34);
+}
+
+:global([data-story-theme='night_train']) .securityBanner,
+:global([data-story-theme='night_train']) .successBanner,
+:global([data-story-theme='night_train']) .probeResultOk {
+  background: rgba(130, 184, 165, 0.14);
+  border-color: rgba(130, 184, 165, 0.36);
+  color: #b4dbcd;
+}
+
+:global([data-story-theme='night_train']) .managedBanner {
+  background: rgba(226, 176, 104, 0.14);
+  border-color: rgba(226, 176, 104, 0.34);
+  color: #ebd09e;
+}
+
+:global([data-story-theme='night_train']) .securityBanner code,
+:global([data-story-theme='night_train']) .managedBanner code,
+:global([data-story-theme='night_train']) .probeResultOk code,
+:global([data-story-theme='night_train']) .probeResultFail code {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+:global([data-story-theme='night_train']) .presetCard:hover,
+:global([data-story-theme='night_train']) .presetActive,
+:global([data-story-theme='night_train']) .modeActive,
+:global([data-story-theme='night_train']) .roleCardMuted,
+:global([data-story-theme='night_train']) .syncBtn:hover:not(:disabled),
+:global([data-story-theme='night_train']) .probeBtn:hover:not(:disabled),
+:global([data-story-theme='night_train']) .comboDraftBtn:hover:not(:disabled) {
+  background: #252e3e;
+}
+
+:global([data-story-theme='night_train']) .modelCode,
+:global([data-story-theme='night_train']) .keylessBadge {
+  background: #141922;
+  border-color: var(--line);
+  color: var(--ink);
+}

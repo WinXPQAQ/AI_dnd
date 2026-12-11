@@ -1,0 +1,369 @@
+.composer {
+  padding: 10px clamp(18px, 4vw, 64px) max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--paper-bar);
+  flex: none;
+  position: relative;
+  z-index: 4;
+}
+
+.composeInner,
+.completed,
+.composer > .error {
+  max-width: 680px;
+  margin-inline: auto;
+}
+
+.suggestionsBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+/* Equal-width, identical-color stage choice buttons during 02:10 deadline stage */
+.suggestionsBarDeadline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 11px;
+}
+
+.suggestionChip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper-bright);
+  overflow: hidden;
+  transition: border-color 140ms ease;
+}
+
+.suggestionChip:hover {
+  border-color: var(--rust-border);
+}
+
+.suggestionMain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.suggestionMain svg {
+  color: var(--muted);
+}
+
+.suggestionMain:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--heading-ink);
+}
+
+.suggestionSend {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-left: 1px solid var(--line-soft);
+  background: var(--cream);
+  color: var(--muted);
+  padding: 0 6px;
+}
+
+.suggestionSend:hover:not(:disabled) {
+  background: var(--forest-btn);
+  color: var(--btn-ink);
+}
+
+.boundChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  text-align: left;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--paper-bright);
+  color: var(--heading-ink);
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.4;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.boundChip svg:first-child {
+  color: var(--muted);
+  flex: none;
+}
+
+.boundLabel {
+  min-width: 0;
+}
+
+.costBadge {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--cream);
+  color: var(--muted);
+  border: 1px solid var(--line-soft);
+  line-height: 1.45;
+  flex: none;
+}
+
+.costBadgeDanger {
+  background: transparent;
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+  font-weight: 650;
+}
+
+.boundChip:hover:not(:disabled) {
+  border-color: var(--forest-btn);
+  background: var(--forest-btn);
+  color: var(--btn-ink);
+}
+
+.boundChip:hover:not(:disabled) svg {
+  color: var(--btn-ink);
+}
+
+.boundChip:hover:not(:disabled) .costBadge {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--btn-ink);
+}
+
+/* Lamp-exclusive amber accent in 《灰炬驿路》 */
+.boundChipLamp {
+  border-color: var(--lamp-amber-border);
+  background: var(--lamp-amber-soft);
+  color: var(--lamp-amber-ink);
+}
+
+.boundChipLamp svg:first-child {
+  color: var(--lamp-amber);
+}
+
+.boundChipLamp:hover:not(:disabled) {
+  border-color: var(--lamp-amber);
+  background: var(--lamp-amber);
+  color: #fdf8ee;
+}
+
+/* Cold iron-rust combat attack button */
+.boundChipAttack {
+  border-color: var(--combat-accent-border);
+  background: var(--combat-accent-soft);
+  color: var(--combat-accent-ink);
+  font-weight: 600;
+}
+
+.boundChipAttack svg:first-child {
+  color: var(--combat-accent-ink);
+}
+
+.boundChipAttack:hover:not(:disabled) {
+  border-color: var(--combat-accent);
+  background: var(--combat-accent);
+  color: #f8f3ef;
+}
+
+.boundChipUpgrade {
+  border-color: var(--sage-border);
+  background: var(--sage-soft);
+  color: var(--sage);
+  font-weight: 600;
+}
+
+.boundChipUpgrade svg:first-child {
+  color: var(--sage);
+}
+
+.boundChipUpgrade:hover:not(:disabled) {
+  border-color: var(--sage);
+  background: var(--sage);
+  color: #f4f7f6;
+}
+
+/* Equal-width, identical-color solemn deadline stage button (no bias toward either choice) */
+.boundChipDeadline {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  padding: 9px 14px;
+  font: 600 13.5px/1.45 var(--serif);
+  letter-spacing: 0.03em;
+  border-color: var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--heading-ink);
+}
+
+.boundChipDeadline:hover:not(:disabled) {
+  border-color: var(--heading-ink);
+  background: var(--surface-hover);
+  color: var(--heading-ink);
+}
+
+.boundChipReachesDeadline {
+  border-color: var(--danger-border);
+}
+
+.boundChipReachesDeadline:hover:not(:disabled) {
+  border-color: var(--rust);
+  background: var(--rust);
+  color: #fdf6ee;
+}
+
+.actionLabel {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0 0 5px;
+}
+
+.actionLabel svg {
+  color: var(--muted);
+}
+
+.composeLine {
+  display: flex;
+  align-items: flex-end;
+  gap: 11px;
+}
+
+.composeLine textarea {
+  flex: 1;
+  min-width: 0;
+  height: 54px;
+  min-height: 46px;
+  max-height: 20vh;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-input);
+  border-radius: 3px;
+  color: var(--ink);
+  font-size: 15.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.composeLine textarea::placeholder {
+  color: var(--muted);
+}
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 3px;
+  font-weight: 650;
+  color: var(--btn-ink);
+  background: var(--forest-btn);
+  min-height: 46px;
+  padding: 9px 18px;
+  font-size: 14px;
+  transition: background-color 140ms ease;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--forest-mid);
+}
+
+.completed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+}
+
+.completed span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.error {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--danger);
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.linkBtn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  padding: 0 4px;
+}
+
+:global([data-story-theme='night_train']) .boundChip {
+  background: #1d222b;
+  border-color: rgba(218, 212, 200, 0.18);
+  color: #e8e2d6;
+}
+
+:global([data-story-theme='night_train']) .boundChipDeadline {
+  background: #1d222b;
+  border-color: rgba(218, 212, 200, 0.28);
+  color: #f1ece1;
+}
+
+:global([data-story-theme='night_train']) .boundChipDeadline:hover:not(:disabled) {
+  background: #272e3a;
+  border-color: var(--gold);
+  color: #fbf6ee;
+}
+
+:global([data-story-theme='night_train']) .boundChipReachesDeadline {
+  border-color: rgba(178, 58, 46, 0.56);
+}
+
+:global([data-story-theme='night_train']) .boundChip:hover:not(:disabled) {
+  background: #272e3a;
+  border-color: rgba(212, 163, 93, 0.52);
+  color: #fbf5ee;
+}
+
+@media (max-width: 960px) {
+  .boundChip {
+    min-height: 34px;
+    padding: 5px 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .composer {
+    padding: 8px 14px max(10px, env(safe-area-inset-bottom));
+  }
+  .suggestionsBarDeadline {
+    grid-template-columns: 1fr;
+  }
+  .composeLine {
+    gap: 8px;
+  }
+  .primary {
+    padding-inline: 12px;
+    gap: 6px;
+  }
+}

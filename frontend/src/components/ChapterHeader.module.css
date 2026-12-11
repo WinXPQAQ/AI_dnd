@@ -1,0 +1,44 @@
+.chapterHeading {
+  margin: 0 0 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.kicker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--rust-ink);
+  margin: 0;
+}
+
+.title {
+  margin: 9px 0 0;
+  font: 700 clamp(25px, 2.8vw, 38px)/1.38 var(--serif);
+  letter-spacing: 0.06em;
+  color: var(--heading-ink);
+}
+
+.subtitle {
+  margin: 7px 0 0;
+  font: 400 13.5px/1.65 var(--serif);
+  color: var(--muted);
+}
+
+:global([data-story-theme='night_train']) .kicker {
+  color: var(--gold);
+}
+
+:global([data-story-theme='ember_road']) .kicker {
+  color: var(--side-title-ink);
+}
+
+@media (max-width: 760px) {
+  .chapterHeading {
+    margin-bottom: 18px;
+    padding-bottom: 13px;
+  }
+}

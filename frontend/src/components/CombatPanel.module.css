@@ -1,0 +1,573 @@
+.combatSection {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+/* Adventurer status card */
+.heroCard {
+  background: var(--paper-bright);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 11px 12px 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--side-title-ink);
+  letter-spacing: 0.08em;
+  margin: 0 !important;
+}
+
+.levelSeal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 8px;
+  border-radius: 2px;
+  background: var(--cream);
+  color: var(--heading-ink);
+  border: 1px solid var(--line-strong);
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.meterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meterRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.meterLabels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.meterName {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.meterValueWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meterValue {
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.damageDelta {
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  animation: deltaFade 420ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1)) 1 forwards;
+}
+
+.damageDeltaLoss {
+  color: var(--combat-accent-ink);
+}
+
+.damageDeltaGain {
+  color: var(--sage);
+}
+
+@keyframes deltaFade {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+.meterTrack {
+  height: 5px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.meterFill {
+  height: 100%;
+  border-radius: 1px;
+  transition: width 240ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1)), background-color 240ms ease;
+}
+
+.hpFillHealthy {
+  background: var(--sage);
+}
+
+.hpFillCaution {
+  background: var(--combat-accent-border);
+}
+
+.hpFillCritical {
+  background: var(--combat-accent);
+}
+
+.xpFill {
+  background: var(--side-title-rule);
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.statCell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line-soft);
+}
+
+.statLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--serif);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.statLabel svg {
+  color: var(--side-title-ink);
+  flex: none;
+}
+
+.statNumber {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--heading-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Level-up allocation card — calm slate/pine border (amber reserved for lamp) */
+.upgradeCard {
+  background: var(--paper-bright);
+  border: 1px solid var(--sage-border);
+  border-left: 2px solid var(--sage);
+  border-radius: 3px;
+  padding: 10px 11px;
+  box-shadow: var(--shadow-card);
+}
+
+.upgradeHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sage);
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+
+.upgradeHead svg {
+  color: var(--sage);
+  flex: none;
+}
+
+.upgradeGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upgradeBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  background: var(--cream);
+  color: var(--heading-ink);
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.upgradeBtnHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 13px/1.3 var(--serif);
+  letter-spacing: 0.03em;
+}
+
+.upgradeBtnHead svg {
+  color: var(--sage);
+  flex: none;
+}
+
+.upgradeFeeling {
+  font: 400 11.5px/1.45 var(--serif);
+  color: var(--muted);
+}
+
+.upgradeBtn:hover:not(:disabled) {
+  background: var(--forest-btn);
+  border-color: var(--forest-btn);
+  color: var(--btn-ink);
+}
+
+.upgradeBtn:hover:not(:disabled) svg,
+.upgradeBtn:hover:not(:disabled) .upgradeFeeling {
+  color: var(--btn-ink);
+  opacity: 0.9;
+}
+
+/* Encounter cards — cold iron-rust for danger & combat */
+.encounterBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subHint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.enemyList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.enemyCard {
+  background: var(--paper-bright);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.enemyCardEngaged {
+  background: var(--combat-accent-soft);
+  border: 1px solid var(--combat-accent);
+  border-left: 3px solid var(--combat-accent);
+}
+
+.enemyHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.enemyName {
+  font: 700 15px/1.35 var(--serif);
+  color: var(--heading-ink);
+}
+
+.enemyCardEngaged .enemyName {
+  color: var(--combat-accent-ink);
+}
+
+.engagedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: var(--combat-accent);
+  color: #f8f3ef;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  flex: none;
+}
+
+.readyBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex: none;
+}
+
+.enemyMeter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.enemyHpLabel {
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--combat-accent-ink);
+}
+
+.enemyHpFill {
+  background: var(--combat-accent);
+}
+
+/* Intuitive Stance Row */
+.stanceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stanceSeal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  border: 1px solid transparent;
+}
+
+.stanceLabel {
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.stanceAdvice {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.stanceAdvantage {
+  background: var(--sage-soft);
+  border-color: var(--sage-border);
+  color: var(--sage);
+}
+
+.stanceEven {
+  background: var(--cream);
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.stancePerilous {
+  background: var(--combat-accent-soft);
+  border-color: var(--combat-accent-border);
+  color: var(--combat-accent-ink);
+}
+
+.detailsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+  transition: color 130ms ease, background-color 130ms ease, border-color 130ms ease;
+}
+
+.detailsToggle:hover {
+  color: var(--heading-ink);
+  border-color: var(--line);
+  background: var(--cream);
+}
+
+/* Expandable Exact Numeric Breakdown */
+.detailsBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 2px;
+  background: var(--cream);
+  border: 1px dashed var(--line-strong);
+}
+
+.enemyStatsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  font-family: var(--serif);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.enemyStatsRow strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.dotSep {
+  color: var(--line-strong);
+}
+
+.exchangeHint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.forecastSeal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecastSeal svg {
+  flex: none;
+}
+
+.forecastSafe {
+  background: var(--sage-soft);
+  border: 1px solid var(--sage-border);
+  color: var(--sage);
+}
+
+.forecastHeavy {
+  background: var(--cream);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.forecastDanger {
+  background: var(--combat-accent-soft);
+  border: 1px solid var(--combat-accent-border);
+  color: var(--combat-accent-ink);
+  font-weight: 700;
+}
+
+/* Attack action button — cold iron-rust (never warm lamp amber) */
+.attackBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--combat-accent-border);
+  background: var(--combat-accent-soft);
+  color: var(--combat-accent-ink);
+  font: 600 13px/1.3 var(--serif);
+  letter-spacing: 0.03em;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.attackBtn:hover:not(:disabled) {
+  background: var(--combat-accent);
+  border-color: var(--combat-accent);
+  color: #f8f3ef;
+}
+
+.attackBtnEngaged {
+  background: var(--combat-accent);
+  border-color: var(--combat-accent);
+  color: #f8f3ef;
+  font-weight: 700;
+}
+
+.attackBtnEngaged:hover:not(:disabled) {
+  background: var(--forest-mid);
+  border-color: var(--forest-mid);
+}
+
+@media (max-width: 760px) {
+  .upgradeBtn,
+  .attackBtn {
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .damageDelta {
+    animation: none;
+    opacity: 0;
+  }
+}
