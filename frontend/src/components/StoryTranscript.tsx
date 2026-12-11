@@ -106,15 +106,23 @@ export function StoryTranscript({
   inspectorOpen,
   onInspectTurn,
 }: StoryTranscriptProps) {
-  const lineMeta: { turnForPlayer: number | null; endOfTurn: number | null }[] = [];
+  const lineMeta: {
+    turnForPlayer: number | null;
+    endOfTurn: number | null;
+    turnIndex: number;
+  }[] = [];
+  const turnHasProse = new Set<number>();
   let runningTurn = 0;
   for (let i = 0; i < messages.length; i++) {
     const line = messages[i];
     if (line.kind === 'player') {
       runningTurn += 1;
-      lineMeta.push({ turnForPlayer: runningTurn, endOfTurn: null });
+      lineMeta.push({ turnForPlayer: runningTurn, endOfTurn: null, turnIndex: runningTurn });
     } else {
-      lineMeta.push({ turnForPlayer: null, endOfTurn: null });
+      if (line.kind === 'dm' || line.kind === 'npc') {
+        turnHasProse.add(runningTurn);
+      }
+      lineMeta.push({ turnForPlayer: null, endOfTurn: null, turnIndex: runningTurn });
     }
   }
   let currentTurn = 0;
@@ -162,15 +170,18 @@ export function StoryTranscript({
             const isInspected = inspectorOpen && turnNum !== null && selectedInspectTurn === turnNum;
 
             if (line.kind === 'hint') {
+              const isStandaloneHint = !turnHasProse.has(meta?.turnIndex ?? 0);
               return (
                 <Fragment key={index}>
                   <details
                     className={styles.hintDisclosure}
+                    open={isStandaloneHint || undefined}
                     data-testid="turn-hint-disclosure"
+                    data-standalone-hint={isStandaloneHint ? 'true' : undefined}
                   >
                     <summary>
                       <HelpCircle size={12} />
-                      <span>线索提示</span>
+                      <span>{isStandaloneHint ? '提示' : '线索提示'}</span>
                       <ChevronRight size={12} className={styles.hintChevron} />
                     </summary>
                     <p>{line.text}</p>
