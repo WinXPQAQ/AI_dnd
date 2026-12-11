@@ -1,0 +1,702 @@
+{
+  "engine": "open_trpg",
+  "world_meta": {
+    "campaign_id": "blood_key_open",
+    "title": "末班夜车的血钥匙 · 开放跑团",
+    "summary": "704 次夜车停在暴雨中的隧道口。你从自己的大衣里摸到一把带血的钥匙。",
+    "reader": {
+      "theme": "night_train",
+      "place": "704次夜车 · 软卧车厢",
+      "premise": "704 次夜车停在暴雨中的隧道口。你从自己的大衣里摸到一把带血的钥匙。",
+      "chapter": "青崖隧道口 · 倒计时三十分钟",
+      "restart": "重回凌晨一点四十",
+      "title": "末班夜车的血钥匙 · 开放跑团"
+    },
+    "opening": {
+      "scene_text": "凌晨一点四十，704 次夜车猛地一顿，灯全灭了。\n\n头顶的应急灯亮起来，暗红色，一下一下地晃。窗外是青崖隧道口，雨大得像有人拿盆往玻璃上泼。\n\n你叫周沉。三年前你还是私家调查员；执照被吊销以后，就没人再叫你“周先生”了。今晚上这趟车，是因为一封匿名信——信封里夹着半张旧合影，和一张这趟车的车票。\n\n你伸手去摸手机，摸到的是一把钥匙。\n\n黄铜的，挂着 3 号包厢的号牌。齿槽里的血还没干透，有点粘手。\n\n你不知道它是什么时候进你兜里的。\n\n门被拍响了。乘务长老陈压着嗓子，一间一间喊过去：“3 号的客人不见了，枕头上、地板上全是血。铁警两点十分到隧道口，封车，挨个搜身。谁都别出软卧车厢！”\n\n脚步声远了。\n\n还有三十分钟。"
+    }
+  },
+  "open_world": {
+    "clock": 100,
+    "start": "cabin_2",
+    "locations": {
+      "cabin_2": {
+        "name": "2 号包厢",
+        "scene": "暗红的应急灯照在铺位上，雨珠顺着窗玻璃往下爬。",
+        "initial": true
+      },
+      "sleeper": {
+        "name": "7 号软卧走廊",
+        "scene": "软卧包厢沿走廊排开，3 号门口有一点从门缝淌出的血迹。",
+        "initial": true,
+        "kind": "客车"
+      },
+      "cabin_1": {
+        "name": "1 号包厢",
+        "scene": "下铺的被子叠着，地板上没有行李。"
+      },
+      "cabin_3": {
+        "name": "3 号包厢",
+        "scene": "枕头和地板上有血，窗上方的小气窗半开着。"
+      },
+      "cabin_4": {
+        "name": "4 号包厢",
+        "scene": "下铺旁放着一只公文包。"
+      },
+      "cabin_5": {
+        "name": "5 号包厢",
+        "scene": "门内传出窸窣声。"
+      },
+      "cabin_6": {
+        "name": "6 号包厢",
+        "scene": "下铺跟前放着一双拖鞋。"
+      },
+      "cabin_7": {
+        "name": "7 号包厢",
+        "scene": "铺位里传出鼾声。"
+      },
+      "cabin_8": {
+        "name": "8 号包厢",
+        "scene": "空铺，褥子还叠着。"
+      },
+      "crew_room": {
+        "name": "7 号乘务员室",
+        "scene": "值班记录本摊在对讲机充电座旁。",
+        "kind": "乘务区"
+      },
+      "washroom": {
+        "name": "7 号洗手间",
+        "scene": "窄小的洗手池上架着一片裂了角的镜子。"
+      },
+      "vestibule": {
+        "name": "餐车过道",
+        "scene": "两节车厢的连接处透进一股冷风。",
+        "kind": "车厢通道"
+      },
+      "diner": {
+        "name": "餐车",
+        "scene": "水池、灶台和开水桶都停用，旁边是一排长凳。",
+        "kind": "餐务区"
+      },
+      "hard_seat_5": {
+        "name": "5 号硬座车厢",
+        "scene": "黑暗里有人拍过窗，一个孩子还在哭。",
+        "kind": "客车"
+      },
+      "hard_seat_4": {
+        "name": "4 号硬座车厢",
+        "scene": "旅客从座椅上伸出头，过道上响起急促的脚步。",
+        "kind": "客车"
+      },
+      "hard_seat_3": {
+        "name": "3 号硬座车厢",
+        "scene": "两百多人挤在几节硬座，低声议论停车的原因。",
+        "kind": "客车"
+      },
+      "baggage": {
+        "name": "行李车",
+        "scene": "狭窄的通道两侧堆着扎绳的邮包。",
+        "kind": "行李车"
+      },
+      "locomotive": {
+        "name": "机车驾驶室",
+        "scene": "电台偶尔传来一阵沙声。",
+        "kind": "机车"
+      },
+      "hard_sleeper": {
+        "name": "8 号硬卧车厢",
+        "scene": "一些被惊醒的旅客站在硬卧走廊。",
+        "kind": "客车"
+      },
+      "crew_rest": {
+        "name": "宿营车",
+        "scene": "下班的乘务员在此休息。",
+        "kind": "乘务区"
+      },
+      "trackside": {
+        "name": "车外路基",
+        "scene": "暴雨打在碎石上，排水渠沿铁轨向后延伸。",
+        "kind": "车外"
+      },
+      "culvert": {
+        "name": "排水涵洞",
+        "scene": "离车后约三十米，雨水顺着混凝土洞口往下流。",
+        "kind": "车外"
+      }
+    },
+    "passages": {
+      "sleeper_cabin_1": {
+        "ends": [
+          "sleeper",
+          "cabin_1"
+        ],
+        "minutes": 0,
+        "name": "1 号包厢门"
+      },
+      "sleeper_cabin_2": {
+        "ends": [
+          "sleeper",
+          "cabin_2"
+        ],
+        "minutes": 0,
+        "name": "2 号包厢门"
+      },
+      "sleeper_cabin_3": {
+        "ends": [
+          "sleeper",
+          "cabin_3"
+        ],
+        "minutes": 0,
+        "lock": "room3",
+        "locked": true,
+        "closed": true,
+        "name": "3 号包厢门"
+      },
+      "sleeper_cabin_4": {
+        "ends": [
+          "sleeper",
+          "cabin_4"
+        ],
+        "minutes": 0,
+        "name": "4 号包厢门"
+      },
+      "sleeper_cabin_5": {
+        "ends": [
+          "sleeper",
+          "cabin_5"
+        ],
+        "minutes": 0,
+        "name": "5 号包厢门"
+      },
+      "sleeper_cabin_6": {
+        "ends": [
+          "sleeper",
+          "cabin_6"
+        ],
+        "minutes": 0,
+        "name": "6 号包厢门"
+      },
+      "sleeper_cabin_7": {
+        "ends": [
+          "sleeper",
+          "cabin_7"
+        ],
+        "minutes": 0,
+        "name": "7 号包厢门"
+      },
+      "sleeper_cabin_8": {
+        "ends": [
+          "sleeper",
+          "cabin_8"
+        ],
+        "minutes": 0,
+        "name": "8 号包厢门"
+      },
+      "sleeper_crew_room": {
+        "ends": [
+          "sleeper",
+          "crew_room"
+        ],
+        "minutes": 0
+      },
+      "sleeper_washroom": {
+        "ends": [
+          "sleeper",
+          "washroom"
+        ],
+        "minutes": 0
+      },
+      "sleeper_vestibule": {
+        "ends": [
+          "sleeper",
+          "vestibule"
+        ],
+        "minutes": 1
+      },
+      "vestibule_diner": {
+        "ends": [
+          "vestibule",
+          "diner"
+        ],
+        "minutes": 1
+      },
+      "diner_hard_seat_5": {
+        "ends": [
+          "diner",
+          "hard_seat_5"
+        ],
+        "minutes": 1
+      },
+      "hard_seat_5_hard_seat_4": {
+        "ends": [
+          "hard_seat_5",
+          "hard_seat_4"
+        ],
+        "minutes": 1
+      },
+      "hard_seat_4_hard_seat_3": {
+        "ends": [
+          "hard_seat_4",
+          "hard_seat_3"
+        ],
+        "minutes": 1
+      },
+      "hard_seat_3_baggage": {
+        "ends": [
+          "hard_seat_3",
+          "baggage"
+        ],
+        "minutes": 1,
+        "lock": "triangle",
+        "locked": true,
+        "closed": true,
+        "name": "行李车通道门"
+      },
+      "baggage_locomotive": {
+        "ends": [
+          "baggage",
+          "locomotive"
+        ],
+        "minutes": 2
+      },
+      "sleeper_hard_sleeper": {
+        "ends": [
+          "sleeper",
+          "hard_sleeper"
+        ],
+        "minutes": 1,
+        "lock": "triangle",
+        "locked": true,
+        "closed": true,
+        "name": "7 至 8 号车厢通道门"
+      },
+      "hard_sleeper_crew_rest": {
+        "ends": [
+          "hard_sleeper",
+          "crew_rest"
+        ],
+        "minutes": 1
+      },
+      "sleeper_trackside": {
+        "ends": [
+          "sleeper",
+          "trackside"
+        ],
+        "minutes": 2,
+        "lock": "triangle",
+        "locked": true,
+        "closed": true,
+        "name": "7 号外侧车门"
+      },
+      "cabin_3_trackside": {
+        "ends": [
+          "cabin_3",
+          "trackside"
+        ],
+        "minutes": 3,
+        "name": "3 号包厢暗窗"
+      },
+      "trackside_culvert": {
+        "ends": [
+          "trackside",
+          "culvert"
+        ],
+        "minutes": 6
+      }
+    },
+    "npcs": {
+      "chen": {
+        "name": "老陈",
+        "role": "乘务长",
+        "at": "sleeper",
+        "persona": "嗓子沙哑，报时间和亲眼所见。想守住现场、避免再出事和丢工作。不会凭一面之词扣人或把备用钥匙交给旅客，服从列车长的合理指示。怕打盹被追究。",
+        "agenda": [
+          105,
+          120,
+          130
+        ],
+        "rank": 1
+      },
+      "shen": {
+        "name": "沈微",
+        "role": "乘客",
+        "at": "vestibule",
+        "persona": "酒红丝绒大衣。声音冷慢，只承认自己愿说的最小事实。想保住底片、找到哥哥、验证周沉可靠。相信可靠的保全方案，怕被威胁或底片消失。",
+        "agenda": [
+          105,
+          115,
+          125
+        ],
+        "rank": 0
+      },
+      "zhao": {
+        "name": "赵明远",
+        "role": "康宁医药代表",
+        "at": "vestibule",
+        "persona": "深灰西装，金属表带，话客气而短，爱反问。想寻回底片、让周沉背嫌疑、完整下车。他怕林牧还活着、有人看见钥匙易手或检查他的伤。可以虚张声势或交易。",
+        "agenda": [
+          110,
+          120,
+          125
+        ],
+        "rank": 0
+      },
+      "lin": {
+        "name": "林牧",
+        "role": "记者",
+        "at": "culvert",
+        "persona": "戴眼镜，受伤发冷，话断续。想活下去、保住底片、确认妹妹安全。见到可信的熟人就求助，可以当面说出袭击。",
+        "agenda": [
+          120
+        ],
+        "rank": 0
+      },
+      "cop": {
+        "name": "江警长",
+        "role": "铁警",
+        "at": "trackside",
+        "persona": "先保全现场、证人和物证，按具体证据判断。传言只是调查方向，带血钥匙只是线索。",
+        "agenda": [],
+        "rank": 3,
+        "arrives_at": 130
+      }
+    },
+    "items": {
+      "blood_key": {
+        "name": "带血的黄铜钥匙",
+        "holder": "player",
+        "state": "挂着 3 号号牌，齿槽里的血尚未干透",
+        "key": "room3"
+      },
+      "letter": {
+        "name": "匿名信",
+        "holder": "player",
+        "state": "夹着半张旧合影",
+        "inspect": "信封里有半张旧合影，另一半被裁走了。"
+      },
+      "ticket": {
+        "name": "704 次车票",
+        "holder": "player",
+        "state": "7 号车厢 2 号包厢"
+      },
+      "phone": {
+        "name": "手机",
+        "holder": "player",
+        "state": "没有信号"
+      },
+      "cigarettes": {
+        "name": "一包烟",
+        "holder": "player",
+        "state": ""
+      },
+      "lighter": {
+        "name": "打火机",
+        "holder": "player",
+        "state": ""
+      },
+      "wallet": {
+        "name": "钱包",
+        "holder": "player",
+        "state": ""
+      },
+      "notebook": {
+        "name": "笔记本和笔",
+        "holder": "player",
+        "state": ""
+      },
+      "spare_key": {
+        "name": "3 号备用钥匙",
+        "holder": "chen",
+        "state": "",
+        "key": "room3"
+      },
+      "triangle_chen": {
+        "name": "三角钥匙",
+        "holder": "chen",
+        "state": "",
+        "key": "triangle"
+      },
+      "film_can": {
+        "name": "胶卷铁盒",
+        "holder": "shen",
+        "state": "",
+        "hidden": true,
+        "concealment": "大衣内衬暗袋",
+        "inspect": "铁盒里是一卷 135 胶卷。"
+      },
+      "id_lin": {
+        "name": "记者证",
+        "holder": "lin",
+        "state": ""
+      },
+      "radio_set": {
+        "name": "司机电台",
+        "holder": "locomotive",
+        "state": "",
+        "fixed": true
+      },
+      "medicine_case": {
+        "name": "样品药箱",
+        "holder": "cabin_3",
+        "state": "摔裂，带康宁封条",
+        "hidden": true,
+        "concealment": "床底",
+        "inspect": "把手上原本挂行李牌的位置空了，箱里有碎碘酒瓶。"
+      },
+      "threads": {
+        "name": "酒红色线头",
+        "holder": "cabin_3",
+        "state": "勾在暗窗窗扣上",
+        "inspect": "颜色近酒红，纤维像丝绒。"
+      },
+      "cup": {
+        "name": "保温杯",
+        "holder": "cabin_3",
+        "state": "床脚有一只沾血的保温杯"
+      },
+      "note_pieces": {
+        "name": "碎便签",
+        "holder": "cabin_3",
+        "state": "",
+        "hidden": true,
+        "concealment": "地毯缝",
+        "inspect": "拼得出「01:30 餐车交底片。别信赵。」"
+      },
+      "tag": {
+        "name": "药箱行李牌",
+        "holder": "zhao",
+        "state": "",
+        "hidden": true,
+        "concealment": "西装内袋",
+        "inspect": "行李牌上写着赵明远和康宁医药。"
+      },
+      "briefcase": {
+        "name": "公文包",
+        "holder": "cabin_4",
+        "state": "",
+        "inspect": "包里有合同、名片、现金和一把折叠刀。"
+      },
+      "cash": {
+        "name": "一沓现金",
+        "holder": "briefcase",
+        "state": ""
+      },
+      "knife": {
+        "name": "折叠刀",
+        "holder": "briefcase",
+        "state": ""
+      },
+      "sugar_tin": {
+        "name": "白糖铁桶",
+        "holder": "diner",
+        "state": ""
+      }
+    },
+    "facts": {
+      "old_case": {
+        "text": "周沉和调查记者林牧三年前查过康宁医药的致死事故，之后周沉被吊销执照，林牧报道遭撤。",
+        "knowers": [
+          "player",
+          "lin",
+          "zhao"
+        ]
+      },
+      "stopped": {
+        "text": "704 次在青崖隧道口停下，主电源断了，手机没有信号。",
+        "knowers": [
+          "player"
+        ]
+      },
+      "police_due": {
+        "text": "老陈通知软卧乘客，铁警计划在 02:10 到。",
+        "knowers": [
+          "player",
+          "chen",
+          "cop"
+        ]
+      },
+      "scene_report": {
+        "text": "老陈在 01:40 用备用钥匙打开 3 号门，只探头看见了血，随后重新锁门。",
+        "knowers": [
+          "chen"
+        ]
+      },
+      "booking": {
+        "text": "乘客名单上，1 号和 2 号包厢的车票都是沈微订的。",
+        "knowers": []
+      },
+      "siblings": {
+        "text": "林牧的妹妹是沈微。周沉听过林牧提起有个妹妹，但未见过她。",
+        "knowers": [
+          "shen",
+          "lin"
+        ]
+      },
+      "letter_author": {
+        "text": "匿名信和半张合影是沈微寄给周沉的。",
+        "knowers": [
+          "shen"
+        ]
+      },
+      "film": {
+        "text": "沈微 01:05 取走了胶卷，藏在自己大衣的内衬暗袋。",
+        "knowers": [
+          "shen"
+        ]
+      },
+      "assault": {
+        "text": "01:36，赵明远在 3 号包厢逼问底片，抓起保温杯打伤了林牧。",
+        "knowers": [
+          "zhao",
+          "lin"
+        ]
+      },
+      "planted": {
+        "text": "01:38，赵明远把带血的 3 号钥匙塞进打盹的周沉右兜。沈微看见了。",
+        "knowers": [
+          "shen",
+          "zhao"
+        ]
+      },
+      "lin_fled": {
+        "text": "林牧从半开的暗窗翻出车厢，落入排水渠。",
+        "knowers": [
+          "zhao",
+          "lin"
+        ]
+      },
+      "lin_alive": {
+        "text": "01:40 林牧活着，躲在车后约三十米的涵洞里。",
+        "knowers": [
+          "lin"
+        ]
+      },
+      "zhao_wound": {
+        "text": "药箱摔裂后，碎玻璃割开了赵明远的右手虎口。",
+        "knowers": [
+          "zhao"
+        ]
+      },
+      "note": {
+        "text": "林牧写了便签，原文是「01:30 餐车交底片。别信赵。」",
+        "knowers": [
+          "zhao",
+          "lin"
+        ]
+      },
+      "chen_saw_lin": {
+        "text": "老陈 01:30 巡厢时见林牧在 3 号下铺上醒着。",
+        "knowers": [
+          "chen"
+        ]
+      },
+      "chen_saw_zhao": {
+        "text": "老陈 01:35 看见赵明远在敲 3 号门。",
+        "knowers": [
+          "chen"
+        ]
+      },
+      "chen_slept": {
+        "text": "老陈 01:20 到 01:28 在乘务员室打盹。",
+        "knowers": [
+          "chen"
+        ]
+      },
+      "radio": {
+        "text": "司机的电台能呼叫青崖站与调度。",
+        "knowers": []
+      },
+      "shen_heard": {
+        "text": "沈微 01:36 在走廊拐角听见林牧喊了一声。",
+        "knowers": [
+          "shen"
+        ]
+      }
+    },
+    "common_sense": [
+      "列车停在暴雨中的青崖隧道外。列车主电源断了，只有应急灯。手机无信号，司机电台尚能通话。",
+      "软卧普通车窗固定关闭。3 号包厢上方的暗窗半开，可进入路基，具体风险由 DM 裁定。",
+      "包厢锁用对应钥匙，隔车通道与外侧车门用三角钥匙。3 号的血钥匙与老陈的备用钥匙都能开 3 号门。",
+      "车上没有随车乘警。列车长可以指挥乘务员，铁警到场后可依法处置；不等同于替其他角色作决定。",
+      "模型可以合理补充车厢、旅客和普通摆设。未目击者不知道隐藏的核心案情。",
+      "如果玩家寻找未展开的车上工作人员，按现场需要创作一个有姓名和眼前目标的人。可在有道理的地点找到他，复用已入账的人物。"
+    ],
+    "events": [
+      {
+        "at": 130,
+        "actor": "cop",
+        "place": "trackside",
+        "text": "两束手电在暴雨里沿铁轨往列车移动。铁警的巡道车到了。"
+      }
+    ],
+    "roles": {
+      "列车长": {
+        "unique": true,
+        "rank": 2,
+        "kinds": [
+          "客车",
+          "乘务区",
+          "车厢通道",
+          "机车",
+          "行李车",
+          "餐务区"
+        ],
+        "brief": "负责全车安全和乘务工作，可以指挥乘务员。会听证据、控制风险、等铁警接手。",
+        "facts": [
+          "scene_report",
+          "police_due",
+          "radio"
+        ],
+        "equipment": [
+          {
+            "name": "三角钥匙",
+            "key": "triangle"
+          },
+          {
+            "name": "乘客名单",
+            "inspect": "1 号和 2 号的两个包厢登记在同一次订票下，订票人是沈微。",
+            "fact": "booking"
+          },
+          {
+            "name": "手电"
+          }
+        ]
+      },
+      "司机": {
+        "unique": true,
+        "rank": 1,
+        "kinds": [
+          "机车"
+        ],
+        "brief": "负责驾驶和电台，优先处理列车安全。",
+        "facts": [
+          "radio",
+          "police_due"
+        ],
+        "equipment": [
+          {
+            "name": "三角钥匙",
+            "key": "triangle"
+          }
+        ]
+      },
+      "乘务员": {
+        "rank": 1,
+        "kinds": [
+          "客车",
+          "乘务区",
+          "车厢通道",
+          "行李车",
+          "餐务区"
+        ],
+        "brief": "负责车厢服务与安全，受列车长调度，可以有自己的顾虑。",
+        "equipment": [
+          {
+            "name": "三角钥匙",
+            "key": "triangle"
+          }
+        ]
+      }
+    }
+  }
+}

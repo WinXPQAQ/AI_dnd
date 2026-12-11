@@ -50,7 +50,8 @@ class Story:
         data = json.loads((path / "story_seed.json").read_text(encoding="utf-8"))
         meta = data["world_meta"]
         reader = {"title": meta["title"], **meta.get("reader", {})}
-        return cls(meta["campaign_id"], path, "scenario_world" if "scenario" in data else "emberlight",
+        engine = data.get("engine", "scenario_world" if "scenario" in data else "emberlight")
+        return cls(meta["campaign_id"], path, engine,
                    reader, meta.get("summary") or reader.get("premise", ""))
 
     def public_info(self) -> dict:

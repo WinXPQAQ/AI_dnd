@@ -1,7 +1,7 @@
 """The director drawer's v1 read model, separate from the saved trace format."""
 
 
-_VISIBLE_RULE_INTENTS = {"dm_adjudicate", "gibberish"}
+_VISIBLE_RULE_INTENTS = {"dm_adjudicate", "gibberish", "open_trpg"}
 
 
 def _events(dm, diff):
@@ -79,9 +79,20 @@ def director_trace(session_id, trace):
     events = _events(dm, trace["world_diff"])
     if trace.get("orientation"):
         events.append({"kind": "orientation", "trigger": trace["orientation"]})
+    if "tool_calls" in dm:
+        events.extend({"kind": "dm_tool_call", **call} for call in dm["tool_calls"])
+    if "npc_actions" in trace:
+        events.extend({"kind": "npc_autonomous_action", "actor_id": action["npc_id"], **action}
+                      for action in trace["npc_actions"])
     result = {"session_id": session_id, "turn_counter": trace["turn"], "player_text": trace["player_text"],
               "events": events, "cues": [_cue(cue) for cue in dm["director_cues"]],
               "model_calls": calls}
+    if "tool_calls" in dm:
+        result["dm"] = {"tool_calls": dm["tool_calls"]}
+        result["tool_calls"] = dm["tool_calls"]
+    for key in ("npc_actions", "clock_delta"):
+        if key in trace:
+            result[key] = trace[key]
     if trace.get("request_id"):
         result["request_id"] = trace["request_id"]
     return result

@@ -23,6 +23,7 @@ from dm_adjudication import adjudicate, interface_question, is_gibberish, missin
 from dialogue_platform import DialoguePlatform, NPCStageDirection, private_audience
 from llm_client import AdventureError
 from narrator import Narrator
+from open_world import OpenWorld
 from orientation import orientation_text, player_orientation, scene_stalled
 from world_state import WorldState
 from scenario_world import ScenarioWorld
@@ -37,6 +38,7 @@ import vehicle_encounter
 import evidence_journey
 import desk_visit
 import social_probe
+import open_trpg
 from intent import convoy_invitation
 from intent import separate_addressed_question
 from intent import via_route, handover_then_request, addressed_actor, addressed_lending, loan_with_trial, object_record, request_at_counter, question_to_focus, after_travel, ordered_stages, immediate_question, direct_trip
@@ -84,11 +86,21 @@ def _entry(kind: str, speaker: str, text: str, **extra) -> dict:
 
 def _uses_authored_narration(trace):
     return (_uses_improvised_response(trace)
+            or trace["dm"].get("intent_source") == "open_trpg"
             or any(trace.get(key) for key in ("orientation", "combat_turn", "deadline_choice", "authored_speech")))
 
 
 def _uses_improvised_response(trace):
     return trace["dm"].get("intent_source") in ("dm_adjudicate", "gibberish")
+
+
+def _entry_events(entries):
+    for e in entries:
+        if e["kind"] == "dm":
+            yield {"type": "narration", "text": e["text"]}
+        elif e["kind"] == "npc":
+            yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"],
+                   **({"whisper": True} if e.get("whisper") else {})}
 
 
 class GameEngine:
@@ -98,7 +110,10 @@ class GameEngine:
                  conversation_id: Optional[str] = None, llm=None, action_secret=None):
         self.story_dir = Path(story_dir)
         self.seed = _read_json(self.story_dir / seed_filename)
-        self.world_type = ScenarioWorld if "scenario" in self.seed else WorldState
+        if self.seed.get("engine") == "open_trpg":
+            self.world_type = OpenWorld
+        else:
+            self.world_type = ScenarioWorld if "scenario" in self.seed else WorldState
         player_path = next(iter(sorted(self.story_dir.glob("pc_*.json"))), None)
         self.pc = _read_json(player_path) if player_path else {"name": "赛伦·弧光"}
         self.player_display_name = self.pc["name"]
@@ -107,7 +122,7 @@ class GameEngine:
         if not re.fullmatch(r"[\w-]+", self.session_id):
             raise ValueError("存档名称无效。")
         self.actions = (ActionOptions(action_secret, str(self.story_dir.resolve()), self.session_id)
-                        if action_secret else None)
+                        if action_secret and self.world_type is not OpenWorld else None)
         self.conversation_id = self.session_id
         self.conversation_root = self.story_dir / self.session_id
         self.conversation_root.mkdir(exist_ok=True)
@@ -284,12 +299,7 @@ class GameEngine:
                         or (action_id is None and history[prior]["text"] != text)
                         or (action_id is not None and expected_turn != turn - 1)):
                     raise TurnConflict("此请求标记已用于其他行动。请重新同步。")
-                for e in history[prior+1:]:
-                    if e["kind"] == "dm":
-                        yield {"type": "narration", "text": e["text"]}
-                    elif e["kind"] == "npc":
-                        yield {"type": "npc_line", "npc_id": e["npc_id"], "name": e["speaker"], "text": e["text"],
-                               **({"whisper": True} if e.get("whisper") else {})}
+                yield from _entry_events(history[prior+1:])
                 if hint := record.get("trace", {}).get("hint"):
                     yield {"type": "hint", "text": hint}
                 complete = self._complete(state, history[prior:], turn, record, include_details)
@@ -320,6 +330,8 @@ class GameEngine:
                         record.update(action_id=action_id, bound_action=bound_action)
                     records[str(turn)] = record
                     self._store(state, history + entries, turn, records)
+                    if self.world_type is OpenWorld:
+                        yield from _entry_events(entries)
                     if mode == "llm" and not _uses_authored_narration(trace):
                         narration = self._save_narration(state, trace, history, entries, turn, records, registry)
                         if narration:
@@ -355,6 +367,10 @@ class GameEngine:
                 "trace": visible_trace(trace, include_details)}
 
     def _run_turn(self, state, history, text, turn, request_id, registry, *, bound_action=None, previous_trace=None):
+        if self.world_type is OpenWorld:
+            if not text:
+                raise AdventureError("请写下想说的话或想做的事。")
+            return open_trpg.run(state, text, turn, request_id, registry, _entry)
         entries = [_entry("player", self.player_display_name, text, request_id=request_id)]
         before, clock = state.player_view(), state.clock
         log_count = len(state.state.get("turn_log", ()))

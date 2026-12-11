@@ -1,0 +1,160 @@
+"""Exercise server invariants with model decisions supplied by the tests."""
+import json
+from pathlib import Path
+from shutil import copytree
+
+import pytest
+
+from game_engine import GameEngine, TurnConflict
+from open_world import OpenWorld, RulingError
+
+
+STORIES = Path(__file__).resolve().parents[1] / "data" / "stories"
+SEED = json.loads((STORIES / "blood_key_open" / "story_seed.json").read_text())
+
+
+def tool(name, /, **args):
+    return {"tool": name, "args": args}
+
+
+def new_world():
+    return OpenWorld.new(SEED, {"name": "周沉"})
+
+
+def test_lock_uses_live_custody():
+    world = new_world()
+    world.apply("player", tool("move", to="sleeper"))
+    with pytest.raises(RulingError, match="3 号包厢门"):
+        world.apply("player", tool("move", to="cabin_3"))
+    world.apply("player", tool("transfer", item="blood_key", to="chen", method="plant"))
+    assert "blood_key" not in world.visible_items("chen")
+    assert not any(item["id"] == "blood_key" for item in world.player_view()["inventory"])
+    with pytest.raises(RulingError, match="没有能"):
+        world.apply("player", tool("unlock", passage="sleeper_cabin_3", key="blood_key"))
+
+    world.apply("chen", tool("inspect", search="衣袋", target="chen"))
+    world.apply("chen", tool("unlock", passage="sleeper_cabin_3", key="blood_key"))
+    with pytest.raises(RulingError, match="3 号包厢门"):
+        world.apply("player", tool("move", to="cabin_3"))
+    world.apply("chen", tool("open", passage="sleeper_cabin_3"))
+    world.apply("player", tool("move", to="cabin_3"))
+    assert world.state["items"]["blood_key"]["holder"] == "chen"
+    assert world.player_view()["location"]["id"] == "cabin_3"
+
+
+def test_off_book_role_does_not_know_private_evidence():
+    world = new_world()
+    world.apply("player", tool("move", to="sleeper"))
+    world.apply("player", tool("create_location", place="staff_desk", name="乘务值班台",
+                               scene="长椅边堆着报纸。", kind="乘务区"))
+    world.apply("player", tool("move", to="staff_desk"))
+    world.apply("player", tool("create_npc", npc="shift_lead", name="秦云", role="列车长", goal="先安抚旅客。"))
+    world.apply("player", tool("create_npc", npc="guest", name="林明", role="晚归旅客", goal="想找一件外套。"))
+    with pytest.raises(RulingError, match="已经有了"):
+        world.apply("player", tool("create_npc", npc="another_lead", name="乐敏", role="列车长", goal="找值班人。"))
+    assert not world.knows("guest")
+    assert "planted" not in {row["fact"] for row in world.knows("shift_lead")}
+    with pytest.raises(RulingError, match="没有亲历"):
+        world.apply("guest", tool("speak", text="钥匙是赵塞的。", facts=["planted"]))
+    world.apply("shift_lead", tool("follow", target="player"))
+    world.apply("player", tool("move", to="sleeper"))
+    assert world.position("shift_lead") == "sleeper"
+    assert world.position("guest") == "staff_desk"
+    public = world.player_view()
+    assert next(npc for npc in public["npcs"] if npc["id"] == "shift_lead")["status"] == "同行中"
+    assert "staff_desk" in {place["id"] for place in public["discovered_locations"]}
+    assert "persona" not in json.dumps(public)
+
+
+class Model:
+    def __init__(self):
+        self.tools = []
+        self.npc_tools = {}
+
+    def call(self, messages, model=None, **options):
+        payload = json.loads(messages[-1]["content"])
+        if payload["phase"] == "plan":
+            return json.dumps({"focus": [], "tools": self.tools}, ensure_ascii=False)
+        if payload["phase"] == "npc":
+            return json.dumps({"tools": self.npc_tools.get(payload["actor"], [])}, ensure_ascii=False)
+        return json.dumps({"text": "眼前的应急灯照在铺位上。"}, ensure_ascii=False)
+
+
+@pytest.fixture
+def engine(tmp_path):
+    copytree(STORIES / "blood_key_open", tmp_path / "play")
+    return GameEngine(str(tmp_path / "play"), llm=Model(), action_secret="test")
+
+
+def test_retry_refresh_and_dry_run_do_not_duplicate_entities(engine):
+    model = engine.registry.client
+    model.tools = [
+        tool("create_location", place="alcove", name="过道凹处", scene="栏杆有些凉。"),
+        tool("move", to="alcove"),
+        tool("create_npc", npc="guest", name="杨胜", role="普通旅客", goal="给家人找水。"),
+    ]
+    model.npc_tools["guest"] = [tool("follow", target="player")]
+    result = engine.process_turn("看看过道附近。", request_id="r-1", expected_turn=0)
+    assert result["world_view"]["minute"] == 101
+    assert result["trace"]["npc_actions"][0]["decision"] == "act"
+    snapshot = engine.snapshot_path.read_bytes()
+    restarted = GameEngine(str(engine.story_dir), conversation_id=engine.session_id, llm=Model())
+    assert restarted.get_world_view() == result["world_view"]
+    assert restarted.process_turn("看看过道附近。", request_id="r-1",
+                                  expected_turn=0)["world_view"] == result["world_view"]
+    assert engine.replay_turn(1)["dry_run"]
+    assert engine.snapshot_path.read_bytes() == snapshot
+    with pytest.raises(TurnConflict):
+        restarted.process_turn("再看看。", expected_turn=0)
+
+
+def test_offstage_npc_action_and_time_event_keep_private_state(engine):
+    model = engine.registry.client
+    model.tools = [tool("wait", minutes=30)]
+    model.npc_tools["shen"] = [tool("hide", item="film_can", where="凳下")]
+    result = engine.process_turn("在包厢里等半小时。", include_details=True)
+    assert result["world_view"]["minute"] == 130 and not result["world_view"]["finished"]
+    assert engine.world_state.state["items"]["film_can"]["holder"] == "vestibule"
+    assert "胶卷" not in json.dumps(result, ensure_ascii=False)
+    assert engine.world_state.state["fired_events"] == ["cop"]
+    model.tools = [tool("wait", minutes=10)]
+    engine.process_turn("再等十分钟。")
+    assert engine.world_state.state["fired_events"] == ["cop"]
+
+
+def test_complete_and_reload_share_public_ledger_and_debug_uses_auth(tmp_path, monkeypatch):
+    import main
+
+    for name in ("blood_key", "blood_key_open"):
+        copytree(STORIES / name, tmp_path / name, ignore=lambda _, names: [
+            name for name in names if not name.endswith(".json") or name.startswith(".")
+        ])
+    monkeypatch.setattr(main, "STORY_LIBRARY", tmp_path)
+    monkeypatch.setattr(main, "STORY_DIR", tmp_path / "blood_key")
+    monkeypatch.setattr(main, "_engines", {})
+    monkeypatch.setenv("AIDND_DEBUG_TOKEN", "director-test")
+    client = main.app.test_client()
+    assert {item["id"]: item["engine"] for item in client.get("/api/stories").json["stories"]} == {
+        "blood_key": "scenario_world", "blood_key_open": "open_trpg",
+    }
+    old = client.post("/api/session/start", json={"story_id": "blood_key"}).json
+    archive = main._engine(main.Story.load(tmp_path / "blood_key"), old["session_id"]).snapshot_path
+    old_bytes = archive.read_bytes()
+    session = client.post("/api/session/start", json={"story_id": "blood_key_open"}).json
+    assert session["world_view"]["mode"] == "open_trpg" and "action_options" not in session["world_view"]
+    game = main._engine(main.Story.load(tmp_path / "blood_key_open"), session["session_id"])
+    game.registry.client = Model()
+    response = client.post("/api/turn/stream", json={"player_text": "我想起了什么？", "expected_turn": 0})
+    events = [json.loads(line[6:]) for line in response.get_data(as_text=True).splitlines() if line.startswith("data: ")]
+    assert [event["type"] for event in events] == ["status", "narration", "complete"]
+    complete = events[-1]
+    assert complete["world_view"]["minute"] == 100
+    assert "trace" not in complete and not any(row["kind"] == "time" for row in complete["changes"])
+    assert client.get("/api/session").json["world_view"] == complete["world_view"]
+    endpoint = f"/api/dev/sessions/{session['session_id']}/turns/1/trace"
+    assert client.get(endpoint).status_code == 401
+    debug = client.get(endpoint, headers={"X-Debug-Token": "director-test"}).json
+    assert debug["dm"]["tool_calls"] == []
+    assert debug["clock_delta"]["minutes"] == 0 and not debug["npc_actions"]
+    assert client.post("/api/session/start", json={"dialogue_id": old["session_id"]}).json["world_view"] == old["world_view"]
+    assert archive.read_bytes() == old_bytes
