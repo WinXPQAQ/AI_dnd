@@ -65,6 +65,8 @@ def settle_travel(world):
                 # A barrier changed while travelling. Stay at the last reached node.
                 legs.clear()
                 trip.pop("knock", None)
+                trip.pop("appointment", None)
+                trip["blocked"] = True
                 if not player:
                     person.pop("following", None)
                 break
@@ -81,7 +83,9 @@ def settle_travel(world):
             if not player:
                 arrived.append((actor, here, trip))
     for actor, here, trip in sorted(arrived):
-        if here == world.position("player") and not trip.get("accompanying"):
+        if "appointment" in trip:
+            world.state["npc_agenda_done"].setdefault(actor, []).append(trip["appointment"])
+        if here == world.position("player") and not (trip.get("accompanying") or trip.get("blocked")):
             lines.append(f"{world.name(actor)}走到{world.place_name(here)}。")
         if trip.get("knock") and (here != world.position("player")
                                   or world.state["passages"][trip["knock"]].get("closed")):
@@ -98,8 +102,9 @@ def fire(world, event):
     if "boarding" in event:
         return world._board_police(event)
     place = event.get("place")
-    if actor and place:
-        world.state["transit"].pop(actor, None)
+    en_route = actor in world.state["transit"]
+    if actor and place and not en_route:
+        # A scheduled appearance cannot override travel already committed to the ledger.
         world.people[actor]["at"] = place
         world.observe_people()
     for change in event.get("effects", ()):
@@ -117,6 +122,9 @@ def fire(world, event):
             continue
         if signals is not None:
             text = signals.get(here if here is not None else "en_route")
+        elif actor and place and en_route:
+            # Effects and location-specific signals still settle, even if the speaker is absent.
+            text = None
         elif not place or here == place or (actor and here in world.visible_places(actor)):
             text = event.get("text")
         else:
@@ -178,7 +186,10 @@ def advance(world, minutes):
             for result in world.visit(actor, target):
                 if result.public and result.text:
                     lines.append(result.text)
-            world.state["npc_agenda_done"].setdefault(actor, []).append(tick)
+            if actor in world.state["transit"]:
+                world.state["transit"][actor]["appointment"] = tick
+            else:
+                world.state["npc_agenda_done"].setdefault(actor, []).append(tick)
         lines.extend(world.boarding_contact())
         if world.clock == end:
             return lines

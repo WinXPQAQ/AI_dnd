@@ -772,8 +772,8 @@ class OpenWorld:
         require(status in ("接受照料", "受保护", "暂时扣留", "已放行") and
                 (status not in ("暂时扣留", "已放行") or npc["rank"] >= 2), "现在没有处置权限。")
         self.state.setdefault("actor_status", {})[target] = status
-        text = f"{npc['name']}处置{self.name(target)}。{self.name(target)}{status}。"
-        self.record(text, npc["name"], [actor, *self.here(actor)])
+        text = self.record_action(actor, "安排", [actor, *self.here(actor)], target=target,
+                                  suffix=f"{status}。", source=npc["name"])
         return Outcome(text, 1, self.position(actor) == self.location)
 
     def _intend(self, actor, next_step):
@@ -862,6 +862,13 @@ class OpenWorld:
         for outcome in self.visit(actor, self.location, enter_open=True):
             if outcome.public and outcome.text:
                 messages.append(outcome.text)
+        if actor in self.state["transit"]:
+            self.state["boarding"]["approaching"] = self.location
+        else:
+            messages.extend(self._boarding_notice(actor))
+        return messages
+
+    def _boarding_notice(self, actor):
         here = self.position(actor)
         if here == self.location or any(other == self.location for _, other, _ in self.neighbors(here)):
             self.state["boarding"]["contact"] = self.location
@@ -869,8 +876,8 @@ class OpenWorld:
             text = ("铁警在你面前停下，等你出示证件。"
                     if here == self.location else "铁警停在门外，等你开门登记、接受检查。")
             self.record(text, "铁警到场", ["player", actor])
-            messages.append(text)
-        return messages
+            return [text]
+        return []
 
     def advance(self, minutes):
         return timeline.advance(self, minutes)
@@ -878,6 +885,9 @@ class OpenWorld:
     def boarding_contact(self):
         events = []
         boarding = self.state.get("boarding", {})
+        if "approaching" in boarding and self.position(boarding["actor"]) is not None:
+            if boarding.pop("approaching") == self.position("player"):
+                return self._boarding_notice(boarding["actor"])
         if boarding.get("waiting_at_door") and boarding["contact"] == self.position("player"):
             officer = boarding["actor"]
             here = self.position(officer)
@@ -885,6 +895,9 @@ class OpenWorld:
                    for _, other, edge in self.neighbors(here)):
                 self.apply(officer, {"tool": "move", "args": {"to": self.location}})
                 boarding["waiting_at_door"] = False
+                if self.position(officer) is None:
+                    boarding["approaching"] = self.location
+                    return events
                 text = f"{self.name(officer)}走到你面前，翻开登记簿，等你出示证件。"
                 self.record(text, "铁警到场", ["player", officer])
                 events.append(text)

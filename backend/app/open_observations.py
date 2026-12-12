@@ -5,6 +5,7 @@ def install_initial_knowledge(world):
     """Also upgrade old snapshots without renumbering any existing observation."""
     facts = world.seed["facts"]
     existing = set()
+    provenance = {}
     last_speech = None
     for note in world.state["observations"]:
         key = note["fact"]
@@ -18,10 +19,19 @@ def install_initial_knowledge(world):
             # v1 copied the entire fact into testimony, even if it was never said.
             note["fact"] = None
             if last_speech and last_speech["audience"] == note["audience"]:
-                note.update(text=last_speech["text"], speaker=last_speech["speaker"],
+                speaker = last_speech.get("speaker")
+                origin, basis = provenance.get((speaker, key), (last_speech["id"], last_speech["id"]))
+                note.update(text=last_speech["text"], speaker=speaker, origin_id=origin, basis_id=basis,
                             private=last_speech.get("private", False))
+                note["audience"] = [a for a in note["audience"] if a != speaker]
+                last_speech.setdefault("origins", []).append(origin)
+                for viewer in note["audience"]:
+                    provenance.setdefault((viewer, key), (origin, note["id"]))
             else:
                 note["audience"] = []
+        if note["kind"] == "observation" and key:
+            for viewer in note["audience"]:
+                provenance[viewer, key] = (note["id"], note["id"])
     for key, fact in facts.items():
         for viewer in fact["knowers"]:
             if (key, viewer) not in existing:

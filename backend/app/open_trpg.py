@@ -383,6 +383,7 @@ def run(world, text, turn, request_id, registry, entry):
     if world.state["ending"] is None:
         scene = {**post_player_scene,
                  "known": [note for note in post_player_scene["known"] if note["kind"] != "speech"]}
+        scene.pop("beliefs", None)
         if raw_prose and not errors and not waited and not arrivals and not showed_item:
             narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
@@ -561,7 +562,8 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             met = contact in world.here(actor) if contact else False
             if met or progressed or (not agenda.get(str(due_minute)) and action):
                 completed.setdefault(actor, []).append(due_minute)
-        if visible_before or actor_traces:
+        # A sound through a door doesn't identify who made it in the director view.
+        if visible_before or world.position(actor) == world.position("player") or speech:
             decision = "act" if any(tool not in ("speak", "order") for tool in actor_traces) else "speak" if speech else "silent"
             info = {"npc_id": actor, "name": npc["name"], "decision": decision}
             if actor_traces:
