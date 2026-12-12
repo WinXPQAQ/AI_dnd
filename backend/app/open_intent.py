@@ -83,7 +83,7 @@ _ACTION_TOOLS = (
     (re.compile(r"(?:开锁|解锁|(?:拨开|拉开|拉回|解开|拉掉).{0,10}(?:闩|栓)|用.{1,24}(?:钥匙|钥匙串).{0,10}(?:开|解))"), {"unlock"}),
     (re.compile(r"(?:探头|把头探|伸头|看|看看|望|观察|瞧|瞄|往外看|听|仔细看|察看|查看|检查|翻|搜|掀开|蹲下|弯腰|打开)"),
      {"peek", "inspect"}),
-    (re.compile(r"(?:找|叫|敲|拍门|打听|留意到|看看.{0,12}(?:谁|有没有人))"), {"create_npc"}),
+    (re.compile(r"(?:找|叫|敲(?!窗|玻璃)|拍门|打听|留意到|看看.{0,12}(?:谁|有没有人))"), {"create_npc"}),
     (re.compile(r"(?:找|借)(?:一|个|块|些|根|点|件|张|把)"), {"create_item"}),
     (re.compile(r"(?:拿起|拿出|拿|取|捡|拾|收起|找到.{0,12}拿|偷|摸出|抽出|把.{1,24}(?:拿|取|捡|拾))"), {"take"}),
     (re.compile(r"(?:出示|亮出|亮明|拿出.{0,20}(?:给|示|亮)|递上|把.{1,24}(?:出示|亮给|给.{0,8}看|拿出来.{0,8}给.{0,8}看))"), {"show"}),
@@ -166,6 +166,9 @@ class PlayerIntent:
                 return index
         self.clarification_candidates = tuple(candidates)
         return None
+
+    def has_tool_intent(self) -> bool:
+        return self.speech or self.finish or any(_clause_tools(clause) for clause in self.clauses)
 
 
 def _clause_tools(clause):

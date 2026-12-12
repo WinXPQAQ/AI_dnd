@@ -259,3 +259,36 @@ def test_complete_and_reload_share_public_ledger_and_debug_uses_auth(tmp_path, m
     assert debug["clock_delta"]["minutes"] == 0 and not debug["npc_actions"]
     assert client.post("/api/session/start", json={"dialogue_id": old["session_id"]}).json["world_view"] == old["world_view"]
     assert archive.read_bytes() == old_bytes
+
+
+def test_free_physical_attempt_narrates_blocked_feedback_without_changing_world(engine):
+    import open_trpg
+
+    assert "JSON" in open_trpg.RECALL and "JSON" in open_trpg.QUOTE
+    model = engine.registry.client
+    captured = []
+
+    def fake_call(messages, model=None, **options):
+        payload = json.loads(messages[-1]["content"])
+        captured.append(payload)
+        if payload["phase"] == "plan":
+            return json.dumps({"focus": [], "tools": [tool("inspect")]}, ensure_ascii=False)
+        if payload["phase"] == "narrate":
+            if "打碎" in payload["player_text"]:
+                return json.dumps({"text": "车窗玻璃应声碎裂，你跳出车外。"}, ensure_ascii=False)
+            return json.dumps({"text": "你抬肘撞向车窗，封闭固定的厚玻璃纹丝不动，反倒震得手臂发麻。"}, ensure_ascii=False)
+        return json.dumps({"tools": []}, ensure_ascii=False)
+
+    model.call = fake_call
+    before = engine.get_world_view()
+    first = engine.process_turn("我先试试用手肘猛烈的敲击窗户", include_details=True)
+    dm_line = next(e["text"] for e in first["turn_entries"] if e["kind"] == "dm")
+    assert "你想具体怎么做" not in dm_line
+    assert "厚玻璃纹丝不动" in dm_line
+    assert any(p.get("phase") == "narrate" and p.get("action_effect") == "no_state_change" for p in captured)
+    assert first["world_view"]["location"] == before["location"]
+    assert first["world_view"]["minute"] == before["minute"]
+
+    second = engine.process_turn("我要打碎窗户", include_details=True)
+    dm_line_2 = next(e["text"] for e in second["turn_entries"] if e["kind"] == "dm")
+    assert "碎裂" not in dm_line_2 and "跳出车外" not in dm_line_2 and "你想具体怎么做" not in dm_line_2
