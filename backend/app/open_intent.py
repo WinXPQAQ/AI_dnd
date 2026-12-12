@@ -41,7 +41,7 @@ _PERSONAL_STASH = re.compile(
 )
 _WAIT_UNTIL = re.compile(
     r"(?:^|[，,。；;])\s*(?:然后|接着)?(?:那我|那就|我)?(?:在[^，,。；;]{1,18}?)?"
-    r"(?:坐着|躺着|留着)?(?:一直|继续|先|再|就){0,2}等(?:待)?到\s*([^，,。；;！？!?]+)"
+    r"(?:坐着|躺着|留着)?(?:一直|继续|先|再|就){0,2}(?:等(?:待)?|睡)到\s*([^，,。；;！？!?]+)"
 )
 _STAY_BEFORE_WAIT = re.compile(
     r"(?:我)?(?:还是|依然|继续)?(?:不|先不)(?:开门|出门|出去|动|应声|出声|搭腔|理会)"
@@ -248,23 +248,34 @@ def _item_pool(world, tool, args):
     if tool in {"drop", "hide", "show"}:
         return {item: obj["name"] for item, obj in visible.items() if obj["holder"] == "player"}
     if tool == "take":
+        own_hidden = world.retrievable_hidden("player") if hasattr(world, "retrievable_hidden") else {}
         if args.get("method", "pick_up") == "pick_up":
-            return {item: obj["name"] for item, obj in visible.items()
+            pool = {item: obj["name"] for item, obj in visible.items()
                     if obj["holder"] == world.location and not obj.get("fixed")}
+            pool.update({item: obj["name"] for item, obj in own_hidden.items() if obj["holder"] == world.location})
+            return pool
         if args["method"] == "container":
             # The container alone does not tell the player which objects are in it.
             seen = {item: holder for note in world.knows("player") if note["kind"] == "observation"
                     for item, holder in note.get("holdings", {}).items()}
-            return {item: obj["name"] for item, obj in world.state["items"].items()
+            pool = {item: obj["name"] for item, obj in world.state["items"].items()
                     if obj["holder"] in visible and seen.get(item) == obj["holder"]
                     and not (obj.get("hidden") or obj.get("fixed") or obj.get("concealed_from_holder"))}
+            pool.update({item: obj["name"] for item, obj in own_hidden.items() if obj["holder"] in visible})
+            return pool
         return {}
     return {item: obj["name"] for item, obj in visible.items()}
 
 
-def _named_items(pool, text):
+def _item_aliases(world, item_id):
+    return tuple(world.seed.get("items", {}).get(item_id, {}).get("aliases", ())) if world is not None else ()
+
+
+def _named_items(pool, text, world=None):
     key = folded(text)
-    exact = {item: name for item, name in pool.items() if folded(name) in key or folded(item) in key}
+    exact = {item: name for item, name in pool.items()
+             if folded(name) in key or folded(item) in key
+             or any(folded(alias) in key for alias in _item_aliases(world, item))}
     if exact:
         return exact
     return {item: name for item, name in pool.items() if len(folded(name)) >= 2 and folded(name)[-2:] in key}
@@ -381,7 +392,7 @@ def _bind_targets(world, tool, args, clause, focus):
     if focus is None or tool not in {"take", "drop", "hide", "show"}:
         return True, ()
     pool = _item_pool(world, tool, args)
-    named = _named_items(pool, clause)
+    named = _named_items(pool, clause, world)
     if not named and not _omits_item(tool, clause):
         return True, ()
     if not named and _refers_to_item(clause) and not focus.get("items"):
@@ -473,7 +484,7 @@ def _authorized_target(world, tool, args, clause, focus=None):
     if focus is not None and tool in {"take", "drop", "hide", "show"} and _omits_item(tool, clause):
         return True
     name, utterance = folded(obj["name"]), folded(clause)
-    if name in utterance or folded(item) in utterance:
+    if name in utterance or folded(item) in utterance or any(folded(alias) in utterance for alias in _item_aliases(world, item)):
         return True
     noun = name[-2:]
     if len(noun) != 2 or noun not in utterance:
@@ -603,7 +614,7 @@ def wait_until(world, text):
     if not (request := _WAIT_UNTIL.search(text)):
         return None
     target = request[1].strip().removesuffix("为止").strip()
-    clock = _HOUR.fullmatch(target.removesuffix("分"))
+    clock = _HOUR.match(target.removesuffix("分"))
     if clock:
         try:
             hour = _number(clock[1])
@@ -612,8 +623,9 @@ def wait_until(world, text):
             return None
         if hour < 24 and minute < 60:
             return max(world.clock, world.clock // 1440 * 1440 + hour * 60 + minute)
+    cleaned = target.removesuffix("了")
     for event in world.seed.get("events", ()):
-        if target.removesuffix("了") in event.get("wait_aliases", ()):
+        if any(alias == cleaned or alias in cleaned for alias in event.get("wait_aliases", ())):
             return max(world.clock, event["at"])
     return None
 

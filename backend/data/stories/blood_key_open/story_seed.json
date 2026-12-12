@@ -495,21 +495,25 @@
       },
       "cigarettes": {
         "name": "一包烟",
+        "aliases": ["烟", "香烟", "一根烟", "一支烟"],
         "holder": "player",
         "state": ""
       },
       "lighter": {
         "name": "打火机",
+        "aliases": ["火机"],
         "holder": "player",
         "state": ""
       },
       "wallet": {
         "name": "钱包",
+        "aliases": ["钱", "钞票", "现金"],
         "holder": "player",
         "state": ""
       },
       "notebook": {
         "name": "笔记本和笔",
+        "aliases": ["笔记本", "本子", "笔"],
         "holder": "player",
         "state": ""
       },

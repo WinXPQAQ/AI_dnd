@@ -268,6 +268,15 @@ class OpenWorld:
             or item["holder"] == place and not item.get("hidden")
         }
 
+    def retrievable_hidden(self, actor):
+        place = self.position(actor)
+        visible = self.visible_items(actor)
+        return {
+            key: item for key, item in self.state["items"].items()
+            if item.get("hidden") and item.get("hidden_by") == actor and not item.get("concealed_from_holder")
+            and not item.get("fixed") and (item["holder"] == place or item["holder"] in visible)
+        }
+
     def knows(self, actor):
         return [observations.project(self, row, actor) for row in self.state["observations"]
                 if actor in row["audience"] and not row.get("unverified")]
@@ -363,7 +372,10 @@ class OpenWorld:
                          "rank": self.people.get(other, {}).get("rank", 0)} for other in self.here(actor)],
             "items": [{"id": key, "name": item["name"], "holder": item["holder"], "state": item.get("state", ""),
                        **({"placement": item["placement"]} if item.get("placement") else {})}
-                      for key, item in self.visible_items(actor).items()],
+                      for key, item in self.visible_items(actor).items()] + [
+                      {"id": key, "name": item["name"], "holder": item["holder"], "state": item.get("state", ""),
+                       "hidden_by_self": True, "concealment": item.get("concealment", "")}
+                      for key, item in self.retrievable_hidden(actor).items()],
             "known": [{k: row[k] for k in ("id", "text", "source", "at", "fact", "kind")}
                       for row in keep.values() if row["kind"] != "claim"],
             "beliefs": observations.beliefs(known),
@@ -729,6 +741,7 @@ class OpenWorld:
             for _, obj in found:
                 obj["hidden"] = False
                 obj["concealed_from_holder"] = False
+                obj.pop("hidden_by", None)
             if not found and not target and not within:
                 visible_container = next(
                     ((key, obj) for key, obj in self.visible_items(actor).items()
@@ -763,7 +776,8 @@ class OpenWorld:
         obj = self.state["items"].get(identifier(item))
         require(obj and not obj.get("fixed"), "没有可以拿起的这件东西。")
         holder = obj["holder"]
-        require(not (obj.get("hidden") or obj.get("concealed_from_holder")), "得先找出这件东西的藏处。")
+        own_hidden = obj.get("hidden") and obj.get("hidden_by") == actor and not obj.get("concealed_from_holder")
+        require(own_hidden or not (obj.get("hidden") or obj.get("concealed_from_holder")), "得先找出这件东西的藏处。")
         if method == "search_person":
             require(holder != actor and self._can_search_person(actor, holder), "眼下无法翻查这个人的衣物。")
         else:
@@ -772,6 +786,7 @@ class OpenWorld:
                     method == "stealth" and holder in self.here(actor),
                     "这个东西不在手边，需要接触持有者或先找出藏处。")
         obj.update(holder=actor, hidden=False, concealed_from_holder=False)
+        obj.pop("hidden_by", None)
         default = self.seed["items"].get(item, {})
         if default.get("placed_state") and default["placed_state"] == obj.get("state") and not obj.get("altered"):
             obj["state"] = default.get("carried_state", "")
@@ -789,6 +804,7 @@ class OpenWorld:
         require(to in self.here(actor) and method in ("hand", "plant"), "双方不在一处，没办法把东西交过去。")
         obj.update(holder=to, hidden=method == "plant", concealed_from_holder=method == "plant",
                    concealment="衣袋" if method == "plant" else "")
+        obj.pop("hidden_by", None)
         obj.pop("placement", None)
         planted = method == "plant"
         visible = place == self.location and (not planted or actor == "player")
@@ -820,6 +836,7 @@ class OpenWorld:
         where = _spot_name(where, "地上")
         place = self.position(actor)
         obj.update(holder=place, hidden=False, concealed_from_holder=False, concealment="", placement=where)
+        obj.pop("hidden_by", None)
         text = self.record_action(actor, f"把{obj['name']}留在{where}。", [actor, *self.here(actor)],
                                   item=item, holdings={item: place})
         return Outcome(text, 1, place == self.location)
@@ -839,7 +856,7 @@ class OpenWorld:
         if in_item is not None:
             require(isinstance(in_item, str) and in_item in visible and in_item != item, "摸不到那个容器。")
             holder = in_item
-        obj.update(holder=holder, hidden=True, concealment=where)
+        obj.update(holder=holder, hidden=True, hidden_by=actor, concealment=where)
         obj.pop("placement", None)
         text = self.record_action(actor, f"把{obj['name']}藏在{where}。", [actor], item=item, holdings={item: holder})
         return Outcome(text, 1, actor == "player")
