@@ -43,7 +43,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
    - 玩家只是问 DM、回忆已知关系或清点物品时，输出 tools=[]、focus=[]，answer_refs 填 player.known 的观察 id、player.beliefs 的 ref 或玩家持有的物品 id。说法须保留说话人。
    - recent_focus 是玩家近轮实际接触的对象。只补省略的对象，不增加动作。多个并列目标时不要任选，仍提议原动作并留空不明参数。给人看只能 show，不能 transfer。focus 仅填写本次真实互动对象。
    - recent_block 是上次未奏效的尝试，只用于理解追问，不代表新事实或新的行动授权。
-   - 只有在玩家搜查房间隐藏暗处（如床底、抽屉、地毯缝、整个房间）时才调用 inspect(search=...)；查看某件具体物品细节用 inspect(item=id)（0 分钟）。
+   - 搜查当前房间的部位或全屋用 inspect(search="床底"或"整个房间")；查看物件细节用 inspect(item=物件ID)（0 分钟），查看容器内容用 inspect(within=容器ID)。target 只用于有权限的搜身，传人物 ID。
    - 对在场人物说话、发问（如问发生了什么）或呼喊（如叫某人过来看）用 speak(text,to?)（0 分钟），不要代 NPC 回答或决定，也不要把发问误判成开门或移动。
    - 物品放置须区分工具：明面丢下/留在当前地点的地上或角落让在场者看见用 drop(item,where?)；暗中藏匿用 hide(item,where)；给别人看但保留在自己手里用 show(item,to)；真正交给或塞给别人才用 transfer(item,to,method)。
    - 藏在家具周围时按原话填写 where；只有玩家指定放入某件容器才填写 in_item。临场物件只提供日常道具，不能生成证据或可开指定锁的钥匙。
@@ -96,7 +96,8 @@ NARRATE = """你是开放跑团的沉浸式旁白，只输出单个 JSON 对象 
 
 PHYSICAL_TOOLS = (
     "move(to)", "unlock(passage,key?)", "open(passage)", "close(passage)", "lock(passage,key?)",
-    "inspect(item?) 或 inspect(search,target?,within?)", "peek(towards?)", "knock(passage)",
+    "inspect(search?,item?,within?,target?)；search=当前房间搜查部位或房间ID，item=物件ID，"
+    "within=可见容器ID，target=搜身时的人物ID", "peek(towards?)", "knock(passage)",
     "take(item,method=pick_up|container|stealth|search_person)",
     "transfer(item,to,method=hand|plant) 是交给别人", "show(item,to) 出示但保留物品",
     "drop(item,where?) 明面丢下或放在当前地点某处（where用中文如角落/地上，在场者可见）",
@@ -288,6 +289,17 @@ def narration_text(world, narration, *, grounded=False, verified=()):
     return None if re.search(attribution + _NPC_REACTION, checked) else candidate
 
 
+_IGNORE_INTERRUPTION = (
+    r"不开门|不出门|不应声|不出声|谁来(?:敲门)?都不开(?:门)?|"
+    r"不理(?:会|睬)?(?:任何人|他们|他|她|敲门)?|不管(?:谁来(?:敲门)?|什么动静|他们|他|她|敲门)?"
+)
+_WAIT_THROUGH = re.compile(
+    rf"(?:^|[，,。；;])\s*(?:我|那我)?(?:还是|就|先)?(?:{_IGNORE_INTERRUPTION})"
+    rf"(?:(?:[，,、]\s*)?(?:也|都)?(?:{_IGNORE_INTERRUPTION}))*[，,、\s]*"
+    r"(?:我)?(?:继续|接着|一直|再|就|坐着|躺着)*(?:等(?:待)?|睡)(?:到|(?=\s*\d{1,2}[:：点]))"
+)
+
+
 def player_call(world, text, call, knock_room):
     if not isinstance(call, dict) or not isinstance(call.get("args"), dict):
         return call
@@ -322,12 +334,18 @@ def player_call(world, text, call, knock_room):
             target = local[0]
         args.update(to=target, quiet=True, medium="local")
     if tool == "wait":
-        target_minute = wait_until(world, text)
-        if target_minute is None and isinstance(args.get("until"), str):
-            target_minute = wait_until(world, "等到" + args["until"])
+        unquoted = PlayerIntent.parse(text).utterance
+        target_minute = wait_until(world, unquoted)
+        proposed = args.get("until")
+        if target_minute is None:
+            if isinstance(proposed, str):
+                target_minute = wait_until(world, "等到" + proposed)
+            elif type(proposed) is int:
+                target_minute = proposed
         if target_minute is not None:
-            return {"tool": "wait", "args": {"until": target_minute, "interruptible": args.get("interruptible") is True}}
-        if args.get("until") is None or isinstance(args["until"], str):
+            return {"tool": "wait", "args": {"until": target_minute,
+                                            "interruptible": not _WAIT_THROUGH.search(unquoted)}}
+        if proposed is None or isinstance(proposed, str):
             minutes = args.get("minutes", 5)
             if type(minutes) is not int or not 0 < minutes <= 60:
                 minutes = 5
@@ -661,6 +679,7 @@ def run(world, text, turn, request_id, registry, entry):
             clause_index = clause
         if detail["tool"] == "wait":
             waited = True
+            registry.classify([call], world.clock)
             minutes, during = advance_wait(world, outcome, plan.get("focus"), notes_before, trace, registry, entry,
                                            step=5 if call["args"].get("interruptible") else None)
             detail["args"]["minutes"] = minutes
@@ -700,6 +719,7 @@ def run(world, text, turn, request_id, registry, entry):
         npc_entries, extra_arrivals = react(
             world, plan.get("focus"), react_start, notes_before, trace, registry, entry,
             active_scene=bool(effects) and not waited,
+            reserve_narration=bool(effects and not (errors or waited or arrivals or showed_item)),
         )
     else:
         npc_entries, extra_arrivals = [], []
@@ -783,7 +803,8 @@ def run(world, text, turn, request_id, registry, entry):
     return entries, trace, player_changes(before, after, elapsed)
 
 
-def react(world, focus, start, notes_before, trace, registry, entry, *, active_scene=False, concurrent=False):
+def react(world, focus, start, notes_before, trace, registry, entry, *,
+          active_scene=False, concurrent=False, reserve_narration=False):
     choices = world.here("player")
     focus = focus if isinstance(focus, list) else []
     priority = [actor for actor in choices if actor in focus]
@@ -806,6 +827,8 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
     pending = sorted(autonomous, key=lambda a: (a not in choices, min(due.get(a, [end])), a))
     candidates = list(dict.fromkeys([*sorted(addressed), *priority, *pending,
                                     *(choices if active_scene else ())]))
+    if reserve_narration:
+        candidates.sort(key=lambda actor: actor not in choices and actor not in addressed)
     lines, arrivals = [], []
     elapsed = 0
     for actor in candidates:
@@ -821,6 +844,13 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
         stimulus = (actor, tuple(tick), len(world.knows(actor)))
         if actor not in addressed and stimulus in registry.considered:
             continue
+        background = reserve_narration and not visible_before and actor not in addressed
+        if background:
+            # A committed player action plus a due offstage decision is a complex turn.
+            if len(registry.requests) == 1 and registry.limit == 2:
+                registry.limit = 3
+            if len(registry.requests) >= registry.limit - 1:
+                continue
         if not registry.available():
             if len(registry.requests) >= registry.limit:
                 registry.degraded.add("limit")
@@ -863,7 +893,8 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             policy = _review_policy(world)
             if policy:
                 npc_input["registration"] = {"result": _registration_result(world), "task": policy["task"]}
-        action, model, latency = ask(registry, "npc_speak", NPC, npc_input, retry=True)
+        with registry.reserve(int(background)):
+            action, model, latency = ask(registry, "npc_speak", NPC, npc_input, retry=True)
         succeeded = False
         progressed = False
         speech = False

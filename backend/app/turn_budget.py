@@ -22,6 +22,7 @@ class TurnBudget:
         self.requests = []
         self.considered = set()
         self.degraded = set()
+        self._reserved = 0
 
     def classify(self, tools, now):
         # A compound plan or a wait spanning multiple five-minute intervals.
@@ -47,12 +48,21 @@ class TurnBudget:
         if self.deadline is not None and monotonic() >= self.deadline:
             self.degraded.add("timeout")
             return False
-        return len(self.requests) < self.limit
+        return len(self.requests) < self.limit - self._reserved
+
+    @contextmanager
+    def reserve(self, slots):
+        self._reserved += slots
+        try:
+            yield
+        finally:
+            self._reserved -= slots
 
     @contextmanager
     def attempt(self, phase):
         if not self.available():
-            self.degraded.add("limit")
+            if len(self.requests) >= self.limit:
+                self.degraded.add("limit")
             raise BudgetExhausted
         record = {"phase": phase, "status": "error"}
         self.requests.append(record)

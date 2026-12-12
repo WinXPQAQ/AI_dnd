@@ -301,6 +301,32 @@ def test_offstage_npc_action_and_time_event_keep_private_state(engine):
     engine.process_turn("再等十分钟。")
     assert engine.world_state.state["fired_events"] == ["cop"]
 
+    persistent = GameEngine(str(engine.story_dir), conversation_id="keep-sleeping", llm=Model())
+    persistent.process_turn("关门，从里面扣上门闩。")
+    first = persistent.process_turn("睡到铁警上车。")
+    assert first["world_view"]["minute"] == 110
+    resumed = GameEngine(str(persistent.story_dir), conversation_id=persistent.session_id, llm=Model())
+    final = resumed.process_turn("不开门也不理会，继续一直睡到02:10。", include_details=True)
+    assert final["world_view"]["minute"] == 130
+    assert any("敲" in entry["text"] for entry in final["turn_entries"] if entry["kind"] == "dm")
+    assert any("铁警登车" in entry["text"] for entry in final["turn_entries"])
+    assert resumed.world_state.state["passages"]["sleeper_cabin_2"]["locked"]
+
+
+def test_misfiled_search_location_settles_with_narration_at_an_agenda_tick(engine):
+    engine.process_turn("等两分钟。")
+    model = engine.registry.client
+    model.tools = [tool("inspect", search="搜查", target="床底")]
+    result = engine.process_turn("翻床底。", include_details=True)
+    assert result["world_view"]["minute"] == 105
+    call, = result["trace"]["dm"]["tool_calls"]
+    assert call["tool"] == "inspect" and call["ok"]
+    assert not result["trace"]["npc_actions"]
+    budget = result["trace"]["budget"]
+    assert budget["used"] == budget["limit"] == 3 and not budget["degraded"]
+    assert [attempt["phase"] for attempt in budget["attempts"]] == ["plan", "npc", "narrate"]
+    assert "shen" not in json.dumps(budget)
+
 
 def test_complete_and_reload_share_public_ledger_and_debug_uses_auth(tmp_path, monkeypatch):
     import main

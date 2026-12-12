@@ -705,20 +705,30 @@ class OpenWorld:
     def _inspect(self, actor, item=None, search=None, target=None, within=None):
         place = self.position(actor)
         if item is None:
-            require(search is not None or within is not None, "还没有确定要查看哪一处。")
-            search = words(search, 80) if search is not None else "查看"
             if target is not None:
-                if within is None and isinstance(target, str) and target in self.visible_items(actor):
+                require(isinstance(target, str), "需要说清要搜查的人或位置。")
+                person = self.resolve_actor(target)
+                if person is not None:
+                    require(self._can_search_person(actor, person), "眼下无法翻查这个人的衣物。")
+                    target = person
+                elif target in self.visible_items(actor):
+                    require(within in (None, target), "要查看的容器不明确。")
                     within, target = target, None
                 else:
-                    require(self._can_search_person(actor, target), "眼下无法翻查这个人的衣物。")
+                    if search is None or search in ("搜查", "搜索", "查找", "翻找", "查看", "检查"):
+                        search = target
+                    target = None
+            require(search is not None or within is not None, "还没有确定要查看哪一处。")
+            search = words(search, 80) if search is not None else "查看"
             if within is not None:
                 require(not target and isinstance(within, str) and within in self.visible_items(actor),
                         "够不到要查看的容器。")
                 return self._inspect_container(actor, within, self.visible_items(actor)[within])
             search_key = folded(search)
             concealment_query = _concealment_key(search)
-            same_place = self.resolve_place(actor, search) == place
+            room = self.resolve_place(actor, search) if target is None else None
+            require(room in (None, place), "你得先到那里才能搜查。")
+            same_place = room is not None
             whole_area = same_place or any(term in search_key for term in ("整个房间", "整个包厢", "全屋", "全车厢"))
             if same_place:
                 search = self.place_name(place)
@@ -967,13 +977,13 @@ class OpenWorld:
                                   target=target, suffix="的姓名。", source="铁警登记")
         return Outcome(text, 1, self.location == self.position(actor))
 
-    def _wait(self, actor, minutes=5, until=None, interruptible=False):
+    def _wait(self, actor, minutes=5, until=None, interruptible=None):
+        require(interruptible is None or type(interruptible) is bool, "等待的方式不明确。")
         if until is not None:
             require(type(until) is int and 0 <= until - self.clock <= 1440, "等待的时刻不明确。")
-            return Outcome("", until - self.clock, interruptible=True)
+            return Outcome("", until - self.clock, interruptible=interruptible is not False)
         require(type(minutes) is int and 0 < minutes <= 60, "需要说清这次要等多久。")
-        require(type(interruptible) is bool, "等待的方式不明确。")
-        return Outcome("", minutes, interruptible=interruptible)
+        return Outcome("", minutes, interruptible=interruptible is True)
 
     def _ending_holdings(self):
         items = self.state["items"]
