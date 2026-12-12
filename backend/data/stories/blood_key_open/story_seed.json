@@ -773,6 +773,18 @@
         ],
         "boarding": {
           "entry_passage": "sleeper_trackside",
+          "review": {
+            "max_actions": 15,
+            "task": "核验已完成就不再索要同一证件。没有核验有效证件不得调用 register。未通过核验者可以补验。根据当面可核的证据处理，作出处置须用 intervene，不凭传言扣人。",
+            "source": "现场登记",
+            "out_of_range": ["车外"],
+            "notice": "走廊传来收簿的通知。第一轮登记结束，你的身份没能核实，转入单独复核，仍可补交证件。",
+            "outside_result": "你没有在第一轮登记时核实身份。要补办登记，还得当面出示证件。",
+            "summary": {
+              "verified": "你的姓名已经记入登记簿。",
+              "unverified": "第一轮登记结束时，你的身份尚未核实，仍须补验。"
+            }
+          },
           "entry": "sleeper",
           "notice": "七号车厢外门响了一声，铁警登车。脚步沿走廊分开，外侧车门重新落锁，铁警开始逐间登记、检查随身物件。",
           "outside_notice": "警用手电扫过湿漉漉的轨道。车门开合间，你看见铁警登车，车门随即重新关上。"
@@ -848,6 +860,18 @@
         ]
       }
     },
+    "public_obstacles": [
+      {
+        "places": ["cabin_1", "cabin_2", "cabin_4", "cabin_5", "cabin_6", "cabin_7", "cabin_8"],
+        "terms": ["窗", "玻璃"],
+        "reason": "厚玻璃牢牢嵌在窗框里，徒手使不上劲。"
+      },
+      {
+        "terms": ["手机", "信号"],
+        "requires": "phone",
+        "reason": "手机屏幕上依然没有信号。"
+      }
+    ],
     "public_context": [
       "列车停在青崖隧道口，外面下着暴雨。主电源断了，只有应急灯，手机没有信号。",
       "软卧普通包厢车窗为固定封闭式厚玻璃，没有破窗工具无法徒手砸开。"

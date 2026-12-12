@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from open_world import folded
+
 
 _GROUPS = ("items", "npcs", "places")
 _WINDOW = 3
@@ -89,6 +91,81 @@ def remember_turn(world, turn, first_note, places, tools):
     if any(frame.values()):
         history = [f for f in _frames(world, turn) if turn - f["turn"] < _WINDOW]
         world.state["focus_history"] = history + [{"turn": turn, **frame}]
+
+
+def _options(world, names):
+    """Only snapshot visible operands. Compare IDs and custody again after a reload."""
+    options = {key: {} for key in _GROUPS}
+    for key, item in world.visible_items("player").items():
+        if item["name"] in names:
+            options["items"][key] = [item["name"], item["holder"], bool(item.get("hidden"))]
+    for actor in world.here("player"):
+        if world.name(actor) in names:
+            options["npcs"][actor] = [world.name(actor)]
+    for key, other, edge in world.neighbors(world.location):
+        if world.known_passage("player", key) and edge.get("name") in names:
+            options["places"][key] = [edge["name"], bool(edge.get("locked")), bool(edge.get("closed"))]
+    return options
+
+
+def pending_question(world, turn, text, names, focus):
+    # Never park a model call. On resumption the original action is parsed afresh
+    # and can only bind to one of the displayed choices.
+    options = _options(world, names)
+    if len(set(names)) != sum(map(len, options.values())) or len(text) > 240:
+        return None
+    return {"turn": turn, "location": world.location, "text": text, "options": options,
+            "names": list(names), "focus": focus, "present": sorted(world.here("player"))}
+
+
+def pending(world, turn):
+    question = world.state.get("turn_context", {}).get("pending")
+    if question and question["turn"] == turn - 1 and question["location"] == world.location:
+        return question
+    return None
+
+
+def resolve_choice(world, question, text):
+    """A bare answer can supply one operand. No new verbs, quotes or extra instructions."""
+    if not question or "options" not in question:
+        return None
+    answer = text.strip().rstrip("。！!").strip()
+    if not re.fullmatch(r"[\w ·]+", answer):
+        return None
+    answer = re.sub(r"^(?:就选|我选|选|就要|我要|就)", "", answer).replace(" ", "").removesuffix("吧")
+    matches = []
+    for group, options in question["options"].items():
+        for key, (label, *_) in options.items():
+            name = label.replace(" ", "")
+            if answer == name or (len(answer) >= 2 and name.endswith(answer)):
+                matches.append((group, key))
+    if len(matches) != 1 or question["options"] != _options(world, question["names"]):
+        return None
+    group, key = matches[0]
+    focus = question["focus"]
+    if question["present"] != sorted(world.here("player")) or focus != visible_focus(world, focus):
+        return None
+    narrowed = {**focus, group: [key]}
+    if group in ("items", "places"):
+        narrowed["places" if group == "items" else "items"] = []
+    return narrowed, key
+
+
+def recent_block(world, turn):
+    block = world.state.get("turn_context", {}).get("blocked")
+    if block and block["location"] == world.location and 0 < turn - block["turn"] <= _WINDOW:
+        return block
+    return None
+
+
+def remember_block(world, turn, text, reason, previous, feedback=""):
+    # The previous public response is only a repetition hint. It grants no facts
+    # or actions and is deliberately absent from every NPC's context.
+    world.state["turn_context"] = {"blocked": {
+        "turn": turn, "location": world.location, "attempt": text[:100], "reason": reason[:160],
+        "last_reply": feedback[:360],
+        "consecutive": previous["consecutive"] + 1 if previous and previous["turn"] == turn - 1 else 1,
+    }}
 
 
 def clarification(candidates):
@@ -186,3 +263,26 @@ def answer_excerpts(world, text, kind, refs, inventory):
                 lines.append(line)
                 break
     return lines
+
+
+def obstacle(world, text):
+    # Use only public constraints that match the attempted action. Never copy
+    # the planner's private world constraints, guesses or unseen routes.
+    for rule in world.seed.get("public_obstacles", ()):
+        if "places" in rule and world.location not in rule["places"]:
+            continue
+        if "requires" in rule and rule["requires"] not in world.visible_items("player"):
+            continue
+        if any(term in text for term in rule["terms"]):
+            return rule["reason"]
+    return "试过这一回，眼前的情形没有改变。"
+
+
+def attempt_feedback(world, turn, text, candidate, previous):
+    reason = obstacle(world, text)
+    reply = candidate or reason
+    if previous and previous["reason"] == reason:
+        if folded(reply) == folded(previous["last_reply"]):
+            reply = reason if reply != reason else "再试一遍，结果还是一样。" + reason
+    remember_block(world, turn, text, reason, previous, reply)
+    return reply
