@@ -712,6 +712,8 @@ class OpenWorld:
         default = self.seed["items"].get(item, {})
         if default.get("placed_state") == obj.get("state"):
             obj["state"] = default.get("carried_state", "")
+        elif str(obj.get("state", "")).startswith("落在"):
+            obj["state"] = default.get("carried_state") or default.get("state", "")
         public = place == self.location and method != "stealth" or actor == "player"
         audience = [actor] if method == "stealth" else [actor, *self.here(actor)]
         text = self.record_action(actor, f"拿到了{obj['name']}。", audience, item=item, holdings={item: actor})

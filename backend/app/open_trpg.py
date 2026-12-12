@@ -41,7 +41,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
    - recent_focus 是玩家近轮实际接触的对象。只补省略的对象，不增加动作。多个并列目标时不要任选，仍提议原动作并留空不明参数。给人看只能 show，不能 transfer。focus 仅填写本次真实互动对象。
    - 只有在玩家搜查房间隐藏暗处（如床底、抽屉、地毯缝、整个房间）时才调用 inspect(search=...)；查看某件具体物品细节用 inspect(item=id)（0 分钟）。
    - 对在场人物说话、发问（如问发生了什么）或呼喊（如叫某人过来看）用 speak(text,to?)（0 分钟），不要代 NPC 回答或决定，也不要把发问误判成开门或移动。
-   - 物品放置须区分工具：明面丢下/留在当前地点的地上或角落让在场者看见用 drop(item,where?)；暗中藏匿用 hide(item,where)；交给或塞给别人用 transfer(item,to,method)。
+   - 物品放置须区分工具：明面丢下/留在当前地点的地上或角落让在场者看见用 drop(item,where?)；暗中藏匿用 hide(item,where)；给别人看但保留在自己手里用 show(item,to)；真正交给或塞给别人才用 transfer(item,to,method)。
 6. 只在玩家明确等待时调用 wait(minutes,until?)；只说等一会儿用 5 分钟，等到指定时刻使用绝对分钟 until。压低声音只传给同处的对象，speak(to=对象,quiet=true)。移动和搜查会自动计时。
 
 【输出格式】只输出单个合法 JSON 对象（严禁 Markdown）：
@@ -261,6 +261,12 @@ def player_call(world, text, call, knock_room):
         for edge_id, other, _ in world.neighbors(world.location):
             if other == knock_room and args.get("passage") in (edge_id, knock_room, world.place_name(knock_room)):
                 return None
+    if (
+        tool == "transfer"
+        and re.search(r"给.{0,12}看|出示|亮给|亮出", text)
+        and not re.search(r"交给|递给|送给|塞进|塞给", text)
+    ):
+        return {"tool": "show", "args": {"item": args.get("item"), "to": args.get("to")}}
     if tool == "speak" and quiet_speech(text):
         local = world.here("player")
         target = world.resolve_actor(args.get("to"))
