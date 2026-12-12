@@ -90,7 +90,7 @@ def director_trace(session_id, trace):
     if "tool_calls" in dm:
         result["dm"] = {"tool_calls": dm["tool_calls"]}
         result["tool_calls"] = dm["tool_calls"]
-    for key in ("npc_actions", "clock_delta"):
+    for key in ("npc_actions", "clock_delta", "budget"):
         if key in trace:
             result[key] = trace[key]
     if trace.get("request_id"):

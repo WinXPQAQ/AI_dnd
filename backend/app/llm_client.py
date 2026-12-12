@@ -34,6 +34,7 @@ class LLMClient:
             key = "local"
         if not key:
             raise AdventureError("模型服务缺少密钥。请检查服务端的模型配置。")
+        self.timeout = timeout or config.timeout
         self.temperature = config.temperature
         self.max_tokens = config.max_tokens
         self.body_defaults = provider_body_defaults(self.provider)
@@ -41,7 +42,7 @@ class LLMClient:
             follow_redirects=False, trust_env=not (direct_transport or is_loopback(self.base_url)),
         )
         self.client = OpenAI(base_url=self.base_url, api_key=key, http_client=transport,
-                             timeout=timeout or config.timeout, max_retries=max_retries)
+                             timeout=self.timeout, max_retries=max_retries)
 
     def _options(self, model: Optional[str], kwargs: dict) -> dict:
         options = {"model": model or self.model, **kwargs}
@@ -64,11 +65,25 @@ class LLMClient:
             return AdventureError("未能连接模型服务，请稍后重试。进度停留在上一回合。")
         return AdventureError("模型服务未完成本回合，请稍后重试。进度已保留。")
 
-    def call(self, messages: list, model: Optional[str] = None, **kwargs: Any) -> str:
+    def _completion(self, messages, options, budget, phase):
+        if budget is None:
+            return self.client.chat.completions.create(messages=messages, stream=False, **options)
+        # Disable SDK-internal retries only for this call. A JSON fallback costs a second slot.
+        client = self.client.with_options(max_retries=0, timeout=budget.timeout(self.timeout))
+        with budget.attempt(phase) as attempt:
+            response = client.chat.completions.create(messages=messages, stream=False, **options)
+            usage = getattr(response, "usage", None)
+            for field in ("prompt_tokens", "completion_tokens"):
+                count = getattr(usage, field, None)
+                if type(count) is int:
+                    attempt[field] = count
+            return response
+
+    def call(self, messages: list, model: Optional[str] = None, *, budget=None, phase=None, **kwargs: Any) -> str:
         try:
             options = self._options(model, kwargs)
             try:
-                response = self.client.chat.completions.create(messages=messages, stream=False, **options)
+                response = self._completion(messages, options, budget, phase)
             except (BadRequestError, UnprocessableEntityError) as exc:
                 # Some compatible endpoints accept JSON instructions but reject this API parameter.
                 complaint = str(exc.message).lower()
@@ -77,7 +92,7 @@ class LLMClient:
                 ):
                     raise
                 del options["response_format"]
-                response = self.client.chat.completions.create(messages=messages, stream=False, **options)
+                response = self._completion(messages, options, budget, phase)
             choice = response.choices[0] if response.choices else None
             if not choice or choice.finish_reason != "stop" or not choice.message.content:
                 raise ModelOutputError("主持人没有完成裁定。请重试本回合。")

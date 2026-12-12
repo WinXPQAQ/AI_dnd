@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from time import monotonic
 
 from agents.model_output import model_object
-from llm_client import AdventureError, ModelOutputError
+from llm_client import AdventureError, LLMClient, ModelOutputError
+from turn_budget import BudgetExhausted, TurnBudget
 from open_intent import (
     PlayerIntent, addressed_actor, direct_plan, enter_requested, knock_target, location_question,
     quiet_speech, spoken_words, wait_until, whereabouts,
@@ -26,11 +28,11 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
    - 先检查 player.passages 和 route_map。要通过 closed=true、locked=false 的门时，先 open(passage="该门id") 再 move(to=目标id)。
    - 若门 locked=true，持对应钥匙须依次 unlock(passage,key) → open(passage) → move(to)。
    - 门标了 bolt_from 时，站在标注的内侧可以不用钥匙扣上或拨开内闩，lock(passage) 或 unlock(passage)。
-   - train_layout 中已有地点用原 ID。不在 train_layout 或路线图中的合理新场所先 create_location 再 move。
+   - world_layout 中已有地点用原 ID。不在 world_layout 或路线图中的合理新场所先 create_location 再 move。
 4. 动态建档（create_npc）规则（极重要）：
    - 先查 existing_npcs 和 player.present_ids。已有的人用原 ID。清单中没有 at 的人物当前没被玩家看见，按玩家指明的地点或现场的公开线索寻找。encountered 只记录最后见到的地方。
-   - 目标尚未入账时，先去合乎其身份的地点，再按需 create_npc(npc,name,role,goal)。姓名、位置和动机按现场创作。当玩家在合乎常识的车厢寻找、呼喊或敲门询问尚未入账的人物（如列车长、陌生旅客、乘务员等）时，必须在同一组 tools 中先调用 create_npc(npc,name,role,goal) 让此人登场，再调用 speak(text,to=该新npc的id)。
-   - role 若为列车工作人员请用 crew_roles 里的岗位名（如“列车长”“乘务员”“司机”），普通旅客写“旅客”。
+   - 目标尚未入账时，先去合乎其身份的地点，再按需 create_npc(npc,name,role,goal)。姓名、位置和动机按现场创作。当玩家在合乎常识的地点寻找、呼喊或敲门询问尚未入账的人物时，必须在同一组 tools 中先调用 create_npc(npc,name,role,goal) 让此人登场，再调用 speak(text,to=该新npc的id)。
+   - 已有岗位请用 roles 里的岗位名，其他人物依据场景设定。
    - 临场房间只补平常陈设、光线与声音；临场旅客只知道眼前真正发生的事。不得新造案情、打斗、伤亡、可疑翻找或有推理意义的线索。
 5. 零耗时原则（极重要）：
    - 玩家只是问 DM 问题、回忆已知关系或清点随身物品时，输出 tools=[]（0 分钟），在 ruling 里依据 player.known 和 player.items 回答。
@@ -49,7 +51,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
   {"tools":[{"tool":"create_npc","args":{"npc":"traveler_id","name":"旅客的名字","role":"旅客","goal":"当下想做的一件事"}}],"focus":["traveler_id"],"ruling":"你留意到一位旅客。"}
 示例仅解释 JSON 格式，实际调用必须使用世界账本的标识和本回合玩家原话。"""
 
-NPC = """你是此 NPC 的独立角色智能体。先核对 character_sheet 的已知、未知与立场，再用 scene.known、时间、在场者与刚听到的对话决定行动。听来的话可以质疑，不等于亲眼见过。立场不因另一个人声称什么就反转。按 scene.present 的称呼，不直呼尚未介绍过的陌生人名字。答话直接开口，不以哎呦或哎起头。
+NPC = """你是此 NPC 的独立角色智能体。先核对 character_sheet 的已知、未知与立场，再用 scene.known、时间、在场者与刚听到的对话决定行动。scene.beliefs 和对话只是听说，不能作为亲历。引用证据时用 facts 列出自己已知的事实 ID，转述用 references 列出自己听到的记录 ID。只说你愿意披露的部分。立场不因另一个人声称什么就反转。按 scene.present 的称呼，不直呼尚未介绍过的陌生人名字。答话直接开口，不以哎呦或哎起头。
 【原则】
 1. 你可以说话(speak)、主动移动(move)、跟随玩家(follow)、下达职权指令(order)、查验(inspect)、转移/藏匿物品，也可以保持沉默(decision="silent", tools=[])。
 2. 当 agenda_due 非空时，先看 agenda_objectives 与 reachable_places，再决定一项实际可执行的下一步。需要接触目标时，先去目标附近、敲门或查验。跟手边无关的人寒暄不能算已完成当前目的。若决定暂缓，用 intend(next_step) 留下下一步。
@@ -67,8 +69,8 @@ NPC = """你是此 NPC 的独立角色智能体。先核对 character_sheet 的�
 
 NARRATE = """你是开放跑团的沉浸式旁白，只输出单个 JSON 对象 {"text":"正文"}，用第二人称“你”，凝练有画面感（2～3 句）。
 【铁律】
-1. 玩家本人就是周沉，始终称“你”，绝不写“你和周沉”。严格以 scene、verified_effects、blocked_observations、arrivals 与 world_constraints 为唯一事实。
-2. 当 verified_effects 非空时，把已经发生的物理移动、动作、搜查、等待和所见场景自然融合成连贯叙事（不要机械罗列“你走到A。你走到B。”）；务必完整保留 verified_effects 里的每一个观察事实（如看见某人、发现某件物件）及 blocked_observations 里的具体受阻原因（如哪道门关着），绝不与 verified_effects 矛盾（例如门外看见某人时绝不能写空无一人；刚藏好的物品不要写成摆在明面上）。列车此刻停在暴雨中（无行车震动、手机无信号）。
+1. 始终用第二人称“你”称呼玩家。严格以 scene、verified_effects、blocked_observations、arrivals 与 world_constraints 为唯一事实。
+2. 当 verified_effects 非空时，把已经发生的物理移动、动作、搜查、等待和所见场景自然融合成连贯叙事（不要机械罗列“你走到A。你走到B。”）；务必完整保留 verified_effects 里的每一个观察事实（如看见某人、发现某件物件）及 blocked_observations 里的具体受阻原因（如哪道门关着），绝不与 verified_effects 矛盾（例如门外看见某人时绝不能写空无一人；刚藏好的物品不要写成摆在明面上）。
 3. 严禁替任何 NPC 写台词、转述、概括、坦白、否认、点头摇头或暗示答复，也严禁编造不在场的 NPC 动向——人物的一切发言和举止由 NPC 智能体独立输出。
 4. 不要替玩家发问（禁止“他在隐瞒什么？”等问句），不要列选项，不出现系统术语。未知人物行踪留作未知。"""
 
@@ -86,41 +88,52 @@ PLAYER_TOOLS = (
     "create_npc(npc,name,role,goal,place?)；默认出现在玩家当前地点，也可在玩家刚敲过门的相邻房间",
     "create_item(item,name,state)；只补普通摆设",
 )
-NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,facts?)",
+NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,facts?,references?)",
              "follow(target?)", "order(target,text)", "intervene(target,status)", "intend(next_step)",
-             "register(target)；登车的铁警登记已经核对过身份的在场乘客")
+             "register(target)；有登记权限的人登记已核对身份的在场者")
 TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
-_NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你|你和周沉''')
+_NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你''')
 _NPC_REACTION = r"[^。；，\n]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问|同意|拒绝|解释)"
 _UNVERIFIED_MOVEMENT = re.compile(r"已离开|走过去|走进|来到")
-_CONSEQUENTIAL_CLAIM = re.compile(r"没死|还活着|被(?:杀|抓|害)|亲眼看见|能作证|拿到了证据|"
-                                  r"有人(?:跟踪|潜入)|马上报警|凶手是|有危险")
-NEXT_STEP = """你是这位 NPC。刚刚发生了一次影响你目标的谈话。你已经说过话了。
-依据你掌握的消息和自己的利害，给出现在可以合法执行的一步，或者一个之后要落实的具体打算。
-如果不改变你的行动，就给 null。不要添加任何台词，也别复述对话。
-只输出 {"tools":[{"tool":"工具名","args":{}}],"next_step":null} 或把 next_step 填成简短行动计划。"""
 
 
 def ask(registry, role, prompt, data, *, retry=True):
-    client, model = registry.get_agent_runtime(role)
+    phase = data["phase"]
     messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)}]
     started = monotonic()
+    model = ""
     for attempt in range(1 + retry):
         try:
-            result = model_object(client.call(messages, model=model, response_format={"type": "json_object"}))
-            return result, model, round((monotonic() - started) * 1000)
+            if not registry.available():
+                if len(registry.requests) >= registry.limit:
+                    registry.degraded.add("limit")
+                break
+            client, model = registry.get_agent_runtime(role)
+            options = {"model": model, "response_format": {"type": "json_object"}}
+            if isinstance(client, LLMClient):
+                raw = client.call(messages, budget=registry, phase=phase, **options)
+            else:
+                with registry.attempt(phase):
+                    raw = client.call(messages, **options)
+            return model_object(raw), model, round((monotonic() - started) * 1000)
+        except BudgetExhausted:
+            break
         except (ValueError, ModelOutputError):
-            if attempt == 0:
-                messages.append({"role": "user", "content": "上次输出不是可解析的单个 JSON 对象。请只输出约定的 JSON。"})
+            if registry.requests and registry.requests[-1]["phase"] == phase:
+                registry.requests[-1]["status"] = "invalid"
+            if not retry or attempt:
+                registry.degraded.add("invalid")
+                break
+            messages.append({"role": "user", "content": "请只输出约定的单个 JSON 对象。"})
+        except (AdventureError, TimeoutError):
+            if "timeout" not in registry.degraded and phase == "plan":
+                logging.getLogger(__name__).warning("Open turn failed: %s", registry.summary())
+                raise
+            if "timeout" not in registry.degraded:
+                registry.degraded.add("unavailable")
+            break
     return {}, model, round((monotonic() - started) * 1000)
-
-
-def ask_optional(registry, role, prompt, data, *, retry=True):
-    try:
-        return ask(registry, role, prompt, data, retry=retry)
-    except AdventureError:
-        return {}, "", 0
 
 
 def _normalize_tool_call(raw):
@@ -187,7 +200,9 @@ def narration_text(world, narration, *, grounded=False):
     if not isinstance(candidate, str):
         return None
     candidate = candidate.strip()
-    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(candidate):
+    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(candidate) or (
+        "你和" + world.name("player") in candidate
+    ):
         return None
     if not grounded and _UNVERIFIED_MOVEMENT.search(candidate):
         return None
@@ -254,6 +269,7 @@ def advance_wait(world, outcome, focus, notes_before, trace, registry, entry, *,
 
 
 def run(world, text, turn, request_id, registry, entry):
+    registry = TurnBudget(registry)
     before = world.player_view()
     start = world.clock
     overdue = world.advance(0)
@@ -281,10 +297,10 @@ def run(world, text, turn, request_id, registry, entry):
         model, latency = "", 0
     else:
         plan, model, latency = ask(registry, "dm_agent", DM, {
-            "phase": "plan", "player_text": text, "minute": start, "player": dm_context, "train_layout": topology,
-            "route_map": route_map, "crew_roles": crew, "existing_npcs": existing_npcs,
+            "phase": "plan", "player_text": text, "minute": start, "player": dm_context, "world_layout": topology,
+            "route_map": route_map, "roles": crew, "existing_npcs": existing_npcs,
             "encountered": list(world.state["encountered"].values()),
-            "world_constraints": world.seed["common_sense"], "tools": PLAYER_TOOLS,
+            "world_constraints": world.seed.get("common_sense", world.seed.get("public_context", [])), "tools": PLAYER_TOOLS,
         })
     entries = [entry("player", world.name("player"), text, request_id=request_id)]
     trace = {"turn": turn, "request_id": request_id, "player_text": text,
@@ -298,6 +314,7 @@ def run(world, text, turn, request_id, registry, entry):
     react_start = start
     knock_room = knock_target(world, text) if not (intent.finish or enter_requested(text)) else None
     calls = proposal_tools(plan, 10)
+    registry.classify(calls, world.clock)
     if knock_room and not any(isinstance(call, dict) and call.get("tool") == "knock" for call in calls):
         calls.append({"tool": "knock", "args": {"passage": knock_room}})
     if intent.finish:
@@ -353,6 +370,7 @@ def run(world, text, turn, request_id, registry, entry):
             if wait_interrupted:
                 break
         else:
+            arrivals.extend(outcome.events)
             arrivals.extend(world.advance(outcome.minutes))
         player_spoke |= detail["tool"] == "speak"
         showed_item |= detail["tool"] == "show"
@@ -385,13 +403,14 @@ def run(world, text, turn, request_id, registry, entry):
     if world.state["ending"] is None:
         scene = {**post_player_scene,
                  "known": [note for note in post_player_scene["known"] if note["kind"] != "speech"]}
+        scene.pop("beliefs", None)
         if raw_prose and not errors and not waited and not arrivals and not showed_item:
-            narration, narrator_model, narrator_latency = ask_optional(registry, "dm_agent", NARRATE, {
+            narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
-                "minutes_elapsed": elapsed, "minutes_to_police": max(0, 130 - world.clock),
+                "minutes_elapsed": elapsed,
                 "verified_effects": effects, "blocked_observations": blocked_observations, "arrivals": arrivals,
                 "encountered": list(world.state["encountered"].values()),
-                "world_constraints": world.seed["common_sense"],
+                "world_constraints": world.seed.get("public_context", []),
             }, retry=False)
             candidate = narration_text(world, narration, grounded=True)
             evidence = " ".join([scene["place"]["scene"], *effects, *blocked_observations])
@@ -401,14 +420,13 @@ def run(world, text, turn, request_id, registry, entry):
                 prose = "话音落下，暂时没人接话。"
             elif asking_where:
                 prose = whereabouts(world, text)
-            elif errors:
+            elif errors or "timeout" in registry.degraded:
                 prose = "你停在原处。"
             else:
-                narration, narrator_model, narrator_latency = ask_optional(registry, "dm_agent", NARRATE, {
+                narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                     "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
-                    "minutes_to_police": max(0, 130 - world.clock),
                     "encountered": list(world.state["encountered"].values()),
-                    "world_constraints": world.seed["common_sense"],
+                    "world_constraints": world.seed.get("public_context", []),
                 }, retry=False)
                 candidate = narration_text(world, narration)
                 prose = (candidate if candidate and not unsupported_clue(candidate, scene["place"]["scene"])
@@ -424,6 +442,7 @@ def run(world, text, turn, request_id, registry, entry):
     trace["narrator"].update(output_text=prose, model=narrator_model, latency_ms=narrator_latency)
     trace["clock_delta"] = {"minutes": elapsed, "reason": "已完成的行动和等待" if elapsed else "时钟未推进"}
     trace["world_diff"] = world_diff(before, after, elapsed, [], errors)
+    trace["budget"] = registry.summary()
     return entries, trace, player_changes(before, after, elapsed)
 
 
@@ -447,18 +466,29 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
     autonomous = [actor for actor, npc in world.people.items()
                   if world.position(actor) is not None and end > start
                   and (actor in due or npc.get("intention") or start < npc.get("arrives_at", -1) <= end)]
-    candidates = list(dict.fromkeys([*sorted(addressed), *priority, *due, *autonomous,
+    pending = sorted(autonomous, key=lambda a: (a not in choices, min(due.get(a, [end])), a))
+    candidates = list(dict.fromkeys([*sorted(addressed), *priority, *pending,
                                     *(choices if active_scene else ())]))
     lines, arrivals = [], []
     elapsed = 0
     for actor in candidates:
-        if actor == "player":
+        if actor == "player" or world.position(actor) is None:
             continue
         npc = world.people[actor]
         visible_before = world.position(actor) == world.location
         tick = due.get(actor, [])
         if not visible_before and actor not in autonomous and actor not in addressed:
             continue
+        # A timed visit has its own travel in the timeline. Only deliberate again
+        # for a fresh observation or a new goal, not at every intermediate checkpoint.
+        stimulus = (actor, tuple(tick), len(world.knows(actor)))
+        if actor not in addressed and stimulus in registry.considered:
+            continue
+        if not registry.available():
+            if len(registry.requests) >= registry.limit:
+                registry.degraded.add("limit")
+            break
+        registry.considered.add(stimulus)
         context = world.actor_context(actor)
         dialogue = [row for row in world.knows(actor) if row["kind"] == "speech"]
         heard_player = [row for row in spoken if actor in row["audience"]]
@@ -470,6 +500,7 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
         last_reply = next((folded(row["text"]) for row in reversed(dialogue)
                            if row.get("speaker") == actor or
                            (row.get("speaker") is None and row["source"] == npc["name"])), "")
+        context["known"] = [n for n in context["known"] if n["kind"] != "speech"]
         npc_input = {
             "phase": "npc", "actor": actor, "name": npc["name"], "role": npc["role"], "persona": npc["persona"],
             "rank": npc["rank"], "minute": world.clock, "agenda_due": tick, "scene": context,
@@ -480,36 +511,26 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             "player_knocked": bool(knocked and world.position(actor) == knocked[1] and actor in addressed),
             "player_utterances": [{"text": row["text"], "addressed_to": row["addressed_to"]}
                                   for row in heard_player],
-            "recent_dialogue": [{k: row[k] for k in ("text", "source", "addressed_to", "at")}
+            "recent_dialogue": [{k: row[k] for k in ("id", "text", "source", "addressed_to", "at")}
                                 for row in dialogue[-8:]],
             "nearby_places": [{"id": pid, "name": world.place_name(pid)} for pid in world.visible_places(actor)],
             "reachable_places": reachable,
             "nearby_doors": [{"id": key, "from": place["id"], "to": other, "name": edge["name"]}
                              for place in reachable[:4] for key, other, edge in world.neighbors(place["id"])
-                             if "name" in edge],
+                             if "name" in edge and world.known_passage(actor, key)],
             "following": npc.get("following"),
-            "world_constraints": world.seed["common_sense"], "tools": NPC_TOOLS,
+            "world_constraints": world.seed.get("public_context", []),
+            "tools": NPC_TOOLS if world.state.get("boarding", {}).get("actor") == actor else NPC_TOOLS[:-1],
         }
-        action, model, latency = ask_optional(registry, "npc_speak", NPC, npc_input, retry=True)
+        action, model, latency = ask(registry, "npc_speak", NPC, npc_input, retry=True)
         succeeded = False
         progressed = False
         speech = False
         tool_time = 0
         actor_traces = []
-        visited_door = False
         calls = proposal_tools(action, 4)
         if isinstance(action.get("next_step"), str) and action["next_step"].strip():
             calls.append({"tool": "intend", "args": {"next_step": action["next_step"].strip()[:120]}})
-        consequential = any(row["addressed_to"] in (None, actor) and _CONSEQUENTIAL_CLAIM.search(row["text"])
-                            for row in heard_player)
-        if consequential and calls and all(isinstance(call, dict) and call.get("tool") == "speak" for call in calls):
-            followup, _, followup_latency = ask_optional(registry, "npc_speak", NEXT_STEP,
-                                               {**npc_input, "moment": "已作口头回应，现判断是否实际行动"}, retry=False)
-            latency += followup_latency
-            calls.extend(call for call in proposal_tools(followup, 2)
-                         if isinstance(call, dict) and call.get("tool") not in ("speak", "order"))
-            if isinstance(followup.get("next_step"), str) and followup["next_step"].strip():
-                calls.append({"tool": "intend", "args": {"next_step": followup["next_step"].strip()[:120]}})
         for call in calls:
             if isinstance(call, dict) and call.get("tool") in ("speak", "order") and isinstance(call.get("args"), dict):
                 reply = call["args"].get("text")
@@ -541,8 +562,8 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
                     addressed.add(recipient)
                     candidates.append(recipient)
             succeeded = True
-            visited_door |= detail["tool"] == "knock" and bool(result.text)
-            progressed |= detail["tool"] in ("move", "knock", "inspect", "follow") and bool(result.text or result.minutes)
+            progressed |= detail["tool"] not in ("speak", "intend") and bool(
+                result.text or result.minutes or actor in world.state["transit"])
             tool_time += result.minutes
             if not result.public or not result.text:
                 continue
@@ -553,24 +574,16 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
                 lines.append(entry("npc", npc["name"], result.text, npc_id=actor))
             else:
                 lines.append(entry("dm", "DM", result.text))
-        visits = profile.get("agenda_visits", {})
+        if progressed and action.get("next_step") is None and not any(
+                isinstance(call, dict) and call.get("tool") == "intend" for call in calls):
+            npc.pop("intention", None)
         for due_minute in tick:
-            target = visits.get(str(due_minute))
-            if target:
-                if not (visited_door or world.position(actor) == target):
-                    for outcome in world.visit(actor, target):
-                        succeeded = True
-                        if outcome.public and outcome.text:
-                            actor_traces.append("visit")
-                            lines.append(entry("dm", "DM", outcome.text))
-                if world.position(actor) != target and world.state.get("last_knock", {}).get(actor) != [
-                    world.position(actor), target
-                ]:
-                    continue
-            elif not succeeded or (agenda.get(str(due_minute)) and not progressed):
-                continue
-            completed.setdefault(actor, []).append(due_minute)
-        if visible_before or actor_traces or actor in addressed:
+            contact = profile.get("agenda_contacts", {}).get(str(due_minute))
+            met = contact in world.here(actor) if contact else False
+            if met or progressed or (not agenda.get(str(due_minute)) and action):
+                completed.setdefault(actor, []).append(due_minute)
+        # A sound through a door doesn't identify who made it in the director view.
+        if visible_before or world.position(actor) == world.position("player") or speech:
             decision = "act" if any(tool not in ("speak", "order") for tool in actor_traces) else "speak" if speech else "silent"
             info = {"npc_id": actor, "name": npc["name"], "decision": decision}
             if actor_traces:
@@ -583,7 +596,6 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             trace["npcs"].append({"npc_id": actor, "npc_name": npc["name"], "model": model, "latency_ms": latency,
                                   "context_summary": {"memory_count": len(context["known"]), "allowed_facts": []},
                                   "guardrail": {"status": "accepted" if succeeded or not proposal_tools(action, 4) else "blocked"}})
-        if visible_before or actor_traces:
             elapsed = max(elapsed, tool_time)
     if not concurrent and elapsed > end - start:
         arrivals.extend(world.advance(elapsed - (end - start)))
