@@ -314,8 +314,8 @@ export interface BackendBudgetAttempt {
   phase: string;
   status: string;
   duration_ms: number;
-  input_tokens?: number;
-  output_tokens?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
 }
 
 export interface BackendTurnBudget {

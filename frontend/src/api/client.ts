@@ -141,6 +141,12 @@ export async function fetchStories(): Promise<{
   return apiJson<{ current_story_id: string; stories: StoryInfo[] }>('/api/stories');
 }
 
+function traceBudget(budget: BackendTurnTrace['budget']) {
+  return budget && typeof budget.used === 'number' && typeof budget.limit === 'number'
+    ? { budget }
+    : {};
+}
+
 export function normalizeBackendTrace(
   sessionId: string,
   raw: BackendTurnTrace,
@@ -303,13 +309,6 @@ export function normalizeBackendTrace(
     });
   }
 
-  const budget =
-    raw.budget &&
-    typeof raw.budget.used === 'number' &&
-    typeof raw.budget.limit === 'number'
-      ? raw.budget
-      : null;
-
   return {
     session_id: sessionId,
     turn_counter: raw.turn,
@@ -323,7 +322,7 @@ export function normalizeBackendTrace(
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
     ...(npcActions.length > 0 ? { npc_actions: npcActions } : {}),
     ...(clockDelta ? { clock_delta: clockDelta } : {}),
-    ...(budget ? { budget } : {}),
+    ...traceBudget(raw.budget),
   };
 }
 
@@ -372,6 +371,7 @@ async function fetchDevTurnTrace(
     ...(data.clock_delta && typeof data.clock_delta.minutes === 'number'
       ? { clock_delta: data.clock_delta }
       : {}),
+    ...traceBudget(data.budget),
   };
 }
 

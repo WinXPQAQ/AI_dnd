@@ -1210,10 +1210,10 @@ export function InspectorDrawer({
                             <code>{attempt.phase}</code>
                             <span>{attempt.status}</span>
                             <em>{attempt.duration_ms}ms</em>
-                            {typeof attempt.input_tokens === 'number' ||
-                            typeof attempt.output_tokens === 'number' ? (
+                            {typeof attempt.prompt_tokens === 'number' ||
+                            typeof attempt.completion_tokens === 'number' ? (
                               <em>
-                                {attempt.input_tokens ?? 0}→{attempt.output_tokens ?? 0} tok
+                                {attempt.prompt_tokens ?? '—'}→{attempt.completion_tokens ?? '—'} tok
                               </em>
                             ) : null}
                           </span>
