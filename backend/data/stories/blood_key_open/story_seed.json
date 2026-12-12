@@ -22,6 +22,7 @@
     "weather": "暴雨",
     "reserved_roles": ["警"],
     "start": "cabin_2",
+    "ending_items": ["blood_key", "film_can"],
     "locations": {
       "cabin_2": {
         "name": "2 号包厢",

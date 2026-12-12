@@ -14,6 +14,23 @@ import open_timeline as timeline
 
 logger = logging.getLogger(__name__)
 _HIDE_FURNISHINGS = {"pillow": "枕", "枕头": "枕", "sock": "袜", "袜子": "袜", "袜筒": "袜"}
+_SPOT_LABELS = (
+    ("corner", "角落"), ("floor", "地上"), ("ground", "地上"),
+    ("window", "窗边"), ("door", "门边"), ("table", "桌旁"), ("bed", "床边"),
+)
+
+
+def _spot_name(where, default="地上"):
+    text = words(where, 80) if isinstance(where, str) and where.strip() else ""
+    if not text:
+        return default
+    if re.search(r"[\u4e00-\u9fff]", text):
+        return text
+    low = text.lower()
+    for token, label in _SPOT_LABELS:
+        if token in low:
+            return label
+    return default
 
 
 class RulingError(ValueError):
@@ -216,13 +233,16 @@ class OpenWorld:
             return self.name(other)
         return "那位旅客"
 
+    def _remember_person(self, actor, place, *, departed=False):
+        person = self.people[actor]
+        self.state["encountered"][actor] = {
+            "id": actor, "name": person["name"], "role": person["role"],
+            "last_seen": self.place_name(place), **({"departed": True} if departed else {}),
+        }
+
     def observe_people(self):
         for actor in self.here("player"):
-            person = self.people[actor]
-            self.state["encountered"][actor] = {
-                "id": actor, "name": person["name"], "role": person["role"],
-                "last_seen": self.place_name(self.location),
-            }
+            self._remember_person(actor, self.location)
 
     def record(self, text, source, audience, *, fact=None, kind="observation", addressed_to=None, speaker=None,
                private=False, at=None, **metadata):
@@ -433,6 +453,12 @@ class OpenWorld:
         if not route:
             return Outcome("")
         followers = [other for other in self.here(actor) if self.people.get(other, {}).get("following") == actor]
+        if actor == "player":
+            self.observe_people()
+        elif start == self.position("player"):
+            for traveler in (actor, *followers):
+                if traveler != "player":
+                    self._remember_person(traveler, start, departed=True)
         minutes = sum(edge["minutes"] for _, _, edge in route)
         events = []
         if minutes:
@@ -526,8 +552,11 @@ class OpenWorld:
         if edge.get("locked") or edge.get("closed"):
             return Outcome(f"{edge.get('name', '那道门')}关着，从这里看不清另一边。", public=here == self.location)
         text = place["scene"]
-        if visible := [self.name(other) for other in self.people if self.position(other) == towards]:
-            text += " 你看见" + "、".join(visible) + "。"
+        if visible := [other for other in self.people if self.position(other) == towards]:
+            text += " 你看见" + "、".join(self.name(other) for other in visible) + "。"
+            if actor == "player":
+                for other in visible:
+                    self._remember_person(other, towards)
         self.record(text, place["name"], [actor])
         return Outcome(text, public=here == self.location)
 
@@ -573,6 +602,21 @@ class OpenWorld:
         return isinstance(target, str) and (target == actor or
                 target in self.here(actor) and self.people.get(actor, {}).get("rank", 0) >= 2)
 
+    def _inspect_container(self, actor, key, container):
+        inside = {item: obj for item, obj in self.state["items"].items() if obj["holder"] == key}
+        for obj in inside.values():
+            obj["hidden"] = False
+        holdings = {key: container["holder"]}
+        if detail := container.get("inspect"):
+            text = detail
+        elif inside:
+            text = f"打开{container['name']}，里面放着" + "、".join(obj["name"] for obj in inside.values()) + "。"
+            holdings.update(dict.fromkeys(inside, key))
+        else:
+            text = f"{container['name']}：" + (container.get("state") or "里面没有其他发现。")
+        self.record(text, self.place_name(self.position(actor)), [actor], fact=container.get("fact"), holdings=holdings)
+        return Outcome(text, 1, actor == "player")
+
     def _inspect(self, actor, item=None, search=None, target=None, within=None):
         place = self.position(actor)
         if item is None:
@@ -586,19 +630,7 @@ class OpenWorld:
             if within is not None:
                 require(not target and isinstance(within, str) and within in self.visible_items(actor),
                         "够不到要查看的容器。")
-                c_obj = self.visible_items(actor)[within]
-                inside = [obj for obj in self.state["items"].values() if obj["holder"] == within]
-                for obj in inside:
-                    obj["hidden"] = False
-                detail = c_obj.get("inspect") or ""
-                if detail:
-                    text = detail
-                elif inside:
-                    text = f"打开{c_obj['name']}，里面放着" + "、".join(obj["name"] for obj in inside) + "。"
-                else:
-                    text = f"{c_obj['name']}：" + (c_obj.get("state") or "里面没有其他发现。")
-                self.record(text, self.place_name(place), [actor], fact=c_obj.get("fact"))
-                return Outcome(text, 1, actor == "player")
+                return self._inspect_container(actor, within, self.visible_items(actor)[within])
             search_key = folded(search)
             same_place = self.resolve_place(actor, search) == place
             whole_area = same_place or any(term in search_key for term in ("整个房间", "整个包厢", "全屋", "全车厢"))
@@ -613,14 +645,14 @@ class OpenWorld:
                 if names[0] == original.get("concealment"):
                     names.extend(original.get("concealment_aliases", ()))
                 if within or whole_area or any(folded(name) in search_key for name in names if folded(name)):
-                    found.append(obj)
+                    found.append((key, obj))
             if target:
-                found = [obj for obj in self.state["items"].values() if obj["holder"] == target
+                found = [(key, obj) for key, obj in self.state["items"].items() if obj["holder"] == target
                          and (obj.get("concealed_from_holder") or
                               target != actor and obj.get("hidden") and
                               (search in ("全身", "衣物") or
                                obj.get("concealment") and obj["concealment"] in search))]
-            for obj in found:
+            for _, obj in found:
                 obj["hidden"] = False
                 obj["concealed_from_holder"] = False
             if not found and not target and not within:
@@ -630,20 +662,8 @@ class OpenWorld:
                     None,
                 )
                 if visible_container:
-                    c_key, c_obj = visible_container
-                    inside = [obj for obj in self.state["items"].values() if obj["holder"] == c_key]
-                    for obj in inside:
-                        obj["hidden"] = False
-                    detail = c_obj.get("inspect") or ""
-                    if detail:
-                        text = detail
-                    elif inside:
-                        text = f"打开{c_obj['name']}，里面放着" + "、".join(obj["name"] for obj in inside) + "。"
-                    else:
-                        text = f"{c_obj['name']}：" + (c_obj.get("state") or "里面没有其他发现。")
-                    self.record(text, self.place_name(place), [actor], fact=c_obj.get("fact"))
-                    return Outcome(text, 1, actor == "player")
-            text = ("你翻找了一阵，发现" + "、".join(obj["name"] for obj in found) + "。" if found
+                    return self._inspect_container(actor, *visible_container)
+            text = ("你翻找了一阵，发现" + "、".join(obj["name"] for _, obj in found) + "。" if found
                     else "你翻找了一阵，没再发现其他物件。")
             minutes = 3
         else:
@@ -653,9 +673,11 @@ class OpenWorld:
             minutes = 0
         audience = [actor, *self.here(actor)] if target and target != actor else [actor]
         if item is None:
-            text = self.record_action(actor, text.removeprefix("你"), audience, target_id=target)
+            text = self.record_action(actor, text.removeprefix("你"), audience, target_id=target,
+                                      holdings={key: obj["holder"] for key, obj in found})
         else:
-            self.record(text, self.place_name(place), audience, fact=obj.get("fact"), actor=actor, item=item)
+            self.record(text, self.place_name(place), audience, fact=obj.get("fact"),
+                        actor=actor, item=item, holdings={item: obj["holder"]})
         return Outcome(text, minutes, "player" in audience)
 
     def _take(self, actor, item, method="pick_up"):
@@ -677,7 +699,7 @@ class OpenWorld:
             obj["state"] = default.get("carried_state", "")
         public = place == self.location and method != "stealth" or actor == "player"
         audience = [actor] if method == "stealth" else [actor, *self.here(actor)]
-        text = self.record_action(actor, f"拿到了{obj['name']}。", audience, item=item)
+        text = self.record_action(actor, f"拿到了{obj['name']}。", audience, item=item, holdings={item: actor})
         return Outcome(text, 1, public)
 
     def _transfer(self, actor, item, to, method="hand"):
@@ -691,24 +713,37 @@ class OpenWorld:
         visible = place == self.location and (not planted or actor == "player")
         text = self.record_action(actor, f"把{obj['name']}" + ("放进" if planted else "交给"),
                                   [actor] if planted else [actor, *self.here(actor)],
-                                  target=to, suffix="的衣袋。" if planted else "。", item=item)
+                                  target=to, suffix="的衣袋。" if planted else "。", item=item, holdings={item: to})
         return Outcome(text, 1, visible)
 
     def _show(self, actor, item, to):
         item = identifier(item)
         obj = self.visible_items(actor).get(item)
         require(obj and obj["holder"] == actor and to in self.here(actor), "此刻无法出示这件东西。")
-        text = self.record_action(actor, "向", [actor, to], target=to, suffix=f"出示{obj['name']}。", item=item)
+        text = self.record_action(actor, "向", [actor, to], target=to, suffix=f"出示{obj['name']}。",
+                                  item=item, holdings={item: actor})
         if self.seed["items"].get(item, {}).get("registration_document") and to == self.state.get("boarding", {}).get("actor"):
             registered = self._register(to, actor)
             return Outcome(text + registered.text, registered.minutes, "player" in (actor, to))
         return Outcome(text, public="player" in (actor, to))
 
+    def _drop(self, actor, item, where="地上"):
+        item = identifier(item)
+        visible = self.visible_items(actor)
+        obj = visible.get(item)
+        require(obj and obj["holder"] == actor, "手上没有这件东西。")
+        where = _spot_name(where, "地上")
+        place = self.position(actor)
+        obj.update(holder=place, hidden=False, concealed_from_holder=False, concealment="", state=f"落在{where}")
+        text = self.record_action(actor, f"把{obj['name']}留在{where}。", [actor, *self.here(actor)],
+                                  item=item, holdings={item: place})
+        return Outcome(text, 1, place == self.location)
+
     def _hide(self, actor, item, where, in_item=None, carried=False):
         visible = self.visible_items(actor)
         obj = visible.get(identifier(item))
         require(obj and obj["holder"] == actor, "手上没有这件东西。")
-        where = words(where, 80)
+        where = _spot_name(words(where, 80), "暗处")
         if isinstance(in_item, str) and in_item not in self.state["items"]:
             furnishing = _HIDE_FURNISHINGS.get(folded(in_item))
             if furnishing and furnishing in where:
@@ -720,7 +755,7 @@ class OpenWorld:
             require(isinstance(in_item, str) and in_item in visible and in_item != item, "摸不到那个容器。")
             holder = in_item
         obj.update(holder=holder, hidden=True, concealment=where)
-        text = self.record_action(actor, f"把{obj['name']}藏在{where}。", [actor], item=item)
+        text = self.record_action(actor, f"把{obj['name']}藏在{where}。", [actor], item=item, holdings={item: holder})
         return Outcome(text, 1, actor == "player")
 
     def _alter_item(self, actor, item, state):
@@ -821,19 +856,62 @@ class OpenWorld:
         require(type(interruptible) is bool, "等待的方式不明确。")
         return Outcome("", minutes, interruptible=interruptible)
 
+    def _ending_holdings(self):
+        items = self.state["items"]
+        visible = self.visible_items("player")
+        remembered = {}
+        for note in self.knows("player"):
+            if note["kind"] != "observation":
+                continue
+            remembered.update(note.get("holdings", {}))
+            # Existing v2 saves have action operands but no holder snapshot.
+            item, action = note.get("item"), note.get("action")
+            if "holdings" not in note and item in items and action:
+                name, verb = items[item]["name"], action[0]
+                if verb in (f"把{name}交给", f"把{name}放进"):
+                    remembered[item] = note.get("target")
+                elif verb == f"拿到了{name}。" or action == ["向", f"出示{name}。"]:
+                    remembered[item] = note.get("actor")
+                elif verb.startswith(f"把{name}藏在"):
+                    remembered.pop(item, None)
+        for item in dict.fromkeys(self.seed.get("ending_items", remembered)):
+            if item not in items:
+                continue
+            name = items[item]["name"]
+            if item in visible:
+                if visible[item]["holder"] != "player":
+                    yield f"{name}还在{self.place_name(self.location)}。"
+                continue
+            holder = remembered.get(item)
+            if holder == "player" or holder in self.people:
+                yield f"你最后确认时，{name}在{self.subject(holder)}手中。"
+            elif holder in items:
+                yield f"你最后确认时，{name}在{items[holder]['name']}里。"
+            elif holder in self.places or holder in self.seed["locations"]:
+                yield f"你最后确认时，{name}留在{self.place_name(holder)}。"
+
     def finish(self):
         if self.state["ending"] is None:
             view = self.player_view()
-            lines = [f"{view['time']}，你在{self.place_name(self.location)}结束这局。"]
+            place = self.place_name(self.location)
+            lines = [f"{view['time']}，你在{place}结束这局。"]
             if inventory := "、".join(item["name"] for item in view["inventory"]):
                 lines.append(f"你随身带着{inventory}。")
-            statuses = self.state.get("actor_status", {})
-            if status := statuses.get("player"):
+            lines.extend(self._ending_holdings())
+            if status := self.state.get("actor_status", {}).get("player"):
                 lines.append(f"你{status}。")
+            present = {person["id"] for person in view["npcs"]}
             for person in view["npcs"]:
-                if status := statuses.get(person["id"]):
-                    if person["id"] in self.here("player"):
-                        lines.append(f"{person['name']}{status}。")
+                status = person.get("status")
+                lines.append(f"{person['name']}在{place}" + (f"，{status}。" if status else "。"))
+            for actor, person in self.state["encountered"].items():
+                if actor in present:
+                    continue
+                name, last_seen = person["name"], person["last_seen"]
+                if person.get("departed"):
+                    lines.append(f"你见到{name}离开{last_seen}，此后未再见到。")
+                else:
+                    lines.append(f"你上次见到{name}是在{last_seen}。")
             self.state["ending"] = {"title": "本局收场", "text": "".join(lines)}
         return self.state["ending"]
 
@@ -939,9 +1017,9 @@ class OpenWorld:
 
 _PLAYER_TOOLS = frozenset({
     "create_location", "create_npc", "create_item", "move", "unlock", "lock", "open", "close",
-    "inspect", "peek", "knock", "take", "transfer", "show", "hide", "alter_item", "speak", "wait",
+    "inspect", "peek", "knock", "take", "transfer", "show", "drop", "hide", "alter_item", "speak", "wait",
 })
 _NPC_TOOLS = frozenset({
-    "move", "unlock", "lock", "open", "close", "inspect", "take", "transfer", "show", "hide",
+    "move", "unlock", "lock", "open", "close", "inspect", "take", "transfer", "show", "drop", "hide",
     "alter_item", "peek", "knock", "speak", "follow", "order", "intervene", "intend", "register",
 })

@@ -83,6 +83,28 @@ def test_off_book_role_does_not_know_private_evidence():
     assert "persona" not in json.dumps(public)
 
 
+def test_ending_keeps_witnessed_custody_and_departure_without_unseen_updates():
+    world = new_world()
+    world.apply("player", tool("move", to="sleeper"))
+    world.apply("player", tool("transfer", item="blood_key", to="chen"))
+    world.apply("chen", tool("move", to="vestibule"))
+    world.advance(5)
+    world.apply("chen", tool("transfer", item="blood_key", to="shen"))
+    assert world.state["items"]["blood_key"]["holder"] == "shen"
+
+    snapshot = world.to_dict()
+    for note in snapshot["observations"]:
+        note.pop("holdings", None)
+    legacy = OpenWorld.from_dict(snapshot, SEED, {"name": "周沉"})
+    ending = world.finish()
+    assert legacy.finish() == ending
+    assert "你最后确认时，带血的黄铜钥匙在老陈手中。" in ending["text"]
+    assert "你见到老陈离开" in ending["text"]
+    assert all(secret not in ending["text"] for secret in ("沈微", "餐车过道", "胶卷"))
+    reloaded = OpenWorld.from_dict(world.to_dict(), SEED, {"name": "周沉"})
+    assert reloaded.finish() == ending
+
+
 class Model:
     def __init__(self):
         self.tools = []

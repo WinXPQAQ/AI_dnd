@@ -141,7 +141,7 @@ export async function fetchStories(): Promise<{
   return apiJson<{ current_story_id: string; stories: StoryInfo[] }>('/api/stories');
 }
 
-function traceBudgetFields(budget: TurnTraceV1['budget']) {
+function traceBudget(budget: BackendTurnTrace['budget']) {
   return budget && typeof budget.used === 'number' && typeof budget.limit === 'number'
     ? { budget }
     : {};
@@ -322,7 +322,7 @@ export function normalizeBackendTrace(
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
     ...(npcActions.length > 0 ? { npc_actions: npcActions } : {}),
     ...(clockDelta ? { clock_delta: clockDelta } : {}),
-    ...traceBudgetFields(raw.budget),
+    ...traceBudget(raw.budget),
   };
 }
 
@@ -362,7 +362,6 @@ async function fetchDevTurnTrace(
     events: Array.isArray(data.events) ? data.events : [],
     cues: Array.isArray(data.cues) ? data.cues : [],
     model_calls: Array.isArray(data.model_calls) ? data.model_calls : [],
-    ...traceBudgetFields(data.budget),
     ...(Array.isArray(data.tool_calls) && data.tool_calls.length > 0
       ? { tool_calls: data.tool_calls }
       : {}),
@@ -372,6 +371,7 @@ async function fetchDevTurnTrace(
     ...(data.clock_delta && typeof data.clock_delta.minutes === 'number'
       ? { clock_delta: data.clock_delta }
       : {}),
+    ...traceBudget(data.budget),
   };
 }
 
