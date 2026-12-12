@@ -320,7 +320,18 @@ def run(world, text, turn, request_id, registry, entry):
             detail["args"]["minutes"] = minutes
             react_start = world.clock
             notes_before = len(world.state["observations"])
-            effects.append(f"{minutes} 分钟过去。" if minutes else "已经到了你要等的时刻。")
+            if during:
+                if minutes:
+                    effects.append("过了一阵子。")
+            elif minutes:
+                quiet_lines = (
+                    "窗外雨势未歇，车厢里一时静悄悄的。",
+                    "雨水顺着车窗往下滑，走廊里暂时没人走动。",
+                    "应急灯静静亮着，外头除了雨声没有别的动静。",
+                )
+                effects.append(quiet_lines[(world.clock // 5) % len(quiet_lines)])
+            else:
+                effects.append("已经到了你要等的时刻。")
             wait_entries.extend(during)
             wait_interrupted = outcome.interruptible and bool(during)
             if wait_interrupted:
