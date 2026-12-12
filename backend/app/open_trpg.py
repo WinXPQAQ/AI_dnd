@@ -8,7 +8,7 @@ from time import monotonic
 from agents.model_output import model_object
 from llm_client import AdventureError, ModelOutputError
 from open_intent import (
-    addressed_actor, direct_plan, enter_requested, knock_target, location_question,
+    PlayerIntent, addressed_actor, direct_plan, enter_requested, knock_target, location_question,
     quiet_speech, spoken_words, wait_until, whereabouts,
 )
 from open_world import RulingError, folded, unsupported_clue
@@ -81,7 +81,7 @@ PHYSICAL_TOOLS = (
 )
 PLAYER_TOOLS = (
     *PHYSICAL_TOOLS,
-    "speak(text,to?,quiet=false,medium=local|call)", "wait(minutes?,until?)", "end(title,text)",
+    "speak(text,to?,quiet=false,medium=local|call)", "wait(minutes?,until?)",
     "create_location(place,name?,scene?,minutes?,kind?)；已设定地点只填 place",
     "create_npc(npc,name,role,goal,place?)；默认出现在玩家当前地点，也可在玩家刚敲过门的相邻房间",
     "create_item(item,name,state)；只补普通摆设",
@@ -273,9 +273,10 @@ def run(world, text, turn, request_id, registry, entry):
         for nid, person in world.people.items()
         if world.position(nid) is not None
     ]
-    direct = direct_plan(world, text)
+    intent = PlayerIntent.parse(text)
+    direct = direct_plan(world, text, intent)
     asking_where = not direct and location_question(text)
-    if direct or asking_where:
+    if direct or asking_where or intent.finish:
         plan = {"tools": direct or []}
         model, latency = "", 0
     else:
@@ -295,25 +296,44 @@ def run(world, text, turn, request_id, registry, entry):
     player_spoke = False
     notes_before = len(world.state["observations"])
     react_start = start
-    knock_room = knock_target(world, text) if not enter_requested(text) else None
+    knock_room = knock_target(world, text) if not (intent.finish or enter_requested(text)) else None
     calls = proposal_tools(plan, 10)
     if knock_room and not any(isinstance(call, dict) and call.get("tool") == "knock" for call in calls):
         calls.append({"tool": "knock", "args": {"passage": knock_room}})
+    if intent.finish:
+        world.finish()
+    clause_index = 0
+    committed_verbs = set()
     for proposed in calls:
         call = player_call(world, text, proposed, knock_room)
         if call is None:
             continue
-        if isinstance(call, dict) and call.get("tool") == "speak" and isinstance(call.get("args"), dict) and not direct:
-            quoted = re.search(r"[“「『]([^”」』]+)[”」』]", text)
-            if quoted:
-                call["args"]["text"] = spoken_words(quoted.group(0))
-        outcome, detail = apply(world, "player", call)
+        tool = call.get("tool") if isinstance(call, dict) else None
+        if tool == "speak" and direct:
+            clause = clause_index
+        else:
+            clause = intent.clause_for(world, call, clause_index)
+        if clause is not None and tool != "move" and (clause, tool) in committed_verbs:
+            clause = intent.clause_for(world, call, clause + 1)
+        if clause is None:
+            outcome = None
+            detail = {"tool": tool if isinstance(tool, str) and tool in TRACE_TOOLS else "unknown",
+                      "args": {}, "ok": False, "reason": "这一步没有得到本回合玩家行动的授权。"}
+        else:
+            if tool == "speak" and not direct:
+                quoted = re.search(r"[“「『]([^”」』]+)[”」』]", text)
+                call["args"]["text"] = spoken_words(quoted.group(0)) if quoted else text
+            outcome, detail = apply(world, "player", call)
         trace["dm"]["tool_calls"].append(detail)
         if outcome is None:
             errors.append(detail["reason"])
             if observation := detail.pop("observation", None):
                 blocked_observations.append(observation)
             continue
+        if tool != "speak":
+            committed_verbs.add((clause, tool))
+        if tool not in ("create_location", "create_item", "create_npc", "speak"):
+            clause_index = clause
         if detail["tool"] == "wait":
             waited = True
             minutes, during = advance_wait(world, outcome, plan.get("focus"), notes_before, trace, registry, entry,

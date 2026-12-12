@@ -29,10 +29,19 @@ def test_lock_uses_live_custody():
     world.apply("player", tool("transfer", item="blood_key", to="chen", method="plant"))
     assert "blood_key" not in world.visible_items("chen")
     assert not any(item["id"] == "blood_key" for item in world.player_view()["inventory"])
+    concealed = world.to_dict()
+    for method in ("search_person", "stealth"):
+        with pytest.raises(RulingError):
+            world.apply("player", tool("take", item="blood_key", method=method))
+    assert world.to_dict() == concealed
     with pytest.raises(RulingError, match="没有能"):
         world.apply("player", tool("unlock", passage="sleeper_cabin_3", key="blood_key"))
 
     world.apply("chen", tool("inspect", search="衣袋", target="chen"))
+    found = world.to_dict()
+    with pytest.raises(RulingError):
+        world.apply("player", tool("take", item="blood_key", method="search_person"))
+    assert world.to_dict() == found
     world.apply("chen", tool("unlock", passage="sleeper_cabin_3", key="blood_key"))
     with pytest.raises(RulingError, match="3 号包厢门"):
         world.apply("player", tool("move", to="cabin_3"))
@@ -45,6 +54,12 @@ def test_lock_uses_live_custody():
 def test_off_book_role_does_not_know_private_evidence():
     world = new_world()
     world.apply("player", tool("move", to="sleeper"))
+    world.apply("player", tool("knock", passage="cabin_8"))
+    before = world.to_dict()
+    with pytest.raises(RulingError):
+        world.apply("player", tool("create_npc", npc="remote_lead", name="路云", role="列车长",
+                                   goal="找工作人员。", place="cabin_8"))
+    assert world.to_dict() == before
     world.apply("player", tool("create_location", place="staff_desk", name="乘务值班台",
                                scene="长椅边堆着报纸。", kind="乘务区"))
     world.apply("player", tool("move", to="staff_desk"))
@@ -94,14 +109,14 @@ def test_retry_refresh_and_dry_run_do_not_duplicate_entities(engine):
         tool("create_npc", npc="guest", name="杨胜", role="普通旅客", goal="给家人找水。"),
     ]
     model.npc_tools["guest"] = [tool("follow", target="player")]
-    result = engine.process_turn("看看过道附近。", request_id="r-1", expected_turn=0)
+    text = "我走到过道附近，找一位旅客。"
+    result = engine.process_turn(text, request_id="r-1", expected_turn=0)
     assert result["world_view"]["minute"] == 101
     assert result["trace"]["npc_actions"][0]["decision"] == "act"
     snapshot = engine.snapshot_path.read_bytes()
     restarted = GameEngine(str(engine.story_dir), conversation_id=engine.session_id, llm=Model())
     assert restarted.get_world_view() == result["world_view"]
-    assert restarted.process_turn("看看过道附近。", request_id="r-1",
-                                  expected_turn=0)["world_view"] == result["world_view"]
+    assert restarted.process_turn(text, request_id="r-1", expected_turn=0)["world_view"] == result["world_view"]
     assert engine.replay_turn(1)["dry_run"]
     assert engine.snapshot_path.read_bytes() == snapshot
     with pytest.raises(TurnConflict):

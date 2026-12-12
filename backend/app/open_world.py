@@ -66,6 +66,20 @@ def rows(records):
     return [{"id": key, **record} for key, record in records.items()]
 
 
+def _restore_state(current, previous):
+    # Turn processing may hold references to NPCs and the observation list.
+    for key in current.keys() - previous.keys():
+        del current[key]
+    for key, value in previous.items():
+        existing = current.get(key)
+        if isinstance(existing, dict) and isinstance(value, dict):
+            _restore_state(existing, value)
+        elif isinstance(existing, list) and isinstance(value, list):
+            existing[:] = value
+        else:
+            current[key] = value
+
+
 class OpenWorld:
     def __init__(self, seed, pc, state):
         self.seed = seed["open_world"]
@@ -269,12 +283,16 @@ class OpenWorld:
         tool, args = call["tool"], call["args"]
         allowed = _PLAYER_TOOLS if actor == "player" else _NPC_TOOLS
         require(tool in allowed and self.position(actor) is not None, "现在没有人能做这一步。")
+        previous = self.to_dict()
         try:
             outcome = getattr(self, "_" + tool)(actor, **args)
-        except TypeError:
-            logger.debug("Invalid open TRPG tool arguments for %s", tool, exc_info=True)
-            raise RulingError("这个动作缺少有效的对象或做法。") from None
-        self.observe_people()
+            self.observe_people()
+        except Exception as error:
+            _restore_state(self.state, previous)
+            if isinstance(error, TypeError):
+                logger.debug("Invalid open TRPG tool arguments for %s", tool, exc_info=True)
+                raise RulingError("这个动作缺少有效的对象或做法。") from None
+            raise
         return outcome
 
     def _create_location(self, actor, place, name=None, scene=None, minutes=1, kind="其他"):
@@ -507,6 +525,10 @@ class OpenWorld:
         door["locked"] = True
         return Outcome(f"{self.subject(actor)}锁上{door['name']}。", public=self.position(actor) == self.location)
 
+    def _can_search_person(self, actor, target):
+        return isinstance(target, str) and (target == actor or
+                target in self.here(actor) and self.people.get(actor, {}).get("rank", 0) >= 2)
+
     def _inspect(self, actor, item=None, search=None, target=None, within=None):
         place = self.position(actor)
         if item is None:
@@ -516,9 +538,7 @@ class OpenWorld:
                 if within is None and isinstance(target, str) and target in self.visible_items(actor):
                     within, target = target, None
                 else:
-                    require(isinstance(target, str) and (target == actor or
-                            target in self.here(actor) and self.people.get(actor, {}).get("rank", 0) >= 2),
-                            "眼下无法翻查这个人的衣物。")
+                    require(self._can_search_person(actor, target), "眼下无法翻查这个人的衣物。")
             if within is not None:
                 require(not target and isinstance(within, str) and within in self.visible_items(actor),
                         "够不到要查看的容器。")
@@ -596,12 +616,14 @@ class OpenWorld:
         obj = self.state["items"].get(identifier(item))
         require(obj and not obj.get("fixed"), "没有可以拿起的这件东西。")
         holder = obj["holder"]
-        container = self.visible_items(actor).get(holder)
-        require(
-            holder == place and not obj.get("hidden") or container and method == "container" or
-            holder in self.here(actor) and method in ("search_person", "stealth"),
-            "这个东西不在手边，需要接触持有者或先找出藏处。",
-        )
+        require(not (obj.get("hidden") or obj.get("concealed_from_holder")), "得先找出这件东西的藏处。")
+        if method == "search_person":
+            require(holder != actor and self._can_search_person(actor, holder), "眼下无法翻查这个人的衣物。")
+        else:
+            require(method == "pick_up" and holder == place or
+                    method == "container" and holder in self.visible_items(actor) or
+                    method == "stealth" and holder in self.here(actor),
+                    "这个东西不在手边，需要接触持有者或先找出藏处。")
         obj.update(holder=actor, hidden=False, concealed_from_holder=False)
         default = self.seed["items"].get(item, {})
         if default.get("placed_state") == obj.get("state"):
@@ -740,10 +762,21 @@ class OpenWorld:
         require(type(interruptible) is bool, "等待的方式不明确。")
         return Outcome("", minutes, interruptible=interruptible)
 
-    def _end(self, actor, title, text):
-        title, text = words(title, 72), words(text, 480)
-        self.state["ending"] = dict(title=title, text=text)
-        return Outcome(text)
+    def finish(self):
+        if self.state["ending"] is None:
+            view = self.player_view()
+            lines = [f"{view['time']}，你在{self.place_name(self.location)}结束这局。"]
+            if inventory := "、".join(item["name"] for item in view["inventory"]):
+                lines.append(f"你随身带着{inventory}。")
+            statuses = self.state.get("actor_status", {})
+            if status := statuses.get("player"):
+                lines.append(f"你{status}。")
+            for person in view["npcs"]:
+                if status := statuses.get(person["id"]):
+                    if person["id"] in self.here("player"):
+                        lines.append(f"{person['name']}{status}。")
+            self.state["ending"] = {"title": "本局收场", "text": "".join(lines)}
+        return self.state["ending"]
 
     def next_checkpoint(self, limit):
         ticks = [event["at"] for event in self.seed["events"]]
@@ -838,7 +871,7 @@ class OpenWorld:
 
 _PLAYER_TOOLS = frozenset({
     "create_location", "create_npc", "create_item", "move", "unlock", "lock", "open", "close",
-    "inspect", "peek", "knock", "take", "transfer", "show", "hide", "alter_item", "speak", "wait", "end",
+    "inspect", "peek", "knock", "take", "transfer", "show", "hide", "alter_item", "speak", "wait",
 })
 _NPC_TOOLS = frozenset({
     "move", "unlock", "lock", "open", "close", "inspect", "take", "transfer", "show", "hide",
