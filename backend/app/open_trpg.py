@@ -348,6 +348,7 @@ def run(world, text, turn, request_id, registry, entry):
             if wait_interrupted:
                 break
         else:
+            arrivals.extend(outcome.events)
             arrivals.extend(world.advance(outcome.minutes))
         player_spoke |= detail["tool"] == "speak"
         showed_item |= detail["tool"] == "show"
@@ -442,23 +443,29 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
     autonomous = [actor for actor, npc in world.people.items()
                   if world.position(actor) is not None and end > start
                   and (actor in due or npc.get("intention") or start < npc.get("arrives_at", -1) <= end)]
-    candidates = list(dict.fromkeys([*sorted(addressed), *priority, *due, *autonomous,
+    pending = sorted(autonomous, key=lambda a: (a not in choices, min(due.get(a, [end])), a))
+    candidates = list(dict.fromkeys([*sorted(addressed), *priority, *pending,
                                     *(choices if active_scene else ())]))
     lines, arrivals = [], []
     elapsed = 0
     for actor in candidates:
-        if actor == "player":
+        if actor == "player" or world.position(actor) is None:
             continue
         npc = world.people[actor]
         visible_before = world.position(actor) == world.location
         tick = due.get(actor, [])
         if not visible_before and actor not in autonomous and actor not in addressed:
             continue
-        # Even with no more model slots, due deterministic visits still run below.
-        if not registry.available() and not tick:
+        # A timed visit has its own travel in the timeline. Only deliberate again
+        # for a fresh observation or a new goal, not at every intermediate checkpoint.
+        stimulus = (actor, tuple(tick), len(world.knows(actor)))
+        if actor not in addressed and stimulus in registry.considered:
+            continue
+        if not registry.available():
             if len(registry.requests) >= registry.limit:
                 registry.degraded.add("limit")
-            continue
+            break
+        registry.considered.add(stimulus)
         context = world.actor_context(actor)
         dialogue = [row for row in world.knows(actor) if row["kind"] == "speech"]
         heard_player = [row for row in spoken if actor in row["audience"]]
@@ -497,7 +504,6 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
         speech = False
         tool_time = 0
         actor_traces = []
-        visited_door = False
         calls = proposal_tools(action, 4)
         if isinstance(action.get("next_step"), str) and action["next_step"].strip():
             calls.append({"tool": "intend", "args": {"next_step": action["next_step"].strip()[:120]}})
@@ -532,8 +538,8 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
                     addressed.add(recipient)
                     candidates.append(recipient)
             succeeded = True
-            visited_door |= detail["tool"] == "knock" and bool(result.text)
-            progressed |= detail["tool"] in ("move", "knock", "inspect", "follow") and bool(result.text or result.minutes)
+            progressed |= detail["tool"] not in ("speak", "intend") and bool(
+                result.text or result.minutes or actor in world.state["transit"])
             tool_time += result.minutes
             if not result.public or not result.text:
                 continue
@@ -544,23 +550,14 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
                 lines.append(entry("npc", npc["name"], result.text, npc_id=actor))
             else:
                 lines.append(entry("dm", "DM", result.text))
-        visits = profile.get("agenda_visits", {})
+        if progressed and action.get("next_step") is None and not any(
+                isinstance(call, dict) and call.get("tool") == "intend" for call in calls):
+            npc.pop("intention", None)
         for due_minute in tick:
-            target = visits.get(str(due_minute))
-            if target:
-                if not (visited_door or world.position(actor) == target):
-                    for outcome in world.visit(actor, target):
-                        succeeded = True
-                        if outcome.public and outcome.text:
-                            actor_traces.append("visit")
-                            lines.append(entry("dm", "DM", outcome.text))
-                if world.position(actor) != target and world.state.get("last_knock", {}).get(actor) != [
-                    world.position(actor), target
-                ]:
-                    continue
-            elif not succeeded or (agenda.get(str(due_minute)) and not progressed):
-                continue
-            completed.setdefault(actor, []).append(due_minute)
+            contact = profile.get("agenda_contacts", {}).get(str(due_minute))
+            met = contact in world.here(actor) if contact else False
+            if met or progressed or (not agenda.get(str(due_minute)) and action):
+                completed.setdefault(actor, []).append(due_minute)
         if visible_before or actor_traces:
             decision = "act" if any(tool not in ("speak", "order") for tool in actor_traces) else "speak" if speech else "silent"
             info = {"npc_id": actor, "name": npc["name"], "decision": decision}
@@ -574,7 +571,6 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             trace["npcs"].append({"npc_id": actor, "npc_name": npc["name"], "model": model, "latency_ms": latency,
                                   "context_summary": {"memory_count": len(context["known"]), "allowed_facts": []},
                                   "guardrail": {"status": "accepted" if succeeded or not proposal_tools(action, 4) else "blocked"}})
-        if visible_before or actor_traces:
             elapsed = max(elapsed, tool_time)
     if not concurrent and elapsed > end - start:
         arrivals.extend(world.advance(elapsed - (end - start)))

@@ -345,6 +345,9 @@
         ],
         "rank": 1,
         "recognizes_player": true,
+        "agenda_contacts": {
+          "120": "player"
+        },
         "agenda_visits": {
           "120": "cabin_2"
         },
@@ -412,6 +415,9 @@
         ],
         "rank": 0,
         "recognizes_player": true,
+        "agenda_contacts": {
+          "110": "player"
+        },
         "agenda_visits": {
           "110": "cabin_2"
         },
@@ -749,6 +755,7 @@
     ],
     "events": [
       {
+        "id": "cop",
         "at": 130,
         "actor": "cop",
         "place": "trackside",

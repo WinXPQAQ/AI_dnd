@@ -9,6 +9,7 @@ import logging
 from unicodedata import normalize
 
 import open_observations as observations
+import open_timeline as timeline
 
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ class Outcome:
     minutes: int = 0
     public: bool = True
     interruptible: bool = False
+    events: tuple = ()
 
 
 def require(condition, reason):
@@ -74,6 +76,8 @@ class OpenWorld:
         self.title = seed["world_meta"]["title"]
         self.pc = pc
         self.state = state
+        self.events = timeline.schedule(self.seed)
+        timeline.upgrade(self)
 
     @classmethod
     def new(cls, seed, pc):
@@ -120,6 +124,8 @@ class OpenWorld:
         return self.state["locations"]
 
     def position(self, actor):
+        if actor in self.state["transit"]:
+            return None
         if actor == "player":
             return self.location
         npc = self.people.get(actor)
@@ -388,6 +394,10 @@ class OpenWorld:
                 return best.pop()
         return None
 
+    def materialize(self, place):
+        if place not in self.places:
+            self.places[place] = {**self.seed["locations"][place], "dynamic": True}
+
     def _move(self, actor, to):
         to = self.resolve_place(actor, to) or identifier(to)
         start = self.position(actor)
@@ -402,28 +412,42 @@ class OpenWorld:
         if not route:
             return Outcome("")
         followers = [other for other in self.here(actor) if self.people.get(other, {}).get("following") == actor]
-        for _, place, _ in route:
-            if place not in self.places:
-                self.places[place] = {**self.seed["locations"][place], "dynamic": True}
-            if actor == "player" and place not in self.state["discovered"]:
-                self.state["discovered"].append(place)
-        if actor == "player":
-            self.state["location"] = to
+        minutes = sum(edge["minutes"] for _, _, edge in route)
+        events = []
+        if minutes:
+            timeline.depart(self, actor, route, followers)
+            if actor != "player":
+                leaving = start == self.position("player")
+                return Outcome(f"{self.name(actor)}转身离开了你的视线。" if leaving else "", public=leaving)
+            # Synchronous player movement consumes only the time actually travelled.
+            # Outcome.minutes is the remaining time for the turn runner to settle.
+            while actor in self.state["transit"]:
+                leg = self.state["transit"][actor]["legs"][0]
+                events.extend(self.advance(leg["at"] - self.clock))
         else:
-            self.people[actor]["at"] = to
-            self.people[actor].pop("following", None)
-        for follower in followers:
-            self.people[follower]["at"] = to
-        public = actor == "player" or self.location in (start, to)
+            for _, place, _ in route:
+                self.materialize(place)
+                if actor == "player" and place not in self.state["discovered"]:
+                    self.state["discovered"].append(place)
+            if actor == "player":
+                self.state["location"] = to
+            else:
+                self.people[actor]["at"] = to
+                self.people[actor].pop("following", None)
+            for follower in followers:
+                self.people[follower]["at"] = to
         if actor == "player":
-            self.record(self.places[to]["scene"], self.place_name(to), ["player"])
-        if not public:
-            return Outcome("", sum(edge["minutes"] for _, _, edge in route), False)
-        company = "、".join(self.name(other) for other in followers)
-        movement = (f"{self.subject(actor)}走到{self.place_name(to)}。" if actor == "player" or to == self.location
-                    else f"{self.name(actor)}转身离开了你的视线。")
-        return Outcome(movement + (f"{company}一路同行。" if company and actor == "player" else ""),
-                       sum(edge["minutes"] for _, _, edge in route))
+            self.record(self.places[self.location]["scene"], self.place_name(self.location), ["player"])
+            if self.location != to:
+                return Outcome(f"前路已断，你停在{self.place_name(self.location)}。", events=tuple(events))
+            company = "、".join(self.name(other) for other in followers if self.position(other) == to)
+            movement = f"你走到{self.place_name(to)}。" + (f"{company}一路同行。" if company else "")
+            return Outcome(movement, events=tuple(events))
+        if to == self.position("player"):
+            return Outcome(f"{self.name(actor)}走到{self.place_name(to)}。")
+        if start == self.position("player"):
+            return Outcome(f"{self.name(actor)}转身离开了你的视线。")
+        return Outcome("", public=False)
 
     def _door(self, actor, passage):
         here = self.position(actor)
@@ -449,7 +473,7 @@ class OpenWorld:
     def _knock(self, actor, passage):
         door = self._door(actor, passage)
         require(door is not None, "手够不到那道门。")
-        if actor != "player" and self.position(actor) == self.location and not door.get("closed"):
+        if actor != "player" and self.position(actor) == self.position("player") and not door.get("closed"):
             raise RulingError("你们已经在一处，不必再敲门。")
         name = door["name"]
         here = self.position(actor)
@@ -769,40 +793,48 @@ class OpenWorld:
         return Outcome(text)
 
     def next_checkpoint(self, limit):
-        ticks = [event["at"] for event in self.seed["events"]]
-        ticks.extend(tick for npc in self.people.values() for tick in npc["agenda"])
-        return min((tick for tick in ticks if self.clock < tick < limit), default=limit)
+        return timeline.next_checkpoint(self, limit)
 
-    def visit(self, actor, destination, *, enter_open=False):
+    def approach(self, actor, destination, *, enter_open=False):
         here = self.position(actor)
         if here is None or here == destination:
-            return []
-        route = self._route(here, destination, blocked=False)
-        if route is None:
-            route = self._route(here, destination, blocked=True)
-        if route is None:
-            return []
-        reached = here
-        for passage, place, edge in route:
+            return None
+        route = self._route(here, destination, blocked=False) or self._route(here, destination, blocked=True)
+        if not route:
+            return None
+        reached, minutes = here, 0
+        for key, place, edge in route:
             if place == destination and edge.get("name") and (
                 not enter_open or edge.get("locked") or edge.get("closed")
             ):
-                break
+                return reached, key, minutes
             if edge.get("locked") or edge.get("closed"):
-                return []
+                return None
             reached = place
-        else:
-            passage = None
-        outcomes = [self.apply(actor, {"tool": "move", "args": {"to": reached}})] if reached != here else []
-        edge = self.state["passages"].get(passage)
-        if edge and (reached != self.location or edge.get("closed")):
-            outcomes.append(self.apply(actor, {"tool": "knock", "args": {"passage": passage}}))
+            minutes += edge["minutes"]
+        return reached, None, minutes
+
+    def visit(self, actor, destination, *, enter_open=False):
+        approach = self.approach(actor, destination, enter_open=enter_open)
+        if not approach:
+            return []
+        reached, passage, _ = approach
+        outcomes = []
+        if reached != self.position(actor):
+            outcomes.append(self.apply(actor, {"tool": "move", "args": {"to": reached}}))
+        if passage:
+            trip = self.state["transit"].get(actor)
+            if trip:
+                trip["knock"] = passage
+            elif reached != self.position("player") or self.state["passages"][passage].get("closed"):
+                outcomes.append(self.apply(actor, {"tool": "knock", "args": {"passage": passage}}))
         return outcomes
 
     def _board_police(self, event):
         actor = event["actor"]
         procedure = event["boarding"]
         edge = self.state["passages"][procedure["entry_passage"]]
+        self.state["transit"].pop(actor, None)
         self.people[actor]["at"] = procedure["entry"]
         edge.update(closed=True, locked=True)
         self.state["boarding"] = {"at": event["at"], "actor": actor, "sealed": True, "contact": None}
@@ -810,9 +842,9 @@ class OpenWorld:
         current = self.places.get(self.location) or self.seed["locations"][self.location]
         outside = current.get("kind") == "车外"
         text = procedure["outside_notice"] if outside else procedure["notice"]
-        self.record(text, "铁警到场", ["player"])
+        self.record(text, "铁警到场", ["player"], event_id=event["id"], actor=actor)
         messages = [text]
-        if outside:
+        if outside or self.position("player") is None:
             return messages
         for outcome in self.visit(actor, self.location, enter_open=True):
             if outcome.public and outcome.text:
@@ -828,25 +860,12 @@ class OpenWorld:
         return messages
 
     def advance(self, minutes):
-        before = self.clock
-        self.state["clock"] += minutes
+        return timeline.advance(self, minutes)
+
+    def boarding_contact(self):
         events = []
-        for event in self.seed["events"]:
-            actor = event["actor"]
-            if "boarding" in event and self.clock >= event["at"] and not self.state.get("boarding"):
-                if actor not in self.state["fired_events"]:
-                    self.state["fired_events"].append(actor)
-                events.extend(self._board_police(event))
-                continue
-            if before < event["at"] <= self.clock and actor not in self.state["fired_events"]:
-                self.state["fired_events"].append(actor)
-                self.people[actor]["at"] = event["place"]
-                self.observe_people()
-                if self.location == event["place"] or self.location in self.visible_places(actor):
-                    events.append(event["text"])
-                    self.record(event["text"], "现场", ["player"])
         boarding = self.state.get("boarding", {})
-        if boarding.get("waiting_at_door") and boarding["contact"] == self.location:
+        if boarding.get("waiting_at_door") and boarding["contact"] == self.position("player"):
             officer = boarding["actor"]
             here = self.position(officer)
             if any(other == self.location and not (edge.get("closed") or edge.get("locked"))

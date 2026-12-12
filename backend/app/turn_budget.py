@@ -20,6 +20,7 @@ class TurnBudget:
         self.limit = 2
         self.deadline = None
         self.requests = []
+        self.considered = set()
         self.degraded = set()
 
     def classify(self, tools, now):
