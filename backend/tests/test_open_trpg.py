@@ -6,6 +6,7 @@ from shutil import copytree
 import pytest
 
 from game_engine import GameEngine, TurnConflict
+from open_intent import PlayerIntent, direct_plan
 from open_world import OpenWorld, RulingError
 
 
@@ -21,6 +22,61 @@ def tool(name, /, **args):
 
 def new_world():
     return OpenWorld.new(SEED, {"name": "周沉"})
+
+
+def test_player_focus_binds_only_visible_targets_and_preserves_the_requested_effect():
+    world = new_world()
+    world.apply("player", tool("move", to="sleeper"))
+    show = PlayerIntent.parse("把钥匙给老陈看")
+    assert show.clause_for(world, tool("transfer", item="blood_key", to="chen")) is None
+    assert show.clause_for(world, tool("show", item="blood_key", to="chen")) == 0
+    rest = PlayerIntent.parse("走到角落丢下钥匙")
+    assert rest.clause_for(world, tool("move", to="vestibule")) is None
+    local = tool("drop", item="blood_key", where="餐车过道")
+    assert rest.clause_for(world, local) == 0 and local["args"]["where"] == "角落"
+
+    brief = PlayerIntent.parse("把它丢下")
+    props = {"items": ["blood_key", "ticket", "film_can"]}
+    assert brief.clause_for(world, tool("drop", item="blood_key"), focus=props) is None
+    assert set(brief.clarification_candidates) == {"带血的黄铜钥匙", "704 次车票"}
+    assert brief.clause_for(world, tool("drop"), focus={"items": ["film_can"]}) is None
+    assert not brief.clarification_candidates
+    selected = tool("drop")
+    assert brief.clause_for(world, selected, focus={"items": ["blood_key"]}) == 0
+    assert selected["args"] == {"item": "blood_key"}
+    assert brief.clause_for(world, tool("drop", item="ticket"), focus={"items": ["blood_key"]}) is None
+
+    world.apply("player", tool("unlock", passage="cabin_3", key="blood_key"))
+    world.apply("player", tool("open", passage="cabin_3"))
+    world.apply("player", tool("move", to="cabin_3"))
+    world.apply("player", tool("inspect", search="床底"))
+    query = PlayerIntent.parse("样品药箱内是什么？")
+    assert query.clause_for(world, tool("inspect", search="整个房间")) is None
+    assert query.clause_for(world, tool("inspect", item="medicine_case")) == 0
+    assert query.clause_for(world, tool("inspect", within="medicine_case")) == 0
+    assert world.state["items"]["note_pieces"]["hidden"]
+    contents = PlayerIntent.parse("打开看看")
+    focus = {"items": ["medicine_case"]}
+    assert contents.clause_for(world, tool("open", passage="sleeper_cabin_3"), focus=focus) is None
+    read_case = tool("inspect")
+    assert contents.clause_for(world, read_case, focus=focus) == 0
+    assert read_case["args"] == {"item": "medicine_case"}
+
+
+def test_player_travels_only_to_the_near_side_of_a_locked_passage():
+    world = new_world()
+    world.state["passages"]["sleeper_cabin_2"]["minutes"] = 2
+    plan, = direct_plan(world, "去3号看看")
+    before = world.clock
+    outcome = world.apply("player", plan)
+    assert world.clock == before + 2 and world.location == "sleeper"
+    assert "你走到7 号软卧走廊" in outcome.text
+    assert "3 号包厢门锁着" in outcome.text
+    assert any("你停在门外" in note["text"] for note in world.knows("player"))
+    at_door = world.to_dict()
+    with pytest.raises(RulingError, match="锁着"):
+        world.apply("player", plan)
+    assert world.to_dict() == at_door
 
 
 def test_lock_uses_live_custody():

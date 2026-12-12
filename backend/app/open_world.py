@@ -443,13 +443,20 @@ class OpenWorld:
         to = self.resolve_place(actor, to) or identifier(to)
         start = self.position(actor)
         route = self._route(start, to, blocked=False, actor=actor)
+        stopped_at = None
         if route is None:
             blocked = self._route(start, to, blocked=True, actor=actor) or []
-            passage = next((edge for _, _, edge in blocked if edge.get("locked") or edge.get("closed")), None)
-            if passage:
-                door = passage.get("name", "前面的门")
-                raise RulingError(f"{door}关着，路在门前断了。", observation=f"{door}关着，你没能过去。")
-            raise RulingError("眼下没有通到那里的路。")
+            barrier = next((index for index, (_, _, edge) in enumerate(blocked)
+                            if edge.get("locked") or edge.get("closed")), None)
+            if barrier is None:
+                raise RulingError("眼下没有通到那里的路。")
+            stopped_at, _, edge = blocked[barrier]
+            door = edge.get("name", "前面的门")
+            condition = "锁着" if edge.get("locked") else "关着"
+            if actor != "player" or barrier == 0:
+                raise RulingError(f"{door}{condition}，路在门前断了。", observation=f"{door}{condition}，你没能过去。")
+            route = blocked[:barrier]
+            to = route[-1][1]
         if not route:
             return Outcome("")
         followers = [other for other in self.here(actor) if self.people.get(other, {}).get("following") == actor]
@@ -489,6 +496,14 @@ class OpenWorld:
                 return Outcome(f"前路已断，你停在{self.place_name(self.location)}。", events=tuple(events))
             company = "、".join(self.name(other) for other in followers if self.position(other) == to)
             movement = f"你走到{self.place_name(to)}。" + (f"{company}一路同行。" if company else "")
+            if stopped_at:
+                edge = self.state["passages"][stopped_at]
+                if edge.get("locked") or edge.get("closed"):
+                    door = edge.get("name", "前面的门")
+                    condition = "锁着" if edge.get("locked") else "关着"
+                    observation = f"{door}{condition}，你停在门外。"
+                    self.record(observation, self.place_name(to), ["player"])
+                    movement += observation
             return Outcome(movement, events=tuple(events))
         if to == self.position("player"):
             return Outcome(f"{self.name(actor)}走到{self.place_name(to)}。")
@@ -620,8 +635,8 @@ class OpenWorld:
     def _inspect(self, actor, item=None, search=None, target=None, within=None):
         place = self.position(actor)
         if item is None:
-            require(search is not None, "还没有确定要查看哪一处。")
-            search = words(search, 80)
+            require(search is not None or within is not None, "还没有确定要查看哪一处。")
+            search = words(search, 80) if search is not None else "查看"
             if target is not None:
                 if within is None and isinstance(target, str) and target in self.visible_items(actor):
                     within, target = target, None
