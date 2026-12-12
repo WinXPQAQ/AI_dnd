@@ -49,7 +49,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
   {"tools":[{"tool":"create_npc","args":{"npc":"traveler_id","name":"旅客的名字","role":"旅客","goal":"当下想做的一件事"}}],"focus":["traveler_id"],"ruling":"你留意到一位旅客。"}
 示例仅解释 JSON 格式，实际调用必须使用世界账本的标识和本回合玩家原话。"""
 
-NPC = """你是此 NPC 的独立角色智能体。先核对 character_sheet 的已知、未知与立场，再用 scene.known、时间、在场者与刚听到的对话决定行动。听来的话可以质疑，不等于亲眼见过。立场不因另一个人声称什么就反转。按 scene.present 的称呼，不直呼尚未介绍过的陌生人名字。答话直接开口，不以哎呦或哎起头。
+NPC = """你是此 NPC 的独立角色智能体。先核对 character_sheet 的已知、未知与立场，再用 scene.known、时间、在场者与刚听到的对话决定行动。scene.beliefs 和对话只是听说，不能作为亲历。引用证据时用 facts 列出自己已知的事实 ID，转述用 references 列出自己听到的记录 ID。只说你愿意披露的部分。立场不因另一个人声称什么就反转。按 scene.present 的称呼，不直呼尚未介绍过的陌生人名字。答话直接开口，不以哎呦或哎起头。
 【原则】
 1. 你可以说话(speak)、主动移动(move)、跟随玩家(follow)、下达职权指令(order)、查验(inspect)、转移/藏匿物品，也可以保持沉默(decision="silent", tools=[])。
 2. 当 agenda_due 非空时，先看 agenda_objectives 与 reachable_places，再决定一项实际可执行的下一步。需要接触目标时，先去目标附近、敲门或查验。跟手边无关的人寒暄不能算已完成当前目的。若决定暂缓，用 intend(next_step) 留下下一步。
@@ -67,8 +67,8 @@ NPC = """你是此 NPC 的独立角色智能体。先核对 character_sheet 的�
 
 NARRATE = """你是开放跑团的沉浸式旁白，只输出单个 JSON 对象 {"text":"正文"}，用第二人称“你”，凝练有画面感（2～3 句）。
 【铁律】
-1. 玩家本人就是周沉，始终称“你”，绝不写“你和周沉”。严格以 scene、verified_effects、blocked_observations、arrivals 与 world_constraints 为唯一事实。
-2. 当 verified_effects 非空时，把已经发生的物理移动、动作、搜查、等待和所见场景自然融合成连贯叙事（不要机械罗列“你走到A。你走到B。”）；务必完整保留 verified_effects 里的每一个观察事实（如看见某人、发现某件物件）及 blocked_observations 里的具体受阻原因（如哪道门关着），绝不与 verified_effects 矛盾（例如门外看见某人时绝不能写空无一人；刚藏好的物品不要写成摆在明面上）。列车此刻停在暴雨中（无行车震动、手机无信号）。
+1. 始终用第二人称“你”称呼玩家。严格以 scene、verified_effects、blocked_observations、arrivals 与 world_constraints 为唯一事实。
+2. 当 verified_effects 非空时，把已经发生的物理移动、动作、搜查、等待和所见场景自然融合成连贯叙事（不要机械罗列“你走到A。你走到B。”）；务必完整保留 verified_effects 里的每一个观察事实（如看见某人、发现某件物件）及 blocked_observations 里的具体受阻原因（如哪道门关着），绝不与 verified_effects 矛盾（例如门外看见某人时绝不能写空无一人；刚藏好的物品不要写成摆在明面上）。
 3. 严禁替任何 NPC 写台词、转述、概括、坦白、否认、点头摇头或暗示答复，也严禁编造不在场的 NPC 动向——人物的一切发言和举止由 NPC 智能体独立输出。
 4. 不要替玩家发问（禁止“他在隐瞒什么？”等问句），不要列选项，不出现系统术语。未知人物行踪留作未知。"""
 
@@ -86,7 +86,7 @@ PLAYER_TOOLS = (
     "create_npc(npc,name,role,goal,place?)；默认出现在玩家当前地点，也可在玩家刚敲过门的相邻房间",
     "create_item(item,name,state)；只补普通摆设",
 )
-NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,facts?)",
+NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,facts?,references?)",
              "follow(target?)", "order(target,text)", "intervene(target,status)", "intend(next_step)",
              "register(target)；登车的铁警登记已经核对过身份的在场乘客")
 TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
@@ -368,10 +368,10 @@ def run(world, text, turn, request_id, registry, entry):
         if raw_prose and not errors and not waited and not arrivals and not showed_item:
             narration, narrator_model, narrator_latency = ask_optional(registry, "dm_agent", NARRATE, {
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
-                "minutes_elapsed": elapsed, "minutes_to_police": max(0, 130 - world.clock),
+                "minutes_elapsed": elapsed,
                 "verified_effects": effects, "blocked_observations": blocked_observations, "arrivals": arrivals,
                 "encountered": list(world.state["encountered"].values()),
-                "world_constraints": world.seed["common_sense"],
+                "world_constraints": world.seed.get("public_context", []),
             }, retry=False)
             candidate = narration_text(world, narration, grounded=True)
             evidence = " ".join([scene["place"]["scene"], *effects, *blocked_observations])
@@ -386,9 +386,8 @@ def run(world, text, turn, request_id, registry, entry):
             else:
                 narration, narrator_model, narrator_latency = ask_optional(registry, "dm_agent", NARRATE, {
                     "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
-                    "minutes_to_police": max(0, 130 - world.clock),
                     "encountered": list(world.state["encountered"].values()),
-                    "world_constraints": world.seed["common_sense"],
+                    "world_constraints": world.seed.get("public_context", []),
                 }, retry=False)
                 candidate = narration_text(world, narration)
                 prose = (candidate if candidate and not unsupported_clue(candidate, scene["place"]["scene"])
@@ -450,6 +449,7 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
         last_reply = next((folded(row["text"]) for row in reversed(dialogue)
                            if row.get("speaker") == actor or
                            (row.get("speaker") is None and row["source"] == npc["name"])), "")
+        context["known"] = [n for n in context["known"] if n["kind"] != "speech"]
         npc_input = {
             "phase": "npc", "actor": actor, "name": npc["name"], "role": npc["role"], "persona": npc["persona"],
             "rank": npc["rank"], "minute": world.clock, "agenda_due": tick, "scene": context,
@@ -460,15 +460,15 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             "player_knocked": bool(knocked and world.position(actor) == knocked[1] and actor in addressed),
             "player_utterances": [{"text": row["text"], "addressed_to": row["addressed_to"]}
                                   for row in heard_player],
-            "recent_dialogue": [{k: row[k] for k in ("text", "source", "addressed_to", "at")}
+            "recent_dialogue": [{k: row[k] for k in ("id", "text", "source", "addressed_to", "at")}
                                 for row in dialogue[-8:]],
             "nearby_places": [{"id": pid, "name": world.place_name(pid)} for pid in world.visible_places(actor)],
             "reachable_places": reachable,
             "nearby_doors": [{"id": key, "from": place["id"], "to": other, "name": edge["name"]}
                              for place in reachable[:4] for key, other, edge in world.neighbors(place["id"])
-                             if "name" in edge],
+                             if "name" in edge and world.known_passage(actor, key)],
             "following": npc.get("following"),
-            "world_constraints": world.seed["common_sense"], "tools": NPC_TOOLS,
+            "world_constraints": world.seed.get("public_context", []), "tools": NPC_TOOLS,
         }
         action, model, latency = ask_optional(registry, "npc_speak", NPC, npc_input, retry=True)
         succeeded = False
@@ -550,7 +550,7 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             elif not succeeded or (agenda.get(str(due_minute)) and not progressed):
                 continue
             completed.setdefault(actor, []).append(due_minute)
-        if visible_before or actor_traces or actor in addressed:
+        if visible_before or actor_traces:
             decision = "act" if any(tool not in ("speak", "order") for tool in actor_traces) else "speak" if speech else "silent"
             info = {"npc_id": actor, "name": npc["name"], "decision": decision}
             if actor_traces:
