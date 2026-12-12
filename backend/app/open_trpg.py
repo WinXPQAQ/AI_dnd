@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from time import monotonic
 
 from agents.model_output import model_object
-from llm_client import AdventureError, ModelOutputError
+from llm_client import AdventureError, LLMClient, ModelOutputError
+from turn_budget import BudgetExhausted, TurnBudget
 from open_intent import (
     addressed_actor, direct_plan, enter_requested, knock_target, location_question,
     quiet_speech, spoken_words, wait_until, whereabouts,
@@ -93,34 +95,45 @@ TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
 _NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你|你和周沉''')
 _NPC_REACTION = r"[^。；，\n]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问|同意|拒绝|解释)"
 _UNVERIFIED_MOVEMENT = re.compile(r"已离开|走过去|走进|来到")
-_CONSEQUENTIAL_CLAIM = re.compile(r"没死|还活着|被(?:杀|抓|害)|亲眼看见|能作证|拿到了证据|"
-                                  r"有人(?:跟踪|潜入)|马上报警|凶手是|有危险")
-NEXT_STEP = """你是这位 NPC。刚刚发生了一次影响你目标的谈话。你已经说过话了。
-依据你掌握的消息和自己的利害，给出现在可以合法执行的一步，或者一个之后要落实的具体打算。
-如果不改变你的行动，就给 null。不要添加任何台词，也别复述对话。
-只输出 {"tools":[{"tool":"工具名","args":{}}],"next_step":null} 或把 next_step 填成简短行动计划。"""
 
 
 def ask(registry, role, prompt, data, *, retry=True):
-    client, model = registry.get_agent_runtime(role)
+    phase = data["phase"]
     messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)}]
     started = monotonic()
+    model = ""
     for attempt in range(1 + retry):
         try:
-            result = model_object(client.call(messages, model=model, response_format={"type": "json_object"}))
-            return result, model, round((monotonic() - started) * 1000)
+            if not registry.available():
+                if len(registry.requests) >= registry.limit:
+                    registry.degraded.add("limit")
+                break
+            client, model = registry.get_agent_runtime(role)
+            options = {"model": model, "response_format": {"type": "json_object"}}
+            if isinstance(client, LLMClient):
+                raw = client.call(messages, budget=registry, phase=phase, **options)
+            else:
+                with registry.attempt(phase):
+                    raw = client.call(messages, **options)
+            return model_object(raw), model, round((monotonic() - started) * 1000)
+        except BudgetExhausted:
+            break
         except (ValueError, ModelOutputError):
-            if attempt == 0:
-                messages.append({"role": "user", "content": "上次输出不是可解析的单个 JSON 对象。请只输出约定的 JSON。"})
+            if registry.requests and registry.requests[-1]["phase"] == phase:
+                registry.requests[-1]["status"] = "invalid"
+            if not retry or attempt:
+                registry.degraded.add("invalid")
+                break
+            messages.append({"role": "user", "content": "请只输出约定的单个 JSON 对象。"})
+        except (AdventureError, TimeoutError):
+            if "timeout" not in registry.degraded and phase == "plan":
+                logging.getLogger(__name__).warning("Open turn failed: %s", registry.summary())
+                raise
+            if "timeout" not in registry.degraded:
+                registry.degraded.add("unavailable")
+            break
     return {}, model, round((monotonic() - started) * 1000)
-
-
-def ask_optional(registry, role, prompt, data, *, retry=True):
-    try:
-        return ask(registry, role, prompt, data, retry=retry)
-    except AdventureError:
-        return {}, "", 0
 
 
 def _normalize_tool_call(raw):
@@ -254,6 +267,7 @@ def advance_wait(world, outcome, focus, notes_before, trace, registry, entry, *,
 
 
 def run(world, text, turn, request_id, registry, entry):
+    registry = TurnBudget(registry)
     before = world.player_view()
     start = world.clock
     overdue = world.advance(0)
@@ -299,6 +313,7 @@ def run(world, text, turn, request_id, registry, entry):
     calls = proposal_tools(plan, 10)
     if knock_room and not any(isinstance(call, dict) and call.get("tool") == "knock" for call in calls):
         calls.append({"tool": "knock", "args": {"passage": knock_room}})
+    registry.classify(calls, world.clock)
     for proposed in calls:
         call = player_call(world, text, proposed, knock_room)
         if call is None:
@@ -366,7 +381,7 @@ def run(world, text, turn, request_id, registry, entry):
         scene = {**post_player_scene,
                  "known": [note for note in post_player_scene["known"] if note["kind"] != "speech"]}
         if raw_prose and not errors and not waited and not arrivals and not showed_item:
-            narration, narrator_model, narrator_latency = ask_optional(registry, "dm_agent", NARRATE, {
+            narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                 "minutes_elapsed": elapsed,
                 "verified_effects": effects, "blocked_observations": blocked_observations, "arrivals": arrivals,
@@ -381,10 +396,10 @@ def run(world, text, turn, request_id, registry, entry):
                 prose = "话音落下，暂时没人接话。"
             elif asking_where:
                 prose = whereabouts(world, text)
-            elif errors:
+            elif errors or "timeout" in registry.degraded:
                 prose = "你停在原处。"
             else:
-                narration, narrator_model, narrator_latency = ask_optional(registry, "dm_agent", NARRATE, {
+                narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                     "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                     "encountered": list(world.state["encountered"].values()),
                     "world_constraints": world.seed.get("public_context", []),
@@ -403,6 +418,7 @@ def run(world, text, turn, request_id, registry, entry):
     trace["narrator"].update(output_text=prose, model=narrator_model, latency_ms=narrator_latency)
     trace["clock_delta"] = {"minutes": elapsed, "reason": "已完成的行动和等待" if elapsed else "时钟未推进"}
     trace["world_diff"] = world_diff(before, after, elapsed, [], errors)
+    trace["budget"] = registry.summary()
     return entries, trace, player_changes(before, after, elapsed)
 
 
@@ -438,6 +454,11 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
         tick = due.get(actor, [])
         if not visible_before and actor not in autonomous and actor not in addressed:
             continue
+        # Even with no more model slots, due deterministic visits still run below.
+        if not registry.available() and not tick:
+            if len(registry.requests) >= registry.limit:
+                registry.degraded.add("limit")
+            continue
         context = world.actor_context(actor)
         dialogue = [row for row in world.knows(actor) if row["kind"] == "speech"]
         heard_player = [row for row in spoken if actor in row["audience"]]
@@ -470,7 +491,7 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             "following": npc.get("following"),
             "world_constraints": world.seed.get("public_context", []), "tools": NPC_TOOLS,
         }
-        action, model, latency = ask_optional(registry, "npc_speak", NPC, npc_input, retry=True)
+        action, model, latency = ask(registry, "npc_speak", NPC, npc_input, retry=True)
         succeeded = False
         progressed = False
         speech = False
@@ -480,16 +501,6 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
         calls = proposal_tools(action, 4)
         if isinstance(action.get("next_step"), str) and action["next_step"].strip():
             calls.append({"tool": "intend", "args": {"next_step": action["next_step"].strip()[:120]}})
-        consequential = any(row["addressed_to"] in (None, actor) and _CONSEQUENTIAL_CLAIM.search(row["text"])
-                            for row in heard_player)
-        if consequential and calls and all(isinstance(call, dict) and call.get("tool") == "speak" for call in calls):
-            followup, _, followup_latency = ask_optional(registry, "npc_speak", NEXT_STEP,
-                                               {**npc_input, "moment": "已作口头回应，现判断是否实际行动"}, retry=False)
-            latency += followup_latency
-            calls.extend(call for call in proposal_tools(followup, 2)
-                         if isinstance(call, dict) and call.get("tool") not in ("speak", "order"))
-            if isinstance(followup.get("next_step"), str) and followup["next_step"].strip():
-                calls.append({"tool": "intend", "args": {"next_step": followup["next_step"].strip()[:120]}})
         for call in calls:
             if isinstance(call, dict) and call.get("tool") in ("speak", "order") and isinstance(call.get("args"), dict):
                 reply = call["args"].get("text")
