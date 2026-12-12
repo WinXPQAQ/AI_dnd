@@ -14,8 +14,9 @@ from turn_budget import BudgetExhausted, TurnBudget
 from open_intent import (
     PlayerIntent, addressed_actor, direct_plan, enter_requested, knock_target, location_question,
     quiet_speech, spoken_words, wait_until, whereabouts,
+    _clause_tools, _LOCAL_SPOT, _stated_place,
 )
-from open_world import RulingError, folded, unsupported_clue
+from open_world import DOCUMENT_DAMAGE, RulingError, folded, unsupported_clue
 from turn_trace import player_changes, world_diff
 
 
@@ -43,6 +44,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
    - 只有在玩家搜查房间隐藏暗处（如床底、抽屉、地毯缝、整个房间）时才调用 inspect(search=...)；查看某件具体物品细节用 inspect(item=id)（0 分钟）。
    - 对在场人物说话、发问（如问发生了什么）或呼喊（如叫某人过来看）用 speak(text,to?)（0 分钟），不要代 NPC 回答或决定，也不要把发问误判成开门或移动。
    - 物品放置须区分工具：明面丢下/留在当前地点的地上或角落让在场者看见用 drop(item,where?)；暗中藏匿用 hide(item,where)；给别人看但保留在自己手里用 show(item,to)；真正交给或塞给别人才用 transfer(item,to,method)。
+   - 藏在家具周围时按原话填写 where；只有玩家指定放入某件容器才填写 in_item。临场物件只提供日常道具，不能生成证据或可开指定锁的钥匙。
 6. 只在玩家明确等待时调用 wait(minutes,until?)；只说等一会儿用 5 分钟，等到指定时刻使用绝对分钟 until。压低声音只传给同处的对象，speak(to=对象,quiet=true)。移动和搜查会自动计时。
 
 【输出格式】只输出单个合法 JSON 对象（严禁 Markdown）：
@@ -301,6 +303,68 @@ def player_call(world, text, call, knock_room):
     return call
 
 
+_HIDE_DESTINATION = re.compile(r"(?:藏(?:好)?|放|塞|掖)(?:在|进|入|到|于)(.+)$|往(.+?)(?:一?[塞放掖]|藏进去)$")
+_INSIDE_SUFFIX = re.compile(r"(?:里面|里头|里|内|之中|中)$")
+_PERSONAL_HIDE = re.compile(r"我(?:的)?(?:衣袋|口袋|兜)|自己(?:的)?|身上|袜筒|袜子")
+_SCENE_ACTIONS = {"drop", "hide", "inspect", "peek", "take", "alter_item", "create_item", "show", "transfer"}
+
+
+def bind_item_effect(world, tool, args, clause):
+    if tool == "alter_item" and world.seed["items"].get(args.get("item"), {}).get("registration_document"):
+        if DOCUMENT_DAMAGE.search(clause) and not DOCUMENT_DAMAGE.search(str(args.get("state", ""))):
+            args["state"] = "已损毁，票面无法辨认"
+    if tool != "hide":
+        return
+    where = _HIDE_DESTINATION.search(clause)
+    if where:
+        where = where[1] or where[2]
+        args["where"] = where
+    # Model-only container and carried arguments may redirect physical custody.
+    args.pop("in_item", None)
+    if where:
+        name = folded(_INSIDE_SUFFIX.sub("", where))
+        matches = [item for item, obj in world.visible_items("player").items()
+                   if item != args.get("item") and len(name) >= 2
+                   and (folded(obj["name"]).endswith(name) or name == folded(item))]
+        if len(matches) == 1:
+            args.update(in_item=matches[0], carried=False)
+            return
+        if matches or _INSIDE_SUFFIX.search(where) and re.search(r"包|箱|盒|瓶", name) and not _PERSONAL_HIDE.search(where):
+            # The world will reject an ambiguous or unreachable container without moving the item.
+            args["in_item"] = ""
+    args["carried"] = bool(_PERSONAL_HIDE.search(where or clause))
+
+
+def intended_entries(world, intent):
+    entries = {}
+    doorway = None
+    for index, clause in enumerate(intent.clauses):
+        tools = _clause_tools(clause)
+        if "open" in tools or "unlock" in tools:
+            doorway = _stated_place(world, clause)
+        if "move" not in tools:
+            continue
+        target = _stated_place(world, clause)
+        if target is not None or not _LOCAL_SPOT.search(clause):
+            if target is None and re.search(r"进", clause):
+                target = doorway
+            entries[index] = target
+        doorway = None
+    return entries
+
+
+def needs_entry(world, tool, clause, intent, entries, reached, failed_doors):
+    if tool not in _SCENE_ACTIONS:
+        return False
+    explicit_place = _stated_place(world, intent.clauses[clause])
+    if explicit_place == world.location:
+        return False
+    prior_entry = max((index for index in entries if index <= clause), default=-1)
+    if prior_entry != -1 and reached.get(prior_entry) != world.location:
+        return True
+    return any(prior_entry < index < clause for index in failed_doors)
+
+
 def advance_wait(world, outcome, focus, notes_before, trace, registry, entry, *, step=None):
     start = world.clock
     limit = start + outcome.minutes
@@ -417,6 +481,8 @@ def run(world, text, turn, request_id, registry, entry):
         world.finish()
     clause_index = 0
     committed_verbs = set()
+    entry_targets = intended_entries(world, intent)
+    reached, failed_doors = {}, set()
     for proposed in calls:
         call = player_call(world, text, proposed, knock_room)
         if call is None:
@@ -434,7 +500,13 @@ def run(world, text, turn, request_id, registry, entry):
             outcome = None
             detail = {"tool": tool if isinstance(tool, str) and tool in TRACE_TOOLS else "unknown",
                       "args": {}, "ok": False, "reason": "这一步没有得到本回合玩家行动的授权。"}
+        elif needs_entry(world, tool, clause, intent, entry_targets, reached, failed_doors):
+            outcome = None
+            detail = {"tool": tool, "args": {}, "ok": False, "reason": "你还没到要去的地方，这一步暂时做不了。"}
+            blocked_observations.append(detail["reason"])
         else:
+            bind_item_effect(world, tool, call["args"], intent.clauses[clause] if clause < len(intent.clauses) else "")
+            destination = world.resolve_place("player", call["args"].get("to")) if tool == "move" else None
             if tool == "speak" and not direct:
                 quoted = re.search(r"[“「『]([^”」』]+)[”」』]", text)
                 call["args"]["text"] = spoken_words(quoted.group(0)) if quoted else text
@@ -443,13 +515,19 @@ def run(world, text, turn, request_id, registry, entry):
             outcome, detail = apply(world, "player", call)
         trace["dm"]["tool_calls"].append(detail)
         if outcome is None:
+            if clause is not None and tool in ("open", "unlock"):
+                failed_doors.add(clause)
             errors.append(detail["reason"])
             if observation := detail.pop("observation", None):
                 blocked_observations.append(observation)
             continue
         if tool == "move":
+            if world.location == (entry_targets.get(clause) or destination):
+                reached[clause] = world.location
             places.update(open_focus.move_focus(world, outcome))
-        elif tool in ("open", "close", "lock", "unlock", "knock"):
+        elif tool in ("open", "unlock", "close", "lock", "knock"):
+            if tool in ("open", "unlock"):
+                failed_doors.discard(clause)
             door = world._door("player", call["args"]["passage"])
             places.update(key for key, _, edge in world.neighbors(world.location) if edge is door)
         elif tool == "peek" and (towards := world.resolve_place("player", call["args"].get("towards"))):

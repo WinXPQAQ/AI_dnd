@@ -6,6 +6,7 @@ from shutil import copytree
 import pytest
 
 from game_engine import GameEngine, TurnConflict
+from open_focus import answer_excerpts
 from open_intent import PlayerIntent, direct_plan
 from open_world import OpenWorld, RulingError
 
@@ -63,7 +64,7 @@ def test_player_focus_binds_only_visible_targets_and_preserves_the_requested_eff
     assert read_case["args"] == {"item": "medicine_case"}
 
 
-def test_player_travels_only_to_the_near_side_of_a_locked_passage():
+def test_player_travels_only_to_the_near_side_of_a_locked_passage(engine):
     world = new_world()
     world.state["passages"]["sleeper_cabin_2"]["minutes"] = 2
     plan, = direct_plan(world, "去3号看看")
@@ -77,6 +78,15 @@ def test_player_travels_only_to_the_near_side_of_a_locked_passage():
     with pytest.raises(RulingError, match="锁着"):
         world.apply("player", plan)
     assert world.to_dict() == at_door
+
+    model = engine.registry.client
+    model.tools = [tool("move", to="cabin_3"), tool("drop", item="blood_key"),
+                   tool("speak", to="chen", text="老陈，你过来。")]
+    turn = engine.process_turn("先去3号包厢，再把钥匙丢在地上。我喊老陈：你过来。", include_details=True)
+    calls = turn["trace"]["dm"]["tool_calls"]
+    assert [(call["tool"], call["ok"]) for call in calls] == [("move", True), ("drop", False), ("speak", True)]
+    assert engine.world_state.location == "sleeper"
+    assert engine.world_state.state["items"]["blood_key"]["holder"] == "player"
 
 
 def test_lock_uses_live_custody():
@@ -137,6 +147,49 @@ def test_off_book_role_does_not_know_private_evidence():
     assert next(npc for npc in public["npcs"] if npc["id"] == "shift_lead")["status"] == "同行中"
     assert "staff_desk" in {place["id"] for place in public["discovered_locations"]}
     assert "persona" not in json.dumps(public)
+
+    for item, name in (("other_letter", "匿名信"), ("blood_key", "小铜片")):
+        before = world.to_dict()
+        with pytest.raises(RulingError):
+            world.apply("player", tool("create_item", item=item, name=name, state="写着：我承认是我害了林牧。"))
+        assert world.to_dict() == before
+    forged = "我承认是我害了林牧"
+    world.apply("player", tool("create_item", item="scrap", name="一张纸", state=forged))
+    world.apply("player", tool("take", item="scrap"))
+    result = world.apply("player", tool("inspect", item="scrap"))
+    assert "来历未核实" in result.text
+    note = world.state["observations"][-1]
+    assert note["unverified"] and note["fact"] is None
+    world = OpenWorld.from_dict(world.to_dict(), SEED, {"name": "周沉"})
+    projected = world.player_view()
+    recalled = answer_excerpts(world, "是什么新线索", "clues", [note["id"]], projected["inventory"])
+    assert forged not in json.dumps((projected, recalled, world.actor_context("player")), ensure_ascii=False)
+
+
+def test_item_condition_survives_custody_changes_and_controls_registration():
+    world = new_world()
+    world.apply("player", tool("alter_item", item="ticket", state="撕成碎片，字迹已无法辨认"))
+    world.apply("player", tool("drop", item="ticket", where="角落"))
+    assert world.state["items"]["ticket"]["placement"] == "角落"
+    world = OpenWorld.from_dict(world.to_dict(), SEED, {"name": "周沉"})
+    world.apply("player", tool("take", item="ticket"))
+    world.apply("player", tool("hide", item="ticket", where="枕头底下"))
+    world.apply("player", tool("inspect", search="枕头底下"))
+    world.apply("player", tool("take", item="ticket"))
+    world.advance(130 - world.clock)
+    world.apply("player", tool("transfer", item="ticket", to="cop"))
+    world.apply("cop", tool("transfer", item="ticket", to="player"))
+    shown = world.apply("player", tool("show", item="ticket", to="cop"))
+    assert "无法核验" in shown.text
+    assert "无法辨认" in world.apply("player", tool("inspect", item="ticket")).text
+    with pytest.raises(RulingError, match="核验"):
+        world.apply("cop", tool("register", target="player"))
+    assert "player" not in world.state["boarding"].get("registered", [])
+
+    intact = new_world()
+    intact.advance(130 - intact.clock)
+    intact.apply("player", tool("show", item="ticket", to="cop"))
+    assert "player" in intact.state["boarding"]["registered"]
 
 
 def test_ending_keeps_witnessed_custody_and_departure_without_unseen_updates():

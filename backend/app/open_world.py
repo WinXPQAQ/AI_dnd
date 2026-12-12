@@ -18,6 +18,15 @@ _SPOT_LABELS = (
     ("corner", "角落"), ("floor", "地上"), ("ground", "地上"),
     ("window", "窗边"), ("door", "门边"), ("table", "桌旁"), ("bed", "床边"),
 )
+DOCUMENT_DAMAGE = re.compile(
+    r"撕碎|撕烂|撕毁|撕.{0,8}(?:成碎|成两半)|剪碎|剪毁|烧毁|烧光|烧成.{0,4}灰|"
+    r"损毁|已毁坏|浸烂|泡烂|磨灭|不可辨认|无法辨认|辨认不出|看不清|字迹.{0,6}(?:模糊|不清|消失)|"
+    r"(?:撕掉|剪掉|涂掉|烧掉|刮掉).{0,8}(?:姓名|号码|票面|文字|字迹)"
+)
+_IMPROVISED_NAME = re.compile(
+    r"[：:。！!？?；;\n]|凶器|罪证|认罪|供状|供词|招供|指认|承认|真凶|杀(?:人|了|死)|谋杀|遇害|万能钥匙|开锁钥匙"
+)
+_UNVERIFIED_ITEM = "临场物件，来历未核实"
 
 
 def _spot_name(where, default="地上"):
@@ -67,6 +76,10 @@ def words(value, limit=240):
 
 def folded(text):
     return re.sub(r"[^\w\u3400-\u9fff]", "", normalize("NFKC", text)).casefold()
+
+
+def _concealment_key(text):
+    return re.sub(r"的(?=后|前|底|下|上|内|外|旁|里)", "", folded(text))
 
 
 CLUE_SIGNALS = (
@@ -120,6 +133,7 @@ class OpenWorld:
             "items": deepcopy(setup["items"]),
             "discovered": [key for key, row in setup["locations"].items() if row.get("initial")],
             "observations": [], "fired_events": [], "npc_agenda_done": {}, "encountered": {}, "ending": None,
+            "item_version": 1,
         })
         observations.install_initial_knowledge(world)
         return world
@@ -133,7 +147,41 @@ class OpenWorld:
         world = cls(seed, pc, state)
         if state.get("observation_version", 1) < 2:
             observations.install_initial_knowledge(world)
+        if state.get("item_version", 0) < 1:
+            world._upgrade_items()
         return world
+
+    def _upgrade_items(self):
+        items = self.state["items"]
+        authored_gear = {f"{actor}_gear_{index}" for actor, npc in self.people.items() if npc.get("dynamic")
+                         for index, _ in enumerate(
+                             self.seed.get("roles", {}).get(npc["role"], {}).get("equipment", ()), 1)}
+        for key, item in items.items():
+            state = item.get("state", "")
+            if "placement" not in item and item["holder"] in self.places and state.startswith("落在"):
+                item.update(placement=state.removeprefix("落在"), state="物态待核验", condition_unknown=True)
+            elif DOCUMENT_DAMAGE.search(state):
+                item["unreadable"] = True
+            if key not in self.seed["items"] and key not in authored_gear and "provenance" not in item:
+                item.update(provenance={"kind": "improvised"}, description=state,
+                            state=_UNVERIFIED_ITEM)
+        for note in self.state["observations"]:
+            if note.get("kind") != "observation" or note.get("action"):
+                continue
+            holdings = note.get("holdings", {})
+            key = note.get("item") or (next(iter(holdings)) if len(holdings) == 1 else None)
+            item = items.get(key)
+            if item and self._improvised(item):
+                note.update(text=f"{item['name']}：{_UNVERIFIED_ITEM}。", fact=None, unverified=True)
+        tainted = {note["id"] for note in self.state["observations"] if note.get("unverified")}
+        for note in self.state["observations"]:
+            if note["kind"] == "claim" and note.get("origins") and tainted.issuperset(note["origins"]):
+                note.update(text="这项转述的来源尚未核实。", fact=None, unverified=True)
+        self.state["item_version"] = 1
+
+    @staticmethod
+    def _improvised(item):
+        return item.get("provenance", {}).get("kind") == "improvised"
 
     def to_dict(self):
         return deepcopy(self.state)
@@ -222,7 +270,7 @@ class OpenWorld:
 
     def knows(self, actor):
         return [observations.project(self, row, actor) for row in self.state["observations"]
-                if actor in row["audience"]]
+                if actor in row["audience"] and not row.get("unverified")]
 
     def known_name(self, actor, other):
         if other != "player" or actor == "player" or self.seed["npcs"].get(actor, {}).get("recognizes_player"):
@@ -313,7 +361,8 @@ class OpenWorld:
             "present": [{"id": other, "name": self.known_name(actor, other),
                          "role": self.people.get(other, {}).get("role", "旅客"),
                          "rank": self.people.get(other, {}).get("rank", 0)} for other in self.here(actor)],
-            "items": [{"id": key, "name": item["name"], "holder": item["holder"], "state": item.get("state", "")}
+            "items": [{"id": key, "name": item["name"], "holder": item["holder"], "state": item.get("state", ""),
+                       **({"placement": item["placement"]} if item.get("placement") else {})}
                       for key, item in self.visible_items(actor).items()],
             "known": [{k: row[k] for k in ("id", "text", "source", "at", "fact", "kind")}
                       for row in keep.values() if row["kind"] != "claim"],
@@ -392,8 +441,15 @@ class OpenWorld:
     def _create_item(self, actor, item, name, state):
         item = identifier(item)
         name, state = words(name, 48), words(state, 100)
-        require(item not in self.state["items"], "这件物品已有记录。")
-        self.state["items"][item] = dict(name=name, state=state, holder=self.position(actor))
+        existing = {**self.seed["items"], **self.state["items"]}
+        label = folded(name).replace("_", "")
+        require(item not in existing and label and not unsupported_clue(name) and not _IMPROVISED_NAME.search(name)
+                and all(label != folded(obj["name"]).replace("_", "") for obj in existing.values()),
+                "临场物件需要一个独立的普通名称。")
+        place = self.position(actor)
+        self.state["items"][item] = dict(name=name, state=_UNVERIFIED_ITEM, description=state, holder=place,
+                                         provenance={"kind": "improvised", "actor": actor,
+                                                     "place": place, "at": self.clock})
         return Outcome(f"附近有{name}。")
 
     def _route(self, start, goal, *, blocked, actor=None):
@@ -619,17 +675,19 @@ class OpenWorld:
 
     def _inspect_container(self, actor, key, container):
         inside = {item: obj for item, obj in self.state["items"].items() if obj["holder"] == key}
+        revealed = [obj["name"] for obj in inside.values() if obj.get("hidden")]
         for obj in inside.values():
             obj["hidden"] = False
-        holdings = {key: container["holder"]}
+        holdings = {key: container["holder"], **dict.fromkeys(inside, key)}
         if detail := container.get("inspect"):
-            text = detail
+            extras = [name for name in revealed if name not in detail]
+            text = detail + ("里面还找到了" + "、".join(extras) + "。" if extras else "")
         elif inside:
             text = f"打开{container['name']}，里面放着" + "、".join(obj["name"] for obj in inside.values()) + "。"
-            holdings.update(dict.fromkeys(inside, key))
         else:
             text = f"{container['name']}：" + (container.get("state") or "里面没有其他发现。")
-        self.record(text, self.place_name(self.position(actor)), [actor], fact=container.get("fact"), holdings=holdings)
+        self.record(text, self.place_name(self.position(actor)), [actor], fact=container.get("fact"),
+                    item=key, holdings=holdings, unverified=self._improvised(container) and not inside)
         return Outcome(text, 1, actor == "player")
 
     def _inspect(self, actor, item=None, search=None, target=None, within=None):
@@ -647,6 +705,7 @@ class OpenWorld:
                         "够不到要查看的容器。")
                 return self._inspect_container(actor, within, self.visible_items(actor)[within])
             search_key = folded(search)
+            concealment_query = _concealment_key(search)
             same_place = self.resolve_place(actor, search) == place
             whole_area = same_place or any(term in search_key for term in ("整个房间", "整个包厢", "全屋", "全车厢"))
             if same_place:
@@ -659,7 +718,7 @@ class OpenWorld:
                 names = [obj.get("concealment", "")]
                 if names[0] == original.get("concealment"):
                     names.extend(original.get("concealment_aliases", ()))
-                if within or whole_area or any(folded(name) in search_key for name in names if folded(name)):
+                if within or whole_area or any(name and name in concealment_query for name in map(_concealment_key, names)):
                     found.append((key, obj))
             if target:
                 found = [(key, obj) for key, obj in self.state["items"].items() if obj["holder"] == target
@@ -684,14 +743,18 @@ class OpenWorld:
         else:
             obj = self.visible_items(actor).get(identifier(item))
             require(obj, "那个东西眼下看不到。")
-            text = obj.get("inspect") or (obj["name"] + ("：" + obj["state"] if obj.get("state") else "。"))
+            cannot_verify = obj.get("unreadable") or obj.get("condition_unknown") or self._improvised(obj)
+            inspected = None if cannot_verify else obj.get("inspect")
+            text = inspected or (obj["name"] + ("：" + obj["state"] if obj.get("state") else "。"))
             minutes = 0
         audience = [actor, *self.here(actor)] if target and target != actor else [actor]
         if item is None:
             text = self.record_action(actor, text.removeprefix("你"), audience, target_id=target,
                                       holdings={key: obj["holder"] for key, obj in found})
         else:
-            self.record(text, self.place_name(place), audience, fact=obj.get("fact"),
+            unverified = self._improvised(obj)
+            fact = None if cannot_verify else obj.get("fact")
+            self.record(text, self.place_name(place), audience, fact=fact, unverified=unverified,
                         actor=actor, item=item, holdings={item: obj["holder"]})
         return Outcome(text, minutes, "player" in audience)
 
@@ -710,10 +773,10 @@ class OpenWorld:
                     "这个东西不在手边，需要接触持有者或先找出藏处。")
         obj.update(holder=actor, hidden=False, concealed_from_holder=False)
         default = self.seed["items"].get(item, {})
-        if default.get("placed_state") == obj.get("state"):
+        if default.get("placed_state") and default["placed_state"] == obj.get("state") and not obj.get("altered"):
             obj["state"] = default.get("carried_state", "")
-        elif str(obj.get("state", "")).startswith("落在"):
-            obj["state"] = default.get("carried_state") or default.get("state", "")
+        obj.pop("placement", None)
+        obj.pop("concealment", None)
         public = place == self.location and method != "stealth" or actor == "player"
         audience = [actor] if method == "stealth" else [actor, *self.here(actor)]
         text = self.record_action(actor, f"拿到了{obj['name']}。", audience, item=item, holdings={item: actor})
@@ -726,6 +789,7 @@ class OpenWorld:
         require(to in self.here(actor) and method in ("hand", "plant"), "双方不在一处，没办法把东西交过去。")
         obj.update(holder=to, hidden=method == "plant", concealed_from_holder=method == "plant",
                    concealment="衣袋" if method == "plant" else "")
+        obj.pop("placement", None)
         planted = method == "plant"
         visible = place == self.location and (not planted or actor == "player")
         text = self.record_action(actor, f"把{obj['name']}" + ("放进" if planted else "交给"),
@@ -740,6 +804,10 @@ class OpenWorld:
         text = self.record_action(actor, "向", [actor, to], target=to, suffix=f"出示{obj['name']}。",
                                   item=item, holdings={item: actor})
         if self.seed["items"].get(item, {}).get("registration_document") and to == self.state.get("boarding", {}).get("actor"):
+            if not self._readable_document(item, actor):
+                text += "票面无法核验，登记尚未完成。"
+                return Outcome(text, public="player" in (actor, to))
+            self.state["boarding"].setdefault("verified_documents", {})[actor] = item
             registered = self._register(to, actor)
             return Outcome(text + registered.text, registered.minutes, "player" in (actor, to))
         return Outcome(text, public="player" in (actor, to))
@@ -751,7 +819,7 @@ class OpenWorld:
         require(obj and obj["holder"] == actor, "手上没有这件东西。")
         where = _spot_name(where, "地上")
         place = self.position(actor)
-        obj.update(holder=place, hidden=False, concealed_from_holder=False, concealment="", state=f"落在{where}")
+        obj.update(holder=place, hidden=False, concealed_from_holder=False, concealment="", placement=where)
         text = self.record_action(actor, f"把{obj['name']}留在{where}。", [actor, *self.here(actor)],
                                   item=item, holdings={item: place})
         return Outcome(text, 1, place == self.location)
@@ -772,6 +840,7 @@ class OpenWorld:
             require(isinstance(in_item, str) and in_item in visible and in_item != item, "摸不到那个容器。")
             holder = in_item
         obj.update(holder=holder, hidden=True, concealment=where)
+        obj.pop("placement", None)
         text = self.record_action(actor, f"把{obj['name']}藏在{where}。", [actor], item=item, holdings={item: holder})
         return Outcome(text, 1, actor == "player")
 
@@ -779,9 +848,17 @@ class OpenWorld:
         obj = self.visible_items(actor).get(identifier(item))
         require(obj and not obj.get("fixed"), "手边没有可以这样处理的物件。")
         state = words(state, 110)
-        obj["state"] = state
-        text = f"{obj['name']}现在{state}。"
-        self.record(text, self.place_name(self.position(actor)), [actor, *self.here(actor)])
+        obj["altered"] = True
+        if DOCUMENT_DAMAGE.search(state):
+            obj["unreadable"] = True
+        if self._improvised(obj):
+            obj["condition"] = state
+            text = f"{obj['name']}已被处理，来历仍未核实。"
+        else:
+            obj["state"] = state
+            text = f"{obj['name']}现在{state}。"
+        self.record(text, self.place_name(self.position(actor)), [actor, *self.here(actor)], item=item,
+                    unverified=self._improvised(obj))
         return Outcome(text, 1, self.position(actor) == self.location)
 
     def _speak(self, actor, text, to=None, quiet=False, facts=None, medium="local", references=None):
@@ -854,12 +931,20 @@ class OpenWorld:
         self.people[actor]["intention"] = words(next_step, 120) if next_step else None
         return Outcome("", public=False)
 
+    def _readable_document(self, item, holder):
+        obj = self.visible_items(holder).get(item)
+        return (self.seed["items"].get(item, {}).get("registration_document") and obj and obj["holder"] == holder
+                and not obj.get("unreadable") and not obj.get("condition_unknown"))
+
     def _register(self, actor, target):
-        require(self.people[actor]["rank"] >= 3 and self.state.get("boarding") and
+        boarding = self.state.get("boarding", {})
+        require(boarding.get("actor") == actor and self.people[actor]["rank"] >= 3 and
                 isinstance(target, str) and target in self.here(actor), "需要到场的铁警当面登记。")
-        registered = self.state["boarding"].setdefault("registered", [])
+        registered = boarding.setdefault("registered", [])
         if target in registered:
             return Outcome("", public=False)
+        document = boarding.get("verified_documents", {}).get(target)
+        require(self._readable_document(document, target), "需要先核验当面出示的有效证件。")
         registered.append(target)
         text = self.record_action(actor, "在登记簿记下", [actor, *self.here(actor)],
                                   target=target, suffix="的姓名。", source="铁警登记")
