@@ -102,7 +102,7 @@ def closing_request(text, confirming=False):
 
 
 _ACTION_TOOLS = (
-    (re.compile(r"(?:走|去|过去|前往|离开|进|钻|爬|跑|返回|回到|往|沿|顺着|跟上|挤进|绕到|踏进|扶着.{0,18}(?:走|往|沿))"),
+    (re.compile(r"(?:走|去|过去|前往|离开|进|钻|爬|跑|返回|回到|回(?!答|应|头|忆|想|话)|往|沿|顺着|跟上|挤进|绕到|踏进|扶着.{0,18}(?:走|往|沿))"),
      {"move", "create_location"}),
     (re.compile(r"(?:开.{0,16}门|打开|强开|推开|推门|拉开(?:门|[^闩])|撬开|把.{1,20}门(?:打开|推开|拉开))"), {"open"}),
     (re.compile(r"(?:关(?:门|上|好|紧)|合上门|扣上门闩|插上内闩|把.{1,20}门(?:关|合))"), {"close"}),
@@ -351,6 +351,14 @@ def _speech_target(world, args, text, focus, *, infer=False):
     if focus is None:
         return True, ()
     local = world.here("player")
+    audible = set(world.visible_places("player"))
+    people = local if args.get("quiet") or args.get("medium") != "call" else [
+        actor for actor in world.people if world.position(actor) in audible or actor in local
+    ]
+    named = addressed_actor(world, text, world.people)
+    if named and "你们" not in text and "您们" not in text:
+        return _select(args, "to", {named: world.name(named)} if named in people else {},
+                       omitted=_PRONOUN_NPC, resolve=world.resolve_actor)
     if not infer and (audience := _reply_audience(world, text, focus)) is not None:
         if not audience:
             return False, ()
@@ -360,15 +368,7 @@ def _speech_target(world, args, text, focus, *, infer=False):
         args.update(medium="local" if local else "call", quiet=quiet_speech(text))
         return _select(args, "to", {a: world.name(a) for a in audience},
                        omitted=_PRONOUN_NPC, resolve=world.resolve_actor)
-    audible = set(world.visible_places("player"))
-    people = local if args.get("quiet") or args.get("medium") != "call" else [
-        actor for actor in world.people if world.position(actor) in audible or actor in local
-    ]
     pronoun = _PRONOUN_ADDRESS.search(text)
-    named = None if pronoun else addressed_actor(world, text, world.people)
-    if named:
-        return _select(args, "to", {named: world.name(named)} if named in people else {},
-                       omitted=_PRONOUN_NPC, resolve=world.resolve_actor)
     if pronoun and not focus.get("npcs"):
         return False, ()
     if not (infer or focus.get("npcs") or pronoun or _SITUATIONAL_QUESTION.search(text)):
@@ -524,8 +524,14 @@ def _authorized_target(world, tool, args, clause, focus=None):
             if not inside_latch:
                 named_keys = _named_keys(world, clause)
                 key = args.get("key")
-                if place is None or len(named_keys) != 1 or not isinstance(key, str) or key not in named_keys:
+                if place is None or len(named_keys) != 1:
                     return False
+                if not isinstance(key, str) or key not in named_keys:
+                    only_key = next(iter(named_keys))
+                    if key in (None, "") or folded(str(key)) in {folded(only_key), folded(world.state["items"][only_key]["name"])}:
+                        args["key"] = only_key
+                    else:
+                        return False
         if place is not None:
             if door and place not in door["ends"]:
                 if tool not in {"open", "unlock"} or "move" not in _clause_tools(clause):
