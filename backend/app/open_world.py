@@ -14,6 +14,23 @@ import open_timeline as timeline
 
 logger = logging.getLogger(__name__)
 _HIDE_FURNISHINGS = {"pillow": "枕", "枕头": "枕", "sock": "袜", "袜子": "袜", "袜筒": "袜"}
+_SPOT_LABELS = (
+    ("corner", "角落"), ("floor", "地上"), ("ground", "地上"),
+    ("window", "窗边"), ("door", "门边"), ("table", "桌旁"), ("bed", "床边"),
+)
+
+
+def _spot_name(where, default="地上"):
+    text = words(where, 80) if isinstance(where, str) and where.strip() else ""
+    if not text:
+        return default
+    if re.search(r"[\u4e00-\u9fff]", text):
+        return text
+    low = text.lower()
+    for token, label in _SPOT_LABELS:
+        if token in low:
+            return label
+    return default
 
 
 class RulingError(ValueError):
@@ -710,11 +727,23 @@ class OpenWorld:
             return Outcome(text + registered.text, registered.minutes, "player" in (actor, to))
         return Outcome(text, public="player" in (actor, to))
 
+    def _drop(self, actor, item, where="地上"):
+        item = identifier(item)
+        visible = self.visible_items(actor)
+        obj = visible.get(item)
+        require(obj and obj["holder"] == actor, "手上没有这件东西。")
+        where = _spot_name(where, "地上")
+        place = self.position(actor)
+        obj.update(holder=place, hidden=False, concealed_from_holder=False, concealment="", state=f"落在{where}")
+        text = self.record_action(actor, f"把{obj['name']}留在{where}。", [actor, *self.here(actor)],
+                                  item=item, holdings={item: place})
+        return Outcome(text, 1, place == self.location)
+
     def _hide(self, actor, item, where, in_item=None, carried=False):
         visible = self.visible_items(actor)
         obj = visible.get(identifier(item))
         require(obj and obj["holder"] == actor, "手上没有这件东西。")
-        where = words(where, 80)
+        where = _spot_name(words(where, 80), "暗处")
         if isinstance(in_item, str) and in_item not in self.state["items"]:
             furnishing = _HIDE_FURNISHINGS.get(folded(in_item))
             if furnishing and furnishing in where:
@@ -988,9 +1017,9 @@ class OpenWorld:
 
 _PLAYER_TOOLS = frozenset({
     "create_location", "create_npc", "create_item", "move", "unlock", "lock", "open", "close",
-    "inspect", "peek", "knock", "take", "transfer", "show", "hide", "alter_item", "speak", "wait",
+    "inspect", "peek", "knock", "take", "transfer", "show", "drop", "hide", "alter_item", "speak", "wait",
 })
 _NPC_TOOLS = frozenset({
-    "move", "unlock", "lock", "open", "close", "inspect", "take", "transfer", "show", "hide",
+    "move", "unlock", "lock", "open", "close", "inspect", "take", "transfer", "show", "drop", "hide",
     "alter_item", "peek", "knock", "speak", "follow", "order", "intervene", "intend", "register",
 })

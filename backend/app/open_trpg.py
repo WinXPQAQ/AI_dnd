@@ -28,7 +28,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
    - 先检查 player.passages 和 route_map。要通过 closed=true、locked=false 的门时，先 open(passage="该门id") 再 move(to=目标id)。
    - 若门 locked=true，持对应钥匙须依次 unlock(passage,key) → open(passage) → move(to)。
    - 门标了 bolt_from 时，站在标注的内侧可以不用钥匙扣上或拨开内闩，lock(passage) 或 unlock(passage)。
-   - world_layout 中已有地点用原 ID。不在 world_layout 或路线图中的合理新场所先 create_location 再 move。
+   - world_layout 中已有地点用原 ID。不在 world_layout 或路线图中的合理新场所先 create_location 再 move。同一房间内的局部位置（如角落、窗边、门边、桌旁、床边）不是新地点，切勿 create_location 或 move，直接原地 drop/hide/inspect。
 4. 动态建档（create_npc）规则（极重要）：
    - 先查 existing_npcs 和 player.present_ids。已有的人用原 ID。清单中没有 at 的人物当前没被玩家看见，按玩家指明的地点或现场的公开线索寻找。encountered 只记录最后见到的地方。
    - 目标尚未入账时，先去合乎其身份的地点，再按需 create_npc(npc,name,role,goal)。姓名、位置和动机按现场创作。当玩家在合乎常识的地点寻找、呼喊或敲门询问尚未入账的人物时，必须在同一组 tools 中先调用 create_npc(npc,name,role,goal) 让此人登场，再调用 speak(text,to=该新npc的id)。
@@ -37,7 +37,8 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
 5. 零耗时原则（极重要）：
    - 玩家只是问 DM 问题、回忆已知关系或清点随身物品时，输出 tools=[]（0 分钟），在 ruling 里依据 player.known 和 player.items 回答。
    - 只有在玩家搜查房间隐藏暗处（如床底、抽屉、地毯缝、整个房间）时才调用 inspect(search=...)；查看某件具体物品细节用 inspect(item=id)（0 分钟）。
-   - 对在场人物说话用 speak(text,to?)（0 分钟），不要代 NPC 回答或决定。
+   - 对在场人物说话、发问（如问发生了什么）或呼喊（如叫某人过来看）用 speak(text,to?)（0 分钟），不要代 NPC 回答或决定，也不要把发问误判成开门或移动。
+   - 物品放置须区分工具：明面丢下/留在当前地点的地上或角落让在场者看见用 drop(item,where?)；暗中藏匿用 hide(item,where)；交给或塞给别人用 transfer(item,to,method)。
 6. 只在玩家明确等待时调用 wait(minutes,until?)；只说等一会儿用 5 分钟，等到指定时刻使用绝对分钟 until。压低声音只传给同处的对象，speak(to=对象,quiet=true)。移动和搜查会自动计时。
 
 【输出格式】只输出单个合法 JSON 对象（严禁 Markdown）：
@@ -79,7 +80,8 @@ PHYSICAL_TOOLS = (
     "inspect(item?) 或 inspect(search,target?,within?)", "peek(towards?)", "knock(passage)",
     "take(item,method=pick_up|container|stealth|search_person)",
     "transfer(item,to,method=hand|plant) 是交给别人", "show(item,to) 出示但保留物品",
-    "hide(item,where,in_item?,carried=false)", "alter_item(item,state)",
+    "drop(item,where?) 明面丢下或放在当前地点某处（where用中文如角落/地上，在场者可见）",
+    "hide(item,where,in_item?,carried=false) 暗中藏匿", "alter_item(item,state)",
 )
 PLAYER_TOOLS = (
     *PHYSICAL_TOOLS,
@@ -217,6 +219,13 @@ def player_call(world, text, call, knock_room):
     if not isinstance(call, dict) or not isinstance(call.get("args"), dict):
         return call
     tool, args = call.get("tool"), call["args"]
+    if (
+        tool == "move"
+        and isinstance(args.get("to"), str)
+        and world.resolve_place("player", args["to"]) is None
+        and re.search(r"corner|floor|ground|角落|墙角|窗边|门边|桌旁|床边|地上", args["to"], re.I)
+    ):
+        return None
     if knock_room and tool == "move" and world.resolve_place("player", args.get("to")) == knock_room:
         route = world._route(world.location, knock_room, blocked=True)
         if not route:

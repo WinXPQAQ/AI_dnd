@@ -59,6 +59,8 @@ _QUOTE_SPAN = re.compile(r'“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*�
 _CONDITION = re.compile(r"如果|要是|假如|假设|倘若|若|除非|万一|只有|等.{0,24}(?:才|再|就)")
 _CONTINGENT_WAIT = re.compile(r"(?:等(?:待)?到|等[^，,]{1,18}(?:以后|之后|走了|来了))")
 _SPEECH_ACT = re.compile(r"(?:我)?(?:低声|悄悄|压低声音)?(?:对|跟|向|请|拜托|让|问|告诉|说|喊|你|您)")
+_SITUATIONAL_QUESTION = re.compile(r"发生什么|怎么回事|怎么了|什么情况|出什么事|谁在里面")
+_ITEM_QUERY = re.compile(r"(?:里面?|内|上|中)(?:有|是|写着?|画着?|装(?:着|了)?)什么|写的什么|是什么(?:药|东西|字|内容)")
 _ACTION_PREFIX = re.compile(r"^(?:(?:那我|那就|我(?=.{1})|然后|接着|之后|继续|先|再|就|试着|打算|想|小心地|轻轻地|从里面)\s*)+")
 _NEGATED = re.compile(r"^(?:还|暂时)?(?:不|没|别|并未|未曾|拒绝|取消)|^把.{0,24}?(?:不|没|别)(?=藏|放|拿|塞|给|递|出示)")
 _QUESTION = re.compile(r"^(?:能不能|可不可以|是否|是不是|怎么|怎样|为什么|我该)|(?:吗|么|如何)$")
@@ -77,6 +79,9 @@ _ACTION_TOOLS = (
     (re.compile(r"(?:拿起|拿出|拿|取|捡|拾|找到.{0,12}拿|偷|摸出|抽出|把.{1,24}(?:拿|取|捡|拾))"), {"take"}),
     (re.compile(r"(?:出示|亮出|亮明|拿出.{0,20}(?:给|示|亮)|递上|把.{1,24}(?:出示|亮给|给.{0,8}看|拿出来.{0,8}给.{0,8}看))"), {"show"}),
     (re.compile(r"(?:递|交|送给|给.{0,12}(?:一|钥匙|车票)|塞进.{1,24}(?:兜|袋)|把.{1,24}(?:递|交|给|塞))"), {"transfer"}),
+    (re.compile(r"(?:丢|扔)(?:下|掉|在|到|进)?|放(?:下|掉|在|到|回)|留(?:下|在)|"
+                r"(?:走|去|到|退|站|蹲|弯腰|在|往).{0,14}(?:丢|扔|放下|放在|放到|留下|留在)|"
+                r"把.{1,24}(?:丢|扔|放下|放在|放到|留下|留在)"), {"drop"}),
     (re.compile(r"(?:藏|收好|藏好|把.{1,24}(?:藏|放|掖|塞|往))"), {"hide"}),
     (re.compile(r"(?:擦|撕|折|涂|划|点燃|点上|踩|毁|剪|缠|包扎|拆|修|把.{1,24}(?:擦|撕|折|涂|点|剪|拆))"), {"alter_item"}),
 )
@@ -95,7 +100,11 @@ class PlayerIntent:
         clauses = []
         for sentence, punctuation in re.findall(r"([^。！？!?；;\n]+)([。！？!?；;\n]?)", unquoted):
             if punctuation in ("？", "?"):
-                speech |= bool(_SPEECH_ACT.match(sentence.strip()))
+                stripped = sentence.strip()
+                speech |= bool(_SPEECH_ACT.match(stripped) or _SITUATIONAL_QUESTION.search(stripped))
+                clause = _ACTION_PREFIX.sub("", stripped)
+                if clause and not _NEGATED.match(clause) and _ITEM_QUERY.search(clause):
+                    clauses.append(clause)
                 continue
             for fragment in re.split(r"[，,、]", sentence):
                 fragment = fragment.strip()
@@ -107,7 +116,9 @@ class PlayerIntent:
                     if clause.startswith(("喊", "问")):
                         clauses.append(clause)
                     break
-                if clause and not (_NEGATED.match(clause) or _QUESTION.search(clause)):
+                if re.search(r"(?:^|[并再又就和])(?:叫|喊|招呼|告诉|提醒)", fragment) or _SITUATIONAL_QUESTION.search(fragment):
+                    speech = True
+                if clause and not (_NEGATED.match(clause) or (_QUESTION.search(clause) and not _ITEM_QUERY.search(clause))):
                     clauses.append(clause)
                     if _CONTINGENT_WAIT.match(clause):
                         break
@@ -148,7 +159,7 @@ def _clause_tools(clause):
         tools.update(("close", "lock"))
     if _LOOK.match(clause):
         tools.add("peek")
-    if _SEARCH.match(clause):
+    if _SEARCH.match(clause) or _ITEM_QUERY.search(clause):
         tools.add("inspect")
     return tools
 
@@ -168,7 +179,7 @@ def _authorized_target(world, tool, args, clause):
                 own = world._door("player", place)
                 if own and door is not own and ("门" in clause or "闩" in clause):
                     return False
-    if tool not in {"take", "hide", "show", "transfer", "alter_item"}:
+    if tool not in {"take", "hide", "drop", "show", "transfer", "alter_item"}:
         return True
     item = args.get("item")
     if not isinstance(item, str) or item not in world.state["items"]:
@@ -259,10 +270,20 @@ def directed_speech(world, text):
         return None
     direct = re.search(r"(?:^|[。！!，,])(?:[“「『])?(?:你|您|麻烦你|请你|谢谢你)", utterance)
     spoken_aside = separator and re.search(r"喊|说|问|声音|盯着.{0,18}(?:手|脸|鞋|衣服)|给.{0,6}看", aside)
-    if (direct or spoken_aside) and not (_MOVE.match(text) or _DOOR_EXIT.match(text)) and candidates:
+    bare_question = (
+        bool(local)
+        and len(text.strip()) <= 24
+        and not re.search(r"[，,。；;]", text.strip("。！？!? "))
+        and bool(_SITUATIONAL_QUESTION.search(text))
+        and not (_MOVE.match(text) or _DOOR_EXIT.match(text) or _SEARCH.match(text) or _LOOK.match(text) or _WHERE.search(text))
+    )
+    if (direct or spoken_aside or bare_question) and not (_MOVE.match(text) or _DOOR_EXIT.match(text)) and candidates:
         pool = local if local else candidates
         prior = next((row.get("addressed_to") for row in reversed(world.knows("player"))
                       if row.get("speaker") == "player" and row.get("addressed_to") in pool), None)
+        if prior is None and bare_question:
+            prior = next((row.get("speaker") for row in reversed(world.knows("player"))
+                          if row.get("kind") == "speech" and row.get("speaker") in pool), None)
         named = addressed_actor(world, text, pool)
         target = named or prior or (pool[0] if len(pool) == 1 else None)
         if target is None and not local:
