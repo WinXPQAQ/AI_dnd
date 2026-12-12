@@ -1,0 +1,192 @@
+.bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px clamp(16px, 4.5vw, 52px);
+  background: var(--sidebar-bg, var(--cream));
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  z-index: 3;
+}
+
+.primaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.identityGroup {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.locationItem {
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.icon {
+  color: var(--muted);
+  flex: none;
+}
+
+.iconAccent {
+  color: var(--rust-ink, var(--rust));
+  flex: none;
+}
+
+.playerName {
+  font-weight: 650;
+  color: var(--heading-ink);
+  white-space: nowrap;
+}
+
+.locationName {
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sep {
+  color: var(--line-strong);
+  flex: none;
+}
+
+.timeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--cream);
+  border: 1px solid var(--line-strong);
+  color: var(--heading-ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeUrgent {
+  background: rgba(178, 58, 46, 0.12);
+  border-color: var(--rust-border, rgba(178, 58, 46, 0.45));
+  color: var(--rust-ink, var(--rust));
+}
+
+.timeMeta {
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  padding-left: 4px;
+  border-left: 1px solid currentColor;
+  opacity: 0.9;
+}
+
+.npcRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.npcLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.npcList {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.npcList::-webkit-scrollbar {
+  display: none;
+}
+
+.npcChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.npcChipInteractive {
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.npcChipInteractive:hover {
+  border-color: var(--rust-border, var(--rust));
+  background: var(--cream);
+  color: var(--rust-ink, var(--rust));
+}
+
+.npcName {
+  font-weight: 600;
+}
+
+.npcMeta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.npcEmpty {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .bar {
+    padding: 8px 14px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .timeBadge {
+    padding: 2px 7px;
+    font-size: 11.5px;
+  }
+
+  .npcChip {
+    padding: 2px 7px;
+    font-size: 11.5px;
+  }
+}

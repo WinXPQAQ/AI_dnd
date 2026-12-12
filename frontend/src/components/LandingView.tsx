@@ -1,10 +1,12 @@
 import {
+  ArrowLeft,
   ArrowRight,
   BookMarked,
   BookOpen,
   FlameKindling,
   FolderOpen,
   Library,
+  PlusCircle,
   SlidersHorizontal,
   TrainFront,
 } from 'lucide-react';
@@ -26,8 +28,11 @@ interface LandingViewProps {
   archivesLoading: boolean;
   archiveError: string;
   currentSessionId?: string | null;
+  activeSessionSummary?: { title: string; location: string; time: string } | null;
+  storyTitleById?: Record<string, string>;
+  onReturnToGame?: () => void;
   onStartNew: (storyId?: string) => void;
-  onOpenArchive: (id: string) => void;
+  onOpenArchive: (id: string, storyId?: string) => void;
   onRefreshArchives: () => void;
   onOpenArchivesModal: () => void;
   onOpenModelsModal: () => void;
@@ -47,6 +52,9 @@ export function LandingView({
   archivesLoading,
   archiveError,
   currentSessionId,
+  activeSessionSummary,
+  storyTitleById,
+  onReturnToGame,
   onStartNew,
   onOpenArchive,
   onRefreshArchives,
@@ -91,6 +99,18 @@ export function LandingView({
           )}
         </span>
         <div className={styles.headActions}>
+          {activeSessionSummary && onReturnToGame && (
+            <button
+              type="button"
+              className={styles.returnBtn}
+              onClick={onReturnToGame}
+              disabled={busy}
+              data-testid="landing-return-game-btn"
+            >
+              <ArrowLeft size={16} />
+              返回当前对局
+            </button>
+          )}
           {devMode && (
             <button type="button" className={styles.textBtn} onClick={onOpenModelsModal}>
               <SlidersHorizontal size={16} />
@@ -129,19 +149,33 @@ export function LandingView({
             </p>
             <h1>{heroTitle}</h1>
             <p className={styles.premise}>{heroPremise}</p>
-            <button
-              type="button"
-              className={styles.coverButton}
-              disabled={loading || busy}
-              onClick={() => onStartNew(activeStory?.id)}
-            >
-              {loading
-                ? '正在读取存档'
-                : busy
-                  ? '正在翻开'
-                  : `进入${stories.length > 1 && activeStory ? activeStory.title : place}`}
-              <ArrowRight size={19} />
-            </button>
+            <div className={styles.heroActions}>
+              <button
+                type="button"
+                className={styles.coverButton}
+                disabled={loading || busy}
+                onClick={() => onStartNew(activeStory?.id)}
+                data-testid="landing-start-new-btn"
+              >
+                <PlusCircle size={18} />
+                {loading
+                  ? '正在读取存档'
+                  : busy
+                    ? '正在翻开'
+                    : `新建存档 · ${stories.length > 1 && activeStory ? activeStory.title : place}`}
+                <ArrowRight size={18} />
+              </button>
+              {activeSessionSummary && onReturnToGame && (
+                <button
+                  type="button"
+                  className={styles.continueButton}
+                  disabled={busy}
+                  onClick={onReturnToGame}
+                >
+                  继续当前对局（{activeSessionSummary.location} · {activeSessionSummary.time}）
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -198,6 +232,7 @@ export function LandingView({
             loading={archivesLoading}
             error={archiveError}
             currentId={currentSessionId}
+            storyTitleById={storyTitleById}
             busy={busy || loading}
             open={onOpenArchive}
             refresh={onRefreshArchives}

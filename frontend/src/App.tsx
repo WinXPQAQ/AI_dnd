@@ -5,6 +5,8 @@ import {
   Compass,
   FlameKindling,
   FolderOpen,
+  Home,
+  PlusCircle,
   ScanEye,
   ScrollText,
   SlidersHorizontal,
@@ -32,6 +34,7 @@ import { LandingView } from './components/LandingView';
 import { Modal } from './components/Modal';
 import { ModelConfigModal } from './components/ModelConfigModal';
 import { NotebookSidebar } from './components/NotebookSidebar';
+import { SceneStatusBar } from './components/SceneStatusBar';
 import { StoryTranscript } from './components/StoryTranscript';
 import styles from './App.module.css';
 
@@ -77,6 +80,7 @@ function App() {
 
   const [observedModels, setObservedModels] = useState<ObservedModelsMap>({});
   const [modal, setModal] = useState<'archive' | 'notes' | 'models' | null>(null);
+  const [showMainMenu, setShowMainMenu] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedInspectTurn, setSelectedInspectTurn] = useState<number | null>(null);
   const [customName, setCustomName] = useState('');
@@ -105,8 +109,13 @@ function App() {
   const reader = session?.reader;
   const place = reader?.place || '冒险';
   const activeLandingStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
+  const storyTitleById = useMemo(
+    () => Object.fromEntries(stories.map((story) => [story.id, story.title])),
+    [stories],
+  );
+  const inGameView = Boolean(world && session?.session_id && !showMainMenu);
   let storyTheme: string | undefined;
-  if (world && session?.session_id) {
+  if (inGameView && world && session?.session_id) {
     storyTheme = resolveStoryTheme(reader?.theme, session.story_id);
   } else if (activeLandingStory) {
     const sameAsSession = !session?.story_id || activeLandingStory.id === session.story_id;
@@ -190,6 +199,14 @@ function App() {
     void refreshArchives();
   };
 
+  const openMainMenu = () => {
+    if (busy) return;
+    setModal(null);
+    setInspectorOpen(false);
+    setShowMainMenu(true);
+    void refreshArchives();
+  };
+
   const prefillAction = (text: string) => {
     setModal(null);
     setDraft((current) => {
@@ -230,7 +247,10 @@ function App() {
     const defaultLabel = activeStory?.title || place;
     const ok = await startSession(
       dialogueId
-        ? { dialogue_id: dialogueId }
+        ? {
+            dialogue_id: dialogueId,
+            ...(storyIdOverride ? { story_id: storyIdOverride } : {}),
+          }
         : {
             session_name: customName.trim() || archiveName(defaultLabel),
             ...(targetStoryId ? { story_id: targetStoryId } : {}),
@@ -240,6 +260,7 @@ function App() {
       setDraft('');
       setCustomName('');
       setModal(null);
+      setShowMainMenu(false);
       setSelectedInspectTurn(null);
       follow.current = true;
       setNearBottom(true);
@@ -265,26 +286,28 @@ function App() {
   };
 
   const archiveDialog = activeModal === 'archive' && (
-    <Modal title="冒险存档" close={() => setModal(null)}>
-      <ArchivesList
-        items={archives}
-        loading={archivesLoading}
-        error={archiveError}
-        currentId={session?.session_id}
-        busy={busy || loading}
-        open={(id) => {
-          void selectArchiveOrStart(id);
-        }}
-        refresh={refreshArchives}
-      />
+    <Modal title="存档与剧本" close={() => setModal(null)}>
       <form
-        className={styles.newArchive}
+        className={styles.newArchiveTop}
         onSubmit={(e) => {
           e.preventDefault();
           void selectArchiveOrStart();
         }}
       >
-        <label htmlFor="archive-name">另开一局</label>
+        <div className={styles.newArchiveHead}>
+          <label htmlFor="archive-name">新建存档 / 切换剧本</label>
+          {inGameView && (
+            <button
+              type="button"
+              className={styles.menuShortcutBtn}
+              onClick={openMainMenu}
+              disabled={busy || loading}
+            >
+              <Home size={13} />
+              回到主菜单
+            </button>
+          )}
+        </div>
         {stories.length > 1 && (
           <div className={styles.storySelectRow}>
             <span>选择剧本</span>
@@ -311,10 +334,29 @@ function App() {
             autoComplete="off"
           />
           <button className={styles.primary} disabled={busy || loading}>
-            开始 <ArrowRight size={15} />
+            <PlusCircle size={15} />
+            新建开始
+            <ArrowRight size={14} />
           </button>
         </div>
       </form>
+      <div className={styles.archivesSection}>
+        <div className={styles.archivesSectionHead}>已有存档</div>
+        <div className={styles.archivesScroll}>
+          <ArchivesList
+            items={archives}
+            loading={archivesLoading}
+            error={archiveError}
+            currentId={session?.session_id}
+            storyTitleById={storyTitleById}
+            busy={busy || loading}
+            open={(id, storyId) => {
+              void selectArchiveOrStart(id, storyId);
+            }}
+            refresh={refreshArchives}
+          />
+        </div>
+      </div>
       <div className={styles.devToggleRow}>
         <div className={styles.devToggleInfo}>
           <span className={styles.devToggleTitle}>
@@ -364,7 +406,15 @@ function App() {
     />
   );
 
-  if (!world || !session?.session_id) {
+  if (!inGameView || !world || !session?.session_id) {
+    const activeSessionSummary =
+      world && session?.session_id
+        ? {
+            title: world.title,
+            location: world.location.name,
+            time: world.time,
+          }
+        : null;
     return (
       <>
         <LandingView
@@ -381,11 +431,14 @@ function App() {
           archivesLoading={archivesLoading}
           archiveError={archiveError}
           currentSessionId={session?.session_id}
+          activeSessionSummary={activeSessionSummary}
+          storyTitleById={storyTitleById}
+          onReturnToGame={activeSessionSummary ? () => setShowMainMenu(false) : undefined}
           onStartNew={(storyId) => {
             void selectArchiveOrStart(undefined, storyId);
           }}
-          onOpenArchive={(id) => {
-            void selectArchiveOrStart(id);
+          onOpenArchive={(id, storyId) => {
+            void selectArchiveOrStart(id, storyId);
           }}
           onRefreshArchives={refreshArchives}
           onOpenArchivesModal={openArchives}
@@ -460,6 +513,16 @@ function App() {
         <nav className={styles.nav} aria-label="工作台操作">
           <button
             type="button"
+            onClick={openMainMenu}
+            disabled={busy}
+            data-testid="back-to-menu-btn"
+            title="回到主菜单，切换剧本或新建存档"
+          >
+            <Home size={16} />
+            主菜单
+          </button>
+          <button
+            type="button"
             className={`${styles.notesBtn} ${activeInspectorOpen ? styles.showNotesOnDesktop : ''}`}
             onClick={() => setModal('notes')}
           >
@@ -494,6 +557,12 @@ function App() {
         className={`${styles.readerLayout} ${activeInspectorOpen ? styles.layoutWithInspector : ''}`}
       >
         <main className={`${styles.story} ${inCombat ? styles.storyInCombat : ''}`}>
+          <SceneStatusBar
+            playerName={session.player_name || '旅人'}
+            world={world}
+            busy={busy}
+            onPrefillNpc={prefillAction}
+          />
           <div className={styles.readingViewport}>
             {emberFogHeight > 0 && (
               <div

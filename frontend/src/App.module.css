@@ -357,19 +357,67 @@
   height: 100%;
 }
 
-/* Archive modal new game form */
-.newArchive {
-  margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+/* Archive modal new game form (placed at top for quick story switch & new save) */
+.newArchiveTop {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
 }
 
-.newArchive label {
-  display: block;
+.newArchiveHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin-bottom: 10px;
+}
+
+.newArchiveTop label {
+  display: block;
+  margin: 0;
   font-size: 14px;
   font-weight: 650;
   color: var(--heading-ink);
+}
+
+.menuShortcutBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  background: var(--cream);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.menuShortcutBtn:hover:not(:disabled) {
+  border-color: var(--rust-border);
+  color: var(--rust-ink);
+  background: var(--surface-hover);
+}
+
+.archivesSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.archivesSectionHead {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.archivesScroll {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
 }
 
 .storySelectRow {
