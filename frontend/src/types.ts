@@ -310,6 +310,23 @@ export interface BackendClockDelta {
   reason?: string;
 }
 
+export interface BackendBudgetAttempt {
+  phase: string;
+  status: string;
+  duration_ms: number;
+  input_tokens?: number;
+  output_tokens?: number;
+}
+
+export interface BackendTurnBudget {
+  limit: number;
+  used: number;
+  model_ms: number;
+  turn_ms: number;
+  degraded?: string[];
+  attempts?: BackendBudgetAttempt[];
+}
+
 export interface BackendTurnTrace {
   turn: number;
   player_text: string;
@@ -327,6 +344,7 @@ export interface BackendTurnTrace {
   npcs: BackendNpcWindowTrace[];
   npc_actions?: BackendNpcActionTrace[];
   clock_delta?: BackendClockDelta | null;
+  budget?: BackendTurnBudget | null;
   world_diff: BackendWorldDiff;
   narrator: {
     mode: NarratorMode | string;
@@ -387,6 +405,7 @@ export interface TurnTraceV1 {
   tool_calls?: BackendDmToolCall[];
   npc_actions?: BackendNpcActionTrace[];
   clock_delta?: BackendClockDelta | null;
+  budget?: BackendTurnBudget | null;
 }
 
 /* ---------- Turn Dry-Run Replay (POST /api/turn/replay) ---------- */

@@ -1146,11 +1146,12 @@ export function InspectorDrawer({
           </div>
         ) : displayedTrace ? (
           <>
-            {/* 0. OPEN TRPG TOOL CALLS, CLOCK DELTA & AUTONOMOUS NPC ACTIONS */}
-            {(filter === 'all' || filter === 'events') &&
+            {/* 0. OPEN TRPG TOOL CALLS, CLOCK DELTA, REQUEST BUDGET & AUTONOMOUS NPC ACTIONS */}
+            {(filter === 'all' || filter === 'events' || filter === 'model_calls') &&
               (Boolean(displayedTrace.tool_calls?.length) ||
                 Boolean(displayedTrace.npc_actions?.length) ||
-                displayedTrace.clock_delta != null) && (
+                displayedTrace.clock_delta != null ||
+                displayedTrace.budget != null) && (
                 <section
                   className={styles.sectionCard}
                   aria-label="开放跑团裁定明细"
@@ -1161,18 +1162,65 @@ export function InspectorDrawer({
                       <Sparkles size={14} className={styles.iconRust} />
                       开放跑团裁定（DM 工具 &amp; NPC 自主行动）
                     </h3>
-                    {displayedTrace.clock_delta != null && (
-                      <span className={styles.clockDeltaPill} data-testid="trace-clock-delta">
-                        <Clock size={11} />
-                        {displayedTrace.clock_delta.minutes === 0
-                          ? '0 分钟'
-                          : `+${displayedTrace.clock_delta.minutes} 分钟`}
-                        {displayedTrace.clock_delta.reason
-                          ? ` · ${displayedTrace.clock_delta.reason}`
-                          : ''}
-                      </span>
-                    )}
+                    <div className={styles.openTraceHeaderBadges}>
+                      {displayedTrace.budget != null && (
+                        <span
+                          className={`${styles.budgetPill} ${
+                            displayedTrace.budget.degraded?.length ? styles.budgetPillWarn : ''
+                          }`}
+                          data-testid="trace-budget-summary"
+                        >
+                          <Cpu size={11} />
+                          调用 {displayedTrace.budget.used}/{displayedTrace.budget.limit} ·{' '}
+                          {displayedTrace.budget.model_ms}ms / 整轮 {displayedTrace.budget.turn_ms}ms
+                          {displayedTrace.budget.degraded?.length
+                            ? ` · 降级:${displayedTrace.budget.degraded.join(',')}`
+                            : ''}
+                        </span>
+                      )}
+                      {displayedTrace.clock_delta != null && (
+                        <span className={styles.clockDeltaPill} data-testid="trace-clock-delta">
+                          <Clock size={11} />
+                          {displayedTrace.clock_delta.minutes === 0
+                            ? '0 分钟'
+                            : `+${displayedTrace.clock_delta.minutes} 分钟`}
+                          {displayedTrace.clock_delta.reason
+                            ? ` · ${displayedTrace.clock_delta.reason}`
+                            : ''}
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {!!displayedTrace.budget?.attempts?.length && (
+                    <div className={styles.openTraceBlock}>
+                      <span className={styles.subLabel}>
+                        匿名请求预算明细（{displayedTrace.budget.used}/{displayedTrace.budget.limit} 次，不暴露离屏身份）
+                      </span>
+                      <div className={styles.budgetAttemptList}>
+                        {displayedTrace.budget.attempts.map((attempt, idx) => (
+                          <span
+                            key={`${attempt.phase}-${idx}`}
+                            className={`${styles.budgetAttemptChip} ${
+                              attempt.status === 'ok'
+                                ? styles.budgetAttemptOk
+                                : styles.budgetAttemptWarn
+                            }`}
+                          >
+                            <code>{attempt.phase}</code>
+                            <span>{attempt.status}</span>
+                            <em>{attempt.duration_ms}ms</em>
+                            {typeof attempt.input_tokens === 'number' ||
+                            typeof attempt.output_tokens === 'number' ? (
+                              <em>
+                                {attempt.input_tokens ?? 0}→{attempt.output_tokens ?? 0} tok
+                              </em>
+                            ) : null}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {!!displayedTrace.tool_calls?.length && (
                     <div className={styles.openTraceBlock}>

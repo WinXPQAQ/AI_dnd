@@ -1669,6 +1669,72 @@
 
 /* ---------- Open TRPG DM Tool Calls & Autonomous NPC Actions ---------- */
 
+.openTraceHeaderBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.budgetPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--mono);
+  background: var(--cream);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+
+.budgetPillWarn {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: var(--amber-border);
+}
+
+.budgetAttemptList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.budgetAttemptChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  background: var(--paper-bright);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+
+.budgetAttemptChip code {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--heading-ink);
+}
+
+.budgetAttemptChip em {
+  font-style: normal;
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.budgetAttemptOk {
+  border-left: 3px solid var(--sage);
+}
+
+.budgetAttemptWarn {
+  border-left: 3px solid var(--amber);
+}
+
 .clockDeltaPill {
   display: inline-flex;
   align-items: center;

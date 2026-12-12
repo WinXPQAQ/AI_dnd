@@ -303,6 +303,13 @@ export function normalizeBackendTrace(
     });
   }
 
+  const budget =
+    raw.budget &&
+    typeof raw.budget.used === 'number' &&
+    typeof raw.budget.limit === 'number'
+      ? raw.budget
+      : null;
+
   return {
     session_id: sessionId,
     turn_counter: raw.turn,
@@ -316,6 +323,7 @@ export function normalizeBackendTrace(
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
     ...(npcActions.length > 0 ? { npc_actions: npcActions } : {}),
     ...(clockDelta ? { clock_delta: clockDelta } : {}),
+    ...(budget ? { budget } : {}),
   };
 }
 
