@@ -31,6 +31,9 @@ def test_player_focus_binds_only_visible_targets_and_preserves_the_requested_eff
     show = PlayerIntent.parse("把钥匙给老陈看")
     assert show.clause_for(world, tool("transfer", item="blood_key", to="chen")) is None
     assert show.clause_for(world, tool("show", item="blood_key", to="chen")) == 0
+    smoke = PlayerIntent.parse("递给老陈一根烟")
+    assert smoke.clause_for(world, tool("show", item="cigarettes", to="chen")) == 0
+    assert smoke.clause_for(world, tool("transfer", item="cigarettes", to="chen")) == 0
     rest = PlayerIntent.parse("走到角落丢下钥匙")
     assert rest.clause_for(world, tool("move", to="vestibule")) is None
     local = tool("drop", item="blood_key", where="餐车过道")
@@ -62,6 +65,18 @@ def test_player_focus_binds_only_visible_targets_and_preserves_the_requested_eff
     read_case = tool("inspect")
     assert contents.clause_for(world, read_case, focus=focus) == 0
     assert read_case["args"] == {"item": "medicine_case"}
+
+    # Self-hidden item can be retrieved directly by locative phrase; third-party hidden items remain blocked.
+    world.apply("player", tool("hide", item="blood_key", where="左边窗帘后面"))
+    retrieve = PlayerIntent.parse("从左边窗帘后面把钥匙拿回来")
+    take_key = tool("take")
+    assert retrieve.clause_for(world, take_key, focus={"items": []}) == 0 and take_key["args"]["item"] == "blood_key"
+    world.apply("player", take_key)
+    assert world.state["items"]["blood_key"]["holder"] == "player"
+    with pytest.raises(RulingError, match="藏处"):
+        world.apply("player", tool("take", item="note_pieces"))
+    from open_intent import wait_until
+    assert wait_until(world, "不开门也不理会，继续一直睡到02:10铁警上车") == 130
 
 
 def test_player_travels_only_to_the_near_side_of_a_locked_passage(engine):
