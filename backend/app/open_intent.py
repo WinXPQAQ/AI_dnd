@@ -24,14 +24,19 @@ _INDIRECT = re.compile(r"^(?:我)?(?:想|轻声|低声|悄悄|先|压低声音|�
 _QUIET = re.compile(r"悄悄|贴耳|耳语|压低声音|低声|小声|轻声")
 _QUOTED = re.compile(r"^[“「『](.+)[”」』][。！？!?]?$", re.S)
 _SLEEP = re.compile(
-    r"(?:躺下|继续|接着|先|再|翻个身|闭眼|闭上眼|装|一直)?(?:睡觉|睡一觉|睡会儿|睡一会|睡到|接着睡|继续睡|躺着睡|睡|打盹|打个盹|眯一会儿|眯一会|装睡|闭目养神)"
+    r"(?:我)?(?:继续|接着|先|再|一直|就){0,2}"
+    r"(?:(?:(?:躺下|躺着|闭眼|闭上眼)(?:来)?)?睡(?:觉|一觉|一会儿?|会儿?)?|"
+    r"躺(?:下|着|平|一会儿?)?|闭眼|闭上眼|打个?盹|眯一会儿?|装睡|闭目养神)"
+    r"(?:(?:一直)?(?:睡)?到(.+))?"
 )
+_REST_ASIDE = re.compile(r"(?:我)?(?:管[他她它]呢|不理[他她它]|翻(?:了)?个身|脱(?:了)?鞋|谁来都不开(?:门)?)")
 _ROOM_STASH = re.compile(
-    r"把(.{1,24}?)(?:往|塞进|塞到|藏进|藏在|藏到|放进|放到|掖进)"
+    r"(?:我)?把(.{1,24}?)(往|塞进|塞到|藏进|藏在|藏到|放进|放到|掖进)"
     r"(枕头底下|枕头下|枕下|床底|床下|被子底下|被窝里|褥子下|褥子底下|行李架|窗帘后|抽屉里)"
+    r"(一?塞|藏|放|掖)?"
 )
 _PERSONAL_STASH = re.compile(
-    r"把(.{1,24}?)(?:塞进|藏进|放进|掖进)(?:我自己的|我的|自己的|我身上的)?(袜筒|裤袋|衣袋|口袋)"
+    r"(?:我)?把(.{1,24}?)(?:塞进|藏进|放进|掖进)(?:我自己的|我的|自己的|我身上的)?(袜筒|裤袋|衣袋|口袋)"
 )
 _WAIT_UNTIL = re.compile(
     r"(?:^|[，,。；;])\s*(?:然后|接着)?(?:那我|那就|我)?(?:在[^，,。；;]{1,18}?)?"
@@ -203,28 +208,36 @@ def _match_held_item(world, fragment):
     return None
 
 
-def stash_command(world, text):
-    if m := _PERSONAL_STASH.search(text):
+def stash_command(world, clause):
+    if m := _PERSONAL_STASH.fullmatch(clause):
         if m[2] == "袜筒" or re.search(r"进(?:我|自己)", m[0]):
             if item := _match_held_item(world, m[1]):
                 return command("hide", item=item, where=m[2], carried=True)
-    if m := _ROOM_STASH.search(text):
+    if (m := _ROOM_STASH.fullmatch(clause)) and (m[2] != "往" or m[4]):
         if item := _match_held_item(world, m[1]):
-            return command("hide", item=item, where=m[2], carried=False)
+            return command("hide", item=item, where=m[3])
     return None
 
 
-def sleep_wait(world, text):
-    if not _SLEEP.search(text) or re.search(r"不睡|睡不着|没睡|别睡|醒来|[？?]", text):
+def rest_or_stash_plan(world, text):
+    if re.search(r'[“”「」『』"？?]', text):
         return None
-    if re.search(r"去[^，。]{0,12}(?:包厢|餐车|走廊|硬座|驾驶室|涵洞|路基)|敲门|开门|出去", text):
-        return None
-    target = wait_until(world, text)
-    if target is None:
-        upcoming = [e["at"] for e in world.seed.get("events", ()) if e["at"] > world.clock]
-        target = min(upcoming) if upcoming else world.clock + 30
-        target = max(world.clock + 5, min(world.clock + 60, target))
-    return command("wait", until=target)
+    stash, wait = None, None
+    for part in re.split(r"[，,。；;！!]", text):
+        clause = part.strip()
+        if not clause or _REST_ASIDE.fullmatch(clause) or _STAY_BEFORE_WAIT.fullmatch(clause):
+            continue
+        if (sleep := _SLEEP.fullmatch(clause)) and wait is None:
+            target = wait_until(world, "等到" + sleep[1]) if sleep[1] else None
+            wait = (command("wait", until=target, interruptible=True) if target is not None
+                    else command("wait", minutes=5, interruptible=True))
+            continue
+        if stash is not None or wait is not None:
+            return None
+        stash = stash_command(world, clause)
+        if stash is None:
+            return None
+    return [call for call in (stash, wait) if call is not None]
 
 
 def direct_plan(world, text):
@@ -273,14 +286,8 @@ def direct_plan(world, text):
     if (room := knock_target(world, text)) and not enter_requested(text):
         if any(place == room and edge.get("name") for _, place, edge in world.neighbors(world.location)):
             return [command("knock", passage=room)]
-    stashed = stash_command(world, text)
-    sleeping = sleep_wait(world, text)
-    if stashed and sleeping:
-        return [stashed, sleeping]
-    if sleeping:
-        return [sleeping]
-    if stashed and not _MOVE.match(text):
-        return [stashed]
+    if rest := rest_or_stash_plan(world, text):
+        return rest
     if re.search(r"(?:然后|接着|之后)(?:我|再|就|便)?", text):
         return None
     clauses = re.split(r"[，,。；;]", text)
@@ -296,12 +303,6 @@ def direct_plan(world, text):
         return [command("peek", towards=where)]
     if minutes := wait_minutes(text):
         return [command("wait", minutes=minutes)]
-    stash = re.match(r"^(?:我)?把(.{1,24}?)(?:塞进|藏进|放进|掖进)(?:我自己的|我的|自己的|我身上的)?(袜筒|裤袋|衣袋|口袋)", text)
-    if stash and (stash[2] == "袜筒" or re.search(r"进(?:我|自己)", stash[0])):
-        item = next((key for key, row in world.visible_items("player").items()
-                     if row["holder"] == "player" and folded(row["name"]) in folded(stash[1])), None)
-        if item:
-            return [command("hide", item=item, where=stash[2], carried=True)]
     if _SEARCH.match(text) and not _WHERE.search(text):
         place = world.resolve_place("player", text, partial=True)
         if place in (None, world.location) and any(term in text for term in (

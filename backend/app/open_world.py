@@ -54,7 +54,7 @@ CLUE_SIGNALS = (
     re.compile(r"一个身影|蜷缩.{0,6}(?:铺|地|角落)|一动不动|倒在(?:血泊|地上|铺)"),
     re.compile(r"可疑(?:的)?翻找|有人翻(动|找)过|被翻找过|(?:只是|刚才|我在|偷偷)(?:在)?翻找"),
     re.compile(r"暗窗|气窗|半开(?:的)?(?:车窗|窗户|窗)"),
-    re.compile(r"敲门(?:声|的声音)|刚才那个男人|门外.{0,8}(?:脚步|有人|敲门)"),
+    re.compile(r"敲(?:门(?:声|的声音)|击声)|门外.{0,8}(?:脚步|有人|敲门)"),
 )
 
 
@@ -732,12 +732,13 @@ class OpenWorld:
         self.record(text, "铁警登记", [actor, *self.here(actor)])
         return Outcome(text, 1, self.location == self.position(actor))
 
-    def _wait(self, actor, minutes=5, until=None):
+    def _wait(self, actor, minutes=5, until=None, interruptible=False):
         if until is not None:
             require(type(until) is int and 0 <= until - self.clock <= 1440, "等待的时刻不明确。")
             return Outcome("", until - self.clock, interruptible=True)
         require(type(minutes) is int and 0 < minutes <= 60, "需要说清这次要等多久。")
-        return Outcome("", minutes)
+        require(type(interruptible) is bool, "等待的方式不明确。")
+        return Outcome("", minutes, interruptible=interruptible)
 
     def _end(self, actor, title, text):
         title, text = words(title, 72), words(text, 480)

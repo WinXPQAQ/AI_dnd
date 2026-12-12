@@ -223,12 +223,12 @@ def player_call(world, text, call, knock_room):
         if target_minute is None and isinstance(args.get("until"), str):
             target_minute = wait_until(world, "等到" + args["until"])
         if target_minute is not None:
-            return {"tool": "wait", "args": {"until": target_minute}}
+            return {"tool": "wait", "args": {"until": target_minute, "interruptible": args.get("interruptible") is True}}
         if args.get("until") is None or isinstance(args["until"], str):
             minutes = args.get("minutes", 5)
             if type(minutes) is not int or not 0 < minutes <= 60:
                 minutes = 5
-            return {"tool": "wait", "args": {"minutes": minutes}}
+            return {"tool": "wait", "args": {"minutes": minutes, "interruptible": args.get("interruptible") is True}}
     if knock_room and tool == "create_npc" and world.state.get("last_knock", {}).get("player") == [
         world.location, knock_room
     ]:
@@ -236,13 +236,13 @@ def player_call(world, text, call, knock_room):
     return call
 
 
-def advance_wait(world, outcome, focus, notes_before, trace, registry, entry):
+def advance_wait(world, outcome, focus, notes_before, trace, registry, entry, *, step=None):
     start = world.clock
     limit = start + outcome.minutes
     scenes = []
     while world.clock < limit:
         before = world.clock
-        target = world.next_checkpoint(limit)
+        target = world.next_checkpoint(min(limit, before + step) if step else limit)
         public_events = world.advance(target - before)
         responses, _ = react(world, focus, before, notes_before, trace, registry, entry, concurrent=True)
         scenes.extend(entry("dm", "DM", text) for text in public_events)
@@ -316,7 +316,8 @@ def run(world, text, turn, request_id, registry, entry):
             continue
         if detail["tool"] == "wait":
             waited = True
-            minutes, during = advance_wait(world, outcome, plan.get("focus"), notes_before, trace, registry, entry)
+            minutes, during = advance_wait(world, outcome, plan.get("focus"), notes_before, trace, registry, entry,
+                                           step=5 if call["args"].get("interruptible") else None)
             detail["args"]["minutes"] = minutes
             react_start = world.clock
             notes_before = len(world.state["observations"])
@@ -324,12 +325,7 @@ def run(world, text, turn, request_id, registry, entry):
                 if minutes:
                     effects.append("过了一阵子。")
             elif minutes:
-                quiet_lines = (
-                    "窗外雨势未歇，车厢里一时静悄悄的。",
-                    "雨水顺着车窗往下滑，走廊里暂时没人走动。",
-                    "应急灯静静亮着，外头除了雨声没有别的动静。",
-                )
-                effects.append(quiet_lines[(world.clock // 5) % len(quiet_lines)])
+                effects.append("四周暂时没有新的动静。")
             else:
                 effects.append("已经到了你要等的时刻。")
             wait_entries.extend(during)
@@ -380,7 +376,7 @@ def run(world, text, turn, request_id, registry, entry):
             candidate = narration_text(world, narration, grounded=True)
             evidence = " ".join([scene["place"]["scene"], *effects, *blocked_observations])
             prose = candidate if candidate and not unsupported_clue(candidate, evidence) else raw_prose
-        elif not raw_prose and not npc_entries:
+        elif not waited and not raw_prose and not npc_entries:
             if player_spoke:
                 prose = "话音落下，暂时没人接话。"
             elif asking_where:
