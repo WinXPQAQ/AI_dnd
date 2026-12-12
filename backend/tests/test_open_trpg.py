@@ -10,6 +10,8 @@ from open_world import OpenWorld, RulingError
 
 
 STORIES = Path(__file__).resolve().parents[1] / "data" / "stories"
+
+
 SEED = json.loads((STORIES / "blood_key_open" / "story_seed.json").read_text())
 
 
