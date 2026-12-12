@@ -31,7 +31,7 @@ class TurnBudget:
             args = tools[0].get("args")
             if isinstance(args, dict):
                 until, minutes = args.get("until"), args.get("minutes")
-                if (type(until) is int and until > now + 5) or (type(minutes) is int and minutes > 5):
+                if (type(until) is int and until >= now + 5) or (type(minutes) is int and minutes >= 5):
                     self.limit = 3
 
     def timeout(self, configured):
