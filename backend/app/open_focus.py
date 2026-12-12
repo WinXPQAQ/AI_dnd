@@ -1,0 +1,162 @@
+"""Player-visible references for open turns. Never infer authority from a reference."""
+from __future__ import annotations
+
+import re
+
+
+_GROUPS = ("items", "npcs", "places")
+_WINDOW = 3
+
+
+def visible_focus(world, focus, tool=None):
+    """Recheck the chosen turn, never substitute an older target when it disappears."""
+    items = world.visible_items("player")
+    if tool == "take":
+        items = {i for i, obj in items.items() if obj["holder"] == world.location and not obj.get("fixed")}
+    elif tool in ("drop", "hide", "show", "transfer"):
+        items = {i for i, obj in items.items() if obj["holder"] == "player"}
+    local = world.here("player")
+    audible = set(world.visible_places("player")) if tool in (None, "speak") else set()
+    places = {world.location}
+    for key, other, _ in world.neighbors(world.location):
+        if world.known_passage("player", key):
+            places.update((key, other))
+    return {
+        "items": [i for i in focus["items"] if i in items],
+        "npcs": [a for a in focus["npcs"] if a in local or world.position(a) in audible],
+        "places": [p for p in focus["places"] if p in places],
+    }
+
+
+def recent_focus(world, turn):
+    focus = {key: [] for key in _GROUPS}
+    for frame in reversed(world.state.get("focus_history") or ()):
+        if not isinstance(frame, dict) or type(frame.get("turn")) is not int or not 0 < turn - frame["turn"] <= _WINDOW:
+            continue
+        for key in _GROUPS:
+            if not focus[key] and isinstance(frame.get(key), list) and all(isinstance(i, str) for i in frame[key]):
+                focus[key] = frame[key]
+    return visible_focus(world, focus)
+
+
+def remember_turn(world, turn, first_note, places, tools):
+    """Persist one unordered set per category. No proposals, ambient cast or unseen actions."""
+    items = {t["args"]["item"] for t in tools if t["ok"] and "item" in t["args"]}
+    npcs = set()
+    for row in world.state["observations"][first_note:]:
+        if "player" not in row["audience"]:
+            continue
+        items.update(row.get("holdings", ()))
+        if row.get("item"):
+            items.add(row["item"])
+        if row["kind"] == "speech":
+            other = row["addressed_to"] if row["speaker"] == "player" else row["speaker"]
+            if other:
+                npcs.add(other)
+        elif "action" in row:
+            npcs.update(a for a in (row.get("actor"), row.get("target")) if a in world.people)
+    # Keep the latest witnessed IDs even if they just went out of reach. Otherwise
+    # handing something away would silently switch the pronoun to an older item.
+    frame = {"items": sorted(items), "npcs": sorted(npcs), "places": sorted(places)}
+    if any(frame.values()):
+        history = world.state.get("focus_history") or ()
+        world.state["focus_history"] = [
+            f for f in history if isinstance(f, dict) and type(f.get("turn")) is int and 0 < turn - f["turn"] < _WINDOW
+        ] + [{"turn": turn, **frame}]
+
+
+def clarification(candidates):
+    names = list(dict.fromkeys(candidates))
+    if len(names) < 2:
+        return "你指的是哪一个？"
+    return f"你指的是{'、'.join(names[:-1])}，还是{names[-1]}？"
+
+
+# Only standalone requests for existing knowledge. Questions to another character
+# and inspections of physical objects must stay on the normal action path.
+_INVENTORY = re.compile(
+    r"(?:我(?:的)?)?(?:身上|手里|随身|背包|物品栏|行囊|口袋)(?:里|中|现在|还|都|带着|带了|拿着|有)*"
+    r"(?:什么|啥|哪些)(?:东西|物品|道具|装备|线索)?|(?:查看|检查|清点|看看)(?:一下)?(?:我的?)?(?:背包|物品栏|随身物品)"
+)
+_DIALOGUE = re.compile(
+    r".{1,12}?(?:说|讲|提到|告诉我|问)(?:过|了|的|过了)?(?:什么|啥|哪句话)了?|谁说的"
+)
+_CLUES = re.compile(
+    r"(?:这是|是|有|还有|这算|(?:我们?)?(?:都|还)?(?:有|知道|掌握|发现|找到|获得)(?:了|过)?)?"
+    r"(?:什么|哪些|啥)?(?:新的?|已知的?)?(?:线索|证据|发现|收获|情报)(?:是什么|有哪些|呢|吗)?"
+    r"|(?:我们?)?(?:都|还)?(?:发现|找到|看到|看见|听到|查到|翻出)了?些?什么"
+)
+
+
+def recall_kind(text):
+    query = text.strip().rstrip("。！？?! ")
+    query = re.sub(r"^(?:我想问|请问)?(?:DM|主持人|旁白)[，,：: ]*", "", query, flags=re.I)
+    if re.search(r"[，,。；;！!？?：:「」“”\"\n]|然后|接着|顺便", query):
+        return None
+    query = re.sub(r"^(我们?)?(?:刚才|刚刚|刚|之前|目前|现在|到目前为止|到底|那|所以)+", r"\1", query)
+    if _INVENTORY.fullmatch(query):
+        return "inventory"
+    if _DIALOGUE.fullmatch(query) and not re.search(r"你|您|^(?:我)?(?:问|对|向|请|告诉|跟)", query):
+        return "dialogue"
+    if _CLUES.fullmatch(query):
+        return "clues"
+    if re.fullmatch(r"我们?(?:都|还)?(?:想起|记得|知道)了?些?什么", query):
+        return "memory"
+    if re.fullmatch(r"(?:我)?(?:回忆|想一想|回想|梳理|总结)(?:一下)?(?:刚才|目前|已知|之前|的|所有|线索|证据|对话|事情|情况|记忆)*", query):
+        return "memory"
+    return None
+
+
+def _excerpt(world, note):
+    if note["kind"] in ("speech", "claim"):
+        speaker = note.get("speaker")
+        if speaker not in world.people and speaker != "player":
+            return None
+        who = "你" if speaker == "player" else world.known_name("player", speaker)
+        return f"{who}说过「{note['text']}」"
+    return note["text"]
+
+
+def answer_excerpts(world, text, kind, refs, inventory):
+    """Resolve IDs against the listener's projection, never the seed or raw fact texts."""
+    notes = world.knows("player")
+    inventory = {i["id"]: i for i in inventory}
+    if kind == "inventory":
+        names = "、".join(i["name"] for i in inventory.values())
+        return [f"你随身带着{names}。" if names else "你身上没带东西。"]
+    if kind == "dialogue":
+        notes = [n for n in notes if n["kind"] in ("speech", "claim")]
+        names = {a for a in world.state["encountered"] if a in world.people and world.name(a) in text}
+        if names:
+            notes = [n for n in notes if n.get("speaker") in names]
+        elif re.search(r"我(?:刚才|刚刚|之前|刚)?(?:说|讲|问)", text):
+            notes = [n for n in notes if n["speaker"] == "player"]
+        else:
+            notes = [n for n in notes if n["speaker"] != "player"]
+        inventory = {}
+    by_id = {n["id"]: n for n in notes}
+    lines = []
+    for ref in refs[:8] if isinstance(refs, list) else ():
+        if not isinstance(ref, str):
+            continue
+        if ref in by_id:
+            line = _excerpt(world, by_id[ref])
+        elif ref in inventory:
+            line = f"你随身带着{inventory[ref]['name']}。"
+        else:
+            continue
+        if line and line not in lines:
+            lines.append(line)
+    if not lines:
+        # A failed selection must not send the player back to the room description.
+        scenes = {place.get("scene") for place in world.places.values()}
+        for note in reversed(notes):
+            if kind != "dialogue" and (note.get("speaker") == "player" or note["text"] in scenes):
+                continue
+            if kind == "clues" and note["source"] == "开场前已知":
+                continue
+            line = _excerpt(world, note)
+            if line:
+                lines.append(line)
+                break
+    return lines
