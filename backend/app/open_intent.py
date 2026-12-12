@@ -73,7 +73,28 @@ _NUMBERED_PLACE = re.compile(r"(?<!\d)\d+号(?=看|门|$)")
 _ACTION_PREFIX = re.compile(r"^(?:(?:那我|那就|我(?=.{1})|然后|接着|之后|继续|先|再|就|试着|打算|想|小心地|轻轻地|从里面)\s*)+")
 _NEGATED = re.compile(r"^(?:还|暂时)?(?:不|没|别|并未|未曾|拒绝|取消)|^把.{0,24}?(?:不|没|别)(?=藏|放|拿|塞|给|递|出示)")
 _QUESTION = re.compile(r"^(?:能不能|可不可以|是否|是不是|怎么|怎样|为什么|我该)|(?:吗|么|如何)$")
-_FINISH = re.compile(r"(?:我)?(?:结束(?:本局|这局|这场跑团)|本局到此为止|就此收场)")
+_FINISH = re.compile(
+    r"(?:我(?:想要?|要|决定|打算)?|请(?:帮我)?)?(?:现在|就)?"
+    r"(?:结束(?:本局|这局|这一局|这场跑团|本次跑团)(?:游戏|跑团)?|(?:本局|这局)到此为止|就此收场)(?:吧|了)?"
+)
+_ASK_FINISH = re.compile(r"(?:我想|就)?(?:结束|收场|到此为止)(?:吧|了)?|这局结束吧")
+_CONFIRM_FINISH = re.compile(r"(?:是的?|好[的吧]?|确认|确定|对|嗯|没错|结束)(?:[，,]?(?:确认)?结束(?:本局|这局)?)?")
+_CANCEL = re.compile(r"(?:算了|取消|不要?|不了|先不|别|继续(?:玩|游戏)?)(?:结束(?:本局|这局)?)?")
+
+
+def closing_request(text, confirming=False):
+    # Match the entire, unmodified utterance. A quoted line, question or conditional
+    # must never be able to close the session, even with a confirmation outstanding.
+    line = text.strip().rstrip("。！!").strip()
+    if _FINISH.fullmatch(line) or confirming and _CONFIRM_FINISH.fullmatch(line):
+        return "finish"
+    if _ASK_FINISH.fullmatch(line):
+        return "confirm"
+    if _CANCEL.fullmatch(line):
+        return "cancel"
+    return None
+
+
 _ACTION_TOOLS = (
     (re.compile(r"(?:走|去|过去|前往|离开|进|钻|爬|跑|返回|回到|往|沿|顺着|跟上|挤进|绕到|踏进|扶着.{0,18}(?:走|往|沿))"),
      {"move", "create_location"}),
@@ -134,7 +155,7 @@ class PlayerIntent:
                     clauses.append(clause)
                     if _CONTINGENT_WAIT.match(clause):
                         break
-        return cls(tuple(clauses), speech, bool(_FINISH.fullmatch(text.strip().rstrip("。！!"))), unquoted)
+        return cls(tuple(clauses), speech, closing_request(text) == "finish", unquoted)
 
     def clause_for(self, world, call, start=0, focus=None):
         self.clarification_candidates = ()
@@ -327,7 +348,7 @@ def _bind_targets(world, tool, args, clause, focus):
     query = _ITEM_QUERY.search(clause)
     focused_inspection = focus is not None and (
         re.fullmatch(r"(?:仔细)?(?:看|查|检查|查看)(?:看|一下)?(?:它|这个|那个)", clause)
-        or (clause == "打开看看" and focus.get("items") and not focus.get("places"))
+        or (clause in ("打开", "打开看看") and focus.get("items") and not focus.get("places"))
     )
     if tool == "inspect" and (query or focused_inspection):
         return _inspect_target(world, args, clause, query, focus)
@@ -735,11 +756,67 @@ def _direct_plan(world, text):
     return None
 
 
+def refusal(world, intent, focus):
+    """Never quote rejected model arguments or reveal a hidden object's existence."""
+    tools = set().union(*(_clause_tools(clause) for clause in intent.clauses))
+    if "show" in tools:
+        return "你要把哪件东西亮给谁看？" if world.here("player") else "眼下身边没有人能看见。"
+    if "inspect" in tools:
+        return "眼下看不清你指的那件东西。你想凑近看哪一件？"
+    if tools & {"open", "unlock", "move"}:
+        for key, _, edge in world.neighbors(world.location):
+            if key in focus["places"] and edge.get("name") and (edge.get("locked") or edge.get("closed")):
+                return edge["name"] + ("还锁着。" if edge.get("locked") else "还关着。")
+        return f"你还在{world.place_name(world.location)}。你打算从哪边过去？"
+    if tools & {"drop", "take", "hide", "transfer"}:
+        return "东西没有挪动。你指的是哪一件？"
+    if intent.speech:
+        return "你打算把这话说给谁听？"
+    return f"你还在{world.place_name(world.location)}，这一步没能办到。"
+
+
+def reference_call(intent, focus):
+    """Rebuild a single low-risk proposal from the player's words, never the model's arguments."""
+    if intent.speech or len(intent.clauses) != 1:
+        return None
+    clause, = intent.clauses
+    if _ITEM_QUERY.search(clause):
+        # A question about one object cannot justify searching its surroundings.
+        return command("inspect")
+    if clause in ("打开看看", "打开"):
+        if focus["items"] and not focus["places"]:
+            return command("inspect")
+        if focus["places"] and not focus["items"]:
+            return command("open")
+    if re.fullmatch(r"(?:仔细)?(?:看|查|检查|查看)(?:看|一下)?(?:它|这个|那个)", clause):
+        return command("inspect")
+    tools = _clause_tools(clause)
+    if _OMITTED_DOOR.fullmatch(clause):
+        if "close" in tools and "lock" not in tools:
+            return command("close")
+        if clause == "开门":
+            return command("open")
+    if spot := re.fullmatch(r"藏在(身上|口袋里|袜筒里)", clause):
+        return command("hide", where=spot[1], carried=True)
+    for tool in ("show", "take", "drop"):
+        if tool in tools and _omits_item(tool, clause):
+            if tool == "take" and re.search("偷|悄悄|偷偷|趁", clause):
+                return None
+            return command(tool)
+    return None
+
+
 def direct_plan(world, text, intent=None, focus=None):
     intent = intent or PlayerIntent.parse(text)
-    calls = _direct_plan(world, text)
+    ref = reference_call(intent, focus) if focus is not None else None
+    calls = [ref] if ref else _direct_plan(world, text)
     if calls and all((call["tool"] == "speak" and focus is None)
                      or intent.clause_for(world, call, focus=focus) is not None for call in calls):
+        if (ref and ref["tool"] == "inspect" and "item" in ref["args"]
+                and re.search(r"打开|里面?|内", intent.clauses[0])):
+            item = ref["args"]["item"]
+            if any(row["holder"] == item for row in world.state["items"].values()):
+                return [command("inspect", within=item)]
         return calls
     return None
 

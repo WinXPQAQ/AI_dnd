@@ -8,6 +8,7 @@ import re
 from time import monotonic
 
 import open_focus
+import open_intent
 from agents.model_output import model_object
 from llm_client import AdventureError, LLMClient, ModelOutputError
 from turn_budget import BudgetExhausted, TurnBudget
@@ -40,6 +41,7 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
 5. 零耗时原则（极重要）：
    - 玩家只是问 DM、回忆已知关系或清点物品时，输出 tools=[]、focus=[]，answer_refs 填 player.known 的观察 id、player.beliefs 的 ref 或玩家持有的物品 id。说法须保留说话人。
    - recent_focus 是玩家近轮实际接触的对象。只补省略的对象，不增加动作。多个并列目标时不要任选，仍提议原动作并留空不明参数。给人看只能 show，不能 transfer。focus 仅填写本次真实互动对象。
+   - recent_block 是上次未奏效的尝试，只用于理解追问，不代表新事实或新的行动授权。
    - 只有在玩家搜查房间隐藏暗处（如床底、抽屉、地毯缝、整个房间）时才调用 inspect(search=...)；查看某件具体物品细节用 inspect(item=id)（0 分钟）。
    - 对在场人物说话、发问（如问发生了什么）或呼喊（如叫某人过来看）用 speak(text,to?)（0 分钟），不要代 NPC 回答或决定，也不要把发问误判成开门或移动。
    - 物品放置须区分工具：明面丢下/留在当前地点的地上或角落让在场者看见用 drop(item,where?)；暗中藏匿用 hide(item,where)；给别人看但保留在自己手里用 show(item,to)；真正交给或塞给别人才用 transfer(item,to,method)。
@@ -87,7 +89,8 @@ NARRATE = """你是开放跑团的沉浸式旁白，只输出单个 JSON 对象 
 2. 当 verified_effects 非空时，把已经发生的物理移动、动作、搜查、等待和所见场景自然融合成连贯叙事（不要机械罗列“你走到A。你走到B。”）；务必完整保留 verified_effects 里的每一个观察事实（如看见某人、发现某件物件）及 blocked_observations 里的具体受阻原因（如哪道门关着），绝不与 verified_effects 矛盾（例如门外看见某人时绝不能写空无一人；刚藏好的物品不要写成摆在明面上）。
 3. 严禁替任何 NPC 写台词、转述、概括、坦白、否认、点头摇头或暗示答复，也严禁编造不在场的 NPC 动向——人物的一切发言和举止由 NPC 智能体独立输出。
 4. 不要替玩家发问（禁止“他在隐瞒什么？”等问句），不要列选项，不出现系统术语。未知人物行踪留作未知。
-5. 若 action_effect 为 "no_state_change"（且 verified_effects 为空），表示玩家刚才的尝试没有造成任何破窗、撬开、开门、解锁、移动、物品变更或新线索发现。你必须严格依据 scene 与 world_constraints，用 2～3 句如实描写这次尝试的物理阻滞、身体触感与现场现状（例如固定封闭的厚玻璃纹丝不动、手肘震得发麻），严禁写成已经成功破开、逃出、打开或发现未提及的出口/线索，也不要凭空编造门外脚步或敲击声。"""
+5. 涉及抵达、受阻或开关门的结果，逐字保留 verified_effects 的对应原句。其余描写只补现场感受，不能追加移动、门锁变化、破损或新通路。recent_block 只记录先前尝试，反复受阻要让玩家听懂阻碍在哪里，不能虚构进展。
+6. 若 action_effect 为 "no_state_change"（且 verified_effects 为空），表示玩家刚才的尝试没有造成任何破窗、撬开、开门、解锁、移动、物品变更或新线索发现。你必须严格依据 scene 与 world_constraints，用 2～3 句如实描写这次尝试的物理阻滞、身体触感与现场现状（例如固定封闭的厚玻璃纹丝不动、手肘震得发麻），严禁写成已经成功破开、逃出、打开或发现未提及的出口/线索，也不要凭空编造门外脚步或敲击声。"""
 
 PHYSICAL_TOOLS = (
     "move(to)", "unlock(passage,key?)", "open(passage)", "close(passage)", "lock(passage,key?)",
@@ -111,12 +114,45 @@ TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
 _NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你''')
 _VERIFIED_QUOTE = re.compile(r'「([^」]+)」|“([^”]+)”|『([^』]+)』|"([^"]+)"')
 _NPC_REACTION = r"[^。；，\n]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问|同意|拒绝|解释)"
-_UNVERIFIED_MOVEMENT = re.compile(r"已离开|走过去|走进|来到")
-_UNVERIFIED_BREAKTHROUGH = re.compile(
-    r"(?:车窗|窗户|玻璃)(?:应声|随即|顿时|彻底)?(?:碎|破开|砸碎|打碎|裂开|炸裂|粉碎|打开|推开)|"
-    r"(?:成功)?(?:破窗|跳窗|跳出车外|钻出窗外|逃出车厢|翻出窗外)|"
-    r"(?:一脚|猛地|强行)?(?:踹开|撞开|撬开)了?(?:房门|包厢门|车门|门)"
+# An accepted move can stop short. Only the literal committed effects can
+# introduce a new location, open a barrier or establish physical damage.
+_MOTION = re.compile(
+    r"离开|(?:已经?|终于|顺利)在|身处|身在|置身|来到|抵达|到达|进入|逃出|逃脱|"
+    r"(?:走|跨|迈|踏|跑|冲|钻|翻|跳|爬|挤|挪|闪|闯|回)(?:了)?(?:进|入|出|到)|"
+    r"(?:跨|越|穿)过(?:了)?[^。，；]{0,8}(?:门|窗|走廊|过道)|走过去|"
+    r"(?:你|你们)(?:已经?|终于|顺利)?进了|(?:推|夺|破)门而[入出]"
 )
+_BREACH = re.compile(
+    r"破窗|跳窗|破门|碎裂|破裂|裂开|崩裂|炸裂|裂(?:缝|纹|痕|隙|口)|破洞|缺口|"
+    r"(?:砸|撞|敲|击|踢|踹|打|震|锤|捶|凿)(?:穿|碎|破|出.{0,6}洞)|"
+    r"(?:踹|撞|撬|推|拉|打|拧|砸|扭|解|拨|掰|破)开(?:了)?[^，。！？；\n]{0,10}(?:门|窗|锁|闩)|解锁"
+)
+_BARRIER_CHANGE = re.compile(r"碎(?!便签|碘酒)|细纹|破了|裂了|开了|敞开|大开|打开|开启|弹开|松脱|脱落|失效|合上|破开")
+_NEGATIVE_RESULT = re.compile(
+    r"(?:并未|没能|未能|没有|没|无法|不能|未曾|不曾|不见|毫无|不可能)"
+    r"(?:被|出现|留下|产生)?(?:哪怕|任何|半点|丝毫|一[丝点道条])?$"
+)
+
+
+def _unverified_result(candidate, verified):
+    # Check the remainder clause by clause. Matching one verified action
+    # doesn't make a second claim in the same sentence true.
+    for effect in verified:
+        if isinstance(effect, str):
+            candidate = candidate.replace(effect, "")
+    for clause in re.split(r"[，,。！？；;\n]", candidate):
+        patterns = [_MOTION, _BREACH]
+        if re.search(r"门|窗|玻璃|锁|屏障|障碍", clause):
+            patterns.append(_BARRIER_CHANGE)
+        for pattern in patterns:
+            for match in pattern.finditer(clause):
+                if _NEGATIVE_RESULT.search(clause[:match.start()]):
+                    continue
+                if (match[0] in {"裂痕", "裂缝", "裂纹", "裂口", "裂隙", "缺口", "破洞", "细纹"}
+                        and re.match(r"(?:都|也)?(?:没|未|不见)", clause[match.end():])):
+                    continue
+                return True
+    return False
 
 
 def ask(registry, role, prompt, data, *, retry=True):
@@ -241,7 +277,7 @@ def narration_text(world, narration, *, grounded=False, verified=()):
         "你和" + world.name("player") in candidate
     ):
         return None
-    if not grounded and (_UNVERIFIED_MOVEMENT.search(candidate) or _UNVERIFIED_BREAKTHROUGH.search(candidate)):
+    if _unverified_result(candidate, verified):
         return None
     subjects = {"他", "她", "对方", "男人", "女人"}
     for person in world.people.values():
@@ -319,11 +355,10 @@ def advance_wait(world, outcome, focus, notes_before, trace, registry, entry, *,
 
 
 # Both entry points also run on the pre-focus authorization branch.
-_DIRECT_FOCUS = "focus" in signature(direct_plan).parameters
 _CLAUSE_FOCUS = "focus" in signature(PlayerIntent.clause_for).parameters
 
 
-def _plan_action(world, text, registry, dm_context, focus):
+def _plan_action(world, text, registry, dm_context, focus, recent):
     locations = world.seed["locations"]
     topology = [{"id": place, "name": row["name"], "kind": row.get("kind")} for place, row in locations.items()]
     route_map = [{"ends": edge["ends"], "passage": key, "required_key": edge.get("lock"),
@@ -340,7 +375,7 @@ def _plan_action(world, text, registry, dm_context, focus):
     ]
     return ask(registry, "dm_agent", DM, {
         "phase": "plan", "player_text": text, "minute": world.clock, "player": dm_context,
-        "recent_focus": focus, "world_layout": topology, "route_map": route_map, "roles": crew,
+        "recent_block": recent, "recent_focus": focus, "world_layout": topology, "route_map": route_map, "roles": crew,
         "existing_npcs": existing_npcs, "encountered": list(world.state["encountered"].values()),
         "world_constraints": world.seed.get("common_sense", world.seed.get("public_context", [])), "tools": PLAYER_TOOLS,
     })
@@ -361,17 +396,115 @@ def _recall(lines, kind, registry, trace):
     return "\n".join(lines)
 
 
+def _resume(world, question, text):
+    choice = open_focus.resolve_choice(world, question, text)
+    if not choice:
+        return None
+    focus, selected = choice
+    original = question["text"]
+    intent = PlayerIntent.parse(original)
+    calls = direct_plan(world, original, intent, focus=focus)
+    if not calls or len(calls) != 1:
+        return None
+    call, = calls
+    if call["tool"] not in {"take", "drop", "inspect", "show", "hide", "open", "close", "speak"}:
+        return None
+    if not any(call["args"].get(k) == selected for k in ("item", "within", "passage", "to")):
+        return None
+    return intent, focus, calls
+
+
+def _review_policy(world):
+    check = world.state.get("boarding")
+    if not check:
+        return {}
+    return next((event["boarding"].get("review", {}) for event in world.events
+                 if "boarding" in event and event["actor"] == check["actor"] and event["at"] == check["at"]), {})
+
+
+def _registration_result(world):
+    check = world.state.get("boarding")
+    if not check:
+        return None
+    if "player" in check.get("registered", ()):
+        return "verified"
+    if world.state.get("actor_status", {}).get("player") in ("暂时扣留", "已放行"):
+        return "decided"
+    return check.get("first_pass")
+
+
+def _review_registration(world):
+    """Close the first pass only. This cannot verify an identity, convict or end a game."""
+    if _registration_result(world):
+        return None
+    policy = _review_policy(world)
+    if not policy:
+        return None
+    check = world.state["boarding"]
+    check["steps"] = check.get("steps", 0) + 1
+    if check["steps"] < policy["max_actions"]:
+        return None
+    check.update(first_pass="unverified", reviewed_at=world.clock)
+    # A traveller outside cannot hear a notice inside. The only public consequence
+    # then is the player's own outstanding registration, never an offstage action.
+    outside = world.places[world.location].get("kind") in policy.get("out_of_range", ())
+    line = policy["outside_result"] if outside else policy["notice"]
+    world.record(line, policy["source"], ["player"], kind="observation", procedure="unverified")
+    return line
+
+
+def _answer(world, trace, entries, entry, registry, before, line, reason):
+    # Private UI exchanges never tick the timeline or wake up another actor.
+    trace["narrator"]["output_text"] = line
+    trace["clock_delta"] = {"minutes": 0, "reason": reason}
+    trace["world_diff"] = world_diff(before, world.player_view(), 0, [], [])
+    trace["budget"] = registry.summary()
+    entries.append(entry("dm", "DM", line))
+    return entries, trace, []
+
+
 def run(world, text, turn, request_id, registry, entry):
     registry = TurnBudget(registry)
     before = world.player_view()
     start = world.clock
-    intent = PlayerIntent.parse(text)
-    opening = not intent.speech and intent.clauses in (("打开看看",), ("打开",))
-    focus = open_focus.recent_focus(world, turn, opening=opening)
+    under_review = bool(world.state.get("boarding"))
+    entries = [entry("player", world.name("player"), text, request_id=request_id)]
+    trace = {"turn": turn, "request_id": request_id, "player_text": text,
+             "dm": {"model": "", "latency_ms": 0, "intent_source": "open_trpg",
+                    "director_cues": [], "tool_calls": [], "proposed_steps": []},
+             "npcs": [], "npc_actions": [], "narrator": {"mode": "open_trpg", "input_facts": [], "output_text": ""}}
+    question = open_focus.pending(world, turn)
+    closing = open_intent.closing_request(text, confirming=bool(question and question.get("finish")))
+    if closing == "finish":
+        world.state.pop("turn_context", None)
+        ending = world.finish()
+        result = _registration_result(world)
+        if status := _review_policy(world).get("summary", {}).get(result):
+            ending["text"] += status
+        return _answer(world, trace, entries, entry, registry, before, ending["text"], "本局收场")
+    if closing == "confirm":
+        world.state["turn_context"] = {"pending": {"turn": turn, "location": world.location, "finish": True}}
+        return _answer(world, trace, entries, entry, registry, before,
+                       "要结束这局冒险吗？确认后，这份存档就收场了。", "确认收场")
+    if question and closing == "cancel":
+        world.state.pop("turn_context", None)
+        line = "那就继续这局冒险。" if question.get("finish") else "你暂时收住了动作。"
+        return _answer(world, trace, entries, entry, registry, before, line, "取消上一步")
+
+    recent = open_focus.recent_block(world, turn)
     recall = open_focus.recall_kind(text)
-    direct = None if recall else direct_plan(world, text, intent, **({"focus": focus} if _DIRECT_FOCUS else {}))
-    candidates = open_focus.opening_choices(world, focus) if opening else ()
-    candidates = candidates or getattr(intent, "clarification_candidates", ())
+    resumed = None if recall else _resume(world, question, text)
+    if resumed:
+        intent, focus, direct = resumed
+        text = question["text"]
+        candidates = ()
+    else:
+        intent = PlayerIntent.parse(text)
+        opening = not intent.speech and intent.clauses in (("打开看看",), ("打开",))
+        focus = open_focus.recent_focus(world, turn, opening=opening)
+        direct = None if recall else direct_plan(world, text, intent, focus=focus)
+        candidates = open_focus.opening_choices(world, focus) if opening else ()
+        candidates = candidates or intent.clarification_candidates
     asking_where = not direct and not recall and location_question(text)
     dm_context = world.actor_context("player")
     dm_context["present_ids"] = [person["id"] for person in dm_context["present"]]
@@ -380,29 +513,21 @@ def run(world, text, turn, request_id, registry, entry):
             "phase": "plan", "player_text": text, "recent_focus": focus, "tools": [],
             "player": {"known": dm_context["known"], "beliefs": dm_context["beliefs"], "items": before["inventory"]},
         })
-    elif direct or asking_where or intent.finish or candidates:
+    elif direct or asking_where or candidates:
         plan = {"tools": direct or []}
         model, latency = "", 0
     else:
-        plan, model, latency = _plan_action(world, text, registry, dm_context, focus)
-    entries = [entry("player", world.name("player"), text, request_id=request_id)]
-    trace = {"turn": turn, "request_id": request_id, "player_text": text,
-             "dm": {"model": model, "latency_ms": latency, "intent_source": "open_trpg",
-                    "director_cues": [], "tool_calls": [], "proposed_steps": []},
-             "npcs": [], "npc_actions": [], "narrator": {"mode": "open_trpg", "input_facts": [], "output_text": ""}}
+        plan, model, latency = _plan_action(world, text, registry, dm_context, focus, recent)
+    trace["dm"].update(model=model, latency_ms=latency)
     calls = proposal_tools(plan, 10)
     refs = plan.get("answer_refs")
-    if recall or (not calls and not intent.finish and isinstance(refs, list) and refs):
+    if recall or (not calls and isinstance(refs, list) and refs):
         # Even advance(0) may settle an event. Return before any scheduling or tool execution.
         lines = open_focus.answer_excerpts(world, text, recall or "memory", refs, before["inventory"])
         answer = _recall(lines, recall, registry, trace)
-        trace["narrator"]["output_text"] = answer
-        trace["clock_delta"] = {"minutes": 0, "reason": "回顾已知信息"}
-        trace["world_diff"] = world_diff(before, before, 0, [], [])
-        trace["budget"] = registry.summary()
-        entries.append(entry("dm", "DM", answer))
-        return entries, trace, []
+        return _answer(world, trace, entries, entry, registry, before, answer, "回顾已知信息")
 
+    world.state.pop("turn_context", None)
     effects, errors, arrivals, blocked_observations, created_places = [], [], [], [], []
     waited, wait_entries, wait_interrupted, showed_item = False, [], False, False
     player_spoke = False
@@ -413,8 +538,6 @@ def run(world, text, turn, request_id, registry, entry):
     registry.classify(calls, world.clock)
     if knock_room and not any(isinstance(call, dict) and call.get("tool") == "knock" for call in calls):
         calls.append({"tool": "knock", "args": {"passage": knock_room}})
-    if intent.finish:
-        world.finish()
     clause_index = 0
     committed_verbs = set()
     for proposed in calls:
@@ -503,6 +626,11 @@ def run(world, text, turn, request_id, registry, entry):
     else:
         npc_entries, extra_arrivals = [], []
 
+    advanced = world.clock > start or player_spoke or world.location != before["location"]["id"] or any(
+        tool not in {"move", "peek", "inspect", "wait"} for _, tool in committed_verbs
+    )
+    if under_review and advanced and (notice := _review_registration(world)):
+        extra_arrivals.append(notice)
     open_focus.remember_turn(world, turn, first_note, places, trace["dm"]["tool_calls"])
     after = world.player_view()
     elapsed = world.clock - start
@@ -514,8 +642,11 @@ def run(world, text, turn, request_id, registry, entry):
                  "known": [note for note in post_player_scene["known"] if note["kind"] != "speech"]}
         scene.pop("beliefs", None)
         if candidates and not acted:
+            pending = open_focus.pending_question(world, turn, text, candidates, focus)
+            if pending:
+                world.state["turn_context"] = {"pending": pending}
             prose = open_focus.clarification(candidates)
-        elif raw_prose and not errors and not waited and not arrivals and not showed_item:
+        elif raw_prose and not errors and not waited and not arrivals and not showed_item and registry.available():
             narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, {
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                 "minutes_elapsed": elapsed,
@@ -525,32 +656,40 @@ def run(world, text, turn, request_id, registry, entry):
             }, retry=False)
             candidate = narration_text(world, narration, grounded=True, verified=effects)
             evidence = " ".join([scene["place"]["scene"], *effects, *blocked_observations])
-            prose = candidate if candidate and not unsupported_clue(candidate, evidence) else raw_prose
+            # The final stop (including a partially successful move) and door
+            # state must survive verbatim. Never discard them for ambience.
+            exact = places or (direct and any(call["tool"] == "inspect" for call in direct))
+            if (candidate and not unsupported_clue(candidate, evidence)
+                    and (not exact or all(effect in candidate for effect in effects))):
+                prose = candidate
         elif not waited and not raw_prose and not npc_entries:
             free_attempt = bool(intent.clauses) and not intent.has_tool_intent()
             if player_spoke:
                 prose = "话音落下，暂时没人接话。"
             elif asking_where:
                 prose = whereabouts(world, text)
-            elif (errors and not free_attempt) or "timeout" in registry.degraded:
-                prose = "你想具体怎么做？"
+            elif "timeout" in registry.degraded:
+                prose = "这一步暂时没有结果，现场还维持原样。"
+            elif not free_attempt and (errors or intent.has_tool_intent()):
+                prose = open_intent.refusal(world, intent, focus)
+                open_focus.remember_block(world, turn, text, prose, recent)
             else:
                 narrate_payload = {
                     "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                     "encountered": list(world.state["encountered"].values()),
                     "world_constraints": world.seed.get("public_context", []),
                 }
-                if free_attempt or (intent.clauses and not calls):
-                    narrate_payload["action_effect"] = "no_state_change"
+                narrate_payload.update(action_effect="no_state_change", recent_block=recent)
                 narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, narrate_payload, retry=False)
                 candidate = narration_text(world, narration)
-                fallback = (
-                    f"你试了一下，眼下的情况没有松动。{dm_context['place']['scene']}"
-                    if narrate_payload.get("action_effect") == "no_state_change"
-                    else dm_context["place"]["scene"]
-                )
-                prose = (candidate if candidate and not unsupported_clue(candidate, scene["place"]["scene"])
-                         else fallback)
+                if candidate and unsupported_clue(candidate, scene["place"]["scene"]):
+                    candidate = None
+                prose = (open_focus.attempt_feedback(world, turn, text, candidate, recent)
+                         if intent.clauses else candidate or dm_context["place"]["scene"])
+        if blocked_observations:
+            open_focus.remember_block(world, turn, text, blocked_observations[-1], recent)
+        elif places and (stopped := next((e for e in effects if "你停在" in e), None)):
+            open_focus.remember_block(world, turn, text, stopped, recent)
     if prose:
         entries.append(entry("dm", "DM", prose))
     entries.extend(wait_entries)
@@ -642,6 +781,10 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
             "world_constraints": world.seed.get("public_context", []),
             "tools": NPC_TOOLS if world.state.get("boarding", {}).get("actor") == actor else NPC_TOOLS[:-1],
         }
+        if actor == world.state.get("boarding", {}).get("actor") and visible_before:
+            policy = _review_policy(world)
+            if policy:
+                npc_input["registration"] = {"result": _registration_result(world), "task": policy["task"]}
         action, model, latency = ask(registry, "npc_speak", NPC, npc_input, retry=True)
         succeeded = False
         progressed = False

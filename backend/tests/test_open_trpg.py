@@ -202,6 +202,17 @@ def test_retry_refresh_and_dry_run_do_not_duplicate_entities(engine):
     with pytest.raises(TurnConflict):
         restarted.process_turn("再看看。", expected_turn=0)
 
+    # A stale confirmation must not irreversibly close a live save.
+    restarted.process_turn("结束吧")
+    restarted.process_turn("我身上有什么？")
+    assert not restarted.process_turn("确认")["world_view"]["finished"]
+    restarted.process_turn("结束吧")
+    resumed = GameEngine(str(engine.story_dir), conversation_id=engine.session_id, llm=Model())
+    final = resumed.process_turn("确认", request_id="finish", expected_turn=5)
+    assert final["turn_entries"][-1]["kind"] == "dm"
+    assert final["narration"] == final["world_view"]["ending"]["text"]
+    assert resumed.process_turn("确认", request_id="finish", expected_turn=5)["narration"] == final["narration"]
+
 
 def test_offstage_npc_action_and_time_event_keep_private_state(engine):
     model = engine.registry.client
@@ -274,6 +285,8 @@ def test_free_physical_attempt_narrates_blocked_feedback_without_changing_world(
         if payload["phase"] == "plan":
             return json.dumps({"focus": [], "tools": [tool("inspect")]}, ensure_ascii=False)
         if payload["phase"] == "narrate":
+            if payload.get("verified_effects"):
+                return json.dumps({"text": "你走进了3号包厢，玻璃裂开了。"}, ensure_ascii=False)
             if "打碎" in payload["player_text"]:
                 return json.dumps({"text": "车窗玻璃应声碎裂，你跳出车外。"}, ensure_ascii=False)
             return json.dumps({"text": "你抬肘撞向车窗，封闭固定的厚玻璃纹丝不动，反倒震得手臂发麻。"}, ensure_ascii=False)
@@ -292,3 +305,8 @@ def test_free_physical_attempt_narrates_blocked_feedback_without_changing_world(
     second = engine.process_turn("我要打碎窗户", include_details=True)
     dm_line_2 = next(e["text"] for e in second["turn_entries"] if e["kind"] == "dm")
     assert "碎裂" not in dm_line_2 and "跳出车外" not in dm_line_2 and "你想具体怎么做" not in dm_line_2
+
+    # A committed partial move cannot authorize a claimed entry or breach.
+    partial = engine.process_turn("去3号看看")
+    assert partial["world_view"]["location"]["id"] == "sleeper"
+    assert "门锁着" in partial["narration"] and "裂开" not in partial["narration"]
