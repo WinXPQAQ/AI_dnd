@@ -28,15 +28,43 @@ def visible_focus(world, focus, tool=None):
     }
 
 
-def recent_focus(world, turn):
+def _frames(world, turn):
+    for frame in world.state.get("focus_history") or ():
+        if isinstance(frame, dict) and type(frame.get("turn")) is int and 0 < turn - frame["turn"] <= _WINDOW:
+            yield frame
+
+
+def recent_focus(world, turn, *, opening=False):
     focus = {key: [] for key in _GROUPS}
-    for frame in reversed(world.state.get("focus_history") or ()):
-        if not isinstance(frame, dict) or type(frame.get("turn")) is not int or not 0 < turn - frame["turn"] <= _WINDOW:
-            continue
+    for frame in reversed(list(_frames(world, turn))):
         for key in _GROUPS:
             if not focus[key] and isinstance(frame.get(key), list) and all(isinstance(i, str) for i in frame[key]):
                 focus[key] = frame[key]
+        # An unqualified "open it" can mean a door or an object. Only compare
+        # candidates from the most recent turn that actually involved either.
+        if opening and (focus["items"] or focus["places"]):
+            break
+    if opening:
+        focus["places"] = [p for p in focus["places"] if p != world.location]
     return visible_focus(world, focus)
+
+
+def opening_choices(world, focus):
+    if not (focus["items"] and focus["places"]):
+        return ()
+    doors = [edge["name"] for key, other, edge in world.neighbors(world.location)
+             if edge.get("name") and (key in focus["places"] or other in focus["places"])]
+    if not doors:
+        return ()
+    return (*doors, *(world.state["items"][key]["name"] for key in focus["items"]))
+
+
+def move_focus(world, outcome):
+    """A partial move can leave the player facing a specific barrier."""
+    barriers = {key for key, _, edge in world.neighbors(world.location)
+                if (edge.get("closed") or edge.get("locked")) and edge.get("name")
+                and edge["name"] in outcome.text and world.known_passage("player", key)}
+    return barriers or {world.location}
 
 
 def remember_turn(world, turn, first_note, places, tools):
@@ -59,10 +87,8 @@ def remember_turn(world, turn, first_note, places, tools):
     # handing something away would silently switch the pronoun to an older item.
     frame = {"items": sorted(items), "npcs": sorted(npcs), "places": sorted(places)}
     if any(frame.values()):
-        history = world.state.get("focus_history") or ()
-        world.state["focus_history"] = [
-            f for f in history if isinstance(f, dict) and type(f.get("turn")) is int and 0 < turn - f["turn"] < _WINDOW
-        ] + [{"turn": turn, **frame}]
+        history = [f for f in _frames(world, turn) if turn - f["turn"] < _WINDOW]
+        world.state["focus_history"] = history + [{"turn": turn, **frame}]
 
 
 def clarification(candidates):

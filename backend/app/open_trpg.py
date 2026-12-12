@@ -357,10 +357,12 @@ def run(world, text, turn, request_id, registry, entry):
     before = world.player_view()
     start = world.clock
     intent = PlayerIntent.parse(text)
-    focus = open_focus.recent_focus(world, turn)
+    opening = not intent.speech and intent.clauses in (("打开看看",), ("打开",))
+    focus = open_focus.recent_focus(world, turn, opening=opening)
     recall = open_focus.recall_kind(text)
     direct = None if recall else direct_plan(world, text, intent, **({"focus": focus} if _DIRECT_FOCUS else {}))
-    candidates = getattr(intent, "clarification_candidates", ())
+    candidates = open_focus.opening_choices(world, focus) if opening else ()
+    candidates = candidates or getattr(intent, "clarification_candidates", ())
     asking_where = not direct and not recall and location_question(text)
     dm_context = world.actor_context("player")
     dm_context["present_ids"] = [person["id"] for person in dm_context["present"]]
@@ -412,7 +414,7 @@ def run(world, text, turn, request_id, registry, entry):
             continue
         tool = call.get("tool") if isinstance(call, dict) else None
         live = {"focus": open_focus.visible_focus(world, focus, tool)} if _CLAUSE_FOCUS else {}
-        if tool == "speak" and direct:
+        if tool == "speak" and direct and not _CLAUSE_FOCUS:
             clause = clause_index
         else:
             clause = intent.clause_for(world, call, clause_index, **live)
@@ -437,7 +439,7 @@ def run(world, text, turn, request_id, registry, entry):
                 blocked_observations.append(observation)
             continue
         if tool == "move":
-            places.add(world.location)
+            places.update(open_focus.move_focus(world, outcome))
         elif tool in ("open", "close", "lock", "unlock", "knock"):
             door = world._door("player", call["args"]["passage"])
             places.update(key for key, _, edge in world.neighbors(world.location) if edge is door)
