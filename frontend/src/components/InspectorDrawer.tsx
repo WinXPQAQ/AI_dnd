@@ -171,10 +171,15 @@ interface TraceMetricsSummary {
   guardrailAlert: boolean;
 }
 
+function turnDurationMs(trace: TurnTraceV1) {
+  // Public model calls can omit off-scene work and retries.
+  return trace.budget?.turn_ms ?? trace.model_calls.reduce((sum, c) => sum + (c.duration_ms || 0), 0);
+}
+
 function summarizeTraceMetrics(trace: TurnTraceV1 | null): TraceMetricsSummary | null {
   if (!trace) return null;
   const calls = trace.model_calls;
-  const totalDurationMs = calls.reduce((sum, c) => sum + (c.duration_ms || 0), 0);
+  const totalDurationMs = turnDurationMs(trace);
 
   const activeModels = calls
     .filter((c) => c.model && c.model !== 'rule-engine')
@@ -466,9 +471,7 @@ export function InspectorDrawer({
     setFetchMessage('');
   };
 
-  const totalDurationMs = displayedTrace
-    ? displayedTrace.model_calls.reduce((sum, item) => sum + (item.duration_ms || 0), 0)
-    : 0;
+  const totalDurationMs = displayedTrace ? turnDurationMs(displayedTrace) : 0;
 
   const rejectedCount = displayedTrace
     ? displayedTrace.cues.filter((c) => c.decision === 'rejected').length
@@ -1210,10 +1213,10 @@ export function InspectorDrawer({
                             <code>{attempt.phase}</code>
                             <span>{attempt.status}</span>
                             <em>{attempt.duration_ms}ms</em>
-                            {typeof attempt.input_tokens === 'number' ||
-                            typeof attempt.output_tokens === 'number' ? (
+                            {typeof attempt.prompt_tokens === 'number' ||
+                            typeof attempt.completion_tokens === 'number' ? (
                               <em>
-                                {attempt.input_tokens ?? 0}→{attempt.output_tokens ?? 0} tok
+                                {attempt.prompt_tokens ?? '—'}→{attempt.completion_tokens ?? '—'} tok
                               </em>
                             ) : null}
                           </span>
