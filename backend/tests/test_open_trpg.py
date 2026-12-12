@@ -103,6 +103,13 @@ def test_player_travels_only_to_the_near_side_of_a_locked_passage(engine):
     assert engine.world_state.location == "sleeper"
     assert engine.world_state.state["items"]["blood_key"]["holder"] == "player"
 
+    # Reporting a knock during a conversation must not create a witnessed knock.
+    model.tools = [tool("knock", passage="cabin_3")]
+    engine.process_turn("这么说一点半你看见他敲3号包厢的门？")
+    notes = engine.world_state.state["observations"]
+    assert notes[-1]["kind"] == "speech" and notes[-1]["addressed_to"] == "chen"
+    assert not any(row["kind"] == "knock" for row in notes)
+
 
 def test_lock_uses_live_custody():
     world = new_world()

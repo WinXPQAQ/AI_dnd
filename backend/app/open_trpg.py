@@ -89,7 +89,7 @@ NARRATE = """你是开放跑团的沉浸式旁白，只输出单个 JSON 对象 
 【铁律】
 1. 始终用第二人称“你”称呼玩家。严格以 scene、verified_effects、blocked_observations、arrivals 与 world_constraints 为唯一事实。
 2. 当 verified_effects 非空时，把已经发生的物理移动、动作、搜查、等待和所见场景自然融合成连贯叙事（不要机械罗列“你走到A。你走到B。”）；务必完整保留 verified_effects 里的每一个观察事实（如看见某人、发现某件物件）及 blocked_observations 里的具体受阻原因（如哪道门关着），绝不与 verified_effects 矛盾（例如门外看见某人时绝不能写空无一人；刚藏好的物品不要写成摆在明面上）。
-3. 严禁替任何 NPC 写台词、转述、概括、坦白、否认、点头摇头或暗示答复，也严禁编造不在场的 NPC 动向——人物的一切发言和举止由 NPC 智能体独立输出。
+3. scene.present 是此刻在场的全部人物，空数组表示你独自在场。不得把玩家提及的人、上次见到的人或隔门瞥见的人写成在场者。远处所见只可照录 verified_effects 原句。严禁代写人物的台词、动作或反应。
 4. 不要替玩家发问（禁止“他在隐瞒什么？”等问句），不要列选项，不出现系统术语。未知人物行踪留作未知。
 5. 涉及抵达、受阻或开关门的结果，逐字保留 verified_effects 的对应原句。其余描写只补现场感受，不能追加移动、门锁变化、破损或新通路。recent_block 只记录先前尝试，反复受阻要让玩家听懂阻碍在哪里，不能虚构进展。
 6. 若 action_effect 为 "no_state_change"（且 verified_effects 为空），表示玩家刚才的尝试没有造成任何破窗、撬开、开门、解锁、移动、物品变更或新线索发现。你必须严格依据 scene 与 world_constraints，用 2～3 句如实描写这次尝试的物理阻滞、身体触感与现场现状（例如固定封闭的厚玻璃纹丝不动、手肘震得发麻），严禁写成已经成功破开、逃出、打开或发现未提及的出口/线索，也不要凭空编造门外脚步或敲击声。"""
@@ -130,19 +130,19 @@ _BREACH = re.compile(
     r"(?:砸|撞|敲|击|踢|踹|打|震|锤|捶|凿)(?:穿|碎|破|出.{0,6}洞)|"
     r"(?:踹|撞|撬|推|拉|打|拧|砸|扭|解|拨|掰|破)开(?:了)?[^，。！？；\n]{0,10}(?:门|窗|锁|闩)|解锁"
 )
-_BARRIER_CHANGE = re.compile(r"碎(?!便签|碘酒)|细纹|破了|裂了|开了|敞开|大开|打开|开启|弹开|松脱|脱落|失效|合上|破开")
+_BARRIER_CHANGE = re.compile(
+    r"碎(?!便签|碘酒)|细纹|破了|裂了|开了|敞开|大开|开启|松脱|脱落|失效|合上|关上|锁上|"
+    r"(?:推|拉|打|拧|撞|撬|踹|弹|破|拨|解|掰)了?开|门开(?:出|着|成|到|$)"
+)
 _NEGATIVE_RESULT = re.compile(
     r"(?:并未|没能|未能|没有|没|无法|不能|未曾|不曾|不见|毫无|不可能)"
-    r"(?:被|出现|留下|产生)?(?:哪怕|任何|半点|丝毫|一[丝点道条])?$"
+    r"(?:被|出现|留下|产生|[把将].{0,8}[门窗锁闩])?(?:哪怕|任何|半点|丝毫|一[丝点道条])?$"
 )
 
 
-def _unverified_result(candidate, verified):
+def _unverified_result(candidate):
     # Check the remainder clause by clause. Matching one verified action
     # doesn't make a second claim in the same sentence true.
-    for effect in verified:
-        if isinstance(effect, str):
-            candidate = candidate.replace(effect, "")
     for clause in re.split(r"[，,。！？；;\n]", candidate):
         patterns = [_MOTION, _BREACH]
         if re.search(r"门|窗|玻璃|锁|屏障|障碍", clause):
@@ -270,7 +270,23 @@ def _strip_verified_quotes(candidate, verified):
     return checked
 
 
-def narration_text(world, narration, *, grounded=False, verified=()):
+def _cast_mismatch(world, text, present):
+    # Compare against the same scene snapshot the narrator saw. NPCs can
+    # independently move during react(), after the player's observations.
+    here, away = set(), set()
+    for actor, person in world.people.items():
+        labels = here if actor in present else away
+        labels.update((person["name"], person["role"], *world.seed["npcs"].get(actor, {}).get("aliases", ())))
+    compact = folded(text)
+    if any(folded(label) and folded(label) in compact for label in away - here):
+        return True
+    if here and re.search(r"空无一人|没有(?:一个|其他|别的)?人影|只有你一个人", text):
+        return True
+    return any(label and re.search(re.escape(label) + r"(?:却|也|并|已经?)?(?:不在|不见了|没在)", text)
+               for label in here)
+
+
+def narration_text(world, narration, *, grounded=False, verified=(), present=None):
     candidate = narration.get("text")
     if not isinstance(candidate, str):
         return None
@@ -280,7 +296,13 @@ def narration_text(world, narration, *, grounded=False, verified=()):
         "你和" + world.name("player") in candidate
     ):
         return None
-    if _unverified_result(candidate, verified):
+    remainder = candidate
+    for effect in verified:
+        if isinstance(effect, str):
+            remainder = remainder.replace(effect, "")
+    if present is None:
+        present = world.here("player")
+    if _unverified_result(remainder) or _cast_mismatch(world, remainder, present):
         return None
     subjects = {"他", "她", "对方", "男人", "女人"}
     for person in world.people.values():
@@ -713,6 +735,8 @@ def run(world, text, turn, request_id, registry, entry):
             detail["args"] = {"place": place}
 
     post_player_scene = world.actor_context("player")
+    scene = {key: post_player_scene[key] for key in ("place", "present")}
+    present = {person["id"] for person in scene["present"]}
 
     acted = bool(committed_verbs or player_spoke)
     if acted and world.state["ending"] is None and not wait_interrupted:
@@ -736,9 +760,6 @@ def run(world, text, turn, request_id, registry, entry):
     prose = raw_prose
     narrator_model, narrator_latency = "", 0
     if world.state["ending"] is None:
-        scene = {**post_player_scene,
-                 "known": [note for note in post_player_scene["known"] if note["kind"] != "speech"]}
-        scene.pop("beliefs", None)
         if candidates and not acted:
             pending = open_focus.pending_question(world, turn, text, candidates, focus)
             if pending:
@@ -749,10 +770,9 @@ def run(world, text, turn, request_id, registry, entry):
                 "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
                 "minutes_elapsed": elapsed,
                 "verified_effects": effects, "blocked_observations": blocked_observations, "arrivals": arrivals,
-                "encountered": list(world.state["encountered"].values()),
                 "world_constraints": world.seed.get("public_context", []),
             }, retry=False)
-            candidate = narration_text(world, narration, grounded=True, verified=effects)
+            candidate = narration_text(world, narration, grounded=True, verified=effects, present=present)
             evidence = " ".join([scene["place"]["scene"], *effects, *blocked_observations])
             # The final stop (including a partially successful move) and door
             # state must survive verbatim. Never discard them for ambience.
@@ -774,12 +794,11 @@ def run(world, text, turn, request_id, registry, entry):
             else:
                 narrate_payload = {
                     "phase": "narrate", "player_text": text, "scene": scene, "minute": world.clock, "time": after["time"],
-                    "encountered": list(world.state["encountered"].values()),
                     "world_constraints": world.seed.get("public_context", []),
                 }
                 narrate_payload.update(action_effect="no_state_change", recent_block=recent)
                 narration, narrator_model, narrator_latency = ask(registry, "dm_agent", NARRATE, narrate_payload, retry=False)
-                candidate = narration_text(world, narration)
+                candidate = narration_text(world, narration, present=present)
                 if candidate and unsupported_clue(candidate, scene["place"]["scene"]):
                     candidate = None
                 prose = (open_focus.attempt_feedback(world, turn, text, candidate, recent)

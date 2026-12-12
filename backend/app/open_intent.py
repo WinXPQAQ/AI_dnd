@@ -14,6 +14,9 @@ _SEARCH = re.compile(r"^(?:我)?(?:先|仔细|认真)?(?:翻找|翻查|翻一下
                      r"掀开|检查一下|搜(?:索)?一下|(?:蹲下|弯腰)(?:看|瞧))")
 _MOVE = re.compile(r"^(?:我)?(?:想|先|再|继续|试着|打算)?(?:沿着?|顺着?|走(?:到|向|出|进|过去|往)?|"
                    r"去|前往|钻(?:出|进|过去)|爬(?:出|进|过去)|跑(?:到|向|去)|往)")
+_EXIT = re.compile(r"^(?:走出|冲出|跑出|出门|出去)(?!前|之前|口|的)")
+_ENTER_AFTER_OPEN = re.compile(r"(?:门|锁)(?:后|再|然后|直接|就|并)*(?:走|冲|迈|钻)?进(?:去|来|门|入|$)")
+_LOOK_AROUND = re.compile(r"瞅(?:瞅|一瞅|一下|看)?(?:周围|周边|四周|这里|房间)?")
 _DOOR_EXIT = re.compile(r"^(?:我)?(?:先|再)?(?:打开|拉开|推开|开)门[，,、\s]*"
                         r"(?:再|然后|接着)?(?:出去|走出|走去)")
 _WHERE = re.compile(r"(?:在哪(?:里|儿)?|去哪了|去了哪里|还(?:在|没在)这)[。！!？?\s]*$|"
@@ -40,9 +43,11 @@ _PERSONAL_STASH = re.compile(
     r"(?:我)?把(.{1,24}?)(?:塞进|藏进|放进|掖进)(?:我自己的|我的|自己的|我身上的)?(袜筒|裤袋|衣袋|口袋)"
 )
 _WAIT_UNTIL = re.compile(
-    r"(?:^|[，,。；;])\s*(?:然后|接着)?(?:那我|那就|我)?(?:在[^，,。；;]{1,18}?)?"
-    r"(?:坐着|躺着|留着)?(?:一直|继续|先|再|就){0,2}(?:等(?:待)?|睡)到\s*([^，,。；;！？!?]+)"
+    r"(?:^|[，,。；;])\s*(?:然后|接着)?(?:那我|那就|我)?(?:就?在(?P<place>[^，,。；;]{1,18}?))?"
+    r"(?:坐着|躺着|留着)?(?:一直|继续|先|再|就){0,2}(?:睡到|等(?:待)?(?:到|(?=\s*[\d一二两三四五六七八九十零〇]+[:：点時时])))"
+    r"\s*(?P<target>[^，,。；;！？!?]+)"
 )
+_WATCH_REPLY = re.compile(r"看看?(?:他|她|大家|对方|铁警|警察)们?(?:怎么说|怎么做|的反应)")
 _STAY_BEFORE_WAIT = re.compile(
     r"(?:我)?(?:还是|依然|继续)?(?:不|先不)(?:开门|出门|出去|动|应声|出声|搭腔|理会)"
     r"(?:[，,、]?也?(?:不|没)(?:开门|出门|出去|动|应声|出声|搭腔|理会))?"
@@ -64,13 +69,14 @@ _ITEM_QUERY = re.compile(r"(?:里面?|内|上|中)(?:有|是|写着?|画着?|装
 _DISPLAY = re.compile(r"出示|亮出|亮明|给.{1,16}?看(?!守|管|门)")
 _LOCAL_SPOT = re.compile(r"角落|墙角|窗边|窗旁|门边|桌旁|桌边|床边|床脚|炉边|柜边|地上|脚边")
 _OMITTED_ITEM = re.compile(r"^(?:它|这个|那个|这件|那件|刚才(?:那个|那件|发现的|拿到的))$")
+_INSPECT_REFERENCE = re.compile(r"(?:仔细)?(?:看|查|检查|查看)(?:看|一下)?(?:它|这个|那个)")
 _PRONOUN_NPC = re.compile(r"^(?:他|她|你|您|那个人|刚才那人)$")
 _PRONOUN_ADDRESS = re.compile(r"(?:问|对|跟|给|告诉)(?:他|她|你|您)")
 _OMITTED_PLACE = re.compile(r"^(?:去|走到|过去|往)(?:那里|那儿|那边|这里|这边)?(?:看看|看一下)?$")
 _FOCUSED_LOOK = re.compile(r"(?:往(?:那里|那儿|那边)看|看看那边)")
 _OMITTED_DOOR = re.compile(r"^(?:打开看看|打开|开门|关门|关上门|锁门|上闩|扣上门闩|把门(?:关上|打开|锁上))$")
 _NUMBERED_PLACE = re.compile(r"(?<!\d)\d+号(?=看|门|$)")
-_ACTION_PREFIX = re.compile(r"^(?:(?:那我|那就|我(?=.{1})|然后|接着|之后|继续|先|再|就|试着|打算|想|小心地|轻轻地|从里面)\s*)+")
+_ACTION_PREFIX = re.compile(r"^(?:(?:那我|那就|我(?=.{1})|然后|接着|之后|继续|先|再|就|试着|打算|想|直接|自己|小心地|轻轻地|从里面)\s*)+")
 _NEGATED = re.compile(r"^(?:还|暂时)?(?:不|没|别|并未|未曾|拒绝|取消)|^把.{0,24}?(?:不|没|别)(?=藏|放|拿|塞|给|递|出示)")
 _QUESTION = re.compile(r"^(?:能不能|可不可以|是否|是不是|怎么|怎样|为什么|我该)|(?:吗|么|如何)$")
 _FINISH = re.compile(
@@ -102,7 +108,7 @@ _ACTION_TOOLS = (
     (re.compile(r"(?:关(?:门|上|好|紧)|合上门|扣上门闩|插上内闩|把.{1,20}门(?:关|合))"), {"close"}),
     (re.compile(r"(?:锁|上锁|反锁|扣|插|拴).{0,14}(?:门|闩|栓)|^(?:锁上|上锁|反锁|上闩)$"), {"close", "lock"}),
     (re.compile(r"(?:开锁|解锁|(?:拨开|拉开|拉回|解开|拉掉).{0,10}(?:闩|栓)|用.{1,24}(?:钥匙|钥匙串).{0,10}(?:开|解))"), {"unlock"}),
-    (re.compile(r"(?:探头|把头探|伸头|看|看看|望|观察|瞧|瞄|往外看|听|仔细看|察看|查看|检查|翻|搜|掀开|蹲下|弯腰|打开)"),
+    (re.compile(r"(?:探头|把头探|伸头|看|看看|望|观察|瞧|瞅|瞄|往外看|听|仔细看|察看|查看|检查|翻|搜|掀开|蹲下|弯腰|打开)"),
      {"peek", "inspect"}),
     (re.compile(r"(?:找|叫|敲(?!窗|玻璃)|拍门|打听|留意到|看看.{0,12}(?:谁|有没有人))"), {"create_npc"}),
     (re.compile(r"(?:找|借)(?:一|个|块|些|根|点|件|张|把)"), {"create_item"}),
@@ -166,7 +172,7 @@ class PlayerIntent:
             return None
         # Only write a completed proposal back after the whole candidate is authorized.
         if tool == "speak":
-            if not self.speech and not directed_speech(world, self.utterance):
+            if not self.speech and not directed_speech(world, self.utterance, focus):
                 return None
             proposed = dict(args)
             ok, choices = _speech_target(world, proposed, self.utterance, focus)
@@ -195,7 +201,10 @@ class PlayerIntent:
 def _clause_tools(clause):
     if _ITEM_QUERY.search(clause):
         return {"inspect"}
-    if _FOCUSED_LOOK.fullmatch(clause):
+    if (_WATCH_REPLY.fullmatch(clause) or re.match(r"用.{1,20}钥匙(?:不|别|没|不要)(?:打)?开", clause)
+            or re.match(r"[敲拍]完", clause)):
+        return set()
+    if _FOCUSED_LOOK.fullmatch(clause) or _LOOK_AROUND.fullmatch(clause):
         return {"peek"}
     tools = {tool for pattern, allowed in _ACTION_TOOLS if pattern.match(clause) for tool in allowed}
     if _DISPLAY.search(clause):
@@ -204,16 +213,19 @@ def _clause_tools(clause):
     wait = re.sub(r"^在.{1,18}?(?:里|内|外|边|旁|上|下|原地)(?=等|待|睡)", "", clause)
     if _WAIT.match(wait) or _WAIT_UNTIL.match(wait) or _SLEEP.fullmatch(wait):
         tools.add("wait")
-    if _KNOCK.match(clause) or ("move" in tools and _KNOCK.search(clause)):
+    if _EXIT.match(clause):
+        tools.update(("move", "open"))
+        tools.discard("create_location")
+    if (_KNOCK.match(clause) or ("move" in tools and _KNOCK.search(clause))) and not _reported_knock(clause):
         tools.update(("knock", "create_npc"))
     if "move" in tools and re.search(r"找|问|喊", clause):
         tools.add("create_npc")
     if clause.startswith(("喊", "问")):
         tools.add("create_npc")
-    if re.match(r"(?:(?:打开|推开|拉开)门|推门).{0,4}(?:走出|出去|走进|进去)", clause):
-        tools.update(("move", "create_location"))
     if re.match(r"用.{1,24}(?:开|解).{0,10}(?:门|锁)", clause):
         tools.add("open")
+    if "open" in tools and (_ENTER_AFTER_OPEN.search(clause) or re.match(r"(?:打开|推开|拉开|推)门(?:再)?(?:走出|出去)", clause)):
+        tools.add("move")
     if re.search(r"(?:钻|爬|走|跑).{0,16}(?:进|出)", clause) and "move" in tools:
         tools.add("open")
     if _LATCH_BEFORE_WAIT.fullmatch(clause) or ("close" in tools and re.search(r"[扣插拴].{0,6}(?:闩|栓)", clause)):
@@ -281,6 +293,11 @@ def _named_items(pool, text, world=None):
     return {item: name for item, name in pool.items() if len(folded(name)) >= 2 and folded(name)[-2:] in key}
 
 
+def _named_keys(world, clause):
+    return _named_items({item: obj["name"] for item, obj in world.visible_items("player").items()
+                         if obj["holder"] == "player" and obj.get("key")}, clause)
+
+
 def _inspect_target(world, args, clause, query, focus):
     if args.get("target") is not None or (args.get("item") is not None and args.get("within") is not None):
         return False, ()
@@ -304,10 +321,45 @@ def _inspect_target(world, args, clause, query, focus):
     return ok, choices
 
 
+def _reply_audience(world, text, focus):
+    """Resolve an unaddressed reply from the live scene, not from names in testimony."""
+    if not re.search(r"你|您|^少(?:来|拿|跟我|给我)", text):
+        return None
+    if re.search(r"^(?:主持人|旁白|DM|我心想|我想起|我回忆|我暗想|我在想|我想想)|^[（(].*[）)]$", text, re.I):
+        return []
+    indirect = _INDIRECT.match(text)
+    if re.search(r"[（(「“『\"]", text) or (indirect and not text[indirect.end():].startswith(("你", "您"))):
+        return None
+    if any(text.startswith(name) and text[len(name):len(name)+1] in "，,：:！! 您你"
+           for p in world.people.values() for name in (p["name"], p["role"], *p.get("aliases", ()))):
+        return None
+    if any(_clause_tools(c) for c in PlayerIntent.parse(text).clauses):
+        return None
+    local = world.here("player")
+    if "你们" in text or "您们" in text:
+        return local if not quiet_speech(text) else []
+    recent = (focus or {}).get("npcs", ())
+    if local:
+        return [a for a in local if a in recent] or local
+    if not quiet_speech(text) and recent:
+        audible = world.visible_places("player")
+        return [a for a in recent if world.position(a) in audible]
+    return []
+
+
 def _speech_target(world, args, text, focus, *, infer=False):
     if focus is None:
         return True, ()
     local = world.here("player")
+    if not infer and (audience := _reply_audience(world, text, focus)) is not None:
+        if not audience:
+            return False, ()
+        if "你们" in text or "您们" in text:
+            args.update(to=None, medium="local", quiet=False)
+            return True, ()
+        args.update(medium="local" if local else "call", quiet=quiet_speech(text))
+        return _select(args, "to", {a: world.name(a) for a in audience},
+                       omitted=_PRONOUN_NPC, resolve=world.resolve_actor)
     audible = set(world.visible_places("player"))
     people = local if args.get("quiet") or args.get("medium") != "call" else [
         actor for actor in world.people if world.position(actor) in audible or actor in local
@@ -358,7 +410,7 @@ def _bind_targets(world, tool, args, clause, focus):
             return False, ()
     query = _ITEM_QUERY.search(clause)
     focused_inspection = focus is not None and (
-        re.fullmatch(r"(?:仔细)?(?:看|查|检查|查看)(?:看|一下)?(?:它|这个|那个)", clause)
+        _INSPECT_REFERENCE.fullmatch(clause)
         or (clause in ("打开", "打开看看") and focus.get("items") and not focus.get("places"))
     )
     if tool == "inspect" and (query or focused_inspection):
@@ -408,7 +460,28 @@ def _bind_targets(world, tool, args, clause, focus):
     return _select(args, "item", named or _focused(pool, focus, "items"), omitted=_OMITTED_ITEM)
 
 
+def _exit_place(world, clause):
+    # A room mentioned after 走出 is a source. Bare 出门 only reaches
+    # the other end of this room's own door, never an arbitrary neighbour.
+    tail = _EXIT.sub("", clause, count=1)
+    source, *destination = re.split(r"前往|去|到|往", tail, maxsplit=1)
+    origin = world.resolve_place("player", source, partial=True)
+    if origin and origin != world.location:
+        return None
+    if destination and destination[0]:
+        return _named_place(world, destination[0])
+    own = _known_door(world, world.location)
+    return next((other for _, other, edge in world.neighbors(world.location) if edge is own), None)
+
+
 def _stated_place(world, text):
+    clause = _ACTION_PREFIX.sub("", text)
+    if _EXIT.match(clause):
+        return _exit_place(world, clause)
+    return _named_place(world, text)
+
+
+def _named_place(world, text):
     if place := world.resolve_place("player", text, partial=True):
         return place
     number = _NUMBERED_PLACE.search(folded(text))
@@ -431,7 +504,7 @@ def _authorized_target(world, tool, args, clause, focus=None):
     if tool in {"move", "create_location"}:
         place = _stated_place(world, clause)
         proposed = world.resolve_place("player", args.get("to" if tool == "move" else "place"))
-        if place is None and _NUMBERED_PLACE.search(folded(clause)):
+        if place is None and (_EXIT.match(clause) or _NUMBERED_PLACE.search(folded(clause))):
             return False
         if place is not None and proposed != place:
             if tool != "move":
@@ -444,12 +517,12 @@ def _authorized_target(world, tool, args, clause, focus=None):
     if tool in {"open", "close", "lock", "unlock", "knock"}:
         place = _stated_place(world, clause)
         door = _known_door(world, args.get("passage"))
+        if tool == "open" and _EXIT.match(clause):
+            return place is not None and door is not None and door is _known_door(world, world.location)
         if tool == "unlock":
             inside_latch = door and door.get("bolt_from") == world.location and re.search(r"闩|栓", clause)
             if not inside_latch:
-                held_keys = {item: obj["name"] for item, obj in world.visible_items("player").items()
-                             if obj["holder"] == "player" and obj.get("key")}
-                named_keys = _named_items(held_keys, clause)
+                named_keys = _named_keys(world, clause)
                 key = args.get("key")
                 if place is None or len(named_keys) != 1 or not isinstance(key, str) or key not in named_keys:
                     return False
@@ -521,7 +594,7 @@ def addressed_actor(world, text, candidates):
     return min(matches)[2] if matches else None
 
 
-def directed_speech(world, text):
+def directed_speech(world, text, focus=None):
     local = world.here("player")
     audible = set(world.visible_places("player"))
     candidates = [actor for actor in world.people if actor in local or world.position(actor) in audible]
@@ -551,6 +624,11 @@ def directed_speech(world, text):
             if said:
                 return command("speak", text=spoken_words(said), to=actor, quiet=quiet_speech(text),
                                medium="local" if actor in local else "call")
+    if (audience := _reply_audience(world, text, focus)) is not None:
+        if not audience:
+            return None
+        return command("speak", text=spoken_words(text), to=audience[0] if len(audience) == 1 else None,
+                       quiet=quiet_speech(text), medium="local" if local else "call")
     aside, separator, utterance = re.split(r"([：:])", text, maxsplit=1) if re.search(r"[：:]", text) else ("", "", text)
     seeking_unknown = re.search(r"哪位是|有没有人|有人吗|里面的人|谁在", text)
     mentioned_roles = [role for role in world.seed.get("roles", {}) if role in text]
@@ -613,7 +691,7 @@ def _number(text):
 def wait_until(world, text):
     if not (request := _WAIT_UNTIL.search(text)):
         return None
-    target = request[1].strip().removesuffix("为止").strip()
+    target = request["target"].strip().removesuffix("为止").strip()
     clock = _HOUR.match(target.removesuffix("分"))
     if clock:
         try:
@@ -630,10 +708,19 @@ def wait_until(world, text):
     return None
 
 
+def _reported_knock(text):
+    return re.search(r"让|拜托|请(?:你|她|他|老陈|列车长)|听见|有人敲|(?:看见|看到|说).{0,8}[敲拍]|[敲拍]完", text)
+
+
 def knock_target(world, text):
-    if not _KNOCK.search(text) or re.search(r"让|拜托|请(?:你|她|他|老陈|列车长)|听见|有人敲", text):
-        return None
-    return world.resolve_place("player", text, partial=True)
+    place = None
+    for clause in PlayerIntent.parse(text).clauses:
+        tools = _clause_tools(clause)
+        if "knock" in tools:
+            return _stated_place(world, clause) or place
+        if "move" in tools:
+            place = _stated_place(world, clause)
+    return None
 
 
 def enter_requested(text):
@@ -691,8 +778,40 @@ def rest_or_stash_plan(world, text):
     return [call for call in (stash, wait) if call is not None]
 
 
-def _direct_plan(world, text):
-    speech = directed_speech(world, text)
+def _door_plan(world, clause):
+    if _EXIT.match(clause):
+        if re.search(r"然后|接着|之后|再去|喊|问|敲|拿|丢|藏|递|塞|放|搜|翻", clause):
+            return None
+        if "找" in clause and not addressed_actor(world, clause, world.people):
+            return None
+        place = _exit_place(world, clause)
+        door = _known_door(world, world.location)
+        if not place or not door or place not in door["ends"]:
+            return None
+        calls = []
+        if door.get("closed") and not door.get("locked"):
+            calls.append(command("open", passage=world.location))
+        return [*calls, command("move", to=place)]
+    if not re.fullmatch(r"用.{1,16}钥匙(?:打)?开.{1,14}门(?:再|直接|然后)?(?:走|冲)?进去(?:看看)?", clause):
+        return None
+    place = _stated_place(world, clause)
+    route = world._route(world.location, place, blocked=True, actor="player") if place else None
+    keys = _named_keys(world, clause)
+    if not route or len(keys) != 1 or not route[-1][2].get("name"):
+        return None
+    if any(edge.get("locked") or edge.get("closed") for _, _, edge in route[:-1]):
+        return None
+    _, _, door = route[-1]
+    calls = [command("move", to=route[-2][1])] if len(route) > 1 else []
+    if door.get("locked"):
+        calls.append(command("unlock", passage=place, key=next(iter(keys))))
+    if door.get("closed"):
+        calls.append(command("open", passage=place))
+    return [*calls, command("move", to=place)]
+
+
+def _direct_plan(world, text, focus):
+    speech = directed_speech(world, text, focus)
     if re.search(r"(?:出示|拿出|递上|递给)(?:我的)?(?:证件|身份证|车票)|把(?:我的)?(?:证件|身份证|车票)(?:出示|拿出来|递给|递上|交|给)", text):
         officer = world.state.get("boarding", {}).get("actor")
         local = world.here("player")
@@ -709,7 +828,10 @@ def _direct_plan(world, text):
     if (until := wait_until(world, text)) is not None:
         request = _WAIT_UNTIL.search(text)
         prefix = text[:request.start()].strip()
-        if text[request.end():].strip("，,。；;！! \t"):
+        suffix = text[request.end():].strip("，,。；;！! \t")
+        if suffix and not _WATCH_REPLY.fullmatch(suffix):
+            return None
+        if request["place"] and world.resolve_place("player", request["place"]) not in (None, world.location):
             return None
         wait = command("wait", until=until)
         if not prefix or _STAY_BEFORE_WAIT.fullmatch(prefix):
@@ -739,6 +861,11 @@ def _direct_plan(world, text):
             return [command("knock", passage=room)]
     if rest := rest_or_stash_plan(world, text):
         return rest
+    clause = _ACTION_PREFIX.sub("", text.strip().rstrip("。！!"))
+    if _LOOK_AROUND.fullmatch(clause):
+        return [command("peek")]
+    if not re.search(r"[，,、。；;！？!?]", clause) and (calls := _door_plan(world, clause)):
+        return calls
     if re.search(r"(?:然后|接着|之后)(?:我|再|就|便)?", text):
         return None
     clauses = re.split(r"[，,。；;]", text)
@@ -773,8 +900,17 @@ def refusal(world, intent, focus):
     tools = set().union(*(_clause_tools(clause) for clause in intent.clauses))
     if "show" in tools:
         return "你要把哪件东西亮给谁看？" if world.here("player") else "眼下身边没有人能看见。"
+    if "wait" in tools:
+        return "你还在原地，时间没有往前走。你想等到什么时候？"
     if "inspect" in tools:
-        return "眼下看不清你指的那件东西。你想凑近看哪一件？"
+        pool = _item_pool(world, "inspect", {})
+        for clause in intent.clauses:
+            if "inspect" not in _clause_tools(clause):
+                continue
+            if _ITEM_QUERY.search(clause) or _named_items(pool, clause, world) or _INSPECT_REFERENCE.fullmatch(clause):
+                return "眼下看不清你指的那件东西。你想凑近看哪一件？"
+            if re.search(r"翻|搜|掀开|检查", clause):
+                return f"这回没能搜成。你想从{world.place_name(world.location)}的哪里查起？"
     if tools & {"open", "unlock", "move"}:
         for key, _, edge in world.neighbors(world.location):
             if key in focus["places"] and edge.get("name") and (edge.get("locked") or edge.get("closed")):
@@ -784,6 +920,8 @@ def refusal(world, intent, focus):
         return "东西没有挪动。你指的是哪一件？"
     if intent.speech:
         return "你打算把这话说给谁听？"
+    if "peek" in tools:
+        return world.places[world.location]["scene"]
     return f"你还在{world.place_name(world.location)}，这一步没能办到。"
 
 
@@ -800,7 +938,7 @@ def reference_call(intent, focus):
             return command("inspect")
         if focus["places"] and not focus["items"]:
             return command("open")
-    if re.fullmatch(r"(?:仔细)?(?:看|查|检查|查看)(?:看|一下)?(?:它|这个|那个)", clause):
+    if _INSPECT_REFERENCE.fullmatch(clause):
         return command("inspect")
     tools = _clause_tools(clause)
     if _OMITTED_DOOR.fullmatch(clause):
@@ -821,7 +959,7 @@ def reference_call(intent, focus):
 def direct_plan(world, text, intent=None, focus=None):
     intent = intent or PlayerIntent.parse(text)
     ref = reference_call(intent, focus) if focus is not None else None
-    calls = [ref] if ref else _direct_plan(world, text)
+    calls = [ref] if ref else _direct_plan(world, text, focus)
     if calls and all((call["tool"] == "speak" and focus is None)
                      or intent.clause_for(world, call, focus=focus) is not None for call in calls):
         if (ref and ref["tool"] == "inspect" and "item" in ref["args"]
