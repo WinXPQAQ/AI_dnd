@@ -28,11 +28,11 @@ DM = """你是开放跑团裁判，负责把玩家的自然语言行动精确翻
    - 先检查 player.passages 和 route_map。要通过 closed=true、locked=false 的门时，先 open(passage="该门id") 再 move(to=目标id)。
    - 若门 locked=true，持对应钥匙须依次 unlock(passage,key) → open(passage) → move(to)。
    - 门标了 bolt_from 时，站在标注的内侧可以不用钥匙扣上或拨开内闩，lock(passage) 或 unlock(passage)。
-   - train_layout 中已有地点用原 ID。不在 train_layout 或路线图中的合理新场所先 create_location 再 move。
+   - world_layout 中已有地点用原 ID。不在 world_layout 或路线图中的合理新场所先 create_location 再 move。
 4. 动态建档（create_npc）规则（极重要）：
    - 先查 existing_npcs 和 player.present_ids。已有的人用原 ID。清单中没有 at 的人物当前没被玩家看见，按玩家指明的地点或现场的公开线索寻找。encountered 只记录最后见到的地方。
-   - 目标尚未入账时，先去合乎其身份的地点，再按需 create_npc(npc,name,role,goal)。姓名、位置和动机按现场创作。当玩家在合乎常识的车厢寻找、呼喊或敲门询问尚未入账的人物（如列车长、陌生旅客、乘务员等）时，必须在同一组 tools 中先调用 create_npc(npc,name,role,goal) 让此人登场，再调用 speak(text,to=该新npc的id)。
-   - role 若为列车工作人员请用 crew_roles 里的岗位名（如“列车长”“乘务员”“司机”），普通旅客写“旅客”。
+   - 目标尚未入账时，先去合乎其身份的地点，再按需 create_npc(npc,name,role,goal)。姓名、位置和动机按现场创作。当玩家在合乎常识的地点寻找、呼喊或敲门询问尚未入账的人物时，必须在同一组 tools 中先调用 create_npc(npc,name,role,goal) 让此人登场，再调用 speak(text,to=该新npc的id)。
+   - 已有岗位请用 roles 里的岗位名，其他人物依据场景设定。
    - 临场房间只补平常陈设、光线与声音；临场旅客只知道眼前真正发生的事。不得新造案情、打斗、伤亡、可疑翻找或有推理意义的线索。
 5. 零耗时原则（极重要）：
    - 玩家只是问 DM 问题、回忆已知关系或清点随身物品时，输出 tools=[]（0 分钟），在 ruling 里依据 player.known 和 player.items 回答。
@@ -90,9 +90,9 @@ PLAYER_TOOLS = (
 )
 NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,facts?,references?)",
              "follow(target?)", "order(target,text)", "intervene(target,status)", "intend(next_step)",
-             "register(target)；登车的铁警登记已经核对过身份的在场乘客")
+             "register(target)；有登记权限的人登记已核对身份的在场者")
 TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
-_NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你|你和周沉''')
+_NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你''')
 _NPC_REACTION = r"[^。；，\n]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问|同意|拒绝|解释)"
 _UNVERIFIED_MOVEMENT = re.compile(r"已离开|走过去|走进|来到")
 
@@ -200,7 +200,9 @@ def narration_text(world, narration, *, grounded=False):
     if not isinstance(candidate, str):
         return None
     candidate = candidate.strip()
-    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(candidate):
+    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(candidate) or (
+        "你和" + world.name("player") in candidate
+    ):
         return None
     if not grounded and _UNVERIFIED_MOVEMENT.search(candidate):
         return None
@@ -294,10 +296,10 @@ def run(world, text, turn, request_id, registry, entry):
         model, latency = "", 0
     else:
         plan, model, latency = ask(registry, "dm_agent", DM, {
-            "phase": "plan", "player_text": text, "minute": start, "player": dm_context, "train_layout": topology,
-            "route_map": route_map, "crew_roles": crew, "existing_npcs": existing_npcs,
+            "phase": "plan", "player_text": text, "minute": start, "player": dm_context, "world_layout": topology,
+            "route_map": route_map, "roles": crew, "existing_npcs": existing_npcs,
             "encountered": list(world.state["encountered"].values()),
-            "world_constraints": world.seed["common_sense"], "tools": PLAYER_TOOLS,
+            "world_constraints": world.seed.get("common_sense", world.seed.get("public_context", [])), "tools": PLAYER_TOOLS,
         })
     entries = [entry("player", world.name("player"), text, request_id=request_id)]
     trace = {"turn": turn, "request_id": request_id, "player_text": text,
@@ -311,9 +313,9 @@ def run(world, text, turn, request_id, registry, entry):
     react_start = start
     knock_room = knock_target(world, text) if not enter_requested(text) else None
     calls = proposal_tools(plan, 10)
+    registry.classify(calls, world.clock)
     if knock_room and not any(isinstance(call, dict) and call.get("tool") == "knock" for call in calls):
         calls.append({"tool": "knock", "args": {"passage": knock_room}})
-    registry.classify(calls, world.clock)
     for proposed in calls:
         call = player_call(world, text, proposed, knock_room)
         if call is None:
@@ -496,7 +498,8 @@ def react(world, focus, start, notes_before, trace, registry, entry, *, active_s
                              for place in reachable[:4] for key, other, edge in world.neighbors(place["id"])
                              if "name" in edge and world.known_passage(actor, key)],
             "following": npc.get("following"),
-            "world_constraints": world.seed.get("public_context", []), "tools": NPC_TOOLS,
+            "world_constraints": world.seed.get("public_context", []),
+            "tools": NPC_TOOLS if world.state.get("boarding", {}).get("actor") == actor else NPC_TOOLS[:-1],
         }
         action, model, latency = ask(registry, "npc_speak", NPC, npc_input, retry=True)
         succeeded = False

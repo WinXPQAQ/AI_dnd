@@ -247,7 +247,7 @@ class OpenWorld:
         return {
             "mode": "open_trpg", "title": self.title, "day": 1 + self.clock // 1440, "minute": self.clock,
             "time": f"{self.clock // 60 % 24:02d}:{self.clock % 60:02d}",
-            "phase": "深夜", "weather": "暴雨", "location": {
+            "phase": self.seed.get("phase", ""), "weather": self.seed.get("weather", ""), "location": {
                 "id": location, "name": self.place_name(location), "connections": nearby,
             },
             "discovered_locations": [{"id": key, "name": self.place_name(key),
@@ -314,7 +314,7 @@ class OpenWorld:
         if unsupported_clue(name):
             raise RulingError("新增地点不能添写案情。")
         if unsupported_clue(scene):
-            scene = "应急灯照出这块地方的轮廓，列车停在雨里。"
+            scene = f"你看清了{name}的轮廓。"
         self.places[place] = dict(name=name, scene=scene, dynamic=True, kind=words(kind, 32))
         self.state["passages"][f"extension_{place}"] = dict(ends=[self.position(actor), place], minutes=minutes)
         return Outcome("", public=False)
@@ -336,9 +336,10 @@ class OpenWorld:
         require(not profile.get("unique") or all(person["role"] != role for person in self.people.values()),
                 "这个岗位的人已经有了。")
         require(not profile or self.places[place].get("kind") in profile["kinds"], "这个岗位此刻不会在这里。")
-        require("警" not in role, "列车上没有临时出现的警察。")
+        require(not any(term in role for term in self.seed.get("reserved_roles", ())),
+                "这个身份不能临时创建。")
         if unsupported_clue(goal) or goal.startswith(("隐瞒自己", "掩盖自己")):
-            goal = "想知道何时能继续发车，尽量少打扰旁人。"
+            goal = "想弄清周围的情况，尽量少打扰旁人。"
         equipment = {f"{npc}_gear_{i}": {"holder": npc, **obj}
                      for i, obj in enumerate(profile.get("equipment", ()), 1)}
         require(self.state["items"].keys().isdisjoint(equipment), "装备编号已经用过。")
@@ -357,7 +358,7 @@ class OpenWorld:
         self.state["items"][item] = dict(name=name, state=state, holder=self.position(actor))
         return Outcome(f"附近有{name}。")
 
-    def _route(self, start, goal, *, blocked):
+    def _route(self, start, goal, *, blocked, actor=None):
         queue = deque([(start, [])])
         seen = {start}
         while queue:
@@ -365,6 +366,8 @@ class OpenWorld:
             if place == goal:
                 return path
             for key, other, edge in self.neighbors(place):
+                if actor and actor != "player" and not self.known_passage(actor, key):
+                    continue
                 if other not in seen and (blocked or not (edge.get("locked") or edge.get("closed"))):
                     queue.append((other, [*path, (key, other, edge)]))
                     seen.add(other)
@@ -401,9 +404,9 @@ class OpenWorld:
     def _move(self, actor, to):
         to = self.resolve_place(actor, to) or identifier(to)
         start = self.position(actor)
-        route = self._route(start, to, blocked=False)
+        route = self._route(start, to, blocked=False, actor=actor)
         if route is None:
-            blocked = self._route(start, to, blocked=True) or []
+            blocked = self._route(start, to, blocked=True, actor=actor) or []
             passage = next((edge for _, _, edge in blocked if edge.get("locked") or edge.get("closed")), None)
             if passage:
                 door = passage.get("name", "前面的门")
@@ -722,10 +725,19 @@ class OpenWorld:
         known = self.knows(actor)
         cited = observations.evidence(known, facts, references)
         require(cited is not None, "这个角色没有亲历或听过那条信息。")
+        utterance = folded(text)
+        if not cited:
+            # Verbatim relays through the direct speech path have no model-supplied IDs.
+            for note in reversed(known):
+                if not (note["fact"] or note["kind"] == "claim"):
+                    continue
+                quotation = folded(note["text"])
+                if len(quotation) >= 5 and quotation in utterance:
+                    cited[note.get("origin_id", note["id"])] = note["id"]
+                    break
         if actor != "player":
             # Uncited banter or bluffing never grants a fact. Reject copied hidden evidence too.
             seen = {row["fact"] for row in known}
-            utterance = folded(text)
             for key, fact in self.seed["facts"].items():
                 claim = folded(fact["text"])
                 if key not in seen and claim and claim in utterance:
@@ -799,7 +811,8 @@ class OpenWorld:
         here = self.position(actor)
         if here is None or here == destination:
             return None
-        route = self._route(here, destination, blocked=False) or self._route(here, destination, blocked=True)
+        route = (self._route(here, destination, blocked=False, actor=actor)
+                 or self._route(here, destination, blocked=True, actor=actor))
         if not route:
             return None
         reached, minutes = here, 0

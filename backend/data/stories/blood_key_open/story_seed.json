@@ -18,6 +18,9 @@
   },
   "open_world": {
     "clock": 100,
+    "phase": "深夜",
+    "weather": "暴雨",
+    "reserved_roles": ["警"],
     "start": "cabin_2",
     "locations": {
       "cabin_2": {
