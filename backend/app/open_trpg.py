@@ -105,6 +105,7 @@ NPC_TOOLS = (*PHYSICAL_TOOLS, "speak(text,to?,quiet=false,medium=local|call,fact
              "register(target)；有登记权限的人登记已核对身份的在场者")
 TRACE_TOOLS = {spec.split("(")[0] for spec in (*PLAYER_TOOLS, *NPC_TOOLS)}
 _NPC_SPEECH_LEAK = re.compile(r'''[“”「」『』"？?]|回答|应声|转述|告诉你|宣称|许诺|希望你''')
+_VERIFIED_QUOTE = re.compile(r'「([^」]+)」|“([^”]+)”|『([^』]+)』|"([^"]+)"')
 _NPC_REACTION = r"[^。；，\n]{0,12}(?:说|答|承认|否认|坦白|表示|点头|摇头|问|同意|拒绝|解释)"
 _UNVERIFIED_MOVEMENT = re.compile(r"已离开|走过去|走进|来到")
 
@@ -207,12 +208,27 @@ def apply(world, actor, call):
     return outcome, {"tool": tool, "args": args, "ok": True}
 
 
-def narration_text(world, narration, *, grounded=False):
+def _strip_verified_quotes(candidate, verified):
+    checked = candidate
+    for line in verified:
+        if not isinstance(line, str):
+            continue
+        for match in _VERIFIED_QUOTE.finditer(line):
+            inner = next((group for group in match.groups() if group), "")
+            if not inner:
+                continue
+            for left, right in (("「", "」"), ("“", "”"), ("『", "』"), ('"', '"')):
+                checked = checked.replace(f"{left}{inner}{right}", inner)
+    return checked
+
+
+def narration_text(world, narration, *, grounded=False, verified=()):
     candidate = narration.get("text")
     if not isinstance(candidate, str):
         return None
     candidate = candidate.strip()
-    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(candidate) or (
+    checked = _strip_verified_quotes(candidate, verified) if verified else candidate
+    if not 0 < len(candidate) <= (420 if grounded else 360) or _NPC_SPEECH_LEAK.search(checked) or (
         "你和" + world.name("player") in candidate
     ):
         return None
@@ -222,7 +238,7 @@ def narration_text(world, narration, *, grounded=False):
     for person in world.people.values():
         subjects.update((person["name"], person["role"]))
     attribution = "(?:" + "|".join(re.escape(subject) for subject in sorted(subjects) if subject) + ")"
-    return None if re.search(attribution + _NPC_REACTION, candidate) else candidate
+    return None if re.search(attribution + _NPC_REACTION, checked) else candidate
 
 
 def player_call(world, text, call, knock_room):
@@ -490,7 +506,7 @@ def run(world, text, turn, request_id, registry, entry):
                 "encountered": list(world.state["encountered"].values()),
                 "world_constraints": world.seed.get("public_context", []),
             }, retry=False)
-            candidate = narration_text(world, narration, grounded=True)
+            candidate = narration_text(world, narration, grounded=True, verified=effects)
             evidence = " ".join([scene["place"]["scene"], *effects, *blocked_observations])
             prose = candidate if candidate and not unsupported_clue(candidate, evidence) else raw_prose
         elif not waited and not raw_prose and not npc_entries:
