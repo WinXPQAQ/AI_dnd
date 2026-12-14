@@ -1,0 +1,138 @@
+"""Sparse 5-ft cells. Distance, movement cost, and lines of effect are distinct."""
+
+from __future__ import annotations
+
+from fractions import Fraction
+from heapq import heappop, heappush
+
+Position = tuple[int, int]
+CELL_FEET = 5
+
+
+def position(value) -> Position:
+    if not isinstance(value, (tuple, list)) or len(value) != 2 or any(type(n) is not int for n in value):
+        raise ValueError("a grid cell must contain two integer coordinates")
+    return tuple(value)
+
+
+def distance_ft(origin, target) -> int:
+    origin, target = position(origin), position(target)
+    return CELL_FEET * max(abs(origin[0] - target[0]), abs(origin[1] - target[1]))
+
+
+def _edge(a, b):
+    return tuple(sorted((a, b)))
+
+
+class TacticalGrid:
+    """Unknown cells are blocked. Wall edges and sight obscuration are independent."""
+
+    def __init__(self, data, *, objects=None, tiny=False):
+        self.tiny = tiny
+        self.cells = {position(p) for p in data.get("cells", ())}
+        self.walls = {_edge(position(a), position(b)) for a, b in data.get("walls", ())}
+        self.difficult = {position(p) for p in data.get("difficult", ())}
+        self.obscured = {position(p) for p in data.get("obscured", ())}
+        self.cover = {position(row["pos"]): row["bonus"] for row in data.get("cover", ())}
+        self.movement_blocked = set()
+        self.sight_blocked = set()
+        self.total_cover = set()
+        for edge in data.get("edges", ()):
+            cells = {position(p) for p in edge["cells"]}
+            override = (objects or {}).get(edge["id"], {})
+            closed = override.get("closed", edge.get("closed", False))
+            if not (tiny and edge.get("allows_tiny_hand")) and (
+                edge.get("blocks_movement") or closed and edge.get("blocks_movement_when_closed")
+            ):
+                self.movement_blocked.update(cells)
+            if edge.get("blocks_sight") or closed and edge.get("blocks_sight_when_closed"):
+                self.sight_blocked.update(cells)
+            if edge.get("total_cover") or closed and edge.get("total_cover_when_closed"):
+                self.total_cover.update(cells)
+
+    def _open(self, a, b):
+        return a in self.cells and b in self.cells and _edge(a, b) not in self.walls
+
+    def _cross(self, a, b):
+        if a[0] == b[0] or a[1] == b[1]:
+            return self._open(a, b)
+        # At a corner, require at least one unobstructed side of the diagonal.
+        sides = ((a[0], b[1]), (b[0], a[1]))
+        return any(self._open(a, side) and self._open(side, b) for side in sides)
+
+    def step_cost_ft(self, origin, target):
+        a, b = position(origin), position(target)
+        if (distance_ft(a, b) != CELL_FEET or b in self.movement_blocked or not self._cross(a, b)
+                or a[0] != b[0] and a[1] != b[1] and all(
+                    p in self.movement_blocked or not (self._open(a, p) and self._open(p, b))
+                    for p in ((a[0], b[1]), (b[0], a[1]))
+                )):
+            return None
+        return CELL_FEET * (2 if b in self.difficult and not self.tiny else 1)
+
+    def _ray(self, origin, target):
+        origin, target = position(origin), position(target)
+        if origin not in self.cells or target not in self.cells:
+            return None
+        p = origin
+        cells = [p]
+        dx, dy = target[0] - p[0], target[1] - p[1]
+        steps = (1 if dx > 0 else -1, 1 if dy > 0 else -1)
+        crossed = [0, 0]
+        spans = (abs(dx), abs(dy))
+        while p != target:
+            times = [Fraction(2 * crossed[i] + 1, 2 * spans[i]) if crossed[i] < spans[i] else 2
+                     for i in range(2)]
+            first = min(times)
+            nxt = tuple(p[i] + steps[i] if times[i] == first else p[i] for i in range(2))
+            if not self._cross(p, nxt):
+                return None
+            for i in range(2):
+                crossed[i] += times[i] == first
+            cells.append(nxt)
+            p = nxt
+        return cells
+
+    def has_clear_path(self, origin, target) -> bool:
+        cells = self._ray(origin, target)
+        return cells is not None and not self.total_cover.intersection(cells)
+
+    def can_see(self, origin, target) -> bool:
+        cells = self._ray(origin, target)
+        return cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)
+
+    def cover_bonus(self, origin, target):
+        cells = self._ray(origin, target)
+        if cells is None or self.total_cover.intersection(cells):
+            return None  # total cover
+        return max((self.cover.get(p, 0) for p in cells[1:]), default=0)
+
+    def path(self, origin, target, *, occupied=(), radius_center=None, radius_ft=None):
+        origin, target = position(origin), position(target)
+        occupied = {position(p) for p in occupied}
+        if origin not in self.cells or target not in self.cells or target in occupied:
+            return None
+        best = {origin: 0}
+        previous = {}
+        queue = [(0, origin)]
+        while queue:
+            cost, cell = heappop(queue)
+            if cell == target:
+                result = []
+                while cell != origin:
+                    result.append(cell)
+                    cell = previous[cell]
+                return list(reversed(result))
+            if cost != best[cell]:
+                continue
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nxt = cell[0] + dx, cell[1] + dy
+                    step = self.step_cost_ft(cell, nxt)
+                    if (step is not None and nxt not in occupied
+                            and (radius_center is None or distance_ft(radius_center, nxt) <= radius_ft)
+                            and (nxt not in best or cost + step < best[nxt])):
+                        best[nxt] = cost + step
+                        previous[nxt] = cell
+                        heappush(queue, (cost + step, nxt))
+        return None

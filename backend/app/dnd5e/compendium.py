@@ -1,0 +1,126 @@
+"""Curated, normalized SRD 5.2.1 data for the M1 encounter slice."""
+
+from dataclasses import dataclass
+
+from .types import RULESET_ID
+
+
+REVISION = "srd-5.2.1-m1"
+SOURCE = {
+    "ruleset_id": RULESET_ID,
+    "revision": REVISION,
+    "source_url": "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf",
+    "source_sha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    "attribution": (
+        "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by "
+        "Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 "
+        "is licensed under the Creative Commons Attribution 4.0 International License, available "
+        "at https://creativecommons.org/licenses/by/4.0/legalcode."
+    ),
+    "changes": "Selected entries, normalized statistics and original Chinese aliases for an interactive rules implementation.",
+}
+
+
+@dataclass(frozen=True)
+class Spell:
+    name: str
+    zh: str
+    level: int
+    cost: str
+    range_ft: int
+    executable: bool = False
+    concentration: bool = False
+    duration_sec: int = 0
+    components: str = ""
+
+
+SPELLS = {
+    "bless": Spell("Bless", "祝福术", 1, "action", 30, True, True, 60, "VSM"),
+    "cure_wounds": Spell("Cure Wounds", "疗伤术", 1, "action", 0, True, components="VS"),
+    "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
+    "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
+    "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
+    "hold_person": Spell("Hold Person", "定身术", 2, "action", 60, True, True, 60, "VSM"),
+    "magic_missile": Spell("Magic Missile", "魔法飞弹", 1, "action", 120, True, components="VS"),
+    "sacred_flame": Spell("Sacred Flame", "圣火术", 0, "action", 60, True, components="VS"),
+    "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
+    "mage_hand": Spell("Mage Hand", "法师之手", 0, "action", 30, duration_sec=60, components="VS"),
+    "grease": Spell("Grease", "油腻术", 1, "action", 60, duration_sec=60, components="VSM"),
+    "fog_cloud": Spell("Fog Cloud", "云雾术", 1, "action", 120, concentration=True, duration_sec=3600, components="VS"),
+    "minor_illusion": Spell("Minor Illusion", "次级幻象", 0, "action", 30, duration_sec=60, components="SM"),
+    "misty_step": Spell("Misty Step", "迷踪步", 2, "bonus", 30, True, components="V"),
+    "suggestion": Spell("Suggestion", "暗示术", 2, "action", 30, concentration=True, duration_sec=28800, components="VM"),
+}
+
+
+def spell_entry(spell_id):
+    return SPELLS[spell_id]
+
+
+def lookup_spell(name):
+    key = name.strip().casefold()
+    return next((spell_id for spell_id, spell in SPELLS.items()
+                 if key in (spell_id, spell.name.casefold(), spell.zh)), None)
+
+
+def full_caster_slots(level):
+    progression = [(2,), (3,), (4, 2), (4, 3), (4, 3, 2)]
+    if type(level) is not int or not 1 <= level <= len(progression):
+        raise ValueError("M1 caster progression supports levels 1 to 5")
+    return {str(rank): slots for rank, slots in enumerate(progression[level - 1], 1)}
+
+
+CLASSES = {
+    "fighter": {"hit_die": 10, "saving_throws": ("str", "con")},
+    "rogue": {"hit_die": 8, "saving_throws": ("dex", "int")},
+    "wizard": {"hit_die": 6, "saving_throws": ("int", "wis"), "spell_ability": "int"},
+    "cleric": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "wis"},
+}
+
+WEAPONS = {
+    "unarmed": {"reach_ft": 5, "flat_damage": 1, "damage_type": "bludgeoning", "ability": "str"},
+    "dagger": {"reach_ft": 5, "damage": "1d4", "damage_type": "piercing", "ability": "finesse"},
+    "quarterstaff": {"reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
+    "shortsword": {"reach_ft": 5, "damage": "1d6", "damage_type": "piercing", "ability": "finesse"},
+    "longsword": {"reach_ft": 5, "damage": "1d8", "damage_type": "slashing", "ability": "str"},
+    "glaive": {"reach_ft": 10, "damage": "1d10", "damage_type": "slashing", "ability": "str"},
+    "shortbow": {"range_ft": 80, "long_range_ft": 320, "damage": "1d6", "damage_type": "piercing", "ability": "dex"},
+}
+
+MONSTERS = {
+    "goblin_warrior": {
+        "name": "Goblin Warrior", "hp": 10, "ac": 15, "speed_ft": 30, "creature_type": "fey",
+        "abilities": dict(str=8, dex=15, con=10, int=10, wis=8, cha=8),
+        "attacks": [
+            {"id": "scimitar", "reach_ft": 5, "attack_bonus": 4, "damage": "1d6+2",
+             "damage_type": "slashing", "advantage_damage": "1d4"},
+            {"id": "shortbow", "range_ft": 80, "long_range_ft": 320, "attack_bonus": 4, "damage": "1d6+2",
+             "damage_type": "piercing", "advantage_damage": "1d4"},
+        ],
+    },
+    "skeleton": {
+        "name": "Skeleton", "hp": 13, "ac": 14, "speed_ft": 30, "creature_type": "undead",
+        "abilities": dict(str=10, dex=16, con=15, int=6, wis=8, cha=5),
+        "vulnerabilities": ["bludgeoning"], "immunities": ["poison"],
+        "condition_immunities": ["exhaustion", "poisoned"],
+        "attacks": [
+            {"id": "shortsword", "reach_ft": 5, "attack_bonus": 5, "damage": "1d6+3", "damage_type": "piercing"},
+            {"id": "shortbow", "range_ft": 80, "long_range_ft": 320, "attack_bonus": 5,
+             "damage": "1d6+3", "damage_type": "piercing"},
+        ],
+    },
+}
+
+
+class Compendium:
+    """Pinned server-side compendium. Game commands identify entries by ID."""
+
+    revision = REVISION
+    ruleset_id = RULESET_ID
+    variant_id = "pure"
+    spells = SPELLS
+    weapons = WEAPONS
+
+
+DEFAULT_RULES = Compendium()

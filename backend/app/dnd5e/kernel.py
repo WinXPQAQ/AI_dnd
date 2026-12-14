@@ -1,0 +1,1030 @@
+"""Deterministic D&D 5e encounter rules with JSON-only continuation frames.
+
+State shape and command examples are in m1-kernel.md. Authorization of a real
+player's intent and audience filtering are handled by the host before/after
+this reducer. Only this reducer can commit its rules and resource changes.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import replace
+from importlib import import_module
+import json
+
+from .compendium import DEFAULT_RULES
+from .dice import Roller
+from .grid import TacticalGrid, distance_ft, position
+from .types import AuthoritativeEvent, Command, DiceRng, PendingOption, PendingWindow, Resolution, RngRoll
+
+ABILITIES = {"str", "dex", "con", "int", "wis", "cha"}
+CONDITIONS = {
+    "blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled",
+    "incapacitated", "invisible", "paralyzed", "petrified", "poisoned",
+    "prone", "restrained", "stunned", "unconscious",
+}
+_NO_ACTION = {"incapacitated", "paralyzed", "petrified", "stunned", "unconscious", "dead"}
+_NO_MOVEMENT = _NO_ACTION - {"incapacitated"} | {"grappled", "restrained"}
+_FAILED_PHYSICAL_SAVES = {"paralyzed", "petrified", "stunned", "unconscious"}
+
+
+class IllegalCommand(ValueError):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise IllegalCommand(reason)
+
+
+def _new_resources(speed):
+    return {"action": True, "bonus": True, "reaction": True, "movement_ft": speed}
+
+
+def new_state(actors, grid, *, clock_sec=0, mode="exploration", rules=DEFAULT_RULES,
+              objects=None, zones=None):
+    """Initialize an encounter from authored JSON data, preserving authored fields."""
+    actors = deepcopy(actors)
+    for actor in actors.values():
+        actor.setdefault("max_hp", actor["hp"])
+        actor.setdefault("temp_hp", 0)
+        actor.setdefault("speed_ft", 30)
+        actor.setdefault("slots", {})
+        actor.setdefault("resources", _new_resources(actor["speed_ft"]))
+        actor.setdefault("conditions", [])
+        if "pos" in actor:
+            actor["pos"] = list(position(actor["pos"]))
+    return {
+        "ruleset_id": rules.ruleset_id, "compendium_revision": rules.revision, "variant_id": rules.variant_id,
+        "state_version": 0, "clock_sec": clock_sec, "mode": mode, "rng_cursor": 0, "actors": actors,
+        "grid": deepcopy(grid), "objects": deepcopy(objects or {}), "zones": deepcopy(zones or {}),
+        "effects": {}, "summons": {}, "pending": None, "receipts": {}, "event_seq": 0, "turn_id": 0,
+    }
+
+
+def from_seed(seed, rules=DEFAULT_RULES):
+    """Load the authored region/actor sheets into the canonical JSON state."""
+    require(seed["engine"] == "dnd5e" and seed["ruleset_id"] == rules.ruleset_id
+            and seed["compendium_revision"] == rules.revision and seed["variant_id"] == rules.variant_id,
+            "wrong_ruleset")
+    actors = deepcopy(seed["actors"])
+    for row in actors.values():
+        row.setdefault("team", row.get("faction"))
+        row.setdefault("death_saves", row["team"] == "party")
+        row.setdefault("save_proficiencies", row.get("saving_throw_proficiencies", ()))
+        if spellcasting := row.pop("spellcasting", None):
+            row.update(spell_ability=spellcasting["ability"], slots=spellcasting["slots"],
+                       spells=[*spellcasting.get("cantrips", ()), *spellcasting.get("prepared", ())])
+        weapons = row.get("weapons", [])
+        if weapons and isinstance(weapons[0], dict):
+            row["weapons"] = []
+            row["attacks"] = []
+            for weapon in weapons:
+                attack = {
+                    "id": weapon["id"], "attack_bonus": weapon["attack_bonus"], "damage": weapon["damage_dice"],
+                    "damage_modifier": weapon["damage_mod"], "damage_type": weapon["damage_type"],
+                }
+                if weapon.get("reach_ft") is not None:
+                    row["attacks"].append({**attack, "reach_ft": weapon["reach_ft"]})
+                if weapon.get("range_ft"):
+                    normal, long = weapon["range_ft"]
+                    row["attacks"].append({**attack, "id": attack["id"] + (":ranged" if weapon.get("reach_ft") else ""),
+                                           "range_ft": normal, "long_range_ft": long})
+    grid, zones = deepcopy(seed["grid"]), seed["zones"]
+    require(grid.get("cell_ft", 5) == 5, "invalid_cell_size")
+    if "cells" not in grid:
+        cells = set()
+        for zone in zones.values():
+            (x0, y0), (x1, y1) = zone["bounds"]
+            cells.update((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+        cells.difference_update(map(position, grid.get("blocked_cells", ())))
+        cells.update(position(p) for edge in grid.get("edges", ()) for p in edge["cells"])
+        grid["cells"] = [list(p) for p in sorted(cells)]
+    state = new_state(actors, grid, clock_sec=seed.get("clock_sec", 0), mode=seed.get("mode", "exploration"),
+                      rules=rules, objects=seed.get("objects"), zones=zones)
+    state.update(checks=deepcopy(seed.get("checks", {})), meta=deepcopy(seed.get("meta", {})),
+                 player_id=seed.get("player_id", "pc"))
+    return state
+
+
+def _roll_record(row):
+    return RngRoll(**{**row, "rolls": tuple(row["rolls"]), "kept": tuple(row["kept"])})
+
+
+def _window_record(row):
+    if row is None:
+        return None
+    return PendingWindow(**{**row, "options": tuple(PendingOption(**opt) for opt in row["options"])})
+
+
+def _event_record(row):
+    return AuthoritativeEvent(**{**row, "rolls": tuple(_roll_record(roll) for roll in row["rolls"])})
+
+
+def resolve(state: dict, command: Command, rules, rng: DiceRng) -> Resolution:
+    """Settle an authorized command or suspend at the next decision.
+
+    The submitted state and RNG remain immutable. Both pending and completed
+    commands are commits. Persist the returned state before delivering events.
+    """
+    try:
+        require(isinstance(command, Command) and isinstance(command.args, dict), "invalid_command")
+        require(state.get("ruleset_id") == rules.ruleset_id
+                and state.get("compendium_revision") == rules.revision
+                and state.get("variant_id") == rules.variant_id, "wrong_ruleset")
+        require(command.request_id is None or
+                isinstance(command.request_id, str) and bool(command.request_id.strip()), "invalid_request_id")
+        signature = json.dumps([command.actor_id, command.kind, command.args], sort_keys=True)
+        prior = state.get("receipts", {}).get(command.request_id)
+        if prior is not None:
+            require(prior["signature"] == signature, "request_id_conflict")
+            pending = _window_record(state.get("pending"))
+            events = tuple(_event_record(row) for row in prior["events"]) if prior["version"] == state["state_version"] else ()
+            return Resolution("pending" if pending else "committed", deepcopy(state), events, pending,
+                              trace={"duplicate": True, "committed_version": prior["version"]})
+        require(command.state_version is None or type(command.state_version) is int
+                and command.state_version == state["state_version"], "stale_snapshot")
+        turn = _Turn(deepcopy(state), rules, rng)
+        turn.execute(command)
+    except (IllegalCommand, ValueError, TypeError, KeyError) as error:
+        reason = str(error) if isinstance(error, IllegalCommand) else "invalid_rules_input"
+        return Resolution("rejected", deepcopy(state), reason=reason)
+    saved = turn.state
+    saved["rng_cursor"] = turn.dice.cursor
+    saved["state_version"] += 1
+    if command.request_id is not None:
+        saved["receipts"][command.request_id] = {
+            "signature": signature, "version": saved["state_version"],
+            "events": [event.to_dict() for event in turn.events],
+        }
+    pending = _window_record(saved["pending"])
+    return Resolution("pending" if pending else "committed", saved, tuple(turn.events), pending)
+
+
+class _Turn:
+    def __init__(self, state, rules, rng):
+        self.state = state
+        self.rules = rules
+        self.dice = Roller(rng, state["rng_cursor"])
+        self.actors = state["actors"]
+        self.grid = TacticalGrid(state["grid"], objects=state["objects"])
+        self.effects = state["effects"]
+        self.events = []
+
+    def event(self, kind, actor=None, target=None, summary="", *, rolls=(), **payload):
+        self.state["event_seq"] += 1
+        public = all(self.visible(person) for person in (actor, target) if person in self.actors)
+        self.events.append(AuthoritativeEvent(kind, actor, target, public, summary,
+                                            {"event_id": self.state["event_seq"], **payload}, tuple(rolls)))
+
+    def visible(self, actor):
+        player = self.state.get("player_id")
+        if player is None or actor == player:
+            return True
+        origin = self.actors.get(player, {}).get("pos")
+        target = self.actors[actor].get("pos")
+        return (origin is not None and target is not None and "blinded" not in self.conditions(player)
+                and "invisible" not in self.conditions(actor) and self.grid.can_see(origin, target))
+
+    def adopt(self, result):
+        require(result.ok, result.reason)
+        self.state = result.state
+        self.actors = self.state["actors"]
+        self.effects = self.state["effects"]
+        self.grid = TacticalGrid(self.state["grid"], objects=self.state["objects"])
+        self.dice.cursor = self.state["rng_cursor"]
+        for event in result.events:
+            self.state["event_seq"] += 1
+            self.events.append(replace(event, payload={**event.payload, "event_id": self.state["event_seq"]}))
+
+    def execute(self, command):
+        actor, args = command.actor_id, command.args
+        require(isinstance(actor, str) and actor in self.actors, "unknown_actor")
+        if self.state["pending"] is not None:
+            require(command.kind == "respond", "pending_decision")
+            self.respond(actor, args)
+            return
+        if (command.kind == "cast_spell" and args.get("spell_id") == "mage_hand"
+                or command.kind == "command_summon" and str(args.get("summon_id", "")).startswith("mage_hand:")):
+            before = self.actors[actor]["resources"]["action"]
+            module = _mage_hand()
+            self.adopt(module.resolve(self.state, command, _HandServices(self.rules, command), self.dice.rng))
+            if before and not self.actors[actor]["resources"]["action"]:
+                self.event("resource_spent", actor, resource="action")
+            return
+
+        handlers = {
+            "enter_turn_based": self.enter_turn_based, "exit_turn_based": self.exit_turn_based,
+            "end_turn": self.end_turn, "move": self.move, "attack": self.attack,
+            "cast_spell": self.cast_spell, "combat_maneuver": self.maneuver,
+            "ability_check": self.check, "saving_throw": self.check,
+            "end_concentration": self.drop_concentration, "wait": self.wait,
+        }
+        handler = handlers.get(command.kind)
+        require(handler is not None, "unsupported_command")
+        if command.kind in ("ability_check", "saving_throw"):
+            handler(actor, args, command.kind)
+        else:
+            handler(actor, args)
+
+    @staticmethod
+    def keys(args, *allowed):
+        require(args.keys() <= set(allowed), "unexpected_arguments")
+
+    def conditions(self, actor):
+        row = self.actors[actor]
+        result = set(row.get("conditions", []))
+        if row.get("dead"):
+            result.add("dead")
+        if row["hp"] == 0:
+            result.add("unconscious")
+        for effect in self.effects.values():
+            if actor in effect["targets"] and effect.get("condition"):
+                result.add(effect["condition"])
+        result.difference_update(row.get("condition_immunities", ()))
+        if self.exhaustion(actor) >= 6:
+            result.add("dead")
+        return result
+
+    def exhaustion(self, actor):
+        row = self.actors[actor]
+        return 0 if "exhaustion" in row.get("condition_immunities", ()) else row.get("exhaustion", 0)
+
+    def speed(self, actor):
+        row = self.actors[actor]
+        conditions = self.conditions(actor)
+        if conditions & _NO_MOVEMENT:
+            return 0
+        speed = max(0, row["speed_ft"] - 5 * self.exhaustion(actor))
+        return speed // 2 if "prone" not in conditions and row.get("dragging") else speed
+
+    def combat(self):
+        return self.state["mode"] == "turn_based" and "encounter" in self.state
+
+    def current_actor(self):
+        encounter = self.state["encounter"]
+        return encounter["order"][encounter["index"]]
+
+    def active(self, actor):
+        require(self.combat() and self.current_actor() == actor, "not_active_turn")
+
+    def able(self, actor):
+        require(not self.conditions(actor) & _NO_ACTION, "incapacitated")
+
+    def spend(self, actor, resource):
+        self.able(actor)
+        resources = self.actors[actor]["resources"]
+        require(resources[resource], "resource_spent")
+        resources[resource] = False
+        self.event("resource_spent", actor, resource=resource)
+
+    def modifier(self, actor, ability):
+        require(ability in ABILITIES, "invalid_ability")
+        return (self.actors[actor].get("abilities", {}).get(ability, 10) - 10) // 2
+
+    def proficiency(self, actor):
+        row = self.actors[actor]
+        return row.get("proficiency_bonus", 2 + (row.get("level", 1) - 1) // 4)
+
+    def test_roll(self, actor, modifier, *, advantage=False, disadvantage=False, bless=False):
+        modifier -= 2 * self.exhaustion(actor)
+        roll = self.dice.d20(modifier, advantage=advantage, disadvantage=disadvantage)
+        rolls = [roll]
+        if bless and any(effect["kind"] == "bless" and actor in effect["targets"] for effect in self.effects.values()):
+            rolls.append(self.dice.dice("1d4"))
+        return roll.kept[0], sum(r.total for r in rolls), rolls
+
+    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0):
+        conditions = self.conditions(actor)
+        modifier = self.actors[actor].get("save_modifiers", {}).get(ability)
+        if modifier is None:
+            modifier = self.modifier(actor, ability)
+            if ability in self.actors[actor].get("save_proficiencies", ()):
+                modifier += self.proficiency(actor)
+        failed = ability in {"str", "dex"} and bool(conditions & _FAILED_PHYSICAL_SAVES)
+        rolls = []
+        total = None
+        if not failed:
+            _, total, rolls = self.test_roll(actor, modifier + extra, bless=True,
+                                             advantage=ability == "dex" and self.effect_on(actor, "dodge"),
+                                             disadvantage=ability == "dex" and "restrained" in conditions)
+        success = total is not None and total >= dc
+        self.event(kind, actor, summary=f"{self.name(actor)}的{ability.upper()}豁免{'成功' if success else '失败'}。",
+                   rolls=rolls, ability=ability, dc=dc, success=success, total=total)
+        return success
+
+    def name(self, actor):
+        return self.actors[actor].get("name", actor)
+
+    def check(self, actor, args, kind):
+        self.keys(args, "check_id")
+        check = self.state.get("checks", {}).get(args.get("check_id"))
+        require(check is not None and check["actor_id"] == actor and check["kind"] == kind, "unknown_check")
+        if kind == "ability_check":
+            self.able(actor)
+        if check.get("cost"):
+            if self.combat():
+                self.active(actor)
+            self.spend(actor, check["cost"])
+        ability = check["ability"]
+        if kind == "saving_throw":
+            self.saving_throw(actor, ability, check["dc"])
+            return
+        conditions = self.conditions(actor)
+        auto_fail = bool(set(check.get("requires_senses", ())) & conditions)
+        value, rolls = None, []
+        if not auto_fail:
+            modifier = self.modifier(actor, ability)
+            if check.get("skill") in self.actors[actor].get("skill_proficiencies", ()):
+                modifier += self.proficiency(actor)
+            _, value, rolls = self.test_roll(actor, modifier,
+                                             disadvantage=bool(conditions & {"poisoned", "frightened"}))
+        success = value is not None and value >= check["dc"]
+        self.event("ability_check", actor, rolls=rolls, ability=ability, dc=check["dc"], total=value, success=success,
+                   summary=f"{self.name(actor)}的检定{'成功' if success else '失败'}。")
+
+    def enter_turn_based(self, actor, args):
+        self.keys(args)
+        require(self.state["mode"] == "exploration", "invalid_transition")
+        participants = self.state.get("participants", list(self.actors))
+        require(actor in participants and participants and all(
+            person in self.actors and position(self.actors[person].get("pos")) in self.grid.cells
+            for person in participants), "unknown_combat_position")
+        self.state["mode"] = "turn_based"
+        if "encounter" not in self.state:
+            scores = {}
+            for person in sorted(set(participants)):
+                row = self.actors[person]
+                bonus = row.get("initiative_bonus", self.modifier(person, "dex"))
+                _, total, rolls = self.test_roll(person, bonus, disadvantage=row.get("surprised", False))
+                scores[person] = total
+                self.event("initiative", person, rolls=rolls, total=total,
+                           summary=f"{self.name(person)}的先攻为 {total}。")
+            order = sorted(scores, key=lambda person: (-scores[person], person))
+            self.state["encounter"] = {"order": order, "index": 0, "round": 1, "scores": scores}
+            self._turn_boundary(order[0], "start", reset_resources=False)
+        self.event("mode_changed", actor, mode="turn_based", summary="进入回合制。")
+
+    def exit_turn_based(self, actor, args):
+        self.keys(args)
+        require(self.combat(), "invalid_transition")
+        self.state["mode"] = "exploration"
+        self.event("mode_changed", actor, mode="exploration", summary="恢复探索。")
+
+    def end_turn(self, actor, args):
+        self.keys(args)
+        self.active(actor)
+        self._turn_boundary(actor, "end")
+        encounter = self.state["encounter"]
+        encounter["index"] += 1
+        if encounter["index"] == len(encounter["order"]):
+            encounter["index"] = 0
+            encounter["round"] += 1
+            self.advance_clock(6)
+        self.state["turn_id"] += 1
+        next_actor = self.current_actor()
+        self._turn_boundary(next_actor, "start")
+        self.event("turn_started", next_actor, round=encounter["round"],
+                   summary=f"轮到{self.name(next_actor)}行动。")
+
+    def _turn_boundary(self, actor, phase, *, reset_resources=True):
+        for effect_id, effect in list(self.effects.items()):
+            if effect.get("turn_boundary") == [actor, phase]:
+                self.remove_effect(effect_id, "turn_boundary")
+            elif phase == "end" and effect["kind"] == "hold_person" and actor in effect["targets"]:
+                if self.saving_throw(actor, "wis", effect["save_dc"]):
+                    effect["targets"].remove(actor)
+                    if not effect["targets"]:
+                        self.remove_effect(effect_id, "save")
+        if phase == "start":
+            if reset_resources:
+                self.actors[actor]["resources"] = _new_resources(self.speed(actor))
+            self.death_save(actor)
+
+    def wait(self, actor, args):
+        self.keys(args, "seconds")
+        seconds = args.get("seconds")
+        require(self.state["mode"] == "exploration" and type(seconds) is int and 0 < seconds <= 86400, "invalid_wait")
+        previous_tick = self.state["clock_sec"] // 6
+        self.advance_clock(seconds)
+        ticks = self.state["clock_sec"] // 6 - previous_tick
+        if ticks and "encounter" not in self.state:
+            # An actual exploration interval can start a fresh action window. A
+            # paused encounter keeps its initiative phase and reaction resources.
+            self.state["turn_id"] += ticks
+            for person, row in self.actors.items():
+                row["resources"] = _new_resources(self.speed(person))
+        self.event("time_advanced", actor, seconds=seconds)
+
+    def advance_clock(self, seconds):
+        self.state["clock_sec"] += seconds
+        for effect_id, effect in list(self.effects.items()):
+            if effect.get("expires_at_sec", self.state["clock_sec"] + 1) <= self.state["clock_sec"]:
+                self.remove_effect(effect_id, "expired")
+        self.expire_hand()
+        for summon_id, summon in list(self.state["summons"].items()):
+            if summon.get("kind") != "mage_hand" and summon["expires_at_sec"] <= self.state["clock_sec"]:
+                self.remove_summon(summon_id, "expired")
+
+    def expire_hand(self):
+        if any(summon.get("kind") == "mage_hand" for summon in self.state["summons"].values()):
+            module = _mage_hand()
+            # The draft cursor may have advanced before a move caused by an attack.
+            self.state["rng_cursor"] = self.dice.cursor
+            self.adopt(module.expire(self.state, _HandServices(self.rules)))
+
+    def add_effect(self, kind, actor, targets, *, concentration=False, duration_sec=None, **details):
+        effect_id = f"{kind}:{actor}:{self.state['event_seq'] + 1}"
+        if concentration:
+            self.actors[actor]["concentration"] = effect_id
+        effect = {"kind": kind, "owner": actor, "targets": list(targets), "concentration": concentration, **details}
+        if duration_sec is not None:
+            effect["expires_at_sec"] = self.state["clock_sec"] + duration_sec
+        self.effects[effect_id] = effect
+        self.event("effect_started", actor, effect_id=effect_id, effect=kind, targets=list(targets))
+        return effect_id
+
+    def effect_on(self, actor, kind):
+        return any(effect["kind"] == kind and actor in effect["targets"] for effect in self.effects.values())
+
+    def remove_effect(self, effect_id, reason):
+        effect = self.effects.pop(effect_id, None)
+        if effect is None:
+            return
+        owner = effect["owner"]
+        if self.actors[owner].get("concentration") == effect_id:
+            del self.actors[owner]["concentration"]
+        for summon_id, summon in list(self.state["summons"].items()):
+            if summon.get("concentration") == effect_id:
+                self.remove_summon(summon_id, reason)
+        self.event("effect_ended", owner, effect_id=effect_id, effect=effect["kind"], reason=reason)
+
+    def drop_concentration(self, actor, args):
+        self.keys(args)
+        self.end_concentration(actor, "voluntary")
+
+    def end_concentration(self, actor, reason):
+        if effect_id := self.actors[actor].get("concentration"):
+            self.remove_effect(effect_id, reason)
+
+    def remove_summon(self, summon_id, reason):
+        summon = self.state["summons"].pop(summon_id)
+        for item in self.state["objects"].values():
+            if item.get("holder") == summon_id:
+                item.update(holder=summon.get("zone"), pos=summon["pos"], zone=summon.get("zone"))
+        self.event("summon_ended", summon["owner"], reason=reason, summon_id=summon_id)
+
+    def maneuver(self, actor, args):
+        self.keys(args, "maneuver")
+        self.active(actor)
+        kind = args.get("maneuver")
+        require(kind in ("dash", "disengage", "dodge"), "unsupported_maneuver")
+        self.spend(actor, "action")
+        if kind == "dash":
+            self.actors[actor]["resources"]["movement_ft"] += self.speed(actor)
+        else:
+            phase = "start" if kind == "dodge" else "end"
+            self.add_effect(kind, actor, [actor], turn_boundary=[actor, phase])
+        self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{kind}。")
+
+    def occupied(self, actor):
+        return {position(row["pos"]) for other, row in self.actors.items()
+                if other != actor and row.get("pos") is not None and not row.get("dead")}
+
+    def step_cost(self, actor, start, end):
+        cost = self.grid.step_cost_ft(start, end)
+        if cost is not None and "prone" in self.conditions(actor):
+            cost += 5
+        return cost
+
+    def move(self, actor, args):
+        self.keys(args, "to", "path")
+        self.active(actor)
+        require(self.speed(actor) > 0, "cannot_move")
+        start = position(self.actors[actor]["pos"])
+        occupied = self.occupied(actor)
+        if "path" in args:
+            require("to" not in args and isinstance(args["path"], list), "invalid_path")
+            path = [position(p) for p in args["path"]]
+        else:
+            path = self.grid.path(start, args.get("to"), occupied=occupied)
+        require(path is not None, "blocked_path")
+        costs = [self.step_cost(actor, a, b) if b not in occupied else None
+                 for a, b in zip([start, *path], path)]
+        require(all(cost is not None for cost in costs), "blocked_path")
+        require(sum(costs) <= self.actors[actor]["resources"]["movement_ft"], "insufficient_movement")
+        self.resume({"kind": "move", "actor": actor, "path": [list(p) for p in path], "processed": []})
+
+    def _opportunities(self, actor, before, after, processed):
+        if self.effect_on(actor, "disengage"):
+            return {}
+        eligible = {}
+        for reactor in self.state["encounter"]["order"]:
+            row = self.actors[reactor]
+            if (reactor == actor or reactor in processed or row.get("team") == self.actors[actor].get("team")
+                    or not row["resources"]["reaction"] or self.conditions(reactor) & (_NO_ACTION | {"blinded"})
+                    or "invisible" in self.conditions(actor)
+                    or not self.grid.can_see(row["pos"], before)):
+                continue
+            for profile in self.attack_profiles(reactor).values():
+                reach = profile.get("reach_ft")
+                if reach is not None and distance_ft(row["pos"], before) <= reach < distance_ft(row["pos"], after):
+                    eligible[reactor] = profile
+                    break
+        return eligible
+
+    def step(self, frame):
+        actor, path = frame["actor"], frame["path"]
+        if not path:
+            return None
+        row = self.actors[actor]
+        before, after = position(row["pos"]), position(path[0])
+        cost = self.step_cost(actor, before, after)
+        if (cost is None or after in self.occupied(actor) or self.speed(actor) == 0
+                or row["resources"]["movement_ft"] < cost):
+            self.event("move_stopped", actor, pos=row["pos"], summary=f"{self.name(actor)}停在原处。")
+            return None
+        reactors = self._opportunities(actor, before, after, frame["processed"])
+        if reactors:
+            if len(reactors) > 1:
+                self.window("decision", actor, "选择先结算哪名敌人的借机攻击。", [
+                    PendingOption(other, self.name(other), "opportunity_attack") for other in reactors
+                ], {"kind": "order_opportunities", "move": frame, "reactors": reactors})
+            else:
+                reactor, profile = next(iter(reactors.items()))
+                self.opportunity(reactor, profile, frame)
+            return None
+        self.place_actor(actor, after)
+        row["resources"]["movement_ft"] -= cost
+        self.event("moved", actor, from_pos=list(before), to_pos=list(after), cost_ft=cost,
+                   summary=f"{self.name(actor)}移到 {after}。")
+        self.expire_hand()
+        return {**frame, "path": path[1:], "processed": []}
+
+    def place_actor(self, actor, dest):
+        row = self.actors[actor]
+        row["pos"] = list(dest)
+        for zone_id, zone in self.state["zones"].items():
+            if "bounds" in zone and all(
+                lo <= coordinate <= hi for (lo, hi), coordinate in zip(zip(*zone["bounds"]), dest)
+            ):
+                row["zone"] = zone_id
+                break
+
+    def resume(self, frame):
+        while frame is not None:
+            kind = frame["kind"]
+            if kind == "move":
+                frame = self.step(frame)
+            elif kind == "attack_damage":
+                frame = self.finish_attack(frame)
+            elif kind == "missiles":
+                frame = self.missiles(frame)
+            else:
+                raise IllegalCommand("invalid_continuation")
+
+    def window(self, kind, responder, prompt, options, frame, rolls=None):
+        window_id = f"{self.state['state_version'] + 1}:{self.state['event_seq'] + 1}"
+        self.state["pending"] = PendingWindow(window_id, kind, responder, prompt, tuple(options),
+                                              frame, rolls or {}).to_dict()
+
+    def opportunity(self, reactor, profile, move):
+        self.window("reaction", reactor, "是否发动借机攻击？", [
+            PendingOption("opportunity_attack", "借机攻击", "attack", {"target": move["actor"]}),
+            PendingOption("pass", "放弃", "pass"),
+        ], {"kind": "opportunity", "move": move, "profile": profile})
+
+    def respond(self, actor, args):
+        self.keys(args, "pending_id", "option_id")
+        pending = self.state["pending"]
+        choice = args.get("option_id")
+        option = next((opt for opt in pending["options"] if opt["option_id"] == choice), None)
+        require(actor == pending["responder_id"] and args.get("pending_id") == pending["pending_id"]
+                and option is not None, "invalid_pending_choice")
+        frame = pending["continuation"]
+        self.state["pending"] = None
+        if frame["kind"] == "order_opportunities":
+            self.opportunity(choice, frame["reactors"][choice], frame["move"])
+            return
+        if frame["kind"] == "opportunity":
+            move = frame["move"]
+            move["processed"].append(actor)
+            if choice == "opportunity_attack":
+                self.spend(actor, "reaction")
+                self.start_attack(actor, move["actor"], frame["profile"], after=move)
+            else:
+                self.resume(move)
+            return
+        if frame["kind"] in ("attack_damage", "missiles"):
+            if option["command_kind"] == "cast_spell":
+                self.cast_shield(actor, option["args"]["slot_level"])
+            self.resume(frame)
+            return
+        raise IllegalCommand("invalid_continuation")
+
+    def attack_profiles(self, actor):
+        row = self.actors[actor]
+        profiles = {}
+        for weapon in row.get("weapons", () if row.get("attacks") else ("unarmed",)):
+            spec = dict(self.rules.weapons[weapon])
+            ability = spec.pop("ability")
+            modifier = (max(self.modifier(actor, "str"), self.modifier(actor, "dex"))
+                        if ability == "finesse" else self.modifier(actor, ability))
+            spec["attack_bonus"] = modifier
+            if weapon == "unarmed" or weapon in row.get("weapon_proficiencies", ()):
+                spec["attack_bonus"] += self.proficiency(actor)
+            spec["damage_modifier"] = modifier
+            profiles[weapon] = spec
+        profiles.update({entry["id"]: entry for entry in row.get("attacks", ())})
+        return profiles
+
+    def attack(self, actor, args):
+        self.keys(args, "target", "weapon_id")
+        self.active(actor)
+        self.able(actor)
+        target = args.get("target")
+        weapon = args.get("weapon_id", "unarmed")
+        profile = self.attack_profiles(actor).get(weapon)
+        require(isinstance(target, str) and target in self.actors and target != actor and profile, "invalid_attack")
+        self.attack_geometry(actor, target, profile)
+        self.spend(actor, "action")
+        self.start_attack(actor, target, profile)
+
+    def attack_geometry(self, actor, target, profile):
+        self.able(actor)
+        require("dead" not in self.conditions(target), "invalid_target")
+        require(target not in self.actors[actor].get("charmed_by", ()), "charmed_by_target")
+        origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
+        distance = distance_ft(origin, dest)
+        cover = self.grid.cover_bonus(origin, dest)
+        require(cover is not None, "total_cover")
+        limit = profile.get("long_range_ft", profile.get("range_ft", profile.get("reach_ft")))
+        require(type(limit) is int and distance <= limit, "out_of_range")
+        return distance, cover
+
+    def ac(self, actor, cover=0):
+        return self.actors[actor]["ac"] + cover + (5 if self.effect_on(actor, "shield") else 0)
+
+    def start_attack(self, actor, target, profile, *, after=None):
+        distance, cover = self.attack_geometry(actor, target, profile)
+        attacker = self.conditions(actor)
+        defender = self.conditions(target)
+        origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
+        seeing = self.grid.can_see(origin, dest)
+        seen = self.grid.can_see(dest, origin)
+        ranged = "reach_ft" not in profile
+        threatened = ranged and any(
+            other != actor and row.get("team") != self.actors[actor].get("team")
+            and not self.conditions(other) & (_NO_ACTION | {"blinded"}) and "invisible" not in attacker
+            and row.get("pos") is not None and distance_ft(origin, row["pos"]) <= 5
+            and self.grid.can_see(row["pos"], origin)
+            for other, row in self.actors.items()
+        )
+        advantage = (bool(defender & {"blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious"})
+                     or "prone" in defender and distance <= 5 or "invisible" in attacker or not seen)
+        disadvantage = (bool(attacker & {"blinded", "poisoned", "prone", "restrained", "frightened"})
+                        or "prone" in defender and distance > 5 or "invisible" in defender or not seeing
+                        or threatened or ranged and distance > profile["range_ft"]
+                        or self.effect_on(target, "dodge") and seen and self.speed(target) > 0)
+        natural, total, rolls = self.test_roll(actor, profile["attack_bonus"], advantage=advantage,
+                                               disadvantage=disadvantage, bless=True)
+        hit = natural == 20 or natural != 1 and total >= self.ac(target, cover)
+        self.event("attack_roll", actor, target, rolls=rolls, total=total,
+                   summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
+        frame = {"kind": "attack_damage", "actor": actor, "target": target, "profile": profile,
+                 "natural": natural, "total": total, "cover": cover, "distance": distance,
+                 "advantage": rolls[0].mode == "advantage", "after": after}
+        if hit and self.shield_slots(target):
+            self.shield_window(target, frame, {"attack": [roll.to_dict() for roll in rolls]})
+            return
+        self.resume(frame)
+
+    def finish_attack(self, frame):
+        actor, target = frame["actor"], frame["target"]
+        natural, total = frame["natural"], frame["total"]
+        hit = natural == 20 or natural != 1 and total >= self.ac(target, frame["cover"])
+        if not hit:
+            self.event("attack_missed", actor, target, summary=f"{self.name(actor)}的攻击落空。")
+            return frame["after"]
+        critical = natural == 20 or (frame["distance"] <= 5 and bool(
+            self.conditions(target) & {"paralyzed", "unconscious"}))
+        profile = frame["profile"]
+        rolls = []
+        amount = profile.get("flat_damage", 0) + profile.get("damage_modifier", 0)
+        if "damage" in profile:
+            roll = self.dice.dice(profile["damage"], critical=critical, extra_dice=profile.get("extra_dice", 0))
+            rolls.append(roll)
+            amount += roll.total
+        if frame["advantage"] and profile.get("advantage_damage"):
+            roll = self.dice.dice(profile["advantage_damage"], critical=critical)
+            rolls.append(roll)
+            amount += roll.total
+        self.event("attack_hit", actor, target, critical=critical, summary=f"{self.name(actor)}命中了{self.name(target)}。")
+        self.damage(actor, target, amount, profile["damage_type"], rolls=rolls, critical=critical)
+        return frame["after"]
+
+    def damage(self, source, target, amount, damage_type, *, rolls=(), critical=False):
+        row = self.actors[target]
+        conditions = self.conditions(target)
+        amount = max(0, amount)
+        if damage_type in row.get("immunities", ()) or "petrified" in conditions and damage_type == "poison":
+            amount = 0
+        else:
+            if damage_type in row.get("resistances", ()) or "petrified" in conditions:
+                amount //= 2
+            if damage_type in row.get("vulnerabilities", ()):
+                amount *= 2
+        before_hp = row["hp"]
+        absorbed = min(amount, row["temp_hp"])
+        row["temp_hp"] -= absorbed
+        row["hp"] = max(0, before_hp - (amount - absorbed))
+        self.event("damage", source, target, rolls=rolls, amount=amount, damage_type=damage_type,
+                   absorbed=absorbed, hp_after=row["hp"], summary=f"{self.name(target)}受到 {amount} 点伤害。")
+        if amount == 0:
+            return
+        if row["hp"] == 0:
+            if not row.get("death_saves", False) or amount - absorbed - before_hp >= row["max_hp"]:
+                row["dead"] = True
+            elif before_hp == 0:
+                row["stable"] = False
+                row["death_failures"] = row.get("death_failures", 0) + (2 if critical else 1)
+                if row["death_failures"] >= 3:
+                    row["dead"] = True
+            self.event("died" if row.get("dead") else "downed", target,
+                       summary=f"{self.name(target)}倒下了。")
+        if row.get("concentration"):
+            if self.conditions(target) & _NO_ACTION:
+                self.end_concentration(target, "incapacitated")
+            else:
+                dc = min(30, max(10, amount // 2))
+                if not self.saving_throw(target, "con", dc, kind="concentration_save"):
+                    self.end_concentration(target, "damage")
+
+    def heal(self, actor, target, amount, rolls=()):
+        row = self.actors[target]
+        before = row["hp"]
+        row["hp"] = min(row["max_hp"], before + max(0, amount))
+        if row["hp"] > 0:
+            for flag in ("death_successes", "death_failures", "stable"):
+                row.pop(flag, None)
+        actual = row["hp"] - before
+        self.event("healed", actor, target, rolls=rolls, amount=actual, hp_after=row["hp"],
+                   summary=f"{self.name(target)}恢复了 {actual} 点生命值。")
+
+    def death_save(self, actor):
+        row = self.actors[actor]
+        if (row["hp"] > 0 or not row.get("death_saves") or row.get("stable")
+                or "dead" in self.conditions(actor)):
+            return
+        natural, total, rolls = self.test_roll(actor, 0, bless=True)
+        if natural == 20:
+            self.heal(actor, actor, 1, rolls=rolls)
+            return
+        result = "death_successes" if natural != 1 and total >= 10 else "death_failures"
+        row[result] = row.get(result, 0) + (2 if natural == 1 else 1)
+        if row.get("death_failures", 0) >= 3:
+            row["dead"] = True
+        elif row.get("death_successes", 0) >= 3:
+            row["stable"] = True
+            row.pop("death_successes", None)
+            row.pop("death_failures", None)
+        self.event("death_save", actor, rolls=rolls, success=result == "death_successes",
+                   stable=row.get("stable", False), dead=row.get("dead", False),
+                   summary=f"{self.name(actor)}进行了死亡豁免。")
+
+    def can_cast(self, actor, spell_id, spell, slot):
+        row = self.actors[actor]
+        return (not self.conditions(actor) & _NO_ACTION and row["resources"][spell.cost]
+                and spell_id in row.get("spells", ()) and _spell_components(row, spell)
+                and (spell.level == 0 or (
+                    row["slots"].get(str(slot), 0) > 0 and row.get("slot_turn") != self.state["turn_id"]
+                )))
+
+    def spend_spell(self, actor, spell_id, spell, slot):
+        require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
+        self.spend(actor, spell.cost)
+        if spell.level:
+            row = self.actors[actor]
+            row["slots"][str(slot)] -= 1
+            row["slot_turn"] = self.state["turn_id"]
+            self.event("spell_slot_spent", actor, slot_level=slot, left=row["slots"][str(slot)])
+        if spell.concentration:
+            self.end_concentration(actor, "new_concentration")
+        self.event("spell_cast", actor, spell_id=spell_id, slot_level=slot,
+                   summary=f"{self.name(actor)}施放了{spell.zh}。")
+
+    def shield_slots(self, actor):
+        spell = self.rules.spells.get("shield")
+        if spell is None or not spell.executable:
+            return []
+        return [slot for slot in range(1, 10) if self.can_cast(actor, "shield", spell, slot)]
+
+    def shield_window(self, target, frame, rolls=None):
+        options = [
+            PendingOption("shield" if slot == 1 else f"shield:{slot}", f"护盾术（{slot} 环）", "cast_spell",
+                          {"spell_id": "shield", "slot_level": slot})
+            for slot in self.shield_slots(target)
+        ]
+        self.window("reaction", target, "是否施放护盾术？", [*options, PendingOption("pass", "放弃", "pass")],
+                    frame, rolls)
+
+    def cast_shield(self, actor, slot):
+        self.spend_spell(actor, "shield", self.rules.spells["shield"], slot)
+        self.add_effect("shield", actor, [actor], turn_boundary=[actor, "start"],
+                        duration_sec=None if self.combat() else 6)
+
+    def spellcasting(self, actor):
+        row = self.actors[actor]
+        modifier = self.modifier(actor, row.get("spell_ability", "int"))
+        return modifier, modifier + self.proficiency(actor)
+
+    def check_target(self, actor, target, spell, *, visible=True):
+        require(isinstance(target, str) and target in self.actors and "dead" not in self.conditions(target),
+                "invalid_target")
+        origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
+        cover = self.grid.cover_bonus(origin, dest)
+        require(cover is not None, "total_cover")
+        require(distance_ft(origin, dest) <= (spell.range_ft or 5), "out_of_range")
+        require(not visible or target == actor or (self.grid.can_see(origin, dest)
+                and "blinded" not in self.conditions(actor) and "invisible" not in self.conditions(target)), "unseen_target")
+
+    def cast_spell(self, actor, args):
+        self.keys(args, "spell_id", "slot_level", "target", "targets", "pos")
+        if self.combat():
+            self.active(actor)
+        spell_id = args.get("spell_id")
+        spell = self.rules.spells.get(spell_id)
+        require(spell is not None and spell.executable, "spell_not_executable")
+        require(spell.cost != "reaction", "reaction_trigger_required")
+        slot = args.get("slot_level", spell.level)
+        require(type(slot) is int and (spell.level <= slot <= 9 if spell.level else slot == 0), "invalid_slot_level")
+        require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
+        modifier, spell_attack = self.spellcasting(actor)
+        dc = 8 + spell_attack
+        if spell_id == "misty_step":
+            require("target" not in args and "targets" not in args, "invalid_targets")
+            origin = self.actors[actor]["pos"]
+            dest = position(args.get("pos"))
+            require(dest not in self.occupied(actor) and dest not in self.grid.movement_blocked
+                    and distance_ft(origin, dest) <= spell.range_ft and self.grid.can_see(origin, dest)
+                    and "blinded" not in self.conditions(actor), "invalid_destination")
+            self.spend_spell(actor, spell_id, spell, slot)
+            self.place_actor(actor, dest)
+            self.event("teleported", actor, from_pos=origin, to_pos=list(dest),
+                       summary=f"{self.name(actor)}传送到 {dest}。")
+            self.expire_hand()
+            return
+        if spell_id == "fireball":
+            require("target" not in args and "targets" not in args, "invalid_targets")
+            point = position(args.get("pos"))
+            origin = self.actors[actor]["pos"]
+            require(distance_ft(origin, point) <= spell.range_ft, "out_of_range")
+            require(self.grid.has_clear_path(origin, point), "total_cover")
+            self.spend_spell(actor, spell_id, spell, slot)
+            roll = self.dice.dice("8d6", extra_dice=slot - 3)
+            for target, row in self.actors.items():
+                if (row.get("pos") is not None and "dead" not in self.conditions(target)
+                        and distance_ft(point, row["pos"]) <= 20 and self.grid.has_clear_path(point, row["pos"])):
+                    saved = self.saving_throw(target, "dex", dc, extra=self.grid.cover_bonus(point, row["pos"]))
+                    self.damage(actor, target, roll.total // 2 if saved else roll.total, "fire", rolls=[roll])
+            return
+
+        require("pos" not in args and not {"target", "targets"} <= args.keys(), "invalid_targets")
+        targets = args.get("targets", [args.get("target")])
+        count = {"bless": slot + 2, "hold_person": slot - 1, "magic_missile": slot + 2}.get(spell_id, 1)
+        require(isinstance(targets, list) and 1 <= len(targets) <= count
+                and all(isinstance(target, str) for target in targets), "invalid_targets")
+        require(spell_id == "magic_missile" or len(set(targets)) == len(targets), "duplicate_target")
+        if spell_id == "magic_missile":
+            require(len(targets) in (1, count), "assign_all_darts")
+        for target in targets:
+            self.check_target(actor, target, spell, visible=spell_id not in ("fire_bolt", "bless", "cure_wounds"))
+            if spell_id == "hold_person":
+                require(self.actors[target].get("creature_type") == "humanoid", "nonhumanoid_target")
+        if spell_id == "fire_bolt":
+            profile = {"range_ft": spell.range_ft, "attack_bonus": spell_attack, "damage": "1d10",
+                       "damage_type": "fire", "extra_dice": self.cantrip_extra(actor)}
+            self.attack_geometry(actor, targets[0], profile)
+        self.spend_spell(actor, spell_id, spell, slot)
+        target = targets[0]
+
+        if spell_id == "fire_bolt":
+            self.start_attack(actor, target, profile)
+        elif spell_id == "sacred_flame":
+            if not self.saving_throw(target, "dex", dc):
+                roll = self.dice.dice("1d8", extra_dice=self.cantrip_extra(actor))
+                self.damage(actor, target, roll.total, "radiant", rolls=[roll])
+        elif spell_id in ("healing_word", "cure_wounds"):
+            roll = self.dice.dice("2d4" if spell_id == "healing_word" else "2d8", extra_dice=2 * (slot - 1))
+            self.heal(actor, target, roll.total + modifier, [roll])
+        elif spell_id == "bless":
+            self.add_effect(spell_id, actor, targets, concentration=True, duration_sec=spell.duration_sec)
+        elif spell_id == "hold_person":
+            failed = [n for n in targets if not self.saving_throw(n, "wis", dc)]
+            if failed:
+                self.add_effect(spell_id, actor, failed, concentration=True, duration_sec=spell.duration_sec,
+                                condition="paralyzed", save_dc=dc)
+                for person in failed:
+                    self.end_concentration(person, "incapacitated")
+        elif spell_id == "magic_missile":
+            if len(targets) == 1:
+                targets *= count
+            self.resume({"kind": "missiles", "actor": actor, "targets": targets, "offered": []})
+
+    def cantrip_extra(self, actor):
+        level = self.actors[actor].get("level", 1)
+        return sum(level >= limit for limit in (5, 11, 17))
+
+    def missiles(self, frame):
+        targets = list(dict.fromkeys(frame["targets"]))
+        for target in targets:
+            if (target not in frame["offered"] and not self.effect_on(target, "shield")
+                    and self.shield_slots(target)):
+                frame["offered"].append(target)
+                self.shield_window(target, frame)
+                return None
+        for target in targets:
+            if self.effect_on(target, "shield"):
+                self.event("missiles_blocked", frame["actor"], target,
+                           summary=f"护盾挡住了飞向{self.name(target)}的魔法飞弹。")
+            else:
+                rolls = [self.dice.dice("1d4+1") for _ in range(frame["targets"].count(target))]
+                self.damage(frame["actor"], target, sum(roll.total for roll in rolls), "force", rolls=rolls)
+        return None
+
+
+def _mage_hand():
+    try:
+        return import_module(".mage_hand", __package__)
+    except ModuleNotFoundError as error:
+        if error.name != f"{__package__}.mage_hand":
+            raise
+        raise IllegalCommand("spell_not_executable") from None
+
+
+class _HandServices:
+    """HandRules adapter over the same tactical grid, action budget and RNG."""
+
+    def __init__(self, rules, command=None):
+        self.rules = rules
+        self.command = command
+
+    @staticmethod
+    def distance_ft(a, b):
+        return distance_ft(a, b)
+
+    def _grid(self, state, destination):
+        objects = state["objects"]
+        if self.command is not None and self.command.args.get("action") == "open":
+            door = self.command.args.get("target")
+            for edge in state["grid"].get("edges", ()):
+                if edge["id"] == door and edge["kind"] == "door" and edge["cells"] == [list(destination)]:
+                    # Targeting the door's near face is legal. The draft still
+                    # checks its actual lock, and no point beyond it is opened.
+                    objects = {**objects, door: {"closed": False}}
+                    break
+        return TacticalGrid(state["grid"], objects=objects, tiny=True)
+
+    def clear_path(self, state, origin, dest):
+        return self._grid(state, dest).has_clear_path(origin, dest)
+
+    def route_ft(self, state, start, dest, caster, radius):
+        grid = self._grid(state, dest)
+        path = grid.path(start, dest, radius_center=caster, radius_ft=radius)
+        return None if path is None else sum(grid.step_cost_ft(a, b) for a, b in zip([start, *path], path))
+
+    def spend_magic_action(self, state, command):
+        actor = command.actor_id
+        row = state["actors"][actor]
+        if state["mode"] == "turn_based" and state["encounter"]["order"][state["encounter"]["index"]] != actor:
+            return False
+        if row["hp"] == 0 or row.get("dead") or set(row["conditions"]) & _NO_ACTION or any(
+            actor in effect["targets"] and effect.get("condition") in _NO_ACTION for effect in state["effects"].values()
+        ):
+            return False
+        if not row["resources"]["action"]:
+            return False
+        if command.kind == "cast_spell" and (
+            "mage_hand" not in row.get("spells", ()) or not _spell_components(row, self.rules.spells["mage_hand"])
+        ):
+            return False
+        row["resources"]["action"] = False
+        return True
+
+    def check(self, state, actor_id, check_id, rng):
+        check = state.get("checks", {}).get(check_id)
+        require(check is not None and check["actor_id"] == actor_id and check["kind"] == "ability_check"
+                and not check.get("cost"),
+                "unknown_check")
+        turn = _Turn(state, self.rules, rng)
+        turn.check(actor_id, {"check_id": check_id}, "ability_check")
+        event = turn.events[-1]
+        require(len(event.rolls) == 1, "hand_check_has_no_roll")
+        state["rng_cursor"] = turn.dice.cursor
+        return event.payload["success"], event.rolls[0]
+
+
+def _spell_components(row, spell):
+    return (("V" not in spell.components or row.get("can_speak", True))
+            and ("S" not in spell.components or row.get("free_hand", True))
+            and ("M" not in spell.components or row.get("has_materials", True)))
