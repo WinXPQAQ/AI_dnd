@@ -628,7 +628,15 @@ def run(world, text, turn, request_id, registry, entry):
     trace["dm"].update(model=model, latency_ms=latency)
     calls = proposal_tools(plan, 10)
     refs = plan.get("answer_refs")
-    if recall or (not calls and isinstance(refs, list) and refs):
+    physical_try = bool(re.search(
+        r"试试|尝试|打破|打碎|敲碎|砸碎|砸|敲|撞|踹|撬|破窗|逃生|跳窗|爬窗|猛击|推开|拉开|打开|走出|出门|搜|翻|藏|丢|扔|拿|取|递给",
+        text,
+    ))
+    asking_recall = bool(re.search(
+        r"[?？]|(?:什么|哪些|啥|谁|怎么回事|记得|想起|回忆|线索|说过|知道|带了|带着|关系|吗|呢)[。！？?!\s]*$",
+        text,
+    ))
+    if recall or (not calls and isinstance(refs, list) and refs and asking_recall and not physical_try):
         # Even advance(0) may settle an event. Return before any scheduling or tool execution.
         if not recall and open_focus.is_place_query(text):
             lines = open_focus.answer_excerpts(world, text, "places", (), before["inventory"])
