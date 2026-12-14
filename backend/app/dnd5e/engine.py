@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 from game_engine import TurnConflict
 from llm_client import LLMClient
-from model_runtime import AgentRuntimeRegistry
+from model_runtime import AgentLLMRegistry
 
 from . import compendium, kernel
 from .dice import SeededRng
@@ -179,7 +179,7 @@ class Dnd5eEngine:
         self.world_meta = self.seed_data.get("world_meta") or {}
         self.dnd_seed = self.seed_data.get("dnd5e") or self.seed_data
         self.rules = kernel.DEFAULT_RULES
-        self.registry = AgentRuntimeRegistry(client=llm) if llm is not None else AgentRuntimeRegistry()
+        self.registry = AgentLLMRegistry(client=llm) if llm is not None else AgentLLMRegistry()
 
         self.turn_counter = 0
         self.state: dict[str, Any] = {}
