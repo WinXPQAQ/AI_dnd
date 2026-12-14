@@ -231,7 +231,7 @@ class Dnd5eEngine:
 
     def _project_dnd_view(self) -> dict[str, Any]:
         if _projection is not None and hasattr(_projection, "project_view"):
-            return _projection.project_view(self.state)
+            return _projection.project_view(self.state, player_id="pc", rules=self.rules)
         return _fallback_dnd_view(self.state)
 
     def get_world_view(self) -> dict[str, Any]:
@@ -361,10 +361,16 @@ class Dnd5eEngine:
             all_events = list(resolution.events)
             next_state = resolution.state
 
-            # Advance hostile NPC turns deterministically when it is no longer PC's turn
+            # kernel.resolve advances hostile turns atomically inside the same commit;
+            # only fall back to monster_ai if an older kernel left a non-PC actor active.
+            enc = next_state.get("encounter") or {}
+            order = enc.get("order") or []
+            active_idx = enc.get("index", 0)
+            active_id = order[active_idx] if 0 <= active_idx < len(order) else "pc"
             if (
                 resolution.status == "committed"
                 and next_state.get("mode") == "turn_based"
+                and active_id != "pc"
                 and not next_state.get("pending")
                 and _monster_ai is not None
                 and hasattr(_monster_ai, "advance_hostile_turns")
