@@ -568,7 +568,7 @@ function App() {
           {world.mode === 'dnd5e' && world.dnd5e && (
             <DndStatusHud
               dnd={world.dnd5e}
-              busy={busy}
+              busy={busy || Boolean(world.dnd5e.pending)}
               onEndTurn={() => {
                 void executeAction({
                   action_id: 'dnd5e_end_turn',

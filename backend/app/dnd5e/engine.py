@@ -145,7 +145,7 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str] | None:
+def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
     """Exact full-string match for pending reaction options (safe even with colons in IDs)."""
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
@@ -154,7 +154,7 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
     for opt in pending.get("options", ()):
         oid = str(opt.get("option_id", ""))
         if action_id == f"dnd5e_pending:{pid}:{oid}" or action_id == oid:
-            return pid, oid
+            return pid, oid, str(opt.get("label") or oid)
     return None
 
 
@@ -283,19 +283,46 @@ class Dnd5eEngine:
             "entries": list(self.entries),
         }
 
+    def play_opening_scene(self) -> str:
+        if self.entries and self.entries[0].get("kind") == "dm":
+            return str(self.entries[0].get("text") or "")
+        return ""
+
+    def history_traces(self, *, include_details: bool = False) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for key in sorted(self.turn_records, key=lambda item: int(item) if str(item).isdigit() else 0):
+            record = self.turn_records.get(key)
+            if not isinstance(record, dict) or not isinstance(record.get("trace"), dict):
+                continue
+            trace = deepcopy(record["trace"])
+            if not include_details:
+                trace["events"] = [ev for ev in trace.get("events", ()) if ev.get("public", True)]
+            out.append(trace)
+        return out
+
     def get_turn_trace(self, turn: int) -> dict[str, Any] | None:
         record = self.turn_records.get(str(turn))
         return deepcopy(record.get("trace")) if isinstance(record, dict) else None
 
-    def replay_turn(self, turn: int) -> dict[str, Any]:
+    def replay_turn(
+        self,
+        turn: int,
+        *,
+        player_text: str | None = None,
+        runtime=None,
+        include_details: bool = False,
+    ) -> dict[str, Any]:
         record = self.turn_records.get(str(turn))
         if not record:
             raise ValueError("未找到对应回合记录。")
-        return {"turn": turn, "dry_run": True, "trace": deepcopy(record.get("trace"))}
+        trace = deepcopy(record.get("trace") or {})
+        if not include_details:
+            trace["events"] = [ev for ev in trace.get("events", ()) if ev.get("public", True)]
+        return {"turn": turn, "dry_run": True, "trace": trace}
 
     def _rolls_from_events(self, events) -> list[dict[str, Any]]:
         if _projection is not None and hasattr(_projection, "project_rolls"):
-            return _projection.project_rolls(events)
+            return _projection.project_rolls(events, player_id="pc")
         out = []
         for ev in events:
             if not getattr(ev, "public", True):
@@ -336,11 +363,15 @@ class Dnd5eEngine:
             resolution: Resolution
             matched_pending = _match_pending_option(self.state, action_id)
             if matched_pending is not None:
-                pid, oid = matched_pending
+                pid, oid, opt_label = matched_pending
+                if not player_text:
+                    display_text = opt_label
                 cmd = Command("respond", "pc", {"pending_id": pid, "option_id": oid},
                               request_id=req_id, state_version=state_version)
                 resolution = kernel.resolve(self.state, cmd, self.rules, rng)
             elif action_id == "dnd5e_end_turn":
+                if not player_text:
+                    display_text = "结束本回合"
                 cmd = Command("end_turn", "pc", {}, request_id=req_id, state_version=state_version)
                 resolution = kernel.resolve(self.state, cmd, self.rules, rng)
             elif _turn_runner is not None and hasattr(_turn_runner, "run_turn"):
@@ -384,7 +415,8 @@ class Dnd5eEngine:
                 "compendium_source": compendium.SOURCE.get("version") if hasattr(compendium, "SOURCE") else "srd-5.2.1",
                 **resolution.trace,
             }
-            self.turn_records[str(self.turn_counter)] = {"trace": trace}
+            if resolution.status != "rejected":
+                self.turn_records[str(self.turn_counter)] = {"trace": trace}
 
             public_result = {
                 "session_id": self.session_id,
