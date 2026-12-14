@@ -29,11 +29,6 @@ try:
 except ImportError:  # pragma: no cover - wired in M2
     _turn_runner = None
 
-try:
-    from . import monster_ai as _monster_ai
-except ImportError:  # pragma: no cover - wired in M2
-    _monster_ai = None
-
 
 def _entry(kind: str, speaker: str, text: str, *, request_id: str | None = None,
            rolls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -195,8 +190,7 @@ class Dnd5eEngine:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(seed_hex)
         seed_hex = self._rng_seed_path.read_text(encoding="utf-8").strip()
-        seed_int = int(hashlib.sha256(seed_hex.encode()).hexdigest()[:16], 16)
-        return SeededRng(seed_int)
+        return SeededRng(hashlib.sha256(seed_hex.encode()).digest())
 
     def _load_or_init(self) -> None:
         if self.snapshot_path.exists():
@@ -323,8 +317,12 @@ class Dnd5eEngine:
         with self._lock:
             if request_id and request_id in self.request_cache:
                 cached = deepcopy(self.request_cache[request_id])
+                cached.pop("trace", None)
                 cached["world_view"] = self.get_world_view()
                 cached["turn_counter"] = self.turn_counter
+                if include_details:
+                    cached["trace"] = self.get_turn_trace(int(cached.get("cached_turn", self.turn_counter)))
+                cached.pop("cached_turn", None)
                 return cached
             if expected_turn is not None and expected_turn != self.turn_counter:
                 raise TurnConflict("当前存档已经推进到新回合，请刷新后重试。")
@@ -358,33 +356,8 @@ class Dnd5eEngine:
             else:
                 resolution = Resolution("rejected", self.state, (), None, "D&D 5e 语义编排模块尚未接入。")
 
-            all_events = list(resolution.events)
-            next_state = resolution.state
-
-            # kernel.resolve advances hostile turns atomically inside the same commit;
-            # only fall back to monster_ai if an older kernel left a non-PC actor active.
-            enc = next_state.get("encounter") or {}
-            order = enc.get("order") or []
-            active_idx = enc.get("index", 0)
-            active_id = order[active_idx] if 0 <= active_idx < len(order) else "pc"
-            if (
-                resolution.status == "committed"
-                and next_state.get("mode") == "turn_based"
-                and active_id != "pc"
-                and not next_state.get("pending")
-                and _monster_ai is not None
-                and hasattr(_monster_ai, "advance_hostile_turns")
-            ):
-                ai_res = _monster_ai.advance_hostile_turns(next_state, self.rules, rng)
-                next_state = ai_res.state
-                all_events.extend(ai_res.events)
-                resolution = Resolution(
-                    ai_res.status, next_state, tuple(all_events), ai_res.pending, ai_res.reason,
-                    {**resolution.trace, "monster_ai": ai_res.trace},
-                )
-
             if resolution.status != "rejected":
-                self.state = next_state
+                self.state = resolution.state
                 self.turn_counter += 1
 
             if _turn_runner is not None and hasattr(_turn_runner, "narrate"):
@@ -413,7 +386,7 @@ class Dnd5eEngine:
             }
             self.turn_records[str(self.turn_counter)] = {"trace": trace}
 
-            result = {
+            public_result = {
                 "session_id": self.session_id,
                 "turn_counter": self.turn_counter,
                 "player_name": pc_name,
@@ -422,10 +395,11 @@ class Dnd5eEngine:
                 "world_view": self.get_world_view(),
                 "changes": [],
             }
+            if request_id:
+                self.request_cache[request_id] = {**deepcopy(public_result), "cached_turn": self.turn_counter}
+            result = deepcopy(public_result)
             if include_details:
                 result["trace"] = trace
-            if request_id:
-                self.request_cache[request_id] = deepcopy(result)
             self._save()
             return result
 
