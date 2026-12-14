@@ -4,6 +4,30 @@ import { getActionMinutes } from './timePressure';
 export function buildSuggestedActions(world: WorldView | null | undefined): SuggestedAction[] {
   if (!world || world.finished || world.probe || world.mode === 'open_trpg') return [];
 
+  if (world.mode === 'dnd5e') {
+    const dnd = world.dnd5e;
+    if (!dnd || dnd.pending) return [];
+    if (dnd.mode === 'turn_based') {
+      const hostile = dnd.initiative_order.find((e) => e.faction === 'hostile' && (e.hp ?? 1) > 0);
+      const targetName = hostile?.name || '哥布林斥候甲';
+      return [
+        { label: `魔法飞弹 → ${targetName}`, text: `用魔法飞弹攻击${targetName}`, kind: 'item' },
+        { label: `火焰箭 → ${targetName}`, text: `用火焰箭攻击${targetName}`, kind: 'item' },
+        { label: '向西移动 1 格', text: '向西移动1格', kind: 'move' },
+        { label: '退出回合制', text: '退出回合制', kind: 'inspect' },
+      ];
+    }
+    const hasHand = dnd.summons.some((s) => s.name.includes('法师之手'));
+    return [
+      hasHand
+        ? { label: '法师之手拨动铁栏拉杆', text: '让法师之手拨动铁栏后的拉杆机关', kind: 'item' }
+        : { label: '法师之手推开偏室木门', text: '用法师之手推开偏室旧木门', kind: 'item' },
+      { label: '次级幻象造木箱', text: '用次级幻象在(4,4)制造一个木箱', kind: 'inspect' },
+      { label: '泼洒灯油', text: '把随身灯油泼在(3,4)', kind: 'item' },
+      { label: '进入回合制', text: '进入回合制', kind: 'move' },
+    ];
+  }
+
   if (Array.isArray(world.action_options) && world.action_options.length > 0) {
     const limit = world.deadline_choice ? world.action_options.length : world.combat ? 8 : 6;
     return world.action_options.slice(0, limit).map((opt) => ({
