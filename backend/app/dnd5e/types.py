@@ -1,15 +1,20 @@
 """Shared M0 data contract between the D&D 5e deterministic kernel and adjudicator.
 
-Keep these structures JSON-serializable so pending reaction windows, snapshots,
-and deterministic replays share one canonical representation across tracks.
+Aligned to #848 / #850 consensus:
+  resolve(state, command, rules, rng) -> Resolution(status, state, events, pending)
+  rng.draw(cursor, sides)             -> DrawResult(value, next_cursor)
+
+All structures are JSON-serializable so pending reaction windows, RNG cursors,
+snapshots, and deterministic replays share one canonical representation.
 """
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 
 RULESET_ID = "srd-5.2.1"
+ResolutionStatus = Literal["committed", "pending", "rejected"]
 
 
 @dataclass(frozen=True)
@@ -20,7 +25,18 @@ class Command:
     actor_id: str
     args: dict[str, Any] = field(default_factory=dict)
     request_id: str | None = None
-    expected_revision: int | None = None
+    state_version: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class DrawResult:
+    """Pure cursor-based dice draw result emitted by DiceRng.draw(cursor, sides)."""
+
+    value: int
+    next_cursor: int
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -28,7 +44,7 @@ class Command:
 
 @dataclass(frozen=True)
 class RngRoll:
-    """Auditable single dice roll emitted only by the kernel RNG."""
+    """Auditable dice roll emitted only by the kernel RNG."""
 
     formula: str
     rolls: tuple[int, ...]
@@ -36,6 +52,8 @@ class RngRoll:
     modifier: int = 0
     total: int = 0
     mode: str = "normal"  # normal | advantage | disadvantage
+    cursor_start: int = 0
+    cursor_end: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -45,12 +63,14 @@ class RngRoll:
             "modifier": self.modifier,
             "total": self.total,
             "mode": self.mode,
+            "cursor_start": self.cursor_start,
+            "cursor_end": self.cursor_end,
         }
 
 
 @dataclass(frozen=True)
 class AuthoritativeEvent:
-    """Committed fact produced by the kernel. Player prose may cite only these."""
+    """Committed fact produced by the kernel. HUD and narration consume projected events."""
 
     kind: str
     actor_id: str | None = None
@@ -89,7 +109,7 @@ class PendingOption:
 class PendingWindow:
     """Serializable interrupt window (e.g. opportunity attack, Shield reaction)."""
 
-    trigger_id: str
+    pending_id: str
     kind: str  # reaction | decision
     responder_id: str
     prompt: str
@@ -99,7 +119,7 @@ class PendingWindow:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "trigger_id": self.trigger_id,
+            "pending_id": self.pending_id,
             "kind": self.kind,
             "responder_id": self.responder_id,
             "prompt": self.prompt,
@@ -111,18 +131,22 @@ class PendingWindow:
 
 @dataclass(frozen=True)
 class Resolution:
-    """Canonical return value of kernel.resolve(state, command, rng)."""
+    """Canonical return value of resolve(state, command, rules, rng)."""
 
-    ok: bool
+    status: ResolutionStatus
     state: dict[str, Any]
     events: tuple[AuthoritativeEvent, ...] = ()
     pending: PendingWindow | None = None
     reason: str = ""
     trace: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def ok(self) -> bool:
+        return self.status != "rejected"
+
     def to_dict(self) -> dict[str, Any]:
         return {
-            "ok": self.ok,
+            "status": self.status,
             "state": self.state,
             "events": [ev.to_dict() for ev in self.events],
             "pending": self.pending.to_dict() if self.pending else None,
@@ -132,6 +156,6 @@ class Resolution:
 
 
 class DiceRng(Protocol):
-    """Deterministic RNG protocol injected into kernel.resolve for reproducible tests."""
+    """Pure cursor-based deterministic RNG protocol for reproducible replay."""
 
-    def roll_die(self, sides: int) -> int: ...
+    def draw(self, cursor: int, sides: int) -> DrawResult: ...

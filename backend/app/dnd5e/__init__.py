@@ -5,9 +5,12 @@ Isolated from open_trpg and scenario_world until integrated under engine='dnd5e'
 from .types import (
     AuthoritativeEvent,
     Command,
+    DiceRng,
+    DrawResult,
     PendingOption,
     PendingWindow,
     Resolution,
+    ResolutionStatus,
     RULESET_ID,
     RngRoll,
 )
@@ -15,9 +18,12 @@ from .types import (
 __all__ = [
     "AuthoritativeEvent",
     "Command",
+    "DiceRng",
+    "DrawResult",
     "PendingOption",
     "PendingWindow",
     "Resolution",
+    "ResolutionStatus",
     "RULESET_ID",
     "RngRoll",
 ]
