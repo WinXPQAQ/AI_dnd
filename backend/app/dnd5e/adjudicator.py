@@ -1,0 +1,88 @@
+"""Server-side authorization of one proposed operation per player clause.
+
+The host supplies commands scoped to the authenticated actor, visible scene and
+player intent. Never use the model's plan as the source of these grants.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable
+from copy import deepcopy
+
+from .types import RULESET_ID, Command, PendingWindow, Resolution
+
+
+class Refused(ValueError):
+    """A private rejection code. Do not interpolate it into player narration."""
+
+
+def require(condition, code):
+    if not condition:
+        raise Refused(code)
+
+
+def _same(value, expected):
+    # Python treats True, 1 and 1.0 as equal. JSON tool arguments must not.
+    if type(value) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return value.keys() == expected.keys() and all(_same(value[k], v) for k, v in expected.items())
+    if isinstance(expected, list):
+        return len(value) == len(expected) and all(_same(v, e) for v, e in zip(value, expected))
+    return type(expected) in (str, int, bool, type(None)) and value == expected
+
+
+def check_snapshot(state: dict, command: Command) -> None:
+    require(state.get("ruleset_id") == RULESET_ID, "wrong_ruleset")
+    require(type(command.state_version) is int and command.state_version >= 0
+            and _same(state.get("state_version"), command.state_version), "stale_snapshot")
+    require(isinstance(command.request_id, str) and command.request_id.strip(), "missing_request_id")
+    require(isinstance(command.actor_id, str) and command.actor_id.strip(), "missing_actor")
+    require(isinstance(command.args, dict), "invalid_arguments")
+    pending = state.get("pending")
+    if isinstance(pending, PendingWindow):
+        pending = pending.to_dict()
+    if pending is not None:
+        require(isinstance(pending, dict) and command.kind == "respond"
+                and command.args.keys() == {"pending_id", "option_id"}
+                and pending.get("responder_id") == command.actor_id
+                and pending.get("pending_id") and command.args.get("pending_id") == pending["pending_id"]
+                and any(option["option_id"] == command.args["option_id"]
+                        for option in pending.get("options", ())), "pending_decision")
+    else:
+        require(command.kind != "respond", "no_pending_decision")
+    if command.kind in ("enter_turn_based", "exit_turn_based"):
+        expected = "exploration" if command.kind == "enter_turn_based" else "turn_based"
+        require(state.get("mode") == expected and not command.args, "invalid_transition")
+
+
+def authorize(state: dict, proposal: dict, *, actor_id: str, request_id: str,
+              state_version: int, choices: Iterable[Command]) -> Command:
+    """Match a complete, server-issued choice. Never merge args across choices."""
+    require(isinstance(proposal, dict) and proposal.keys() == {"tool", "args"}
+            and isinstance(proposal["tool"], str) and isinstance(proposal["args"], dict),
+            "invalid_proposal")
+    for choice in choices:
+        if (choice.actor_id == actor_id and choice.kind == proposal["tool"]
+                and _same(choice.state_version, state_version)
+                and choice.request_id in (None, request_id)
+                and _same(proposal["args"], choice.args)):
+            command = Command(choice.kind, actor_id, deepcopy(choice.args), request_id, state_version)
+            check_snapshot(state, command)
+            return command
+    raise Refused("not_authorized")
+
+
+def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
+    """Call inside the commit transaction with fresh state and freshly scoped choices."""
+    try:
+        command = authorize(state, proposal, **scope)
+    except Refused as error:
+        return Resolution("rejected", state, reason=str(error))
+    return resolve(state, command, rules, rng)
+
+
+def public_facts(result: Resolution) -> tuple[str, ...]:
+    """No pending rolls, trace, private reasons, proposed prose or raw payload."""
+    if result.status != "committed":
+        return ()
+    return tuple(e.summary for e in result.events if e.public is True and e.summary)
