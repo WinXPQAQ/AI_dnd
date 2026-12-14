@@ -287,7 +287,7 @@ def _propose(turn, actor, text):
     if re.search("恢复探索|返回探索|回到探索|切换到探索|切回探索|进入探索模式", text):
         yield command("exit_turn_based")
         return
-    if re.fullmatch(r"(?:我|进行|来|想|先|要|一次|一下|休整)*"
+    if re.fullmatch(r"(?:我|在这里|在此|原地|就地|现在|进行|来|想|先|要|一次|一下|休整)*"
                     r"(?:(?:短休息?|短暂休息)(?:[一1]小时)?|(?:长休息?|长时间休息)(?:[八8]小时)?)(?:一下|一次)?", text):
         yield command("short_rest" if "短" in text else "long_rest")
         return

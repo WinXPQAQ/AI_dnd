@@ -384,6 +384,40 @@ class Dnd5eEngine:
                     rules=self.rules,
                     state_version=state_version,
                 )
+                if (
+                    resolution.status == "rejected"
+                    and resolution.reason == "action_recharging"
+                    and self.state.get("mode") == "exploration"
+                    and "encounter" not in self.state
+                    and not self.state.get("pending")
+                ):
+                    wait_cmd = Command(
+                        "wait",
+                        "pc",
+                        {"seconds": 6},
+                        request_id=f"{req_id}:tick6",
+                        state_version=state_version,
+                    )
+                    wait_res = kernel.resolve(self.state, wait_cmd, self.rules, rng)
+                    if wait_res.status == "committed":
+                        retry_res = _turn_runner.run_turn(
+                            wait_res.state,
+                            display_text,
+                            req_id,
+                            registry=reg,
+                            rng=rng,
+                            rules=self.rules,
+                            state_version=int(wait_res.state.get("state_version", state_version + 1)),
+                        )
+                        if retry_res.status != "rejected":
+                            resolution = Resolution(
+                                retry_res.status,
+                                retry_res.state,
+                                wait_res.events + retry_res.events,
+                                retry_res.pending,
+                                retry_res.reason,
+                                {**retry_res.trace, "auto_wait_sec": 6},
+                            )
             else:
                 resolution = Resolution("rejected", self.state, (), None, "D&D 5e 语义编排模块尚未接入。")
 

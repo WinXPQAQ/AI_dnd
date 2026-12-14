@@ -420,8 +420,9 @@ class _Turn:
         self.state["turn_id"] += 1
         next_actor = self.current_actor()
         self._turn_boundary(next_actor, "start")
+        dead = "dead" in self.conditions(next_actor)
         self.event("turn_started", next_actor, round=encounter["round"],
-                   summary=f"轮到{self.name(next_actor)}行动。")
+                   public=not dead, summary="" if dead else f"轮到{self.name(next_actor)}行动。")
 
     def _turn_boundary(self, actor, phase, *, reset_resources=True):
         if phase == "end":
@@ -754,7 +755,8 @@ class _Turn:
         else:
             phase = "start" if kind == "dodge" else "end"
             self.add_effect(kind, actor, [actor], turn_boundary=[actor, phase])
-        self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{kind}。")
+        maneuver_zh = {"dash": "疾走", "disengage": "撤离", "dodge": "闪避"}.get(kind, kind)
+        self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{maneuver_zh}。")
 
     def occupied(self, actor):
         return {position(row["pos"]) for other, row in self.actors.items()

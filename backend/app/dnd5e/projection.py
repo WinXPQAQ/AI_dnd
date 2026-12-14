@@ -64,7 +64,11 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     }
     if actor.get("class_name"):
         sheet["class_name"] = actor["class_name"]
-    known_spells = [rules.spells[spell_id] for spell_id in actor.get("spells", ()) if spell_id in rules.spells]
+    known_spells = [
+        rules.spells[spell_id]
+        for spell_id in actor.get("spells", ())
+        if spell_id in rules.spells and (rules.spells[spell_id].executable or spell_id in ("mage_hand", "minor_illusion"))
+    ]
     sheet["cantrips"] = [spell.zh for spell in known_spells if spell.level == 0]
     sheet["prepared"] = [spell.zh for spell in known_spells if spell.level > 0]
     weapons = [{"id": key, "name": rules.weapons[key].get("name", key),
