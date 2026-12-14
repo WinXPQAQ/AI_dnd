@@ -97,6 +97,10 @@ class TacticalGrid:
         cells = self._ray(origin, target)
         return cells is not None and not self.total_cover.intersection(cells)
 
+    def has_clear_path_to_surface(self, origin, target) -> bool:
+        cells = self._ray(origin, target)
+        return cells is not None and not self.total_cover.intersection(cells[:-1])
+
     def can_see(self, origin, target) -> bool:
         cells = self._ray(origin, target)
         return cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)

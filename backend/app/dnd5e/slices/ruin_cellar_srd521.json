@@ -11,6 +11,7 @@
     "theme": "ember_road"
   },
   "clock_sec": 0,
+  "auto_monsters": true,
   "mode": "exploration",
   "zones": {
     "entry_stairs": {
@@ -92,6 +93,7 @@
       "name": "林岚",
       "faction": "party",
       "class_name": "法师",
+      "hit_die": 6,
       "level": 3,
       "zone": "cellar_hall",
       "pos": [2, 4],
@@ -148,6 +150,8 @@
     },
     "goblin_1": {
       "id": "goblin_1",
+      "ai": "goblin",
+      "traits": ["nimble_escape"],
       "name": "哥布林斥候甲",
       "faction": "hostile",
       "cr": "1/4",
@@ -192,6 +196,8 @@
     },
     "goblin_2": {
       "id": "goblin_2",
+      "ai": "goblin",
+      "traits": ["nimble_escape"],
       "name": "哥布林哨兵乙",
       "faction": "hostile",
       "cr": "1/4",
@@ -249,6 +255,7 @@
     },
     "oil_flask_table": {
       "id": "oil_flask_table",
+      "equipment_id": "oil_flask",
       "name": "玻璃灯油瓶",
       "holder": "guard_alcove",
       "zone": "guard_alcove",
@@ -260,6 +267,7 @@
     },
     "oil_flask_pc": {
       "id": "oil_flask_pc",
+      "equipment_id": "oil_flask",
       "name": "随身灯油瓶",
       "holder": "pc",
       "zone": "cellar_hall",
