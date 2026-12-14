@@ -612,6 +612,9 @@ def run(world, text, turn, request_id, registry, entry):
     asking_where = not direct and not recall and location_question(text)
     dm_context = world.actor_context("player")
     dm_context["present_ids"] = [person["id"] for person in dm_context["present"]]
+    if recall == "places":
+        lines = open_focus.answer_excerpts(world, text, "places", (), before["inventory"])
+        return _answer(world, trace, entries, entry, registry, before, "\n".join(lines), "查看周围可去地点")
     if recall:
         plan, model, latency = ask(registry, "dm_agent", RECALL, {
             "phase": "plan", "player_text": text, "recent_focus": focus, "tools": [],
@@ -627,6 +630,9 @@ def run(world, text, turn, request_id, registry, entry):
     refs = plan.get("answer_refs")
     if recall or (not calls and isinstance(refs, list) and refs):
         # Even advance(0) may settle an event. Return before any scheduling or tool execution.
+        if not recall and open_focus.is_place_query(text):
+            lines = open_focus.answer_excerpts(world, text, "places", (), before["inventory"])
+            return _answer(world, trace, entries, entry, registry, before, "\n".join(lines), "查看周围可去地点")
         lines = open_focus.answer_excerpts(world, text, recall or "memory", refs, before["inventory"])
         answer = _recall(lines, recall, registry, trace)
         return _answer(world, trace, entries, entry, registry, before, answer, "回顾已知信息")

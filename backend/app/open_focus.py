@@ -189,6 +189,18 @@ _CLUES = re.compile(
     r"(?:什么|哪些|啥)?(?:新的?|已知的?)?(?:线索|证据|发现|收获|情报)(?:是什么|有哪些|呢|吗)?"
     r"|(?:我们?)?(?:都|还)?(?:发现|找到|看到|看见|听到|查到|翻出)了?些?什么"
 )
+_PLACES = re.compile(
+    r"(?:(?:我|咱)?(?:想|先)?(?:看看|看一看|瞧瞧|思考一下|想一想|想想|确认一下|问一下|知道|了解)?)?"
+    r"(?:(?:现在|目前|从这里|从这儿|出门|出去)?(?:能|可以|还能|还可以|能够|应该|该)?(?:去|走到|走向|走去|到|通往|通向|前往|往|逃到|逃往|离开去)"
+    r"(?:哪里|哪儿|哪|哪些地方|什么地方|什么位置|哪几个地方)(?:去)?(?:呢|呀|啊|吗)?"
+    r"|(?:这里|这儿|周围|附近|外面|门外)?(?:有|还有)(?:什么|哪些)(?:路|出口|通道|地方|去处|房间|车厢)(?:可以走|能走|能去|吗|呢)?"
+    r"|(?:我|自己)(?:现在|目前)?(?:在哪(?:里|儿)?|在什么地方)(?:呢|呀|啊|吗)?)"
+)
+_PLACE_FALLBACK = re.compile(r"(?:能|可以|还能|还可以)(?:去|走到|走去|到|通往|通向)哪|(?:有|还有)(?:什么|哪些)(?:路|出口|通道|地方|去处)|(?:我|自己)(?:现在|目前)?在哪")
+
+
+def is_place_query(text):
+    return bool(_PLACE_FALLBACK.search(text or ""))
 
 
 def recall_kind(text):
@@ -197,6 +209,8 @@ def recall_kind(text):
     if re.search(r"[，,。；;！!？?：:「」“”\"\n]|然后|接着|顺便", query):
         return None
     query = re.sub(r"^(我们?)?(?:刚才|刚刚|刚|之前|目前|现在|到目前为止|到底|那|所以)+", r"\1", query)
+    if _PLACES.fullmatch(query):
+        return "places"
     if _INVENTORY.fullmatch(query):
         return "inventory"
     if _DIALOGUE.fullmatch(query) and not re.search(r"你|您|^(?:我)?(?:问|对|向|请|告诉|跟)", query):
@@ -222,6 +236,35 @@ def _excerpt(world, note):
 
 def answer_excerpts(world, text, kind, refs, inventory):
     """Resolve IDs against the listener's projection, never the seed or raw fact texts."""
+    if kind == "places":
+        loc = world.player_view()["location"]
+        scene = (world.places.get(world.location) or {}).get("scene", "")
+        lines = [f"你现在在{loc['name']}。{scene}".strip()]
+        exits, direct_ids = [], {world.location}
+        for key, other, edge in world.neighbors(world.location):
+            if not world.known_passage("player", key):
+                continue
+            direct_ids.add(other)
+            place = world.places.get(other) or world.seed.get("locations", {}).get(other) or {}
+            name = place.get("name") or edge.get("name") or other
+            if edge.get("locked"):
+                exits.append(f"{name}（锁着）")
+            elif edge.get("closed"):
+                exits.append(f"{name}（关着）")
+            else:
+                exits.append(name)
+        if exits:
+            lines.append("眼前可见的去处有：" + "、".join(exits) + "。")
+        else:
+            lines.append("眼前暂时没有已知的可通行出口。")
+        others = [
+            world.places[pid]["name"]
+            for pid in world.state.get("discovered", ())
+            if pid in world.places and pid not in direct_ids
+        ]
+        if others:
+            lines.append("此外，你已到过或知道的其他地方还有：" + "、".join(others) + "。")
+        return lines
     notes = world.knows("player")
     inventory = {i["id"]: i for i in inventory}
     if kind == "inventory":
