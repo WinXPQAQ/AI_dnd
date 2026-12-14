@@ -1,0 +1,147 @@
+"""Deterministic goblin decisions for the Ruin Cellar encounter."""
+
+from .grid import distance_ft, position
+from .types import Command
+
+
+def advance(turn):
+    """Advance the same draft until a player decision or a manual actor's turn."""
+    encounter = turn.state.get("encounter")
+    if not encounter:
+        return
+    # Each choice either spends a resource, traverses a cell, yields a player's
+    # window, or advances the initiative index. This is only a corruption guard.
+    budget = len(encounter["order"]) * (len(turn.grid.cells) + 12) + 1
+    for _ in range(budget):
+        if not turn.combat():
+            return
+        if pending := turn.state["pending"]:
+            actor = pending["responder_id"]
+            if not _controlled(turn, actor):
+                return
+            option = _reaction(pending)
+            turn.execute(Command("respond", actor, {
+                "pending_id": pending["pending_id"], "option_id": option,
+            }))
+            continue
+        actor = turn.current_actor()
+        if not _controlled(turn, actor):
+            return
+        turn.execute(next_command(turn, actor))
+    from .kernel import IllegalCommand
+    raise IllegalCommand("monster_turn_did_not_settle")
+
+
+def _controlled(turn, actor):
+    row = turn.actors[actor]
+    return (actor != turn.state.get("player_id") and row.get("team") == "hostile"
+            and row.get("ai") == "goblin")
+
+
+def _reaction(pending):
+    # An order-of-effects decision is also owned by the moving character.
+    options = pending["options"]
+    for option in options:
+        if option["option_id"] == "opportunity_attack":
+            return option["option_id"]
+    if pending["kind"] == "decision":
+        return options[0]["option_id"]
+    return "pass"
+
+
+def next_command(turn, actor):
+    from .kernel import _NO_ACTION
+
+    state = turn.state
+    player = state.get("player_id")
+    row = turn.actors[actor]
+    target = turn.actors.get(player)
+    end = Command("end_turn", actor)
+    if (not target or not row.get("pos") or not target.get("pos") or target["hp"] <= 0
+            or turn.conditions(actor) & _NO_ACTION or not _can_target(turn, actor, player)):
+        return end
+
+    origin, goal = position(row["pos"]), position(target["pos"])
+    sees_player = ("blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(player)
+                   and turn.grid.can_see(origin, goal))
+    if sees_player:
+        row["ai_last_seen"] = list(goal)
+    elif row.get("ai_last_seen") is not None:
+        goal = position(row["ai_last_seen"])
+    else:
+        return end
+    distance = distance_ft(origin, goal)
+    resources = row["resources"]
+    attacks = turn.attack_profiles(actor)
+    melee = next((key for key, profile in attacks.items() if "reach_ft" in profile), None)
+    ranged = next((key for key, profile in attacks.items() if "range_ft" in profile), None)
+    occupied = turn.occupied(actor)
+    reach = attacks[melee]["reach_ft"] if melee else 5
+    clear = sees_player and turn.grid.has_clear_path(origin, goal)
+    allowance = resources["movement_ft"] if turn.speed(actor) else 0
+
+    if resources["action"]:
+        if melee and distance <= reach and clear:
+            return Command("attack", actor, {"target": player, "weapon_id": melee})
+        approach = _approach(turn, actor, origin, goal, reach, allowance, occupied) if allowance else []
+        if melee and approach and distance_ft(approach[-1], goal) <= reach:
+            return Command("move", actor, {"path": [list(cell) for cell in approach]})
+        if ranged and clear and distance <= attacks[ranged].get("long_range_ft", attacks[ranged]["range_ft"]):
+            return Command("attack", actor, {"target": player, "weapon_id": ranged})
+        if approach:
+            return Command("move", actor, {"path": [list(cell) for cell in approach]})
+        return end
+
+    if sees_player and allowance and distance <= reach and "nimble_escape" in row.get("traits", ()):
+        retreat = _retreat(turn, actor, origin, goal, reach, allowance, occupied)
+        if retreat:
+            if turn.effect_on(actor, "disengage"):
+                return Command("move", actor, {"path": [list(cell) for cell in retreat]})
+            if resources["bonus"]:
+                return Command("combat_maneuver", actor, {"maneuver": "disengage", "bonus": True})
+    return end
+
+
+def _can_target(turn, actor, target):
+    return ("charmed" not in turn.conditions(actor) or target not in turn.actors[actor].get("charmed_by", ()))
+
+
+def _approach(turn, actor, origin, target, reach, allowance, occupied):
+    if allowance <= 0:
+        return []
+    radius = reach // 5
+    candidates = [
+        (target[0] + dx, target[1] + dy)
+        for dx in range(-radius, radius + 1) for dy in range(-radius, radius + 1)
+        if dx or dy
+    ]
+    paths = []
+    for cell in candidates:
+        if not turn.grid.has_clear_path(cell, target):
+            continue
+        path = turn.grid.path(origin, cell, occupied=occupied)
+        if not path:
+            continue
+        length = 0
+        prefix = []
+        for src, dest in zip([origin, *path], path):
+            length += turn.step_cost(actor, src, dest)
+            if length > allowance:
+                break
+            prefix.append(dest)
+        if prefix and distance_ft(prefix[-1], target) < distance_ft(origin, target):
+            paths.append((distance_ft(prefix[-1], target), len(prefix), prefix))
+    return min(paths)[2] if paths else []
+
+
+def _retreat(turn, actor, origin, target, reach, allowance, occupied):
+    options = []
+    for cell in turn.grid.cells:
+        if distance_ft(cell, target) <= reach or distance_ft(origin, cell) > allowance:
+            continue
+        path = turn.grid.path(origin, cell, occupied=occupied)
+        if path:
+            cost = sum(turn.step_cost(actor, a, b) for a, b in zip([origin, *path], path))
+            if cost <= allowance:
+                options.append((cost, cell, path))
+    return min(options)[2] if options else []
