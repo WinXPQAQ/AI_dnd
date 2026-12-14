@@ -189,7 +189,11 @@ def _engine(story: Story, identifier: str) -> GameEngine:
     key = identifier if story.path == STORY_DIR else (story.path, identifier)
     with _engines_lock:
         if key not in _engines:
-            _engines[key] = GameEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
+            if story.engine == "dnd5e":
+                from dnd5e.engine import Dnd5eEngine
+                _engines[key] = Dnd5eEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
+            else:
+                _engines[key] = GameEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
         return _engines[key]
 
 

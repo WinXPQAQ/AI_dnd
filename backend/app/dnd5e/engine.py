@@ -1,0 +1,429 @@
+"""Session engine adapter bridging the D&D 5e SRD 5.2.1 kernel into AIDND HTTP/SSE."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import threading
+import time
+from copy import deepcopy
+from pathlib import Path
+from typing import Any, Iterator
+
+from game_engine import TurnConflict
+from llm_client import LLMClient
+from model_runtime import AgentRuntimeRegistry
+
+from . import compendium, kernel
+from .dice import SeededRng
+from .types import Command, Resolution
+
+try:
+    from . import projection as _projection
+except ImportError:  # pragma: no cover - wired in M2
+    _projection = None
+
+try:
+    from . import turn_runner as _turn_runner
+except ImportError:  # pragma: no cover - wired in M2
+    _turn_runner = None
+
+try:
+    from . import monster_ai as _monster_ai
+except ImportError:  # pragma: no cover - wired in M2
+    _monster_ai = None
+
+
+def _entry(kind: str, speaker: str, text: str, *, request_id: str | None = None,
+           rolls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {"kind": kind, "speaker": speaker, "text": text, "timestamp": time.time()}
+    if request_id:
+        row["request_id"] = request_id
+    if rolls:
+        row["rolls"] = rolls
+    return row
+
+
+def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
+    """Minimal safe projection used before dnd5e.projection lands in M2."""
+    actors = state.get("actors", {})
+    pc = actors.get("pc", {})
+    slots = pc.get("slots", {})
+    max_slots = pc.get("max_slots", slots)
+    res = pc.get("resources", {})
+    pending = state.get("pending")
+    safe_pending = None
+    if isinstance(pending, dict):
+        safe_pending = {
+            "pending_id": pending.get("pending_id", ""),
+            "kind": pending.get("kind", "reaction"),
+            "responder_id": pending.get("responder_id", "pc"),
+            "prompt": pending.get("prompt", "请响应当前中断窗口。"),
+            "options": [
+                {
+                    "option_id": opt.get("option_id", ""),
+                    "label": opt.get("label", opt.get("option_id", "")),
+                    "command_kind": opt.get("command_kind", "respond"),
+                }
+                for opt in pending.get("options", ())
+            ],
+        }
+    enc = state.get("encounter") or {}
+    order = enc.get("order") or []
+    active_idx = enc.get("index", 0)
+    scores = enc.get("scores") or {}
+    init_entries = []
+    for idx, aid in enumerate(order):
+        actor = actors.get(aid, {})
+        init_entries.append({
+            "id": aid,
+            "name": actor.get("name", aid),
+            "faction": actor.get("faction", "neutral"),
+            "initiative": scores.get(aid, 0),
+            "active": idx == active_idx,
+            "hp": actor.get("hp"),
+            "max_hp": actor.get("max_hp"),
+            "conditions": list(actor.get("conditions", ())),
+        })
+    summons = []
+    for sid, sdata in (state.get("summons") or {}).items():
+        if sdata.get("owner") != "pc":
+            continue
+        rem_sec = sdata.get("expires_at_sec")
+        rem_rounds = max(0, (rem_sec - state.get("clock_sec", 0) + 5) // 6) if isinstance(rem_sec, int) else None
+        holding = next(
+            (obj.get("name") for obj in (state.get("objects") or {}).values() if obj.get("holder") == sid),
+            None,
+        )
+        summons.append({
+            "id": sid,
+            "name": sdata.get("name", "法师之手"),
+            "remaining_rounds": rem_rounds,
+            "holding": holding,
+        })
+    conc_id = pc.get("concentration")
+    conc_eff = (state.get("effects") or {}).get(conc_id) if conc_id else None
+    return {
+        "ruleset_id": state.get("ruleset_id", "srd-5.2.1"),
+        "variant_id": state.get("variant_id", "pure"),
+        "clock_sec": state.get("clock_sec", 0),
+        "mode": state.get("mode", "exploration"),
+        "round": enc.get("round") if state.get("mode") == "turn_based" else None,
+        "actor": {
+            "id": "pc",
+            "name": pc.get("name", "冒险者"),
+            "class_name": pc.get("class_name", ""),
+            "level": pc.get("level", 1),
+            "hp": pc.get("hp", 0),
+            "max_hp": pc.get("max_hp", 0),
+            "temp_hp": pc.get("temp_hp", 0),
+            "ac": pc.get("ac", 10),
+            "spell_save_dc": (pc.get("spellcasting") or {}).get("save_dc"),
+            "spell_attack_bonus": (pc.get("spellcasting") or {}).get("attack_bonus"),
+            "proficiency_bonus": pc.get("proficiency_bonus", 2),
+            "abilities": pc.get("abilities"),
+            "cantrips": list((pc.get("spellcasting") or {}).get("cantrips", ())),
+            "prepared": list((pc.get("spellcasting") or {}).get("prepared", ())),
+            "weapons": list(pc.get("weapons", ())),
+        },
+        "economy": {
+            "action": bool(res.get("action", True)),
+            "bonus_action": bool(res.get("bonus", True)),
+            "reaction": bool(res.get("reaction", True)),
+            "movement_remaining_ft": int(res.get("movement_ft", pc.get("speed_ft", 30))),
+            "movement_max_ft": int(pc.get("speed_ft", 30)),
+            "leveled_slot_used_this_turn": bool(res.get("slot_spell_used", False)),
+        },
+        "spell_slots": {
+            str(lvl): {"current": int(slots.get(str(lvl), 0)), "max": int(max_slots.get(str(lvl), 0))}
+            for lvl in max_slots
+        },
+        "concentration": (
+            {"spell_id": conc_eff.get("spell_id", conc_id), "spell_name": conc_eff.get("name", conc_id)}
+            if isinstance(conc_eff, dict) else None
+        ),
+        "conditions": [{"id": cid, "name": cid} for cid in pc.get("conditions", ())],
+        "summons": summons,
+        "initiative_order": init_entries,
+        "pending": safe_pending,
+    }
+
+
+def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str] | None:
+    """Exact full-string match for pending reaction options (safe even with colons in IDs)."""
+    pending = state.get("pending")
+    if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
+        return None
+    pid = str(pending.get("pending_id", ""))
+    for opt in pending.get("options", ()):
+        oid = str(opt.get("option_id", ""))
+        if action_id == f"dnd5e_pending:{pid}:{oid}" or action_id == oid:
+            return pid, oid
+    return None
+
+
+class Dnd5eEngine:
+    """Persistent session engine for engine='dnd5e' stories."""
+
+    def __init__(self, story_dir: str, *, conversation_id: str, llm: LLMClient | None = None,
+                 action_secret: bytes | str = b"dnd5e"):
+        self.story_dir = Path(story_dir).resolve()
+        self.session_id = conversation_id
+        self.session_dir = self.story_dir / conversation_id
+        self.session_dir.mkdir(parents=True, exist_ok=True)
+        self.snapshot_path = self.session_dir / "adventure.json"
+        self._rng_seed_path = self.session_dir / ".rng-seed"
+        self._lock = threading.Lock()
+        self.seed_data = json.loads((self.story_dir / "story_seed.json").read_text(encoding="utf-8"))
+        self.world_meta = self.seed_data.get("world_meta") or {}
+        self.dnd_seed = self.seed_data.get("dnd5e") or self.seed_data
+        self.rules = kernel.DEFAULT_RULES
+        self.registry = AgentRuntimeRegistry(client=llm) if llm is not None else AgentRuntimeRegistry()
+
+        self.turn_counter = 0
+        self.state: dict[str, Any] = {}
+        self.entries: list[dict[str, Any]] = []
+        self.turn_records: dict[str, dict[str, Any]] = {}
+        self.request_cache: dict[str, dict[str, Any]] = {}
+        self._load_or_init()
+
+    def _server_rng(self) -> SeededRng:
+        if not self._rng_seed_path.exists():
+            seed_hex = secrets.token_hex(16)
+            fd = os.open(self._rng_seed_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(seed_hex)
+        seed_hex = self._rng_seed_path.read_text(encoding="utf-8").strip()
+        seed_int = int(hashlib.sha256(seed_hex.encode()).hexdigest()[:16], 16)
+        return SeededRng(seed_int)
+
+    def _load_or_init(self) -> None:
+        if self.snapshot_path.exists():
+            saved = json.loads(self.snapshot_path.read_text(encoding="utf-8"))
+            self.turn_counter = int(saved.get("turn", 0))
+            self.state = saved["state"]
+            self.entries = list(saved.get("entries", []))
+            self.turn_records = dict(saved.get("turn_records", {}))
+            self.request_cache = dict(saved.get("request_cache", {}))
+            return
+        self.state = kernel.from_seed(self.dnd_seed, self.rules)
+        opening = (self.world_meta.get("opening") or {}).get("scene_text")
+        if not opening:
+            zone_id = (self.state.get("actors", {}).get("pc") or {}).get("zone", "")
+            opening = (self.state.get("zones", {}).get(zone_id) or {}).get("scene", "冒险开始。")
+        self.entries = [_entry("dm", "DM", opening)]
+        self._save()
+
+    def _save(self) -> None:
+        payload = {
+            "version": 1,
+            "engine": "dnd5e",
+            "turn": self.turn_counter,
+            "state": self.state,
+            "entries": self.entries,
+            "turn_records": self.turn_records,
+            "request_cache": self.request_cache,
+        }
+        tmp = self.session_dir / ".adventure.json.tmp"
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.snapshot_path)
+
+    def _project_dnd_view(self) -> dict[str, Any]:
+        if _projection is not None and hasattr(_projection, "project_view"):
+            return _projection.project_view(self.state)
+        return _fallback_dnd_view(self.state)
+
+    def get_world_view(self) -> dict[str, Any]:
+        dnd_view = self._project_dnd_view()
+        pc = self.state.get("actors", {}).get("pc", {})
+        zone_id = pc.get("zone", "")
+        zones = self.state.get("zones", {})
+        zone_name = (zones.get(zone_id) or {}).get("name", zone_id)
+        npcs = [
+            {
+                "id": aid,
+                "name": actor.get("name", aid),
+                "role": "敌对" if actor.get("faction") == "hostile" else "同场",
+                "status": f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}",
+            }
+            for aid, actor in self.state.get("actors", {}).items()
+            if aid != "pc" and actor.get("zone") == zone_id and actor.get("hp", 1) > 0
+        ]
+        inventory = [
+            {"id": oid, "name": obj.get("name", oid), "state": f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""}
+            for oid, obj in (self.state.get("objects") or {}).items()
+            if obj.get("holder") == "pc"
+        ]
+        clock_sec = int(self.state.get("clock_sec", 0))
+        mins, secs = divmod(clock_sec, 60)
+        return {
+            "title": self.world_meta.get("title") or (self.dnd_seed.get("meta") or {}).get("title", "D&D 5e"),
+            "mode": "dnd5e",
+            "phase": "回合制" if self.state.get("mode") == "turn_based" else "探索",
+            "day": 1,
+            "minute": mins,
+            "time": f"{mins:02d}:{secs:02d}",
+            "weather": "",
+            "location": {
+                "id": zone_id,
+                "name": zone_name,
+                "connections": [{"id": zid, "name": z.get("name", zid)} for zid, z in zones.items() if zid != zone_id],
+            },
+            "npcs": npcs,
+            "inventory": inventory,
+            "clues": [],
+            "ending": self.state.get("ending"),
+            "finished": bool(self.state.get("ending")),
+            "dnd5e": dnd_view,
+        }
+
+    def session_payload(self) -> dict[str, Any]:
+        pc = self.state.get("actors", {}).get("pc", {})
+        return {
+            "initialized": True,
+            "session_id": self.session_id,
+            "turn_counter": self.turn_counter,
+            "player_name": pc.get("name", "冒险者"),
+            "world_view": self.get_world_view(),
+            "entries": list(self.entries),
+        }
+
+    def get_turn_trace(self, turn: int) -> dict[str, Any] | None:
+        record = self.turn_records.get(str(turn))
+        return deepcopy(record.get("trace")) if isinstance(record, dict) else None
+
+    def replay_turn(self, turn: int) -> dict[str, Any]:
+        record = self.turn_records.get(str(turn))
+        if not record:
+            raise ValueError("未找到对应回合记录。")
+        return {"turn": turn, "dry_run": True, "trace": deepcopy(record.get("trace"))}
+
+    def _rolls_from_events(self, events) -> list[dict[str, Any]]:
+        if _projection is not None and hasattr(_projection, "project_rolls"):
+            return _projection.project_rolls(events)
+        out = []
+        for ev in events:
+            if not getattr(ev, "public", True):
+                continue
+            for roll in getattr(ev, "rolls", ()):
+                out.append(roll.to_dict())
+        return out
+
+    def process_turn(
+        self,
+        player_text: str | None = None,
+        *,
+        expected_turn: int | None = None,
+        request_id: str | None = None,
+        action_id: str | None = None,
+        runtime=None,
+        include_details: bool = False,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if request_id and request_id in self.request_cache:
+                cached = deepcopy(self.request_cache[request_id])
+                cached["world_view"] = self.get_world_view()
+                cached["turn_counter"] = self.turn_counter
+                return cached
+            if expected_turn is not None and expected_turn != self.turn_counter:
+                raise TurnConflict("当前存档已经推进到新回合，请刷新后重试。")
+
+            rng = self._server_rng()
+            reg = runtime or self.registry
+            req_id = request_id or secrets.token_hex(12)
+            state_version = int(self.state.get("state_version", self.turn_counter))
+            display_text = (player_text or action_id or "").strip()
+
+            resolution: Resolution
+            matched_pending = _match_pending_option(self.state, action_id)
+            if matched_pending is not None:
+                pid, oid = matched_pending
+                cmd = Command("respond", "pc", {"pending_id": pid, "option_id": oid},
+                              request_id=req_id, state_version=state_version)
+                resolution = kernel.resolve(self.state, cmd, self.rules, rng)
+            elif action_id == "dnd5e_end_turn":
+                cmd = Command("end_turn", "pc", {}, request_id=req_id, state_version=state_version)
+                resolution = kernel.resolve(self.state, cmd, self.rules, rng)
+            elif _turn_runner is not None and hasattr(_turn_runner, "run_turn"):
+                resolution = _turn_runner.run_turn(
+                    self.state,
+                    display_text,
+                    req_id,
+                    registry=reg,
+                    rng=rng,
+                    rules=self.rules,
+                    state_version=state_version,
+                )
+            else:
+                resolution = Resolution("rejected", self.state, (), None, "D&D 5e 语义编排模块尚未接入。")
+
+            all_events = list(resolution.events)
+            next_state = resolution.state
+
+            # Advance hostile NPC turns deterministically when it is no longer PC's turn
+            if (
+                resolution.status == "committed"
+                and next_state.get("mode") == "turn_based"
+                and not next_state.get("pending")
+                and _monster_ai is not None
+                and hasattr(_monster_ai, "advance_hostile_turns")
+            ):
+                ai_res = _monster_ai.advance_hostile_turns(next_state, self.rules, rng)
+                next_state = ai_res.state
+                all_events.extend(ai_res.events)
+                resolution = Resolution(
+                    ai_res.status, next_state, tuple(all_events), ai_res.pending, ai_res.reason,
+                    {**resolution.trace, "monster_ai": ai_res.trace},
+                )
+
+            if resolution.status != "rejected":
+                self.state = next_state
+                self.turn_counter += 1
+
+            if _turn_runner is not None and hasattr(_turn_runner, "narrate"):
+                dm_text = _turn_runner.narrate(resolution)
+            else:
+                facts = [ev.summary for ev in resolution.events if ev.public and ev.summary]
+                dm_text = " ".join(facts) if facts else (resolution.reason or "眼前暂无新的变化。")
+
+            rolls = self._rolls_from_events(resolution.events)
+            pc_name = (self.state.get("actors", {}).get("pc") or {}).get("name", "冒险者")
+            turn_entries = [
+                _entry("player", pc_name, display_text, request_id=req_id),
+                _entry("dm", "DM", dm_text, rolls=rolls),
+            ]
+            self.entries.extend(turn_entries)
+            trace = {
+                "turn": self.turn_counter,
+                "request_id": req_id,
+                "status": resolution.status,
+                "reason": resolution.reason,
+                "events": [ev.to_dict() for ev in resolution.events],
+                "pending": resolution.pending.to_dict() if resolution.pending else None,
+                "ruleset_id": self.state.get("ruleset_id", "srd-5.2.1"),
+                "compendium_source": compendium.SOURCE.get("version") if hasattr(compendium, "SOURCE") else "srd-5.2.1",
+                **resolution.trace,
+            }
+            self.turn_records[str(self.turn_counter)] = {"trace": trace}
+
+            result = {
+                "session_id": self.session_id,
+                "turn_counter": self.turn_counter,
+                "player_name": pc_name,
+                "narration": dm_text,
+                "turn_entries": turn_entries,
+                "world_view": self.get_world_view(),
+                "changes": [],
+            }
+            if include_details:
+                result["trace"] = trace
+            if request_id:
+                self.request_cache[request_id] = deepcopy(result)
+            self._save()
+            return result
+
+    def stream_turn(self, player_text: str | None = None, **kwargs: Any) -> Iterator[dict[str, Any]]:
+        result = self.process_turn(player_text, **kwargs)
+        yield {"type": "narration", "text": result["narration"]}
+        yield {"type": "complete", **result}

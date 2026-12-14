@@ -90,6 +90,9 @@ export interface DndActorSheet {
     wis: number;
     cha: number;
   };
+  cantrips?: string[];
+  prepared?: string[];
+  weapons?: { id: string; name: string; damage_dice?: string; damage_type?: string }[];
 }
 
 export interface Dnd5eView {

@@ -271,3 +271,87 @@
   font-size: 0.69rem;
   color: #b7b0a0;
 }
+
+.sheetToggle,
+.endTurnBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheetToggle {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e6dcc8;
+}
+
+.endTurnBtn {
+  background: rgba(214, 152, 64, 0.22);
+  border: 1px solid rgba(244, 192, 102, 0.6);
+  color: #fff2d4;
+}
+
+.endTurnBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sheetDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(11, 14, 22, 0.76);
+  border: 1px solid rgba(214, 178, 102, 0.22);
+}
+
+.abilityGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.abilityCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.abilityLabel {
+  font-size: 0.66rem;
+  color: #ada492;
+}
+
+.abilityMod {
+  font-size: 0.68rem;
+  color: #d9ba72;
+}
+
+.sheetMetaRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: #dcd3c1;
+}
+
+.sheetLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sheetKey {
+  color: #bfa978;
+  font-weight: 600;
+}

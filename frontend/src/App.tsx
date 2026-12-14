@@ -565,7 +565,18 @@ function App() {
             busy={busy}
             onPrefillNpc={prefillAction}
           />
-          {world.mode === 'dnd5e' && world.dnd5e && <DndStatusHud dnd={world.dnd5e} />}
+          {world.mode === 'dnd5e' && world.dnd5e && (
+            <DndStatusHud
+              dnd={world.dnd5e}
+              busy={busy}
+              onEndTurn={() => {
+                void executeAction({
+                  action_id: 'dnd5e_end_turn',
+                  display_text: '结束本回合',
+                });
+              }}
+            />
+          )}
           <div className={styles.readingViewport}>
             {emberFogHeight > 0 && (
               <div

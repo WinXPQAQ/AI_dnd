@@ -1,9 +1,17 @@
-import { Footprints, Hand, Heart, Shield, Sparkles, Swords } from 'lucide-react';
+import { useState } from 'react';
+import { BookOpen, ChevronDown, ChevronUp, Footprints, Hand, Heart, Shield, SkipForward, Sparkles, Swords } from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
 import styles from './DndStatusHud.module.css';
 
 interface DndStatusHudProps {
   dnd: Dnd5eView;
+  busy?: boolean;
+  onEndTurn?: () => void;
+}
+
+function abilityMod(score: number): string {
+  const m = Math.floor((score - 10) / 2);
+  return m >= 0 ? `+${m}` : `${m}`;
 }
 
 function bandLabel(band?: string, ft?: number | null): string {
@@ -19,11 +27,13 @@ function bandLabel(band?: string, ft?: number | null): string {
   return base;
 }
 
-export function DndStatusHud({ dnd }: DndStatusHudProps) {
+export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps) {
+  const [sheetOpen, setSheetOpen] = useState(false);
   const { actor, economy, spell_slots, concentration, conditions, summons, initiative_order } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   const isTurnBased = dnd.mode === 'turn_based';
   const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
+  const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
 
   return (
     <section
@@ -72,6 +82,33 @@ export function DndStatusHud({ dnd }: DndStatusHudProps) {
               <Sparkles size={12} aria-hidden="true" />
               DC {actor.spell_save_dc}
             </span>
+          )}
+
+          {hasSheetDetails && (
+            <button
+              type="button"
+              className={styles.sheetToggle}
+              onClick={() => setSheetOpen((open) => !open)}
+              aria-expanded={sheetOpen}
+              data-testid="dnd-sheet-toggle"
+            >
+              <BookOpen size={12} aria-hidden="true" />
+              角色卡
+              {sheetOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
+          )}
+
+          {isTurnBased && !dnd.pending && onEndTurn && (
+            <button
+              type="button"
+              className={styles.endTurnBtn}
+              disabled={busy}
+              onClick={onEndTurn}
+              data-testid="dnd-end-turn-btn"
+            >
+              <SkipForward size={12} aria-hidden="true" />
+              结束回合
+            </button>
           )}
         </div>
       </div>
@@ -154,6 +191,55 @@ export function DndStatusHud({ dnd }: DndStatusHudProps) {
               {c.name}
             </span>
           ))}
+        </div>
+      )}
+
+      {sheetOpen && hasSheetDetails && (
+        <div className={styles.sheetDrawer} data-testid="dnd-sheet-drawer">
+          {actor.abilities && (
+            <div className={styles.abilityGrid}>
+              {(
+                [
+                  ['力量', actor.abilities.str],
+                  ['敏捷', actor.abilities.dex],
+                  ['体质', actor.abilities.con],
+                  ['智力', actor.abilities.int],
+                  ['感知', actor.abilities.wis],
+                  ['魅力', actor.abilities.cha],
+                ] as const
+              ).map(([label, score]) => (
+                <div key={label} className={styles.abilityCell}>
+                  <span className={styles.abilityLabel}>{label}</span>
+                  <strong>{score}</strong>
+                  <span className={styles.abilityMod}>{abilityMod(score)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className={styles.sheetMetaRows}>
+            {actor.cantrips && actor.cantrips.length > 0 && (
+              <div className={styles.sheetLine}>
+                <span className={styles.sheetKey}>戏法</span>
+                <span>{actor.cantrips.join(' · ')}</span>
+              </div>
+            )}
+            {actor.prepared && actor.prepared.length > 0 && (
+              <div className={styles.sheetLine}>
+                <span className={styles.sheetKey}>已备法术</span>
+                <span>{actor.prepared.join(' · ')}</span>
+              </div>
+            )}
+            {actor.weapons && actor.weapons.length > 0 && (
+              <div className={styles.sheetLine}>
+                <span className={styles.sheetKey}>武器</span>
+                <span>
+                  {actor.weapons
+                    .map((w) => (w.damage_dice ? `${w.name}(${w.damage_dice})` : w.name))
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
