@@ -1,0 +1,315 @@
+{
+  "engine": "dnd5e",
+  "ruleset_id": "srd-5.2.1",
+  "compendium_revision": "srd-5.2.1-m1",
+  "variant_id": "pure",
+  "meta": {
+    "slice_id": "ruin_cellar_srd521",
+    "title": "遗迹地窖 · SRD 5.2.1 垂直切片",
+    "summary": "暴雨夜躲入荒废修道院地窖，却撞见两只哥布林斥候把守铁栏后的机关密室。",
+    "level_range": [1, 3],
+    "theme": "ember_road"
+  },
+  "clock_sec": 0,
+  "mode": "exploration",
+  "zones": {
+    "entry_stairs": {
+      "name": "地窖石阶",
+      "scene": "潮湿的石阶通向地下，火把槽早已熄灭，下方门厅隐约传来尖细的低语。",
+      "light": "dim",
+      "bounds": [[0, 0], [3, 2]]
+    },
+    "cellar_hall": {
+      "name": "地窖门厅",
+      "scene": "残破石柱支起低矮拱顶。北侧是一道生锈铁栅栏，栏后墙边装着一根铁质拉杆；东侧有一扇虚掩的旧木门。",
+      "light": "dim",
+      "bounds": [[0, 3], [6, 7]]
+    },
+    "lever_cage": {
+      "name": "铁栏机关间",
+      "scene": "生锈铁栅栏隔出的窄室，北墙机关拉杆连着通往祭坛的石门滑轮。",
+      "light": "dim",
+      "bounds": [[1, 8], [4, 9]]
+    },
+    "guard_alcove": {
+      "name": "守卫偏室",
+      "scene": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙和一只玻璃灯油瓶。",
+      "light": "bright",
+      "bounds": [[7, 3], [10, 7]]
+    },
+    "altar_vault": {
+      "name": "祭坛密室",
+      "scene": "石门后是一座尘封的矮石坛，供台上静静躺着一卷封印羊皮纸。",
+      "light": "dark",
+      "bounds": [[5, 8], [9, 10]]
+    }
+  },
+  "grid": {
+    "cell_ft": 5,
+    "blocked_cells": [[0, 7], [5, 7], [6, 7], [6, 3], [6, 4], [6, 6]],
+    "edges": [
+      {
+        "id": "iron_grate",
+        "kind": "grate",
+        "name": "生锈铁栅栏",
+        "between_zones": ["cellar_hall", "lever_cage"],
+        "cells": [[1, 7], [2, 7], [3, 7], [4, 7]],
+        "blocks_movement": true,
+        "blocks_sight": false,
+        "total_cover": false,
+        "allows_tiny_hand": true
+      },
+      {
+        "id": "guard_door",
+        "kind": "door",
+        "name": "偏室旧木门",
+        "between_zones": ["cellar_hall", "guard_alcove"],
+        "cells": [[6, 5]],
+        "closed": true,
+        "locked": false,
+        "blocks_movement_when_closed": true,
+        "blocks_sight_when_closed": true,
+        "total_cover_when_closed": true
+      },
+      {
+        "id": "vault_door",
+        "kind": "door",
+        "name": "祭坛石门",
+        "between_zones": ["cellar_hall", "altar_vault"],
+        "cells": [[5, 7]],
+        "closed": true,
+        "locked": true,
+        "unlock_by": ["bronze_key", "portcullis_lever"],
+        "blocks_movement_when_closed": true,
+        "blocks_sight_when_closed": true,
+        "total_cover_when_closed": true
+      }
+    ]
+  },
+  "actors": {
+    "pc": {
+      "id": "pc",
+      "name": "林岚",
+      "faction": "party",
+      "class_name": "法师",
+      "level": 3,
+      "zone": "cellar_hall",
+      "pos": [2, 4],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 12,
+      "hp": 20,
+      "max_hp": 20,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "abilities": {
+        "str": 8,
+        "dex": 14,
+        "con": 14,
+        "int": 16,
+        "wis": 12,
+        "cha": 10
+      },
+      "saving_throw_proficiencies": ["int", "wis"],
+      "skill_proficiencies": ["arcana", "investigation", "perception", "stealth"],
+      "spellcasting": {
+        "ability": "int",
+        "save_dc": 13,
+        "attack_bonus": 5,
+        "slots": {"1": 4, "2": 2},
+        "max_slots": {"1": 4, "2": 2},
+        "cantrips": ["fire_bolt", "mage_hand", "minor_illusion"],
+        "prepared": ["shield", "magic_missile", "grease", "hold_person", "misty_step"],
+        "concentration": null
+      },
+      "weapons": [
+        {
+          "id": "quarterstaff",
+          "name": "橡木短棍",
+          "attack_bonus": 1,
+          "damage_dice": "1d6",
+          "damage_mod": -1,
+          "damage_type": "bludgeoning",
+          "reach_ft": 5,
+          "range_ft": null
+        },
+        {
+          "id": "dagger",
+          "name": "匕首",
+          "attack_bonus": 4,
+          "damage_dice": "1d4",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "reach_ft": 5,
+          "range_ft": [20, 60]
+        }
+      ],
+      "conditions": []
+    },
+    "goblin_1": {
+      "id": "goblin_1",
+      "name": "哥布林斥候甲",
+      "faction": "hostile",
+      "cr": "1/4",
+      "zone": "cellar_hall",
+      "pos": [3, 4],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 15,
+      "hp": 10,
+      "max_hp": 10,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "abilities": {
+        "str": 8,
+        "dex": 14,
+        "con": 10,
+        "int": 10,
+        "wis": 8,
+        "cha": 8
+      },
+      "weapons": [
+        {
+          "id": "scimitar",
+          "name": "弯刀",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "slashing",
+          "reach_ft": 5
+        },
+        {
+          "id": "shortbow",
+          "name": "短弓",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "range_ft": [80, 320]
+        }
+      ],
+      "conditions": []
+    },
+    "goblin_2": {
+      "id": "goblin_2",
+      "name": "哥布林哨兵乙",
+      "faction": "hostile",
+      "cr": "1/4",
+      "zone": "guard_alcove",
+      "pos": [8, 5],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 15,
+      "hp": 10,
+      "max_hp": 10,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "abilities": {
+        "str": 8,
+        "dex": 14,
+        "con": 10,
+        "int": 10,
+        "wis": 8,
+        "cha": 8
+      },
+      "weapons": [
+        {
+          "id": "scimitar",
+          "name": "弯刀",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "slashing",
+          "reach_ft": 5
+        },
+        {
+          "id": "shortbow",
+          "name": "短弓",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "range_ft": [80, 320]
+        }
+      ],
+      "conditions": []
+    }
+  },
+  "objects": {
+    "bronze_key": {
+      "id": "bronze_key",
+      "name": "桌边铜钥匙",
+      "holder": "guard_alcove",
+      "zone": "guard_alcove",
+      "pos": [7, 5],
+      "weight_lb": 0.5,
+      "magical": false,
+      "worn_by": null,
+      "unlocks": "vault_door"
+    },
+    "oil_flask_table": {
+      "id": "oil_flask_table",
+      "name": "玻璃灯油瓶",
+      "holder": "guard_alcove",
+      "zone": "guard_alcove",
+      "pos": [7, 4],
+      "weight_lb": 1.0,
+      "magical": false,
+      "flammable": true,
+      "worn_by": null
+    },
+    "oil_flask_pc": {
+      "id": "oil_flask_pc",
+      "name": "随身灯油瓶",
+      "holder": "pc",
+      "zone": "cellar_hall",
+      "pos": [2, 4],
+      "weight_lb": 1.0,
+      "magical": false,
+      "flammable": true,
+      "worn_by": "pc"
+    },
+    "portcullis_lever": {
+      "id": "portcullis_lever",
+      "name": "铁栏后拉杆机关",
+      "holder": "lever_cage",
+      "zone": "lever_cage",
+      "pos": [2, 8],
+      "kind": "mechanism",
+      "weight_lb": 4.0,
+      "magical": false,
+      "toggled": false,
+      "controls": "vault_door"
+    },
+    "heavy_chest": {
+      "id": "heavy_chest",
+      "name": "铁箍石匣",
+      "holder": "cellar_hall",
+      "zone": "cellar_hall",
+      "pos": [4, 6],
+      "weight_lb": 45.0,
+      "magical": false,
+      "worn_by": null
+    },
+    "unknown_weight_slab": {
+      "id": "unknown_weight_slab",
+      "name": "嵌壁石板",
+      "holder": "cellar_hall",
+      "zone": "cellar_hall",
+      "pos": [1, 6],
+      "weight_lb": null,
+      "magical": false,
+      "worn_by": null
+    },
+    "goblin_pouch": {
+      "id": "goblin_pouch",
+      "name": "腰间皮袋",
+      "holder": "goblin_1",
+      "zone": "cellar_hall",
+      "pos": [3, 4],
+      "weight_lb": 1.5,
+      "magical": false,
+      "worn_by": "goblin_1"
+    }
+  }
+}

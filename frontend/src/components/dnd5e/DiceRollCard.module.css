@@ -1,0 +1,109 @@
+.wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(18, 22, 32, 0.72);
+  border: 1px solid rgba(214, 178, 102, 0.32);
+  font-size: 0.82rem;
+  color: #efe7d6;
+  max-width: 100%;
+}
+
+.tone_crit {
+  border-color: rgba(245, 200, 82, 0.85);
+  box-shadow: 0 0 12px rgba(245, 200, 82, 0.22);
+}
+
+.tone_fumble,
+.tone_failure {
+  border-color: rgba(217, 92, 92, 0.65);
+}
+
+.tone_success {
+  border-color: rgba(94, 196, 138, 0.65);
+}
+
+.dieIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(214, 178, 102, 0.16);
+  color: #e6c16c;
+  flex-shrink: 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.topLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #c2b9a7;
+}
+
+.label {
+  color: #f4ebd8;
+  font-weight: 600;
+}
+
+.formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.modePill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(124, 168, 232, 0.2);
+  color: #a9ccf8;
+}
+
+.target {
+  color: #d9b66b;
+}
+
+.diceRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.rolls {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #d2cab8;
+}
+
+.eq {
+  color: #938a79;
+}
+
+.total {
+  font-size: 0.96rem;
+  color: #f7d98b;
+}
+
+.outcome {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}

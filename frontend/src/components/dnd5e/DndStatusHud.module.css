@@ -1,0 +1,273 @@
+.hud {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, rgba(20, 23, 33, 0.94), rgba(15, 18, 26, 0.92));
+  border-bottom: 1px solid rgba(214, 178, 102, 0.26);
+  color: #efe7d6;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.topRow,
+.resourceRow,
+.effectsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.effectsRow {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.identity,
+.vitals,
+.economyGroup,
+.slotsGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.name {
+  font-size: 0.86rem;
+  color: #f8eed9;
+}
+
+.classMeta {
+  color: #c9bfa9;
+}
+
+.modeTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(114, 165, 224, 0.16);
+  color: #9ec9f8;
+}
+
+.modeTag[data-mode='turn_based'] {
+  background: rgba(214, 98, 78, 0.22);
+  color: #f8b19c;
+}
+
+.rulesetTag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  color: #9a907e;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hpWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hpIcon {
+  color: #df6464;
+}
+
+.hpTrack {
+  width: 64px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.hpFill {
+  height: 100%;
+  background: linear-gradient(90deg, #b83d3d, #e46353);
+  transition: width 0.2s ease;
+}
+
+.hpText {
+  font-weight: 600;
+  color: #f6ded9;
+}
+
+.statBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(214, 178, 102, 0.14);
+  border: 1px solid rgba(214, 178, 102, 0.3);
+  color: #f3d48a;
+  font-weight: 600;
+}
+
+.pip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.pipAction {
+  background: rgba(66, 179, 118, 0.22);
+  border: 1px solid rgba(94, 214, 148, 0.55);
+  color: #98f0be;
+}
+
+.pipBonus {
+  background: rgba(230, 146, 56, 0.22);
+  border: 1px solid rgba(244, 173, 86, 0.55);
+  color: #ffd198;
+}
+
+.pipReaction {
+  background: rgba(154, 102, 224, 0.24);
+  border: 1px solid rgba(185, 142, 245, 0.55);
+  color: #dcc2ff;
+}
+
+.pipSpent {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #777268;
+  text-decoration: line-through;
+}
+
+.moveBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #a6cdf5;
+  font-weight: 600;
+}
+
+.slotLockTag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(214, 178, 102, 0.14);
+  color: #e4c47a;
+  font-size: 0.7rem;
+}
+
+.slotTier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(72, 114, 184, 0.16);
+  border: 1px solid rgba(114, 162, 232, 0.3);
+}
+
+.slotLvl {
+  font-size: 0.7rem;
+  color: #b4d2fa;
+}
+
+.slotDots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.dotFull,
+.dotEmpty {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.dotFull {
+  background: #7ab8ff;
+  box-shadow: 0 0 5px rgba(122, 184, 255, 0.7);
+}
+
+.dotEmpty {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.concBadge,
+.summonBadge,
+.condBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+
+.concBadge {
+  background: rgba(132, 92, 212, 0.24);
+  border: 1px solid rgba(176, 142, 245, 0.45);
+  color: #e4d2ff;
+}
+
+.summonBadge {
+  background: rgba(74, 168, 178, 0.2);
+  border: 1px solid rgba(112, 212, 222, 0.45);
+  color: #b4f0f5;
+}
+
+.condBadge {
+  background: rgba(214, 92, 92, 0.2);
+  border: 1px solid rgba(232, 128, 128, 0.45);
+  color: #f9bebe;
+}
+
+.initRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-top: 2px;
+  scrollbar-width: thin;
+}
+
+.initChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-size: 0.73rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.initParty {
+  border-color: rgba(102, 196, 152, 0.35);
+}
+
+.initHostile {
+  border-color: rgba(224, 108, 96, 0.38);
+}
+
+.initActive {
+  background: rgba(235, 192, 96, 0.22);
+  border-color: rgba(246, 212, 124, 0.85);
+  color: #fff6dc;
+  font-weight: 700;
+}
+
+.initNum {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  color: #d8c79e;
+}
+
+.initMeta {
+  font-size: 0.69rem;
+  color: #b7b0a0;
+}

@@ -1,0 +1,71 @@
+.banner {
+  margin: 0 12px 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(46, 28, 72, 0.92), rgba(24, 20, 38, 0.96));
+  border: 1px solid rgba(212, 168, 86, 0.65);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  color: #f6efe0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(212, 168, 86, 0.2);
+  color: #f4d27a;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.hint {
+  font-size: 0.74rem;
+  color: #c8bed8;
+}
+
+.prompt {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #f8f2e4;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.optionBtn {
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(244, 210, 122, 0.55);
+  background: rgba(244, 210, 122, 0.14);
+  color: #fff6dc;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.optionBtn:hover:not(:disabled) {
+  background: rgba(244, 210, 122, 0.28);
+  transform: translateY(-1px);
+}
+
+.optionBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

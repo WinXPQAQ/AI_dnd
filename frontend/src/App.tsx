@@ -34,6 +34,8 @@ import { LandingView } from './components/LandingView';
 import { Modal } from './components/Modal';
 import { ModelConfigModal } from './components/ModelConfigModal';
 import { NotebookSidebar } from './components/NotebookSidebar';
+import { DndStatusHud } from './components/dnd5e/DndStatusHud';
+import { PendingReactionBanner } from './components/dnd5e/PendingReactionBanner';
 import { SceneStatusBar } from './components/SceneStatusBar';
 import { StoryTranscript } from './components/StoryTranscript';
 import styles from './App.module.css';
@@ -563,6 +565,7 @@ function App() {
             busy={busy}
             onPrefillNpc={prefillAction}
           />
+          {world.mode === 'dnd5e' && world.dnd5e && <DndStatusHud dnd={world.dnd5e} />}
           <div className={styles.readingViewport}>
             {emberFogHeight > 0 && (
               <div
@@ -600,6 +603,19 @@ function App() {
             />
           </div>
 
+          {world.mode === 'dnd5e' && world.dnd5e?.pending && (
+            <PendingReactionBanner
+              pending={world.dnd5e.pending}
+              busy={busy}
+              onSelectOption={(opt) => {
+                void executeAction({
+                  action_id: `dnd5e_pending:${world.dnd5e!.pending!.pending_id}:${opt.option_id}`,
+                  display_text: opt.label,
+                });
+              }}
+            />
+          )}
+
           <ActionComposer
             inputRef={inputRef}
             draft={draft}
@@ -610,7 +626,7 @@ function App() {
               void executeAction(input);
             }}
             suggestions={suggestions}
-            busy={busy}
+            busy={busy || Boolean(world.mode === 'dnd5e' && world.dnd5e?.pending)}
             error={error}
             archiveChanged={archiveChanged}
             onReloadArchive={() => {

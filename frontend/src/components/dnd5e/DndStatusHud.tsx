@@ -1,0 +1,186 @@
+import { Footprints, Hand, Heart, Shield, Sparkles, Swords } from 'lucide-react';
+import type { Dnd5eView } from '../../types/dnd5e';
+import styles from './DndStatusHud.module.css';
+
+interface DndStatusHudProps {
+  dnd: Dnd5eView;
+}
+
+function bandLabel(band?: string, ft?: number | null): string {
+  const map: Record<string, string> = {
+    melee: '近战',
+    near: '近距',
+    far: '远距',
+  };
+  const base = band ? map[band] || band : '';
+  if (typeof ft === 'number') {
+    return base ? `${base} ${ft}ft` : `${ft}ft`;
+  }
+  return base;
+}
+
+export function DndStatusHud({ dnd }: DndStatusHudProps) {
+  const { actor, economy, spell_slots, concentration, conditions, summons, initiative_order } = dnd;
+  const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
+  const isTurnBased = dnd.mode === 'turn_based';
+  const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
+
+  return (
+    <section
+      className={styles.hud}
+      aria-label="D&D 5e 角色与战术状态"
+      data-testid="dnd-status-hud"
+    >
+      <div className={styles.topRow}>
+        <div className={styles.identity}>
+          <strong className={styles.name}>{actor.name}</strong>
+          <span className={styles.classMeta}>
+            {actor.class_name ? `${actor.class_name} Lv.${actor.level}` : `Lv.${actor.level}`}
+          </span>
+          <span className={styles.modeTag} data-mode={dnd.mode}>
+            {isTurnBased ? (
+              <>
+                <Swords size={11} aria-hidden="true" />
+                回合制{dnd.round ? ` · R${dnd.round}` : ''}
+              </>
+            ) : (
+              '探索模式'
+            )}
+          </span>
+          <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
+        </div>
+
+        <div className={styles.vitals}>
+          <div className={styles.hpWrap} title={`生命值 ${actor.hp}/${actor.max_hp}`}>
+            <Heart size={12} className={styles.hpIcon} aria-hidden="true" />
+            <div className={styles.hpTrack}>
+              <div className={styles.hpFill} style={{ width: `${hpPct}%` }} />
+            </div>
+            <span className={styles.hpText}>
+              {actor.hp}/{actor.max_hp}
+              {actor.temp_hp ? ` (+${actor.temp_hp})` : ''}
+            </span>
+          </div>
+
+          <span className={styles.statBadge} title="护甲等级 AC">
+            <Shield size={12} aria-hidden="true" />
+            AC {actor.ac}
+          </span>
+
+          {typeof actor.spell_save_dc === 'number' && (
+            <span className={styles.statBadge} title="法术豁免难度 DC">
+              <Sparkles size={12} aria-hidden="true" />
+              DC {actor.spell_save_dc}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.resourceRow}>
+        <div className={styles.economyGroup} aria-label="行动经济">
+          <span
+            className={`${styles.pip} ${economy.action ? styles.pipAction : styles.pipSpent}`}
+            title={economy.action ? '动作可用' : '动作已消耗'}
+          >
+            动作
+          </span>
+          <span
+            className={`${styles.pip} ${economy.bonus_action ? styles.pipBonus : styles.pipSpent}`}
+            title={economy.bonus_action ? '附赠动作可用' : '附赠动作已消耗'}
+          >
+            附赠
+          </span>
+          <span
+            className={`${styles.pip} ${economy.reaction ? styles.pipReaction : styles.pipSpent}`}
+            title={economy.reaction ? '反应可用' : '反应已消耗'}
+          >
+            反应
+          </span>
+          <span className={styles.moveBadge} title="剩余移动力">
+            <Footprints size={12} aria-hidden="true" />
+            {economy.movement_remaining_ft}ft
+          </span>
+          {economy.leveled_slot_used_this_turn && (
+            <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已消耗法术位施法">
+              本回已耗环位
+            </span>
+          )}
+        </div>
+
+        {slotLevels.length > 0 && (
+          <div className={styles.slotsGroup} aria-label="法术位">
+            {slotLevels.map((lvl) => {
+              const tier = spell_slots[lvl];
+              return (
+                <span key={lvl} className={styles.slotTier} title={`${lvl} 环法术位：${tier.current}/${tier.max}`}>
+                  <span className={styles.slotLvl}>{lvl}环</span>
+                  <span className={styles.slotDots} aria-hidden="true">
+                    {Array.from({ length: tier.max }).map((_, i) => (
+                      <i
+                        key={i}
+                        className={i < tier.current ? styles.dotFull : styles.dotEmpty}
+                      />
+                    ))}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {(concentration || summons.length > 0 || conditions.length > 0) && (
+        <div className={styles.effectsRow}>
+          {concentration && (
+            <span className={styles.concBadge} data-testid="dnd-concentration-badge">
+              <Sparkles size={11} aria-hidden="true" />
+              专注：{concentration.spell_name}
+            </span>
+          )}
+          {summons.map((s) => {
+            const dist = bandLabel(s.distance_band, s.distance_ft);
+            return (
+              <span key={s.id} className={styles.summonBadge} data-testid={`dnd-summon-${s.id}`}>
+                <Hand size={11} aria-hidden="true" />
+                {s.name}
+                {dist ? ` · ${dist}` : ''}
+                {typeof s.remaining_rounds === 'number' ? ` · 余${s.remaining_rounds}轮` : ''}
+                {s.holding ? ` · 持「${s.holding}」` : ''}
+              </span>
+            );
+          })}
+          {conditions.map((c) => (
+            <span key={c.id} className={styles.condBadge}>
+              {c.name}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {isTurnBased && initiative_order.length > 0 && (
+        <div className={styles.initRow} aria-label="先攻序列" data-testid="dnd-initiative-bar">
+          {initiative_order.map((entry) => {
+            const dist = bandLabel(entry.distance_band, entry.distance_ft);
+            return (
+              <span
+                key={entry.id}
+                className={`${styles.initChip} ${entry.active ? styles.initActive : ''} ${
+                  entry.faction === 'hostile' ? styles.initHostile : styles.initParty
+                }`}
+              >
+                <span className={styles.initNum}>{entry.initiative}</span>
+                <span>{entry.name}</span>
+                {typeof entry.hp === 'number' && typeof entry.max_hp === 'number' && (
+                  <span className={styles.initMeta}>
+                    {entry.hp}/{entry.max_hp}
+                  </span>
+                )}
+                {dist && <span className={styles.initMeta}>{dist}</span>}
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

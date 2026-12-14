@@ -22,6 +22,7 @@ import type {
   TurnDiffSummary,
   WorldView,
 } from '../types';
+import { DiceRollCard } from './dnd5e/DiceRollCard';
 import { ChapterHeader } from './ChapterHeader';
 import styles from './StoryTranscript.module.css';
 
@@ -228,6 +229,7 @@ export function StoryTranscript({
                     <p className={isWhisper ? styles.whisperText : styles.passageText}>
                       {line.text}
                     </p>
+                    {line.rolls && line.rolls.length > 0 && <DiceRollCard rolls={line.rolls} />}
                   </div>
                   {line.hint && (
                     <details
@@ -251,6 +253,7 @@ export function StoryTranscript({
               <Fragment key={index}>
                 <div className={styles[line.kind]}>
                   <p className={styles.passageText}>{line.text}</p>
+                  {line.rolls && line.rolls.length > 0 && <DiceRollCard rolls={line.rolls} />}
                   {line.hint && (
                     <details
                       className={styles.hintDisclosure}

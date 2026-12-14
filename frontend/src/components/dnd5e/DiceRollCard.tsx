@@ -1,0 +1,84 @@
+import { Dices } from 'lucide-react';
+import type { DndRollRecord } from '../../types/dnd5e';
+import styles from './DiceRollCard.module.css';
+
+interface DiceRollCardProps {
+  rolls: DndRollRecord[];
+}
+
+function formatMod(mod: number): string {
+  if (mod === 0) return '';
+  return mod > 0 ? `+${mod}` : `${mod}`;
+}
+
+function outcomeMeta(outcome?: string): { text: string; tone: string } | null {
+  switch (outcome) {
+    case 'crit':
+      return { text: '大成功', tone: 'crit' };
+    case 'fumble':
+      return { text: '大失败', tone: 'fumble' };
+    case 'hit':
+      return { text: '命中', tone: 'success' };
+    case 'miss':
+      return { text: '未中', tone: 'failure' };
+    case 'success':
+      return { text: '通过', tone: 'success' };
+    case 'failure':
+      return { text: '失败', tone: 'failure' };
+    default:
+      return null;
+  }
+}
+
+export function DiceRollCard({ rolls }: DiceRollCardProps) {
+  if (!rolls.length) return null;
+
+  return (
+    <div className={styles.wrap} data-testid="dnd-dice-roll-list">
+      {rolls.map((roll, idx) => {
+        const badge = outcomeMeta(roll.outcome);
+        const modeTag =
+          roll.mode === 'advantage'
+            ? '优势'
+            : roll.mode === 'disadvantage'
+              ? '劣势'
+              : null;
+        const targetLabel =
+          typeof roll.target_ac === 'number'
+            ? `AC ${roll.target_ac}`
+            : typeof roll.target_dc === 'number'
+              ? `DC ${roll.target_dc}`
+              : null;
+
+        return (
+          <div
+            key={`${roll.formula}-${idx}`}
+            className={`${styles.card} ${badge ? styles[`tone_${badge.tone}`] : ''}`}
+            data-testid="dnd-dice-roll-card"
+          >
+            <span className={styles.dieIcon} aria-hidden="true">
+              <Dices size={14} />
+            </span>
+            <div className={styles.body}>
+              <div className={styles.topLine}>
+                {roll.label && <span className={styles.label}>{roll.label}</span>}
+                <span className={styles.formula}>{roll.formula}</span>
+                {modeTag && <span className={styles.modePill}>{modeTag}</span>}
+                {targetLabel && <span className={styles.target}>{targetLabel}</span>}
+              </div>
+              <div className={styles.diceRow}>
+                <span className={styles.rolls}>
+                  [{roll.rolls.join(', ')}]
+                  {formatMod(roll.modifier)}
+                </span>
+                <span className={styles.eq}>=</span>
+                <strong className={styles.total}>{roll.total}</strong>
+                {badge && <span className={styles.outcome}>{badge.text}</span>}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

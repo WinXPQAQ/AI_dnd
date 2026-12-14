@@ -1,0 +1,47 @@
+import { ShieldAlert } from 'lucide-react';
+import type { DndPendingOption, DndPendingWindow } from '../../types/dnd5e';
+import styles from './PendingReactionBanner.module.css';
+
+interface PendingReactionBannerProps {
+  pending: DndPendingWindow;
+  busy: boolean;
+  onSelectOption: (option: DndPendingOption) => void;
+}
+
+export function PendingReactionBanner({
+  pending,
+  busy,
+  onSelectOption,
+}: PendingReactionBannerProps) {
+  return (
+    <section
+      className={styles.banner}
+      role="region"
+      aria-label="反应裁决窗口"
+      data-testid="dnd-pending-reaction-banner"
+    >
+      <div className={styles.head}>
+        <span className={styles.badge}>
+          <ShieldAlert size={14} aria-hidden="true" />
+          {pending.kind === 'reaction' ? '反应窗口 · REACTION' : '待决选择'}
+        </span>
+        <span className={styles.hint}>请先结清本窗口再继续其他行动</span>
+      </div>
+      <p className={styles.prompt}>{pending.prompt}</p>
+      <div className={styles.actions}>
+        {pending.options.map((opt) => (
+          <button
+            key={opt.option_id}
+            type="button"
+            className={styles.optionBtn}
+            disabled={busy}
+            onClick={() => onSelectOption(opt)}
+            data-testid={`dnd-pending-opt-${opt.option_id}`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,109 @@
+export interface DndRollRecord {
+  label?: string;
+  formula: string;
+  rolls: number[];
+  kept: number[];
+  modifier: number;
+  total: number;
+  mode?: 'normal' | 'advantage' | 'disadvantage' | string;
+  target_dc?: number | null;
+  target_ac?: number | null;
+  outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
+}
+
+export interface DndSpellSlotTier {
+  current: number;
+  max: number;
+}
+
+export interface DndActionEconomy {
+  action: boolean;
+  bonus_action: boolean;
+  reaction: boolean;
+  movement_remaining_ft: number;
+  movement_max_ft?: number;
+  leveled_slot_used_this_turn?: boolean;
+}
+
+export interface DndConcentration {
+  spell_id: string;
+  spell_name: string;
+  remaining_sec?: number | null;
+}
+
+export interface DndSummonBadge {
+  id: string;
+  name: string;
+  zone_name?: string;
+  distance_ft?: number | null;
+  distance_band?: 'melee' | 'near' | 'far' | string;
+  remaining_rounds?: number | null;
+  holding?: string | null;
+}
+
+export interface DndInitiativeEntry {
+  id: string;
+  name: string;
+  faction: 'party' | 'hostile' | 'neutral' | string;
+  initiative: number;
+  active: boolean;
+  hp?: number;
+  max_hp?: number;
+  distance_ft?: number | null;
+  distance_band?: 'melee' | 'near' | 'far' | string;
+  conditions?: string[];
+}
+
+export interface DndPendingOption {
+  option_id: string;
+  label: string;
+  command_kind: string;
+  args?: Record<string, unknown>;
+}
+
+export interface DndPendingWindow {
+  pending_id: string;
+  kind: 'reaction' | 'decision' | string;
+  responder_id: string;
+  prompt: string;
+  options: DndPendingOption[];
+  frozen_rolls?: Record<string, unknown>;
+}
+
+export interface DndActorSheet {
+  id: string;
+  name: string;
+  class_name?: string;
+  level: number;
+  hp: number;
+  max_hp: number;
+  temp_hp?: number;
+  ac: number;
+  spell_save_dc?: number | null;
+  spell_attack_bonus?: number | null;
+  proficiency_bonus?: number;
+  abilities?: {
+    str: number;
+    dex: number;
+    con: number;
+    int: number;
+    wis: number;
+    cha: number;
+  };
+}
+
+export interface Dnd5eView {
+  ruleset_id: string;
+  variant_id?: string;
+  clock_sec: number;
+  mode: 'exploration' | 'turn_based' | string;
+  round?: number | null;
+  actor: DndActorSheet;
+  economy: DndActionEconomy;
+  spell_slots: Record<string, DndSpellSlotTier>;
+  concentration?: DndConcentration | null;
+  conditions: { id: string; name: string }[];
+  summons: DndSummonBadge[];
+  initiative_order: DndInitiativeEntry[];
+  pending?: DndPendingWindow | null;
+}

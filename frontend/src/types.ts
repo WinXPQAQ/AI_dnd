@@ -1,3 +1,5 @@
+import type { Dnd5eView, DndRollRecord } from './types/dnd5e';
+
 export interface DialogueLine {
   kind: 'dm' | 'player' | 'npc' | 'system' | 'note' | 'hint';
   text: string;
@@ -7,6 +9,7 @@ export interface DialogueLine {
   hint?: string;
   timestamp?: number;
   request_id?: string;
+  rolls?: DndRollRecord[];
 }
 
 export interface NamedThing {
@@ -97,7 +100,7 @@ export interface DeadlineChoice {
 
 export interface WorldView {
   title: string;
-  mode?: 'open_trpg' | string;
+  mode?: 'open_trpg' | 'dnd5e' | string;
   phase: string;
   day: number;
   minute: number;
@@ -119,6 +122,7 @@ export interface WorldView {
   finished: boolean;
   probe?: { id: string; npc_id: string; prompt: string };
   combat?: CombatState | null;
+  dnd5e?: Dnd5eView | null;
   action_options?: ActionOption[];
   suggested_actions?: SuggestedAction[];
 }
