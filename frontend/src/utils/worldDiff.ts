@@ -1,6 +1,6 @@
 import type { TurnChange, TurnDiffBadge, TurnDiffSummary, WorldView } from '../types';
 
-function mapChangeKind(kind: string): TurnDiffBadge['kind'] {
+function mapChangeKind(kind: string, op?: string): TurnDiffBadge['kind'] {
   switch (kind) {
     case 'time':
       return 'time';
@@ -19,6 +19,8 @@ function mapChangeKind(kind: string): TurnDiffBadge['kind'] {
       return 'combat';
     case 'upgrade':
       return 'upgrade';
+    case 'outcome':
+      return op === 'blocked' ? 'outcome_blocked' : 'outcome_info';
     default:
       return 'clue';
   }
@@ -56,12 +58,10 @@ export function computeDiffFromChanges(
   if (!Array.isArray(changes) || changes.length === 0) return null;
   const badges: TurnDiffBadge[] = [];
   for (const item of changes) {
-    // Narration already conveys arriving at a location; omit redundant movement chips.
-    if (item.kind === 'location') continue;
     const text = formatChangeText(item);
     if (!text) continue;
     badges.push({
-      kind: mapChangeKind(item.kind),
+      kind: mapChangeKind(item.kind, item.op),
       text,
     });
   }

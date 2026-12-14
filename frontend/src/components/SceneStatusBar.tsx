@@ -32,20 +32,21 @@ export function SceneStatusBar({
     >
       <div className={styles.primaryRow}>
         <div className={styles.identityGroup}>
-          <span className={styles.item} title={`当前角色：${playerName}`} data-testid="status-player">
-            <User size={13} className={styles.icon} aria-hidden="true" />
-            <span className={styles.playerName}>{playerName}</span>
+          <span
+            className={`${styles.item} ${styles.locationPill}`}
+            title={`当前所在地点：${world.location.name}`}
+            data-testid="status-location"
+          >
+            <MapPin size={13} className={styles.iconAccent} aria-hidden="true" />
+            <span className={styles.fieldTag}>当前地点</span>
+            <span className={styles.locationName}>{world.location.name}</span>
           </span>
           <span className={styles.sep} aria-hidden="true">
             ·
           </span>
-          <span
-            className={`${styles.item} ${styles.locationItem}`}
-            title={`当前地点：${world.location.name}`}
-            data-testid="status-location"
-          >
-            <MapPin size={13} className={styles.iconAccent} aria-hidden="true" />
-            <span className={styles.locationName}>{world.location.name}</span>
+          <span className={styles.item} title={`当前角色：${playerName}`} data-testid="status-player">
+            <User size={13} className={styles.icon} aria-hidden="true" />
+            <span className={styles.playerName}>{playerName}</span>
           </span>
         </div>
 
@@ -69,7 +70,7 @@ export function SceneStatusBar({
       <div className={styles.npcRow} data-testid="status-npcs">
         <span className={styles.npcLabel}>
           <Users size={12} aria-hidden="true" />
-          可交谈
+          当前位置人物
         </span>
         {world.npcs.length > 0 ? (
           <div className={styles.npcList}>
@@ -99,7 +100,7 @@ export function SceneStatusBar({
             })}
           </div>
         ) : (
-          <span className={styles.npcEmpty}>暂无在场人物</span>
+          <span className={styles.npcEmpty}>暂无其他人在场</span>
         )}
       </div>
     </section>

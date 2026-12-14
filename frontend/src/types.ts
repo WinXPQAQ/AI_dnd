@@ -167,14 +167,34 @@ export interface StoryInfo {
 /* ---------- SSE Complete Incremental Changes (v1) ---------- */
 
 export interface TurnChange {
-  kind: 'time' | 'location' | 'npc' | 'inventory' | 'clue' | 'agreement' | 'combat' | 'upgrade' | string;
-  op: 'add' | 'remove' | 'update' | string;
+  kind:
+    | 'time'
+    | 'location'
+    | 'npc'
+    | 'inventory'
+    | 'clue'
+    | 'agreement'
+    | 'combat'
+    | 'upgrade'
+    | 'outcome'
+    | string;
+  op: 'add' | 'remove' | 'update' | 'blocked' | 'info' | string;
   label: string;
   id?: string;
 }
 
 export interface TurnDiffBadge {
-  kind: 'time' | 'location' | 'item' | 'clue' | 'npc' | 'agreement' | 'combat' | 'upgrade';
+  kind:
+    | 'time'
+    | 'location'
+    | 'item'
+    | 'clue'
+    | 'npc'
+    | 'agreement'
+    | 'combat'
+    | 'upgrade'
+    | 'outcome_blocked'
+    | 'outcome_info';
   text: string;
 }
 

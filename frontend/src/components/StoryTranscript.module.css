@@ -183,7 +183,7 @@
 /* Turn Diff Banner — single quiet line at 68% opacity, 12px, after passage */
 .diffBanner {
   margin: -6px 0 22px;
-  opacity: 0.68;
+  opacity: 0.92;
 }
 
 .diffLine {
@@ -209,6 +209,11 @@
   color: var(--muted);
 }
 
+.diff_location {
+  color: var(--heading-ink);
+  font-weight: 550;
+}
+
 .diff_item,
 .diff_clue {
   color: var(--ink-soft);
@@ -217,6 +222,23 @@
 .diff_combat,
 .diff_upgrade {
   color: var(--combat-accent-ink);
+}
+
+.diff_outcome_blocked {
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--rust-border, rgba(178, 58, 46, 0.44));
+  background: var(--rust-soft, rgba(178, 58, 46, 0.14));
+  color: var(--rust-ink, #df776b);
+  font-weight: 600;
+}
+
+.diff_outcome_info {
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  background: var(--cream);
+  color: var(--ink-soft);
 }
 
 .waiting {

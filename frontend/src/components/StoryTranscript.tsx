@@ -1,10 +1,12 @@
 import { Fragment } from 'react';
 import type { RefObject } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   Award,
   ChevronRight,
   Clock,
+  Eye,
   FlameKindling,
   Handshake,
   HelpCircle,
@@ -61,17 +63,24 @@ function badgeIcon(kind: TurnDiffBadge['kind']) {
       return <Swords size={11} />;
     case 'upgrade':
       return <Award size={11} />;
+    case 'outcome_blocked':
+      return <AlertCircle size={12} />;
+    case 'outcome_info':
+      return <Eye size={12} />;
   }
 }
 
 function TurnDiffBanner({ diff }: { diff: TurnDiffSummary }) {
-  const visibleBadges = diff.badges.filter((badge) => badge.kind !== 'location');
-  if (visibleBadges.length === 0) return null;
+  if (diff.badges.length === 0) return null;
 
   return (
-    <div className={styles.diffBanner} aria-label={`第 ${diff.turn} 回合状态变动`}>
+    <div
+      className={styles.diffBanner}
+      aria-label={`第 ${diff.turn} 回合结果与状态提示`}
+      data-testid={`turn-diff-${diff.turn}`}
+    >
       <div className={styles.diffLine}>
-        {visibleBadges.map((badge, idx) => (
+        {diff.badges.map((badge, idx) => (
           <Fragment key={`${badge.kind}-${idx}`}>
             {idx > 0 && (
               <span className={styles.diffSep} aria-hidden="true">
