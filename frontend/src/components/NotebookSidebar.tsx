@@ -33,6 +33,8 @@ export function NotebookSidebar({
   onExecuteAction,
 }: NotebookSidebarProps) {
   const isOpenTrpg = world.mode === 'open_trpg';
+  const isDnd5e = world.mode === 'dnd5e';
+  const readOnlyNpcs = isOpenTrpg || isDnd5e;
   const interactive = !world.finished && !busy;
   const inCombat = Boolean(world.combat?.encounter);
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
@@ -314,7 +316,7 @@ export function NotebookSidebar({
             </span>
           )}
         </div>
-        {isOpenTrpg ? (
+        {readOnlyNpcs ? (
           world.npcs.length > 0 ? (
             <ul className={styles.ledgerList} data-testid="open-trpg-npcs">
               {world.npcs.map((npc) => (

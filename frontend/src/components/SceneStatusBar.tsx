@@ -17,12 +17,13 @@ export function SceneStatusBar({
   onPrefillNpc,
 }: SceneStatusBarProps) {
   const isOpenTrpg = world.mode === 'open_trpg';
+  const isDnd5e = world.mode === 'dnd5e';
   const remainingMinutes = getRemainingMinutes(world);
   const isDeadlineStage = Boolean(!world.finished && world.deadline_choice);
   const isTimeCritical =
     !world.finished && remainingMinutes !== null && remainingMinutes > 0 && remainingMinutes <= 10;
   const canTalkPrefill =
-    !isOpenTrpg && !world.finished && !busy && !world.combat?.encounter && !isDeadlineStage && Boolean(onPrefillNpc);
+    !isOpenTrpg && !isDnd5e && !world.finished && !busy && !world.combat?.encounter && !isDeadlineStage && Boolean(onPrefillNpc);
 
   return (
     <section
@@ -66,42 +67,44 @@ export function SceneStatusBar({
         </div>
       </div>
 
-      <div className={styles.npcRow} data-testid="status-npcs">
-        <span className={styles.npcLabel}>
-          <Users size={12} aria-hidden="true" />
-          可交谈
-        </span>
-        {world.npcs.length > 0 ? (
-          <div className={styles.npcList}>
-            {world.npcs.map((npc) => {
-              const meta = npc.status || npc.role;
-              const label = meta ? `${npc.name} · ${meta}` : npc.name;
-              if (canTalkPrefill) {
+      {!isDnd5e && (
+        <div className={styles.npcRow} data-testid="status-npcs">
+          <span className={styles.npcLabel}>
+            <Users size={12} aria-hidden="true" />
+            可交谈
+          </span>
+          {world.npcs.length > 0 ? (
+            <div className={styles.npcList}>
+              {world.npcs.map((npc) => {
+                const meta = npc.status || npc.role;
+                const label = meta ? `${npc.name} · ${meta}` : npc.name;
+                if (canTalkPrefill) {
+                  return (
+                    <button
+                      key={npc.id}
+                      type="button"
+                      className={`${styles.npcChip} ${styles.npcChipInteractive}`}
+                      onClick={() => onPrefillNpc?.(`向${npc.name}询问`)}
+                      title={`与 ${npc.name} 交谈`}
+                    >
+                      <span className={styles.npcName}>{npc.name}</span>
+                      {meta && <span className={styles.npcMeta}>{meta}</span>}
+                    </button>
+                  );
+                }
                 return (
-                  <button
-                    key={npc.id}
-                    type="button"
-                    className={`${styles.npcChip} ${styles.npcChipInteractive}`}
-                    onClick={() => onPrefillNpc?.(`向${npc.name}询问`)}
-                    title={`与 ${npc.name} 交谈`}
-                  >
+                  <span key={npc.id} className={styles.npcChip} title={label}>
                     <span className={styles.npcName}>{npc.name}</span>
                     {meta && <span className={styles.npcMeta}>{meta}</span>}
-                  </button>
+                  </span>
                 );
-              }
-              return (
-                <span key={npc.id} className={styles.npcChip} title={label}>
-                  <span className={styles.npcName}>{npc.name}</span>
-                  {meta && <span className={styles.npcMeta}>{meta}</span>}
-                </span>
-              );
-            })}
-          </div>
-        ) : (
-          <span className={styles.npcEmpty}>暂无在场人物</span>
-        )}
-      </div>
+              })}
+            </div>
+          ) : (
+            <span className={styles.npcEmpty}>暂无在场人物</span>
+          )}
+        </div>
+      )}
     </section>
   );
 }

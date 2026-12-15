@@ -107,11 +107,23 @@ def _unique(keys):
 
 
 def _visible_opponents(turn, actor, text):
+    # Resolve an explicit identity before filtering out unavailable actors.
+    # "Scout A" must never degrade into "whichever goblin is still visible".
     enemies = {k: row for k, row in turn.actors.items() if k != actor
-               and row.get("team") != turn.actors[actor].get("team") and "dead" not in turn.conditions(k)}
-    visible = [k for k, row in enemies.items() if row.get("pos") and turn.visible(k)
+               and row.get("team") != turn.actors[actor].get("team")}
+    visible = [k for k, row in enemies.items() if "dead" not in turn.conditions(k)
+               and row.get("pos") and turn.visible(k)
                and "blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(k)
                and turn.grid.can_see(turn.actors[actor]["pos"], row["pos"])]
+    # The cellar also accepts bare roles as aliases. An unbound qualifier
+    # must not be swallowed by a shorter match (e.g. 斥候丙 vs 斥候).
+    qualified = re.findall(
+        r"(?:哥布林)?(?:斥候|哨兵)[甲乙丙丁戊己庚辛壬癸]|哥布林[甲乙丙丁戊己庚辛壬癸]|[一二两三四五六七八九十0-9]+号哥布林",
+        text,
+    )
+    if any(not any(label == row.get("name") or label in _NAMES.get(k, ()) for k, row in enemies.items())
+           for label in qualified):
+        return []
     named = _named_targets(text, enemies)
     if named:
         return [k for k in named if k in visible] if set(named) <= set(visible) else []
@@ -132,15 +144,56 @@ def _object_id(text, objects):
     return _unique(named)
 
 
+_ZONE_ALIASES = {
+    "entry_stairs": ("石阶", "台阶"),
+    "cellar_hall": ("门厅", "大厅"),
+    "guard_alcove": ("偏室", "守卫室"),
+    "altar_vault": ("祭坛", "密室"),
+    "lever_cage": ("机关间", "铁栏后"),
+}
+
+
+def _in_zone(cell, zone):
+    bounds = zone.get("bounds")
+    if not bounds or len(bounds) != 2:
+        return False
+    (x0, y0), (x1, y1) = bounds
+    return x0 <= cell[0] <= x1 and y0 <= cell[1] <= y1
+
+
+def _zone_destination(turn, actor, text):
+    if re.search("门|拉杆|机关|药箱|钥匙|灯油|石匣|石板|哥布林", text):
+        return None
+    zones = turn.state.get("zones") or {}
+    matched = [
+        zid for zid, row in zones.items()
+        if any(label and label in text for label in (row.get("name"), zid, *_ZONE_ALIASES.get(zid, ())))
+    ]
+    zid = _unique(matched)
+    if not zid:
+        return None
+    origin = turn.actors[actor]["pos"]
+    occupied = turn.occupied(actor)
+    zone = zones[zid]
+    candidates = []
+    for cell in sorted(turn.grid.cells):
+        if cell == tuple(origin) or cell in occupied or not _in_zone(cell, zone):
+            continue
+        path = turn.grid.path(origin, cell, occupied=occupied)
+        if path is not None:
+            candidates.append((len(path), cell))
+    return list(min(candidates)[1]) if candidates else None
+
+
 def _destination(turn, actor, text, objects, target):
     origin = turn.actors[actor]["pos"]
     if (point := _point(text, origin)) is not None:
         return point
     if target is None:
-        return None
+        return _zone_destination(turn, actor, text)
     obj = objects.get(target) or turn.actors.get(target)
     if not obj:
-        return None
+        return _zone_destination(turn, actor, text)
     dest = origin if obj.get("holder") == actor else obj["pos"]
     if not re.search("旁|身边|门前|门口|附近|靠近|走近|面前|跟前|(?:走到|走向|移动到|前往).{0,8}门", text):
         return dest
@@ -373,8 +426,89 @@ def _propose(turn, actor, text):
             yield command("combat_maneuver", maneuver=kind)
             return
     if dest and position(dest) != position(origin) and re.search(
-            "移动|走到|走向|靠近|前往|退到|往|[向朝][东西南北左右]|挪到|退后", text):
+            "移动|走到|走向|走进|进入|靠近|前往|退到|往|[向朝][东西南北左右]|挪到|退后|去", text):
         yield command("move", to=dest)
+
+
+_LOOK_QUERY = re.compile(
+    r"(?:观察|环顾|看看|查看|看一看|打量)(?:一下)?(?:四周|周围|周边|环境|现场)"
+    r"|(?:有|还有)(?:什么|哪些)(?:地方|区域|路|出口|门)(?:能走|可以走|能去|可走|可去)"
+    r"|(?:能|可以)(?:去|走到|走向|前往)(?:哪里|哪儿|哪些地方)"
+    r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
+)
+_ACTION_MIX = re.compile(
+    r"攻击|施放|施展|使用|推开|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
+)
+
+
+def describe_surroundings(state, text, rules=DEFAULT_RULES):
+    """Zero-cost read-only orientation based strictly on visible grid projection."""
+    if state.get("pending") or not isinstance(text, str):
+        return None
+    clean = _normalize(text)
+    if not clean or _ACTION_MIX.search(clean) or not _LOOK_QUERY.search(clean):
+        return None
+    actor = state.get("player_id", "pc")
+    turn = kernel._Turn(state, rules, _Preview())
+    pc = turn.actors[actor]
+    origin = pc["pos"]
+    zone_id = pc.get("zone", "")
+    zones = state.get("zones") or {}
+    zone = zones.get(zone_id) or {}
+    zone_name = zone.get("name", zone_id)
+    parts = [f"你现在位于{zone_name}（{origin[0]},{origin[1]}）。"]
+    if scene := zone.get("scene"):
+        parts.append(scene)
+
+    # Visible alive creatures
+    creatures = []
+    for aid, row in turn.actors.items():
+        if aid == actor or "dead" in turn.conditions(aid) or not row.get("pos"):
+            continue
+        if turn.visible(aid) and "blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(aid):
+            if turn.grid.can_see(origin, row["pos"]):
+                dist = distance_ft(origin, row["pos"])
+                creatures.append(f"{row.get('name', aid)}（{row['pos'][0]},{row['pos'][1]}，{dist}英尺）")
+    if creatures:
+        parts.append("眼前可见生物：" + "、".join(creatures) + "。")
+
+    # Visible doors & objects (never hidden, never spent)
+    visible_objs = dict(_visible_objects(turn, actor))
+    doors, items = [], []
+    for oid, obj in visible_objs.items():
+        if obj.get("holder") == actor or obj.get("spent"):
+            continue
+        if obj.get("kind") == "door":
+            override = state.get("objects", {}).get(oid, {})
+            locked = override.get("locked", obj.get("locked", False))
+            closed = override.get("closed", obj.get("closed", False))
+            st = "锁着" if locked else "关着" if closed else "开着"
+            doors.append(f"{obj.get('name', oid)}（{st}）")
+        else:
+            pos = obj.get("pos")
+            coord = f"（{pos[0]},{pos[1]}）" if pos else ""
+            items.append(f"{obj.get('name', oid)}{coord}")
+    if doors:
+        parts.append("可见门扉：" + "、".join(doors) + "。")
+    if items:
+        parts.append("可见物件：" + "、".join(items) + "。")
+
+    # Reachable zones computed strictly via TacticalGrid (respects walls & closed/locked doors)
+    occupied = turn.occupied(actor)
+    reachable = []
+    for zid, zrow in zones.items():
+        if zid == zone_id:
+            continue
+        for cell in sorted(turn.grid.cells):
+            if cell not in occupied and _in_zone(cell, zrow):
+                if turn.grid.path(origin, cell, occupied=occupied) is not None:
+                    reachable.append(zrow.get("name", zid))
+                    break
+    if reachable:
+        parts.append("当前可直接步行的相邻区域：" + "、".join(reachable) + "。")
+    else:
+        parts.append("当前暂无其他可直接步行的区域，需先开启通道或使用法术。")
+    return "".join(parts)
 
 
 class _WouldRoll(Exception):

@@ -192,11 +192,33 @@ class Dnd5eEngine:
         seed_hex = self._rng_seed_path.read_text(encoding="utf-8").strip()
         return SeededRng(hashlib.sha256(seed_hex.encode()).digest())
 
+    def _sync_static_map_walls(self) -> None:
+        """Backfill static wall edges added to the story seed into older saves."""
+        seed_walls = (self.dnd_seed.get("grid") or {}).get("walls") or []
+        if not seed_walls:
+            return
+        grid = self.state.setdefault("grid", {})
+        existing = list(grid.get("walls") or [])
+        seen = {
+            tuple(sorted(((int(a[0]), int(a[1])), (int(b[0]), int(b[1])))))
+            for a, b in existing
+        }
+        changed = False
+        for a, b in seed_walls:
+            key = tuple(sorted(((int(a[0]), int(a[1])), (int(b[0]), int(b[1])))))
+            if key not in seen:
+                existing.append([[int(a[0]), int(a[1])], [int(b[0]), int(b[1])]])
+                seen.add(key)
+                changed = True
+        if changed:
+            grid["walls"] = existing
+
     def _load_or_init(self) -> None:
         if self.snapshot_path.exists():
             saved = json.loads(self.snapshot_path.read_text(encoding="utf-8"))
             self.turn_counter = int(saved.get("turn", 0))
             self.state = saved["state"]
+            self._sync_static_map_walls()
             self.entries = list(saved.get("entries", []))
             self.turn_records = dict(saved.get("turn_records", {}))
             self.request_cache = dict(saved.get("request_cache", {}))
@@ -247,8 +269,32 @@ class Dnd5eEngine:
         inventory = [
             {"id": oid, "name": obj.get("name", oid), "state": f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""}
             for oid, obj in (self.state.get("objects") or {}).items()
-            if obj.get("holder") == "pc"
+            if obj.get("holder") == "pc" and not obj.get("spent")
         ]
+        # Only expose zones actually reachable via open passages/grid walls
+        connections = []
+        pc_pos = pc.get("pos")
+        if pc_pos is not None:
+            from .grid import TacticalGrid
+            tgrid = TacticalGrid(self.state.get("grid") or {}, objects=self.state.get("objects") or {})
+            occupied = {
+                tuple(row["pos"])
+                for aid, row in self.state.get("actors", {}).items()
+                if aid != "pc" and row.get("pos") and row.get("hp", 1) > 0 and not row.get("dead")
+            }
+            for zid, z in zones.items():
+                if zid == zone_id:
+                    continue
+                bounds = z.get("bounds")
+                if not bounds or len(bounds) != 2:
+                    continue
+                (x0, y0), (x1, y1) = bounds
+                if any(
+                    x0 <= c[0] <= x1 and y0 <= c[1] <= y1 and c not in occupied
+                    and tgrid.path(pc_pos, c, occupied=occupied) is not None
+                    for c in sorted(tgrid.cells)
+                ):
+                    connections.append({"id": zid, "name": z.get("name", zid)})
         clock_sec = int(self.state.get("clock_sec", 0))
         mins, secs = divmod(clock_sec, 60)
         return {
@@ -262,7 +308,7 @@ class Dnd5eEngine:
             "location": {
                 "id": zone_id,
                 "name": zone_name,
-                "connections": [{"id": zid, "name": z.get("name", zid)} for zid, z in zones.items() if zid != zone_id],
+                "connections": connections,
             },
             "npcs": npcs,
             "inventory": inventory,
@@ -361,6 +407,7 @@ class Dnd5eEngine:
             display_text = (player_text or action_id or "").strip()
 
             resolution: Resolution
+            look_text: str | None = None
             matched_pending = _match_pending_option(self.state, action_id)
             if matched_pending is not None:
                 pid, oid, opt_label = matched_pending
@@ -374,6 +421,13 @@ class Dnd5eEngine:
                     display_text = "结束本回合"
                 cmd = Command("end_turn", "pc", {}, request_id=req_id, state_version=state_version)
                 resolution = kernel.resolve(self.state, cmd, self.rules, rng)
+            elif (
+                not action_id
+                and _turn_runner is not None
+                and hasattr(_turn_runner, "describe_surroundings")
+                and (look_text := _turn_runner.describe_surroundings(self.state, display_text, self.rules))
+            ):
+                resolution = Resolution("rejected", self.state, (), None, "read_only_look")
             elif _turn_runner is not None and hasattr(_turn_runner, "run_turn"):
                 resolution = _turn_runner.run_turn(
                     self.state,
@@ -425,7 +479,9 @@ class Dnd5eEngine:
                 self.state = resolution.state
                 self.turn_counter += 1
 
-            if _turn_runner is not None and hasattr(_turn_runner, "narrate"):
+            if look_text is not None:
+                dm_text = look_text
+            elif _turn_runner is not None and hasattr(_turn_runner, "narrate"):
                 dm_text = _turn_runner.narrate(resolution)
             else:
                 facts = [ev.summary for ev in resolution.events if ev.public and ev.summary]
