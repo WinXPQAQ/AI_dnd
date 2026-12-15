@@ -1,0 +1,264 @@
+import type { DndTacticalMap } from '../../types/dnd5e';
+import styles from './TacticalMiniMap.module.css';
+
+interface TacticalMiniMapProps {
+  map: DndTacticalMap;
+}
+
+const CELL_SIZE = 28;
+const PAD = 14;
+
+function shortTokenText(label: string, kind: string): string {
+  if (kind === 'pc') return '我';
+  if (kind === 'summon') return '手';
+  if (kind === 'hostile') {
+    if (label.includes('甲')) return '甲';
+    if (label.includes('乙')) return '乙';
+    if (label.includes('骸骨') || label.includes('骷髅')) return '骸';
+    return label.slice(0, 1) || '敌';
+  }
+  if (label.includes('钥匙')) return '钥';
+  if (label.includes('羊皮纸') || label.includes('密卷')) return '卷';
+  if (label.includes('拉杆') || label.includes('机关')) return '机';
+  if (label.includes('灯油')) return '油';
+  return label.slice(0, 1) || '物';
+}
+
+export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
+  if (!map.cells || map.cells.length === 0) return null;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const c of map.cells) {
+    const [x, y] = c.pos;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  const cols = maxX - minX + 1;
+  const rows = maxY - minY + 1;
+  const width = cols * CELL_SIZE + PAD * 2;
+  const height = rows * CELL_SIZE + PAD * 2;
+
+  const toRect = (x: number, y: number) => ({
+    rx: PAD + (x - minX) * CELL_SIZE,
+    ry: PAD + (maxY - y) * CELL_SIZE,
+  });
+
+  const pcToken = map.tokens.find((t) => t.kind === 'pc');
+
+  return (
+    <div className={styles.wrap} data-testid="dnd-tactical-map" aria-label="2D 战术态势图（仅展示当前可见区域）">
+      <div className={styles.canvasBox}>
+        <svg
+          className={styles.svg}
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
+        >
+          {/* Floor tiles */}
+          {map.cells.map((cell) => {
+            const [x, y] = cell.pos;
+            const { rx, ry } = toRect(x, y);
+            const isSeen = cell.visibility === 'seen';
+            return (
+              <g key={`c-${x}-${y}`}>
+                <rect
+                  x={rx}
+                  y={ry}
+                  width={CELL_SIZE}
+                  height={CELL_SIZE}
+                  className={isSeen ? styles.cellSeen : styles.cellVisible}
+                >
+                  <title>{`(${x},${y})${cell.difficult ? ' · 困难地形' : ''}`}</title>
+                </rect>
+                {cell.difficult && (
+                  <rect
+                    x={rx + 2}
+                    y={ry + 2}
+                    width={CELL_SIZE - 4}
+                    height={CELL_SIZE - 4}
+                    rx={3}
+                    className={styles.cellDifficult}
+                  />
+                )}
+              </g>
+            );
+          })}
+
+          {/* Area effects (grease / oil / burning_oil) */}
+          {map.areas.map((area, idx) =>
+            area.cells.map(([x, y]) => {
+              const { rx, ry } = toRect(x, y);
+              const cls =
+                area.kind === 'burning_oil'
+                  ? styles.areaBurning
+                  : area.kind === 'oil'
+                    ? styles.areaOil
+                    : styles.areaGrease;
+              const areaName =
+                area.kind === 'burning_oil'
+                  ? '燃烧灯油'
+                  : area.kind === 'oil'
+                    ? '地面灯油'
+                    : '油腻术（困难地形·不可燃）';
+              return (
+                <rect
+                  key={`a-${idx}-${x}-${y}`}
+                  x={rx + 2}
+                  y={ry + 2}
+                  width={CELL_SIZE - 4}
+                  height={CELL_SIZE - 4}
+                  rx={4}
+                  className={cls}
+                >
+                  <title>
+                    {areaName}
+                    {typeof area.remaining_sec === 'number' ? ` · 余 ${area.remaining_sec}s` : ''}
+                  </title>
+                </rect>
+              );
+            }),
+          )}
+
+          {/* Barriers (walls / doors / grates strictly on visible sides) */}
+          {map.barriers.map((b, idx) => {
+            const [x, y] = b.pos;
+            const { rx, ry } = toRect(x, y);
+            let x1 = rx;
+            let y1 = ry;
+            let x2 = rx + CELL_SIZE;
+            let y2 = ry;
+            if (b.side === 's') {
+              y1 = ry + CELL_SIZE;
+              y2 = ry + CELL_SIZE;
+            } else if (b.side === 'e') {
+              x1 = rx + CELL_SIZE;
+              x2 = rx + CELL_SIZE;
+              y2 = ry + CELL_SIZE;
+            } else if (b.side === 'w') {
+              x2 = rx;
+              y2 = ry + CELL_SIZE;
+            }
+            const cls =
+              b.kind === 'grate'
+                ? styles.barrierGrate
+                : b.kind === 'door'
+                  ? b.state === 'locked'
+                    ? styles.barrierDoorLocked
+                    : b.state === 'closed'
+                      ? styles.barrierDoorClosed
+                      : styles.barrierDoorOpen
+                  : styles.barrierWall;
+            const stateLabel =
+              b.kind === 'grate'
+                ? '铁栅栏（透视阻行）'
+                : b.kind === 'door'
+                  ? b.state === 'locked'
+                    ? '上锁'
+                    : b.state === 'closed'
+                      ? '关闭'
+                      : '开启'
+                  : '石墙';
+            return (
+              <line
+                key={`b-${idx}-${x}-${y}-${b.side}`}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                className={cls}
+              >
+                <title>{`${b.name || (b.kind === 'wall' ? '墙体' : b.kind)}（${stateLabel}）`}</title>
+              </line>
+            );
+          })}
+
+          {/* Tokens: objects first, then summons, then actors so PC/enemies sit cleanly on top */}
+          {[...map.tokens]
+            .sort((a, b) => {
+              const rank = (k: string) => (k === 'object' ? 0 : k === 'summon' ? 1 : k === 'hostile' ? 2 : 3);
+              return rank(a.kind) - rank(b.kind);
+            })
+            .map((tok) => {
+              const [x, y] = tok.pos;
+              const { rx, ry } = toRect(x, y);
+              const cx = rx + CELL_SIZE / 2;
+              const cy = ry + CELL_SIZE / 2;
+              const glyph = shortTokenText(tok.label, tok.kind);
+              const tooltip = [
+                `${tok.label} (${x},${y})`,
+                typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
+                tok.prone ? '倒地' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+
+              if (tok.kind === 'object') {
+                return (
+                  <g key={`t-${tok.id}`}>
+                    <rect
+                      x={cx - 6}
+                      y={cy - 6}
+                      width={12}
+                      height={12}
+                      rx={2}
+                      className={styles.tokObject}
+                    >
+                      <title>{tooltip}</title>
+                    </rect>
+                    <text x={cx} y={cy + 3.2} className={styles.tokTextDark}>
+                      {glyph}
+                    </text>
+                  </g>
+                );
+              }
+
+              const circleClass =
+                tok.kind === 'pc'
+                  ? styles.tokPc
+                  : tok.kind === 'hostile'
+                    ? styles.tokHostile
+                    : tok.kind === 'summon'
+                      ? styles.tokSummon
+                      : styles.tokAlly;
+
+              return (
+                <g key={`t-${tok.id}`}>
+                  <circle cx={cx} cy={cy} r={9.5} className={circleClass}>
+                    <title>{tooltip}</title>
+                  </circle>
+                  <text x={cx} y={cy + 3.5} className={styles.tokText}>
+                    {glyph}
+                  </text>
+                  {tok.prone && (
+                    <circle cx={cx + 8} cy={cy - 8} r={3.5} className={styles.proneDot}>
+                      <title>倒地（Prone）</title>
+                    </circle>
+                  )}
+                </g>
+              );
+            })}
+        </svg>
+      </div>
+
+      <div className={styles.metaBar}>
+        <span className={styles.coordNote}>
+          {pcToken ? `坐标 (${pcToken.pos[0]},${pcToken.pos[1]}) · ` : ''}
+          可见 {map.cells.length} 格 · 1格={map.cell_ft}ft · 上北下南
+        </span>
+        <span className={styles.legend}>
+          <i className={styles.legPc} />我
+          <i className={styles.legHostile} />敌
+          <i className={styles.legObj} />物
+          <i className={styles.legGrease} />油腻
+          <i className={styles.legDoor} />锁门
+        </span>
+      </div>
+    </div>
+  );
+}

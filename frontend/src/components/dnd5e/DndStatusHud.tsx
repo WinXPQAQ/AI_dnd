@@ -8,6 +8,7 @@ import {
   Footprints,
   Hand,
   Heart,
+  Map as MapIcon,
   PauseCircle,
   Shield,
   SkipForward,
@@ -15,6 +16,7 @@ import {
   Swords,
 } from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
+import { TacticalMiniMap } from './TacticalMiniMap';
 import styles from './DndStatusHud.module.css';
 
 interface DndStatusHudProps {
@@ -43,6 +45,7 @@ function bandLabel(band?: string, ft?: number | null): string {
 
 export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const {
     actor,
     economy,
@@ -55,11 +58,13 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
     encounter_label,
     objective,
     features,
+    tactical_map,
   } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   const isTurnBased = dnd.mode === 'turn_based';
   const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
   const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
+  const hasTacticalMap = Boolean(tactical_map && tactical_map.cells && tactical_map.cells.length > 0);
   const visibleFeatures = Array.isArray(features) ? features : [];
 
   return (
@@ -134,6 +139,20 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
             </span>
           )}
 
+          {hasTacticalMap && (
+            <button
+              type="button"
+              className={`${styles.sheetToggle} ${mapOpen ? styles.toggleActive : ''}`}
+              onClick={() => setMapOpen((open) => !open)}
+              aria-expanded={mapOpen}
+              data-testid="dnd-map-toggle"
+            >
+              <MapIcon size={12} aria-hidden="true" />
+              战术图
+              {mapOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
+          )}
+
           {hasSheetDetails && (
             <button
               type="button"
@@ -171,6 +190,15 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
           >
             动作
           </span>
+          {economy.extra_action && (
+            <span
+              className={`${styles.pip} ${styles.pipExtra}`}
+              title="动作如潮额外动作（SRD 5.2.1：不可用于 Magic 动作）"
+              data-testid="dnd-extra-action-pip"
+            >
+              额外动作
+            </span>
+          )}
           <span
             className={`${styles.pip} ${economy.bonus_action ? styles.pipBonus : styles.pipSpent}`}
             title={economy.bonus_action ? '附赠动作可用' : '附赠动作已消耗'}
@@ -273,6 +301,8 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
           ))}
         </div>
       )}
+
+      {mapOpen && hasTacticalMap && tactical_map && <TacticalMiniMap map={tactical_map} />}
 
       {sheetOpen && hasSheetDetails && (
         <div className={styles.sheetDrawer} data-testid="dnd-sheet-drawer">

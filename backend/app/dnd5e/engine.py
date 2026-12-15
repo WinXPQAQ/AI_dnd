@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import secrets
@@ -89,6 +90,155 @@ def _derive_public_objective(state: dict[str, Any]) -> dict[str, str] | None:
     return {"id": "clear_or_bypass_scouts", "label": "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙", "status": "active"}
 
 
+def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
+    """Fog-of-war safe fallback tactical_map projection matching M4 contract v1."""
+    from .grid import TacticalGrid
+
+    grid_data = state.get("grid") or {}
+    objects = state.get("objects") or {}
+    actors = state.get("actors") or {}
+    pc = actors.get("pc") or {}
+    pc_pos_raw = pc.get("pos")
+    if not pc_pos_raw or len(pc_pos_raw) != 2:
+        return {"cell_ft": int(grid_data.get("cell_ft", 5)), "cells": [], "barriers": [], "tokens": [], "areas": []}
+    pc_pos = (int(pc_pos_raw[0]), int(pc_pos_raw[1]))
+    tgrid = TacticalGrid(grid_data, objects=objects)
+    blinded = "blinded" in kernel.conditions_for(state, "pc")
+    visible_set = {pc_pos} if blinded else {
+        c for c in tgrid.cells if c == pc_pos or tgrid.can_see(pc_pos, c)
+    }
+
+    # Collect difficult cells from visible grease effects
+    grease_cells: set[tuple[int, int]] = set()
+    areas: list[dict[str, Any]] = []
+    clock = int(state.get("clock_sec", 0))
+    for eff in (state.get("effects") or {}).values():
+        if not isinstance(eff, dict):
+            continue
+        kind = eff.get("kind")
+        if kind not in ("grease", "oil", "burning_oil"):
+            continue
+        raw_cells = eff.get("cells") or ([eff["pos"]] if eff.get("pos") else [])
+        clipped = sorted({
+            (int(p[0]), int(p[1]))
+            for p in raw_cells
+            if isinstance(p, (list, tuple)) and len(p) == 2 and (int(p[0]), int(p[1])) in visible_set
+        })
+        if not clipped:
+            continue
+        if kind == "grease":
+            grease_cells.update(clipped)
+        area_row: dict[str, Any] = {"kind": kind, "cells": [[x, y] for x, y in clipped]}
+        if isinstance(eff.get("expires_at_sec"), int):
+            area_row["remaining_sec"] = max(0, int(eff["expires_at_sec"]) - clock)
+        areas.append(area_row)
+
+    cells = [
+        {"pos": [x, y], "visibility": "visible", "difficult": (x, y) in grease_cells}
+        for x, y in sorted(visible_set)
+    ]
+
+    # Map edges (doors / grates) and explicit walls strictly on visible cell sides
+    dir_map = {(0, 1): "n", (0, -1): "s", (1, 0): "e", (-1, 0): "w"}
+    edge_by_cell: dict[tuple[int, int], dict[str, Any]] = {}
+    for edge in grid_data.get("edges") or ():
+        if not isinstance(edge, dict) or edge.get("hidden"):
+            continue
+        for c in edge.get("cells") or ():
+            edge_by_cell[(int(c[0]), int(c[1]))] = edge
+
+    barriers: list[dict[str, Any]] = []
+    seen_barriers: set[tuple[int, int, str]] = set()
+    wall_pairs = {
+        tuple(sorted(((int(a[0]), int(a[1])), (int(b[0]), int(b[1])))))
+        for a, b in (grid_data.get("walls") or ())
+    }
+    for cx, cy in sorted(visible_set):
+        for (dx, dy), side in dir_map.items():
+            nb = (cx + dx, cy + dy)
+            edge = edge_by_cell.get(nb) or edge_by_cell.get((cx, cy))
+            if edge and nb in edge_by_cell:
+                bkey = (cx, cy, side)
+                if bkey in seen_barriers:
+                    continue
+                seen_barriers.add(bkey)
+                ekind = edge.get("kind", "door")
+                if ekind == "grate":
+                    estate = "open"
+                else:
+                    obj_override = objects.get(edge.get("id", "")) or {}
+                    locked = obj_override.get("locked", edge.get("locked", False))
+                    closed = obj_override.get("closed", edge.get("closed", False))
+                    estate = "locked" if locked else ("closed" if closed else "open")
+                barriers.append({
+                    "pos": [cx, cy],
+                    "side": side,
+                    "kind": ekind,
+                    "state": estate,
+                    "id": edge.get("id"),
+                    "name": edge.get("name"),
+                })
+                continue
+            pair = tuple(sorted(((cx, cy), nb)))
+            if pair in wall_pairs or (nb not in tgrid.cells and nb not in edge_by_cell):
+                bkey = (cx, cy, side)
+                if bkey not in seen_barriers:
+                    seen_barriers.add(bkey)
+                    barriers.append({"pos": [cx, cy], "side": side, "kind": "wall", "state": "solid"})
+
+    # Visible tokens only
+    tokens: list[dict[str, Any]] = []
+    for aid, actor in actors.items():
+        if not isinstance(actor, dict) or not actor.get("pos"):
+            continue
+        if aid != "pc" and (actor.get("hp", 0) <= 0 or actor.get("dead")):
+            continue
+        if not kernel.actor_visible(state, tgrid, "pc", aid):
+            continue
+        conds = kernel.conditions_for(state, aid)
+        tokens.append({
+            "id": aid,
+            "pos": [int(actor["pos"][0]), int(actor["pos"][1])],
+            "kind": "pc" if aid == "pc" else ("hostile" if actor.get("faction") == "hostile" else "ally"),
+            "label": str(actor.get("name") or aid),
+            "hp": int(actor.get("hp", 0)),
+            "max_hp": int(actor.get("max_hp", 0)),
+            "prone": "prone" in conds,
+        })
+    for oid, obj in objects.items():
+        if not isinstance(obj, dict) or obj.get("hidden") or obj.get("spent"):
+            continue
+        if obj.get("holder") != obj.get("zone") or not obj.get("pos"):
+            continue
+        opos = (int(obj["pos"][0]), int(obj["pos"][1]))
+        if opos in visible_set:
+            tokens.append({
+                "id": oid,
+                "pos": [opos[0], opos[1]],
+                "kind": "object",
+                "label": str(obj.get("name") or oid),
+            })
+    for sid, sdata in (state.get("summons") or {}).items():
+        if not isinstance(sdata, dict) or sdata.get("owner") != "pc" or not sdata.get("pos"):
+            continue
+        spos = (int(sdata["pos"][0]), int(sdata["pos"][1]))
+        if spos in visible_set:
+            tokens.append({
+                "id": sid,
+                "pos": [spos[0], spos[1]],
+                "kind": "summon",
+                "label": str(sdata.get("name") or "法师之手"),
+            })
+
+    return {
+        "cell_ft": int(grid_data.get("cell_ft", 5)),
+        "cells": cells,
+        "barriers": barriers,
+        "tokens": tokens,
+        "areas": areas,
+    }
+
+
 def _fallback_encounter_meta(state: dict[str, Any]) -> dict[str, Any]:
     """Compute M3 encounter lifecycle & feature projection defaults when kernel projection omits them."""
     enc = state.get("encounter")
@@ -122,6 +272,7 @@ def _fallback_encounter_meta(state: dict[str, Any]) -> dict[str, Any]:
         "completed_encounters_count": len(completed),
         "objective": _derive_public_objective(state),
         "features": features,
+        "tactical_map": _fallback_tactical_map(state),
     }
 
 
@@ -248,9 +399,10 @@ class Dnd5eEngine:
     """Persistent session engine for engine='dnd5e' stories."""
 
     def __init__(self, story_dir: str, *, conversation_id: str, llm: LLMClient | None = None,
-                 action_secret: bytes | str = b"dnd5e"):
+                 action_secret: bytes | str = b"dnd5e", class_id: str | None = None):
         self.story_dir = Path(story_dir).resolve()
         self.session_id = conversation_id
+        self.class_id = class_id.strip() if isinstance(class_id, str) and class_id.strip() else None
         self.session_dir = self.story_dir / conversation_id
         self.session_dir.mkdir(parents=True, exist_ok=True)
         self.snapshot_path = self.session_dir / "adventure.json"
@@ -316,8 +468,27 @@ class Dnd5eEngine:
                 self.state.setdefault("objects", {})["sealed_scroll"] = deepcopy(seed_objects["sealed_scroll"])
         seed_pc_features = ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("features")
         pc = (self.state.get("actors") or {}).get("pc")
-        if isinstance(pc, dict) and isinstance(seed_pc_features, dict) and not pc.get("features"):
+        if (
+            isinstance(pc, dict)
+            and pc.get("class_id", "wizard") == "wizard"
+            and isinstance(seed_pc_features, dict)
+            and not pc.get("features")
+        ):
             pc["features"] = deepcopy(seed_pc_features)
+
+    def _effective_seed_and_opening(self) -> tuple[dict[str, Any], str | None]:
+        seed = self.dnd_seed
+        opening = (self.world_meta.get("opening") or {}).get("scene_text")
+        presets = self.dnd_seed.get("character_presets")
+        if self.class_id and isinstance(presets, dict):
+            preset = presets.get(self.class_id)
+            if isinstance(preset, dict):
+                if isinstance(preset.get("actor"), dict):
+                    seed = deepcopy(self.dnd_seed)
+                    seed.setdefault("actors", {})["pc"] = deepcopy(preset["actor"])
+                if isinstance(preset.get("opening_scene"), str) and preset["opening_scene"].strip():
+                    opening = preset["opening_scene"]
+        return seed, opening
 
     def _load_or_init(self) -> None:
         if self.snapshot_path.exists():
@@ -329,9 +500,9 @@ class Dnd5eEngine:
             self.turn_records = dict(saved.get("turn_records", {}))
             self.request_cache = dict(saved.get("request_cache", {}))
             return
-        self.state = kernel.from_seed(self.dnd_seed, self.rules)
+        effective_seed, opening = self._effective_seed_and_opening()
+        self.state = kernel.from_seed(effective_seed, self.rules)
         self._sync_seed_metadata()
-        opening = (self.world_meta.get("opening") or {}).get("scene_text")
         if not opening:
             zone_id = (self.state.get("actors", {}).get("pc") or {}).get("zone", "")
             opening = (self.state.get("zones", {}).get(zone_id) or {}).get("scene", "冒险开始。")
@@ -593,7 +764,16 @@ class Dnd5eEngine:
             if look_text is not None:
                 dm_text = look_text
             elif _turn_runner is not None and hasattr(_turn_runner, "narrate"):
-                dm_text = _turn_runner.narrate(resolution)
+                sig = inspect.signature(_turn_runner.narrate)
+                narr_kwargs: dict[str, Any] = {}
+                if "structured" in sig.parameters:
+                    narr_kwargs["structured"] = True
+                if "registry" in sig.parameters:
+                    narr_kwargs["registry"] = reg
+                if "rules" in sig.parameters:
+                    dm_text = _turn_runner.narrate(resolution, self.rules, **narr_kwargs)
+                else:
+                    dm_text = _turn_runner.narrate(resolution, **narr_kwargs)
             else:
                 facts = [ev.summary for ev in resolution.events if ev.public and ev.summary]
                 dm_text = " ".join(facts) if facts else (resolution.reason or "眼前暂无新的变化。")

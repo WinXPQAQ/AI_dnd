@@ -31,7 +31,9 @@ interface LandingViewProps {
   activeSessionSummary?: { title: string; location: string; time: string } | null;
   storyTitleById?: Record<string, string>;
   onReturnToGame?: () => void;
-  onStartNew: (storyId?: string) => void;
+  selectedClassId?: string;
+  onSelectClass?: (classId: string) => void;
+  onStartNew: (storyId?: string, classId?: string) => void;
   onOpenArchive: (id: string, storyId?: string) => void;
   onRefreshArchives: () => void;
   onOpenArchivesModal: () => void;
@@ -55,6 +57,8 @@ export function LandingView({
   activeSessionSummary,
   storyTitleById,
   onReturnToGame,
+  selectedClassId,
+  onSelectClass,
   onStartNew,
   onOpenArchive,
   onRefreshArchives,
@@ -68,6 +72,9 @@ export function LandingView({
       ? storyTheme
       : undefined;
   const activeStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
+  const presets = activeStory?.character_presets ?? [];
+  const activePreset =
+    presets.find((p) => p.id === selectedClassId) ?? presets[0] ?? null;
   const place =
     stories.length > 1 && activeStory && activeStory.title !== reader?.title
       ? activeStory.title
@@ -149,12 +156,41 @@ export function LandingView({
             </p>
             <h1>{heroTitle}</h1>
             <p className={styles.premise}>{heroPremise}</p>
+            {presets.length > 1 && (
+              <div
+                className={styles.presetPicker}
+                role="radiogroup"
+                aria-label="选择开局职业角色"
+                data-testid="class-preset-picker"
+              >
+                {presets.map((preset) => {
+                  const chosen = preset.id === activePreset?.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={chosen}
+                      className={`${styles.presetCard} ${chosen ? styles.presetCardActive : ''}`}
+                      onClick={() => onSelectClass?.(preset.id)}
+                      data-testid={`class-preset-${preset.id}`}
+                    >
+                      <span className={styles.presetHead}>
+                        <strong>{preset.name}</strong>
+                        <span className={styles.presetClass}>{preset.class_name}</span>
+                      </span>
+                      <span className={styles.presetSummary}>{preset.summary}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className={styles.heroActions}>
               <button
                 type="button"
                 className={styles.coverButton}
                 disabled={loading || busy}
-                onClick={() => onStartNew(activeStory?.id)}
+                onClick={() => onStartNew(activeStory?.id, activePreset?.id)}
                 data-testid="landing-start-new-btn"
               >
                 <PlusCircle size={18} />
@@ -162,7 +198,9 @@ export function LandingView({
                   ? '正在读取存档'
                   : busy
                     ? '正在翻开'
-                    : `新建存档 · ${stories.length > 1 && activeStory ? activeStory.title : place}`}
+                    : activePreset && presets.length > 1
+                      ? `新建存档 · ${activePreset.name}（${activePreset.class_name}）`
+                      : `新建存档 · ${stories.length > 1 && activeStory ? activeStory.title : place}`}
                 <ArrowRight size={18} />
               </button>
               {activeSessionSummary && onReturnToGame && (

@@ -18,6 +18,7 @@ export interface DndSpellSlotTier {
 
 export interface DndActionEconomy {
   action: boolean;
+  extra_action?: boolean;
   bonus_action: boolean;
   reaction: boolean;
   movement_remaining_ft: number;
@@ -110,6 +111,45 @@ export interface DndFeatureBadge {
   max_uses: number;
 }
 
+export interface DndTacticalCell {
+  pos: [number, number];
+  visibility: 'visible' | 'seen' | string;
+  difficult?: boolean;
+}
+
+export interface DndTacticalBarrier {
+  pos: [number, number];
+  side: 'n' | 's' | 'e' | 'w' | string;
+  kind: 'wall' | 'door' | 'grate' | string;
+  state: 'solid' | 'open' | 'closed' | 'locked' | string;
+  id?: string;
+  name?: string;
+}
+
+export interface DndTacticalToken {
+  id: string;
+  pos: [number, number];
+  kind: 'pc' | 'hostile' | 'ally' | 'object' | 'summon' | string;
+  label: string;
+  hp?: number;
+  max_hp?: number;
+  prone?: boolean;
+}
+
+export interface DndTacticalArea {
+  kind: 'grease' | 'oil' | 'burning_oil' | string;
+  cells: [number, number][];
+  remaining_sec?: number;
+}
+
+export interface DndTacticalMap {
+  cell_ft: number;
+  cells: DndTacticalCell[];
+  barriers: DndTacticalBarrier[];
+  tokens: DndTacticalToken[];
+  areas: DndTacticalArea[];
+}
+
 export interface Dnd5eView {
   ruleset_id: string;
   variant_id?: string;
@@ -122,6 +162,7 @@ export interface Dnd5eView {
   completed_encounters_count?: number;
   objective?: DndObjective | null;
   features?: DndFeatureBadge[];
+  tactical_map?: DndTacticalMap | null;
   actor: DndActorSheet;
   economy: DndActionEconomy;
   spell_slots: Record<string, DndSpellSlotTier>;

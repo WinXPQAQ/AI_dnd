@@ -44,6 +44,7 @@ class Story:
     engine: str
     reader: dict
     summary: str
+    character_presets: tuple[dict, ...] = ()
 
     @classmethod
     def load(cls, path: Path) -> Story:
@@ -51,14 +52,27 @@ class Story:
         meta = data["world_meta"]
         reader = {"title": meta["title"], **meta.get("reader", {})}
         engine = data.get("engine", "scenario_world" if "scenario" in data else "emberlight")
+        raw_presets = (data.get("dnd5e") or {}).get("character_presets") or {}
+        presets: list[dict] = []
+        if isinstance(raw_presets, dict):
+            for pid, preset in raw_presets.items():
+                if isinstance(preset, dict):
+                    presets.append({
+                        "id": str(preset.get("id") or pid),
+                        "name": str(preset.get("name") or pid),
+                        "class_name": str(preset.get("class_name") or ""),
+                        "summary": str(preset.get("summary") or ""),
+                    })
         return cls(meta["campaign_id"], path, engine,
-                   reader, meta.get("summary") or reader.get("premise", ""))
+                   reader, meta.get("summary") or reader.get("premise", ""), tuple(presets))
 
     def public_info(self) -> dict:
-        info = {"id": self.id, "title": self.reader["title"], "engine": self.engine, "summary": self.summary}
+        info: dict = {"id": self.id, "title": self.reader["title"], "engine": self.engine, "summary": self.summary}
         theme = self.reader.get("theme")
         if isinstance(theme, str) and theme.strip():
             info["theme"] = theme
+        if self.character_presets:
+            info["character_presets"] = [dict(p) for p in self.character_presets]
         return info
 
 
@@ -185,13 +199,18 @@ def _list_archives(story: Story) -> list:
     return archives
 
 
-def _engine(story: Story, identifier: str) -> GameEngine:
+def _engine(story: Story, identifier: str, *, class_id: str | None = None) -> GameEngine:
     key = identifier if story.path == STORY_DIR else (story.path, identifier)
     with _engines_lock:
         if key not in _engines:
             if story.engine == "dnd5e":
                 from dnd5e.engine import Dnd5eEngine
-                _engines[key] = Dnd5eEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
+                _engines[key] = Dnd5eEngine(
+                    str(story.path),
+                    conversation_id=identifier,
+                    action_secret=app.secret_key,
+                    class_id=class_id,
+                )
             else:
                 _engines[key] = GameEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
         return _engines[key]
@@ -281,6 +300,14 @@ def start_session():
     if story_id is not None and (not isinstance(story_id, str) or story_id not in stories):
         return jsonify(error="找不到这个剧本。"), 400
     story = stories[story_id] if story_id is not None else default
+    class_id = data.get("class_id")
+    if class_id is not None:
+        if not isinstance(class_id, str) or not class_id.strip():
+            return jsonify(error="职业预设参数无效。"), 400
+        class_id = class_id.strip()
+        valid_preset_ids = {p["id"] for p in story.character_presets}
+        if valid_preset_ids and class_id not in valid_preset_ids:
+            return jsonify(error="找不到这个职业预设。"), 400
     if identifier and not label:
         if story_id is None:
             matches = [candidate for candidate in stories.values() if _valid_archive(candidate, identifier)]
@@ -289,9 +316,15 @@ def start_session():
             story = matches[0]
         elif not _valid_archive(story, identifier):
             return jsonify(error="找不到这个存档。"), 400
+        engine = _engine(story, identifier)
     else:
-        identifier = _new_archive(story, label)
-    engine = _engine(story, identifier)
+        archive_label = label
+        if not archive_label and class_id and story.character_presets:
+            preset = next((p for p in story.character_presets if p["id"] == class_id), None)
+            if preset and preset["id"] != "wizard":
+                archive_label = f"{story.reader['title']} · {preset['class_name']}{preset['name']}"
+        identifier = _new_archive(story, archive_label)
+        engine = _engine(story, identifier, class_id=class_id)
     opening = engine.play_opening_scene() or ""
     payload = engine.session_payload()
     session["game_session_id"] = identifier

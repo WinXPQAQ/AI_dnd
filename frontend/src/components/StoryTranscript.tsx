@@ -250,10 +250,23 @@ export function StoryTranscript({
               );
             }
 
+            const displayPassageText = (() => {
+              let text = line.text;
+              if (line.unexecuted_clause) {
+                const legacySuffix = `后续子动作尚未执行（${line.unexecuted_clause}）。`;
+                if (text.endsWith(` ${legacySuffix}`)) {
+                  text = text.slice(0, -legacySuffix.length - 1).trimEnd();
+                } else if (text.endsWith(legacySuffix)) {
+                  text = text.slice(0, -legacySuffix.length).trimEnd();
+                }
+              }
+              return text || line.text;
+            })();
+
             return (
               <Fragment key={index}>
                 <div className={styles[line.kind]}>
-                  <p className={styles.passageText}>{line.text}</p>
+                  <p className={styles.passageText}>{displayPassageText}</p>
                   {line.rolls && line.rolls.length > 0 && <DiceRollCard rolls={line.rolls} />}
                   {line.unexecuted_clause && (
                     <div
@@ -324,9 +337,14 @@ export function StoryTranscript({
                   <p className={styles.passageText}>{world.ending.afterword.text}</p>
                 </>
               ) : (
-                messages.at(-1)?.text !== world.ending.text && (
-                  <p className={styles.passageText}>{world.ending.text}</p>
-                )
+                <>
+                  {!messages.at(-1)?.text?.includes(world.ending.text) && (
+                    <p className={styles.passageText}>{world.ending.text}</p>
+                  )}
+                  {world.ending.scene && (
+                    <p className={styles.passageText}>{world.ending.scene}</p>
+                  )}
+                </>
               )}
               {world.inventory.length > 0 && (
                 <div className={styles.endingItems} data-testid="ending-found-items">

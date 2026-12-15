@@ -86,6 +86,7 @@ function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selectedInspectTurn, setSelectedInspectTurn] = useState<number | null>(null);
   const [customName, setCustomName] = useState('');
+  const [selectedClassId, setSelectedClassId] = useState<string>('wizard');
   const [draft, setDraft] = useState('');
   const [nearBottom, setNearBottom] = useState(true);
 
@@ -243,10 +244,23 @@ function App() {
     }
   };
 
-  const selectArchiveOrStart = async (dialogueId?: string, storyIdOverride?: string) => {
+  const selectArchiveOrStart = async (
+    dialogueId?: string,
+    storyIdOverride?: string,
+    classIdOverride?: string,
+  ) => {
     const targetStoryId = storyIdOverride || selectedStoryId || undefined;
     const activeStory = stories.find((s) => s.id === targetStoryId);
-    const defaultLabel = activeStory?.title || place;
+    const presets = activeStory?.character_presets ?? [];
+    const targetClassId =
+      !dialogueId && presets.length > 0
+        ? classIdOverride || (presets.some((p) => p.id === selectedClassId) ? selectedClassId : presets[0].id)
+        : undefined;
+    const chosenPreset = targetClassId ? presets.find((p) => p.id === targetClassId) : undefined;
+    const defaultLabel =
+      chosenPreset && chosenPreset.id !== 'wizard'
+        ? `${activeStory?.title || place} · ${chosenPreset.class_name}${chosenPreset.name}`
+        : activeStory?.title || place;
     const ok = await startSession(
       dialogueId
         ? {
@@ -256,6 +270,7 @@ function App() {
         : {
             session_name: customName.trim() || archiveName(defaultLabel),
             ...(targetStoryId ? { story_id: targetStoryId } : {}),
+            ...(targetClassId ? { class_id: targetClassId } : {}),
           },
     );
     if (ok) {
@@ -326,6 +341,29 @@ function App() {
             </select>
           </div>
         )}
+        {(() => {
+          const modalStory = stories.find((s) => s.id === (selectedStoryId || stories[0]?.id));
+          const presets = modalStory?.character_presets ?? [];
+          if (presets.length <= 1) return null;
+          const activeId = presets.some((p) => p.id === selectedClassId) ? selectedClassId : presets[0].id;
+          return (
+            <div className={styles.storySelectRow}>
+              <span>选择职业</span>
+              <select
+                aria-label="选择职业"
+                value={activeId}
+                onChange={(e) => setSelectedClassId(e.target.value)}
+                data-testid="modal-class-select"
+              >
+                {presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}（{preset.class_name}）
+                  </option>
+                ))}
+              </select>
+            </div>
+          );
+        })()}
         <div className={styles.newArchiveRow}>
           <input
             id="archive-name"
@@ -436,8 +474,10 @@ function App() {
           activeSessionSummary={activeSessionSummary}
           storyTitleById={storyTitleById}
           onReturnToGame={activeSessionSummary ? () => setShowMainMenu(false) : undefined}
-          onStartNew={(storyId) => {
-            void selectArchiveOrStart(undefined, storyId);
+          selectedClassId={selectedClassId}
+          onSelectClass={setSelectedClassId}
+          onStartNew={(storyId, classId) => {
+            void selectArchiveOrStart(undefined, storyId, classId);
           }}
           onOpenArchive={(id, storyId) => {
             void selectArchiveOrStart(id, storyId);

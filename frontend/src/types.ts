@@ -161,12 +161,20 @@ export interface ArchiveInfo {
   story_id?: string;
 }
 
+export interface CharacterPresetInfo {
+  id: string;
+  name: string;
+  class_name: string;
+  summary: string;
+}
+
 export interface StoryInfo {
   id: string;
   title: string;
   engine: string;
   summary: string;
   theme?: 'emberlight' | 'tidepost' | 'night_train' | 'ember_road' | string;
+  character_presets?: CharacterPresetInfo[];
 }
 
 /* ---------- SSE Complete Incremental Changes (v1) ---------- */

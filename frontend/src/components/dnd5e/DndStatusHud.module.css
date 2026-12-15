@@ -201,6 +201,12 @@
   color: #98f0be;
 }
 
+.pipExtra {
+  background: rgba(235, 192, 86, 0.24);
+  border: 1px solid rgba(246, 212, 120, 0.72);
+  color: #fff0b8;
+}
+
 .pipBonus {
   background: rgba(230, 146, 56, 0.22);
   border: 1px solid rgba(244, 173, 86, 0.55);
@@ -365,6 +371,12 @@
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #e6dcc8;
+}
+
+.toggleActive {
+  background: rgba(214, 178, 102, 0.18);
+  border-color: rgba(232, 196, 118, 0.55);
+  color: #fff2cf;
 }
 
 .endTurnBtn {
