@@ -111,6 +111,8 @@ def _group_summaries(events):
             return event.kind, event.actor_id, event.target_id
         if event.kind == "web_ignited" and event.summary:
             return event.kind, event.summary
+        if event.kind in ("divine_smite", "damage") and event.summary:
+            return "divine_smite", event.actor_id, event.target_id
         return None
 
     for key, group in groupby(events, key=group_key):
@@ -120,6 +122,32 @@ def _group_summaries(events):
         elif key[0] == "web_ignited":
             fires = list(group)
             yield fires[0], fires[0].summary if len(fires) == 1 else f"{len(fires)} 格蛛网燃烧起来了。"
+        elif key[0] == "divine_smite":
+            # Only fold a confirmed smite and its two adjacent public damage
+            # packets. Both amounts already reflect defenses; raw_amount does not.
+            parts = list(group)
+            if (len(parts) == 3 and parts[0].kind == "divine_smite"
+                    and parts[2].payload.get("damage_type", "radiant") == "radiant"
+                    and all(e.kind == "damage" and type(e.payload.get("amount")) is int
+                            and e.payload["amount"] >= 0 for e in parts[1:])):
+                smite, weapon, radiant = parts
+                name, sep, _ = weapon.summary.rpartition("受到")
+                if sep:
+                    total = weapon.payload["amount"] + radiant.payload["amount"]
+                    # The kernel's extra die total is pre-resistance. Keep the
+                    # payment method and report only the settled damage below.
+                    caster, marker, _ = smite.summary.partition("以至圣斩追加")
+                    level = smite.payload.get("slot_level")
+                    if marker and smite.payload.get("free") is True:
+                        yield smite, f"{caster}免费施放了至圣斩。"
+                    elif marker and smite.payload.get("free") is False and type(level) is int and 1 <= level <= 9:
+                        yield smite, f"{caster}消耗 {level} 环法术位施放了至圣斩。"
+                    else:
+                        yield smite, smite.summary
+                    yield weapon, f"{name}共受到 {total} 点伤害。"
+                    continue
+            for event in parts:
+                yield event, event.summary
         else:
             heals = list(group)
             amount = sum(e.payload["amount"] for e in heals)
@@ -141,7 +169,7 @@ def _tactical_summary(event, summary):
         return _READY_FACTS.get(event.kind, "")
     labels = []
     if event.kind in ("attack_hit", "attack_missed"):
-        for flag, label in (("reckless", "鲁莽"), ("thrown", "投掷")):
+        for flag, label in (("reckless", "鲁莽"), ("thrown", "投掷"), ("sacred_weapon", "圣化")):
             if event.payload.get(flag) is True and label not in summary:
                 labels.append(label)
     elif ((event.kind == "saving_throw" or event.kind.endswith("_save"))
@@ -165,7 +193,7 @@ def narration_facts(result: Resolution):
     if result.status != "committed":
         return
     survived = set()
-    drinker = None
+    self_healer = None
     traps = result.state.get("traps", {})
 
     def disclosed(event):
@@ -201,14 +229,13 @@ def narration_facts(result: Resolution):
         summary = _tactical_summary(event, summary)
         if not summary:
             continue
-        if event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
-            # Only the capped gain of the drinker is a narration fact. Never
-            # use a die total, HP snapshot or spell-healing payload instead.
+        if event.kind == "healed" and self_healer is not None and self_healer == event.actor_id == event.target_id:
+            # Use the capped gain, not a die total or the points spent.
             amount = event.payload.get("amount")
             if type(amount) is int and amount >= 0:
                 name, _, _ = summary.rpartition("恢复了")
                 summary = f"{name}恢复了 {amount} 点生命值。"
-        drinker = event.actor_id if event.kind == "potion_used" else None
+        self_healer = event.actor_id if event.kind in ("potion_used", "lay_on_hands") else None
         yield event.kind, event.actor_id, event.target_id, summary
 
 

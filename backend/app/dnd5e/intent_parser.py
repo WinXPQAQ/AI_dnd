@@ -34,10 +34,20 @@ _NAMES = {
     "sealed_scroll": ("封印羊皮纸", "羊皮纸", "密卷", "卷轴"),
 }
 _WEAPONS = {"quarterstaff": "短棍|法杖|木杖|长棍|手杖", "dagger": "匕首|短刀",
-            "handaxe": "手斧", "greataxe": "巨斧",
+            "handaxe": "手斧", "greataxe": "巨斧", "javelin": "标枪",
             "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "longbow": "长弓|弓箭",
             "mace": "钉头锤|战锤", "unarmed": "徒手|拳"}
-THROWABLE = ("handaxe", "dagger")
+THROWABLE = ("handaxe", "dagger", "javelin")
+_HANDS = r"(?:圣手治疗|圣手解毒|lay_?on_?hands)"
+_SACRED = r"(?:圣化|光耀|sacred_?weapon)"
+_FAITH = r"(?:虔诚护盾术?|shield_?of_?faith)"
+_RESTORE = r"(?:次级复原术|lesser_?restoration)"
+_SMITE = re.compile(r"至圣斩|divine_?smite|smite_(?:slot|free)|pass_smite", re.IGNORECASE)
+_DEVOTION = re.compile(rf"{_HANDS}|{_SACRED}|{_FAITH}|{_RESTORE}", re.IGNORECASE)
+RESTORABLE = {
+    "poisoned": "中毒|毒素|毒", "blinded": "目盲|失明|致盲",
+    "deafened": "耳聋|失聪|致聋", "paralyzed": "麻痹|麻痺|瘫痪|定身",
+}
 RAGE_FEATURES = ("rage", "extend_rage", "end_rage")
 _THROW = r"(?:投掷|投出|掷出|抛出|扔出|掷|扔|抛|投向)"
 _FOG = r"(?:云雾术|fog_?cloud)"
@@ -313,7 +323,7 @@ _LOOK_QUERY = re.compile(
     r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
 )
 _ACTION_MIX = re.compile(
-    rf"狂暴|鲁莽|{_THROW}|{_FOG}|"
+    rf"狂暴|鲁莽|标枪|{_THROW}|{_FOG}|"
     r"预备|短休|生命骰|搜索|搜查|解除|拆除|蛛网|绊索|陷阱|"
     rf"{_SHOVE}|{_DRINK}|{_RAY}|{_WRESTLE}|{_AIM}|{_SPIRIT}|"
     r"攻击|施放|施展|使用|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
@@ -358,18 +368,36 @@ def split_clauses(text: str) -> tuple[str, str | None]:
     normalized = _normalize(text)
     if normalized.startswith("dnd5e_") or not normalized:
         return normalized, None
+    # Smite is a post-hit decision. Never strip an attempted prepayment
+    # from the attack, even when it follows a clause separator.
+    if _SMITE.search(re.sub(r"\s+", "", normalized)):
+        return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
     lead = re.match(r"\s*(?:我\s*)?再", text)
     for match in _BOUNDARY.finditer(text, lead.end() if lead else 0):
         head = text[:match.start()].rstrip().rstrip("，,")
         tail = text[match.end():].strip().lstrip("，,").strip()
+        # The attack and its consecration, or the condition to remove, form
+        # one instruction. A malformed modifier must not authorize the prefix.
+        first, next_part = (re.sub(r"\s+", "", part) for part in (head, tail))
+        if (re.search(_HANDS, first, re.IGNORECASE)
+                and re.match(rf"(?:只|仅|再|给自己)*(?:解毒|解除|清除|净化|移除|恢复|回复|治疗|消耗|花费|补充|{_N}点)", next_part)):
+            continue
+        if (re.search(_RESTORE, first, re.IGNORECASE)
+                and re.match(r"(?:只|仅|再)*(?:解除|清除|净化|移除|治疗|解毒)", next_part)):
+            continue
+        if match[0].startswith(("并", "再")) and (
+            re.search(_SACRED, first, re.IGNORECASE)
+            or "标枪" in first and re.match(_THROW, next_part)
+            or re.match(r"(?:发动|开启|使用)?(?:圣化|光耀|转为光耀)", next_part)
+        ):
+            continue
         # A requested die count, even an invalid one, belongs to this rest.
-        if match[0].startswith(("并", "再")) and re.search("短休|短暂休息", re.sub(r"\s+", "", head)):
+        if match[0].startswith(("并", "再")) and re.search("短休|短暂休息", first):
             # Check only the next phrase. A later rest cannot supply this
             # one's arguments. Skip a leading 再 in 并再用….
-            phrase = re.sub(r"\s+", "", tail)
-            boundary = _BOUNDARY.search(phrase, 1)
-            if re.search("生命骰|奥术回想", phrase[:boundary.start()] if boundary else phrase):
+            boundary = _BOUNDARY.search(next_part, 1)
+            if re.search("生命骰|奥术回想", next_part[:boundary.start()] if boundary else next_part):
                 continue
         # Moving the spiritual weapon and making its attack is ONE bonus
         # action. Keep even an invalid attack attached so it can't become
@@ -381,8 +409,14 @@ def split_clauses(text: str) -> tuple[str, str | None]:
     return normalized, None
 
 
+def devotion_clause(clause):
+    compact = re.sub(r"\s+", "", clause)
+    return bool(_DEVOTION.search(compact) or _SMITE.search(compact))
+
+
 def is_look(clause):
-    return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause))
+    return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
+                and not devotion_clause(clause))
 
 
 @dataclass(frozen=True)
@@ -424,6 +458,10 @@ class ParsedIntent:
     hit_dice: int | None = None
     trigger: str | None = None
     reckless: bool = False
+    sacred_weapon: bool = False
+    sacred_radiant: bool = False
+    amount: int | None = None
+    condition: str | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -573,6 +611,84 @@ def _support_ref(compact, state, spell_id, spell):
     return TargetRef()
 
 
+def _devotion_support(compact, state):
+    """Bind the recipient before interpreting healing points or a condition."""
+    actor = state.get("player_id", "pc")
+    prefix = rf"{_BONUS_LEAD}(?:(?:给|对|为|向)(?P<who>.+?))?"
+    hands = re.fullmatch(
+        rf"{prefix}(?:使用|用|发动|施展)?(?P<hands>{_HANDS})(?P<rest>.*)", compact, re.IGNORECASE,
+    )
+    spell = re.fullmatch(
+        rf"{prefix}(?:使用|用|施放|释放|施展)?(?:(?P<level>{_N})环(?:法术位)?(?:施放|释放)?)?"
+        rf"(?P<spell>{_FAITH}|{_RESTORE})(?P<rest>.*)", compact, re.IGNORECASE,
+    )
+    match = hands or spell
+    if not match:
+        return {}
+    recipient = _actor_list(match["who"] or "自己", state)
+    if recipient.names != (actor,):
+        return {}
+    rest = match["rest"]
+    if not match["who"]:
+        rest = re.sub(r"^(?:给|对|为)?(?:我自己|自己|自身|本人)", "", rest)
+    args = {"target": recipient}
+    if hands:
+        args.update(action="use_feature", feature_id="lay_on_hands")
+        if hands["hands"] == "圣手解毒":
+            return dict(args, verb="cure_poison") if not rest else {}
+        if re.fullmatch(r"(?:解毒|(?:解除|清除|净化|移除)中毒(?:状态)?)", rest):
+            return dict(args, verb="cure_poison")
+        if not rest:
+            return dict(args, verb="heal")
+        amount = re.fullmatch(r"(?:恢复|回复|治疗|消耗|花费|补充)?([1-9]\d{0,3}|十[一二三四五六七八九]?|"
+                              r"[一二两三四五六七八九])点(?:生命值?|血量?|HP)?", rest, re.IGNORECASE)
+        if not amount:
+            return {}
+        n = amount[1]
+        return dict(args, verb="heal", amount=10 + _number(n[1]) if n.startswith("十") and len(n) == 2 else _number(n))
+    faith = re.fullmatch(_FAITH, spell["spell"], re.IGNORECASE)
+    base = 1 if faith else 2
+    level = _number(spell["level"]) if spell["level"] else base
+    if not base <= level <= 2:
+        return {}
+    args.update(action="cast_spell", spell_id="shield_of_faith" if faith else "lesser_restoration", slot_level=level)
+    if not rest:
+        return args
+    if not faith:
+        for key, aliases in RESTORABLE.items():
+            if re.fullmatch(rf",?(?:并且?)?(?:解除|清除|净化|移除|治疗|解)?(?:{aliases}|{key})(?:状态)?", rest, re.IGNORECASE):
+                return dict(args, condition=key)
+    return {}
+
+
+def _sacred_args(compact, state, rules):
+    """Both activating Sacred Weapon and selecting Radiant bind to a single strike."""
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:结束|解除|停止|取消)圣化(?:武器)?", compact):
+        return {"action": "use_feature", "feature_id": "end_sacred_weapon"}
+    activation = r"(?:(?:使用|用|发动|开启|激活)?(?:引导神力[:，,]?)?圣化(?:武器)?(?:,?并且?)?)"
+    light = r"(?:(?:,?并且?)?(?:以|转为|改用|使用|用)?光耀(?:伤害)?)"
+    named = "|".join(_WEAPONS.values())
+    strike = (rf"(?P<start>{activation})?(?:使用|用)?(?P<pre>{_THROW})?(?P<weapon>{named})"
+              rf"(?P<post>,?(?:并且?)?{_THROW}向?)?(?P<light>{light})?"
+              r"(?:(?:,?并且?)?(?P<hit>攻击|打击|挥砍|砍向|刺向|刺击|打向))?")
+    match = re.fullmatch(rf"{_ACTION_LEAD}{strike}(?P<target>.+)", compact)
+    if not match:
+        match = re.fullmatch(rf"{_ACTION_LEAD}(?:向|对着?|朝着?)(?P<target>.+?){strike}", compact)
+    if not match or not (match["start"] or match["light"]) or match["pre"] and match["post"]:
+        return {}
+    weapon = unique([k for k, pattern in _WEAPONS.items() if re.fullmatch(pattern, match["weapon"])])
+    throwing = bool(match["pre"] or match["post"])
+    if not weapon or weapon == "unarmed":
+        return {}
+    if (throwing and weapon not in THROWABLE) or (not throwing and not match["hit"]):
+        return {}
+    ref = _target(match["target"], state, "weapon_target", None, rules)
+    if not ref.direct or len(ref.coords) > 1:
+        return {}
+    return {"action": "attack", "target": ref, "weapons": (weapon,), "throwing": throwing,
+            "sacred_weapon": bool(match["start"]), "sacred_radiant": bool(match["light"])}
+
+
 def _turn_undead_ref(compact, state):
     use = r"(?:使用|用|发动|施放|施展|激活)?"
     lead = rf"(?:我|请|现在|先|再|立即|立刻)*{use}"
@@ -636,6 +752,8 @@ def _target(text, state, action, spell_id, rules):
     if state.get("encounters") and "守卫" in compact and not names:
         return TargetRef(coords=coords)
     weapons = set(pc.get("weapons", () if pc.get("attacks") else ("unarmed",)))
+    if pc.get("class_id") in ("paladin", "barbarian"):
+        weapons.add("unarmed")
     weapons.update(entry["id"].split(":")[0] for entry in pc.get("attacks", ()))
     return TargetRef(
         names=names, zones=hits, coords=coords, nearest=bool(re.search("最近|面前|旁边|身边", compact)),
@@ -706,7 +824,9 @@ def _weapon_args(compact, state, rules):
                   r"(?:攻击|偷袭|打击|打向|砸向)?")
     else:
         weapon = rf"(?:{'|'.join(_WEAPONS.values())})"
-        strike = rf"(?:{weapon})?(?:攻击|挥砍|砍向|砍|挥击|刺向|打击)"
+        strike = rf"(?:{weapon})?(?:攻击|挥砍|砍向|砍|挥击|刺向|刺击|打击)"
+        if not reckless:
+            strike = rf"(?:使用|用)?{strike}"
     # Permit both 用巨斧鲁莽攻击 and 鲁莽用巨斧攻击, but never strip a
     # modifier from the target slot or discard an unknown weapon.
     if reckless:
@@ -1010,16 +1130,26 @@ def _position_args(compact, state, point):
 
 def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
+    if state.get("pending"):
+        return ParsedIntent(text, None, "control")
     text, tail = split_clauses(text)
 
     def intent(action=None, **parts):
         return ParsedIntent(text, tail, action, **parts)
 
-    if state.get("pending") or text.startswith("dnd5e_"):
+    if text.startswith("dnd5e_"):
         return intent("control")
     if not text:
         return intent()
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if _SMITE.search(compact):
+        return intent(spell_id="divine_smite")
+    if _DEVOTION.search(compact):
+        if _DENY.search(compact):
+            return intent()
+        if re.search(_SACRED, compact, re.IGNORECASE):
+            return intent(**_sacred_args(compact, state, rules))
+        return intent(**_devotion_support(compact, state))
     # A conditional Ready is one complete clause. Even malformed variants
     # must not reach ordinary spell, movement or attack recognition.
     if "预备" in compact:
@@ -1028,6 +1158,19 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("look")
     if denied := _DENY.findall(text):
         return intent(exclusions=tuple(denied))
+    hand = re.match(rf"{_ACTION_LEAD}{_HAND_LEAD}", compact, re.IGNORECASE)
+    if hand and re.search(_HAND_DROP, compact):
+        return intent(**_hand_drop_args(compact, state))
+    if "标枪" in compact:
+        # Bind a floor instance only for a genuine retrieval. All other
+        # references must form a complete strike, never a mode switch.
+        if re.search(_ACTIONS["take"], compact) and not re.search(_THROW, compact):
+            ref, item_id = _interaction_ref(compact, state, "take")
+            if not ref.direct:
+                return intent()
+            return intent("mage_hand" if hand else "interact_object", verb="take", target=ref,
+                          item_id=item_id, spell_id="mage_hand" if hand else None)
+        return intent(**_weapon_args(compact, state, rules))
     if re.search("短休|短暂休息|生命骰|奥术回想", compact):
         return intent(**_short_rest_args(compact))
     if "狂暴" in compact:
@@ -1074,8 +1217,6 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         if re.fullmatch(rf"{_BONUS_LEAD}(?:使用|用|开启|发动|激活)?(?:游荡者特性)?{_AIM}", compact, re.IGNORECASE):
             return intent("use_feature", feature_id="steady_aim")
         return intent()
-    if re.search(_HAND_DROP, compact) and re.match(rf"{_ACTION_LEAD}{_HAND_LEAD}", compact, re.IGNORECASE):
-        return intent(**_hand_drop_args(compact, state))
     if re.search(_WRESTLE, compact):
         return intent(**_wrestle_args(compact, state, rules))
     if re.search(_DRINK, compact):
