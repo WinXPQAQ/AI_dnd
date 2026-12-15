@@ -262,6 +262,12 @@ def narration_facts(result: Resolution):
               and "推倒" in event.summary):
             # Keep explicit immunity/already-prone outcomes, never claim a new fall.
             continue
+        if (event.kind == "effect_ended" and not summary and event.payload.get("reason") == "voluntary"
+                and event.actor_id == result.state.get("player_id", "pc")):
+            # A voluntary release says nothing about the mark's target or the creatures in the vines.
+            spell = {"hunters_mark": "猎人印记", "entangle": "纠缠术"}.get(event.payload.get("effect"))
+            if spell:
+                summary = f"你结束了对{spell}的专注。"
         summary = _tactical_summary(event, summary)
         if not summary:
             continue
