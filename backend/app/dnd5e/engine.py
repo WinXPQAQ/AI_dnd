@@ -452,8 +452,18 @@ class Dnd5eEngine:
             grid["walls"] = existing
 
     def _sync_seed_metadata(self) -> None:
-        """Backfill static walls & M3 seed metadata (encounters/victory/relic/features) safely."""
+        """Backfill static walls & M3/M6 seed metadata (encounters/victory/relic/features/lockpick_dc) safely."""
         self._sync_static_map_walls()
+        seed_edges = {
+            edge.get("id"): edge
+            for edge in (self.dnd_seed.get("grid") or {}).get("edges", ())
+            if isinstance(edge, dict) and edge.get("id")
+        }
+        for edge in (self.state.get("grid") or {}).get("edges", ()):
+            if isinstance(edge, dict) and edge.get("id") in seed_edges:
+                seed_edge = seed_edges[edge["id"]]
+                if "lockpick_dc" in seed_edge and "lockpick_dc" not in edge:
+                    edge["lockpick_dc"] = seed_edge["lockpick_dc"]
         if self.dnd_seed.get("encounters") and not self.state.get("encounters"):
             self.state["encounters"] = deepcopy(self.dnd_seed["encounters"])
         if self.dnd_seed.get("victory") and not self.state.get("victory"):
@@ -483,9 +493,12 @@ class Dnd5eEngine:
         if self.class_id and isinstance(presets, dict):
             preset = presets.get(self.class_id)
             if isinstance(preset, dict):
-                if isinstance(preset.get("actor"), dict):
+                if isinstance(preset.get("actor"), dict) or isinstance(preset.get("starting_objects"), dict):
                     seed = deepcopy(self.dnd_seed)
-                    seed.setdefault("actors", {})["pc"] = deepcopy(preset["actor"])
+                    if isinstance(preset.get("actor"), dict):
+                        seed.setdefault("actors", {})["pc"] = deepcopy(preset["actor"])
+                    if isinstance(preset.get("starting_objects"), dict):
+                        seed.setdefault("objects", {}).update(deepcopy(preset["starting_objects"]))
                 if isinstance(preset.get("opening_scene"), str) and preset["opening_scene"].strip():
                     opening = preset["opening_scene"]
         return seed, opening

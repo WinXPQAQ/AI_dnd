@@ -23,6 +23,7 @@ interface DndStatusHudProps {
   dnd: Dnd5eView;
   busy?: boolean;
   hasOil?: boolean;
+  hasThievesTools?: boolean;
   onEndTurn?: () => void;
   onPrefillCommand?: (text: string) => void;
 }
@@ -49,6 +50,7 @@ export function DndStatusHud({
   dnd,
   busy = false,
   hasOil = false,
+  hasThievesTools = false,
   onEndTurn,
   onPrefillCommand,
 }: DndStatusHudProps) {
@@ -316,6 +318,7 @@ export function DndStatusHud({
           dnd={dnd}
           busy={busy}
           hasOil={hasOil}
+          hasThievesTools={hasThievesTools}
           onPrefillCommand={onPrefillCommand}
         />
       )}

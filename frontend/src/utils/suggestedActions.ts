@@ -24,8 +24,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const isCleric =
       cantrips.some((s) => s.includes('圣火')) ||
       prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言'));
-    const primaryMelee = weapons.find((w) => w.id === 'longsword' || w.id === 'mace') ?? weapons[0];
+    const isRogue = dnd.actor.class_name === '游荡者';
+    const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
+    const primaryMelee =
+      weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
+    const hasShortbow = weapons.some((w) => w.id === 'shortbow');
     const hasGrease = prepared.some((s) => s.includes('油腻')) && hasSlot1;
     const hasGuidingBolt = prepared.some((s) => s.includes('曳光')) && hasSlot1;
     const hasBless = prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
@@ -73,8 +77,17 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               text: `用长弓射击${hostile.name}`,
               kind: 'combat_attack',
             });
+          } else if (hasShortbow) {
+            chips.push({
+              label: `短弓射击 → ${hostile.name}`,
+              text: `用短弓射击${hostile.name}`,
+              kind: 'combat_attack',
+            });
           }
         }
+      }
+      if (isRogue && dnd.economy.bonus_action) {
+        chips.push({ label: '附赠隐匿', text: '用附赠动作隐匿', kind: 'upgrade' });
       }
       if (isCleric && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: `${p1}治疗真言自疗`, text: `对自己施放${p1}治疗真言`, kind: 'item' });
@@ -179,6 +192,20 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         });
       } else if (hasBless) {
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
+      }
+    } else if (isRogue) {
+      if (world.npcs.length > 0 && primaryMelee) {
+        chips.push({
+          label: `${primaryMelee.name}攻击${world.npcs[0].name}`,
+          text: `用${primaryMelee.name}攻击${world.npcs[0].name}`,
+          kind: 'combat_attack',
+        });
+      }
+      chips.push({ label: '躲至石柱后(1,3)', text: '移动到(1,3)', kind: 'move' });
+      if (hasThievesTools && !vaultOpen && objId !== 'open_vault_door' && objId !== 'claim_sealed_scroll') {
+        chips.push({ label: '盗贼工具撬祭坛石门', text: '用盗贼工具撬开祭坛石门', kind: 'item' });
+      } else if (!alcoveOpen) {
+        chips.push({ label: '推开偏室旧木门', text: '推开偏室旧木门', kind: 'move' });
       }
     } else {
       if (world.npcs.length > 0 && primaryMelee) {

@@ -52,7 +52,8 @@
       [[8, 7], [8, 8]],
       [[9, 7], [9, 8]],
       [[4, 8], [5, 8]],
-      [[4, 9], [5, 9]]
+      [[4, 9], [5, 9]],
+      [[1, 3], [2, 3]]
     ],
     "blocked_cells": [[0, 7], [5, 7], [6, 7], [6, 3], [6, 4], [6, 6]],
     "edges": [
@@ -87,6 +88,7 @@
         "cells": [[5, 7]],
         "closed": true,
         "locked": true,
+        "lockpick_dc": 15,
         "unlock_by": ["bronze_key", "portcullis_lever"],
         "blocks_movement_when_closed": true,
         "blocks_sight_when_closed": true,
@@ -583,6 +585,91 @@
             "recharge": "long_rest"
           }
         },
+        "conditions": []
+      }
+    },
+    "rogue": {
+      "id": "rogue",
+      "name": "谢无咎",
+      "class_name": "游荡者",
+      "summary": "3 级游荡者 · 隐匿偷袭与撬锁潜行（镶钉皮甲 AC 15 / 灵巧动作 / 偷袭 +2d6 / 盗贼工具撬锁）",
+      "starting_objects": {
+        "thieves_tools": {
+          "id": "thieves_tools",
+          "equipment_id": "thieves_tools",
+          "name": "盗贼工具",
+          "holder": "pc",
+          "zone": "cellar_hall",
+          "pos": [2, 4],
+          "weight_lb": 1.0,
+          "magical": false,
+          "worn_by": "pc"
+        }
+      },
+      "actor": {
+        "id": "pc",
+        "name": "谢无咎",
+        "faction": "party",
+        "class_id": "rogue",
+        "class_name": "游荡者",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "cellar_hall",
+        "pos": [2, 4],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 14,
+          "int": 12,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": ["dex", "int"],
+        "skill_proficiencies": ["stealth", "sleight_of_hand", "acrobatics", "perception"],
+        "tool_proficiencies": ["thieves_tools"],
+        "traits": ["cunning_action", "sneak_attack"],
+        "weapons": [
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          },
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [80, 320]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [20, 60],
+            "finesse": true
+          }
+        ],
+        "features": {},
         "conditions": []
       }
     }

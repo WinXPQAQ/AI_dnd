@@ -239,6 +239,12 @@
   cursor: not-allowed;
 }
 
+.actionNote {
+  font-size: 0.71rem;
+  color: #c8beaa;
+  line-height: 1.4;
+}
+
 .metaBar {
   display: flex;
   flex-wrap: wrap;

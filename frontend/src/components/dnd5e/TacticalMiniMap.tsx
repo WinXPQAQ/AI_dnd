@@ -8,6 +8,7 @@ interface TacticalMiniMapProps {
   dnd?: Dnd5eView;
   busy?: boolean;
   hasOil?: boolean;
+  hasThievesTools?: boolean;
   onPrefillCommand?: (text: string) => void;
 }
 
@@ -63,7 +64,9 @@ function buildTileActions(
   tokensAtCell: DndTacticalToken[],
   dnd: Dnd5eView | undefined,
   hasOil: boolean,
-): { title: string; chips: TileChip[] } {
+  hasThievesTools: boolean,
+  barriersAtOrNear: DndTacticalMap['barriers'],
+): { title: string; chips: TileChip[]; note?: string } {
   const [x, y] = pos;
   const chips: TileChip[] = [];
   const hostile = tokensAtCell.find((t) => t.kind === 'hostile');
@@ -104,18 +107,35 @@ function buildTileActions(
     if (cd && distFt <= 30 && /骸骨|骷髅|不死/.test(hostile.label)) {
       chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
     }
-    const melee = weapons.find((w) => w.id === 'longsword' || w.id === 'mace') ?? weapons[0];
+    const melee =
+      weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
     if (melee && distFt <= 5) {
       chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
     }
     if (weapons.some((w) => w.id === 'longbow')) {
       chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
+    } else if (weapons.some((w) => w.id === 'shortbow')) {
+      chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
     }
     return { title, chips: chips.slice(0, 4) };
   }
 
+  const isRogue = dnd?.actor.class_name === '游荡者';
+  const lockedVaultHere = barriersAtOrNear.some(
+    (b) => b.kind === 'door' && b.state === 'locked' && b.pos[0] === x && b.pos[1] === y,
+  );
+
   if (pc) {
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
+    if (hasThievesTools && lockedVaultHere) {
+      chips.push({ label: '盗贼工具撬锁', command: '用盗贼工具撬开祭坛石门' });
+    }
+    if (isRogue) {
+      chips.push({ label: '附赠隐匿', command: '用附赠动作隐匿' });
+      if (dnd?.mode === 'turn_based') {
+        chips.push({ label: '附赠撤离', command: '用附赠动作撤离' });
+      }
+    }
     if (prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
     }
@@ -148,9 +168,12 @@ function buildTileActions(
         chips.push({ label: '法师之手拨动', command: `让法师之手拨动${obj.label}` });
       }
       if (distFt <= 5) {
-        chips.push({ label: '拨动机关', command: `拨动${obj.label}` });
-      } else {
-        chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+        chips.unshift({ label: '拨动机关', command: `拨动${obj.label}` });
+      } else if (prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
+        chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
+      }
+      if (chips.length === 0) {
+        return { title, chips: [], note: '被铁栅栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开石门' };
       }
     } else {
       if (distFt <= 5) {
@@ -191,6 +214,7 @@ export function TacticalMiniMap({
   dnd,
   busy = false,
   hasOil = false,
+  hasThievesTools = false,
   onPrefillCommand,
 }: TacticalMiniMapProps) {
   const [selectedPos, setSelectedPos] = useState<[number, number] | null>(null);
@@ -246,6 +270,8 @@ export function TacticalMiniMap({
           ),
           dnd,
           hasOil,
+          hasThievesTools,
+          map.barriers,
         )
       : null;
 
@@ -492,21 +518,29 @@ export function TacticalMiniMap({
               <X size={12} aria-hidden="true" />
             </button>
           </div>
-          <div className={styles.actionChips}>
-            {selectedInfo.chips.map((chip) => (
-              <button
-                key={chip.command}
-                type="button"
-                className={styles.actionChip}
-                data-testid="dnd-map-action-chip"
-                disabled={busy}
-                onClick={() => onPrefillCommand(chip.command)}
-                title={`填入输入框：${chip.command}`}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
+          {selectedInfo.chips.length > 0 ? (
+            <div className={styles.actionChips}>
+              {selectedInfo.chips.map((chip) => (
+                <button
+                  key={chip.command}
+                  type="button"
+                  className={styles.actionChip}
+                  data-testid="dnd-map-action-chip"
+                  disabled={busy}
+                  onClick={() => onPrefillCommand(chip.command)}
+                  title={`填入输入框：${chip.command}`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            selectedInfo.note && (
+              <div className={styles.actionNote} data-testid="dnd-map-action-note">
+                {selectedInfo.note}
+              </div>
+            )
+          )}
         </div>
       )}
 
