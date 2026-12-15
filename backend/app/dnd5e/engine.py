@@ -185,7 +185,7 @@ def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(eff, dict):
             continue
         kind = eff.get("kind")
-        if kind not in ("grease", "oil", "burning_oil", "web", "burning_web"):
+        if kind not in ("grease", "oil", "burning_oil", "web", "burning_web", "fog_cloud"):
             continue
         raw_cells = eff.get("cells") or ([eff["pos"]] if eff.get("pos") else [])
         clipped = sorted({
@@ -636,7 +636,7 @@ class Dnd5eEngine:
                 seed_prepared = (
                     ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("spellcasting", {}).get("prepared", ())
                 )
-                for sid_spell in ("scorching_ray", "web"):
+                for sid_spell in ("scorching_ray", "web", "fog_cloud"):
                     if sid_spell in seed_prepared and sid_spell not in (pc.get("spells") or ()):
                         pc.setdefault("spells", []).append(sid_spell)
             elif class_id == "cleric" or class_name == "牧师":

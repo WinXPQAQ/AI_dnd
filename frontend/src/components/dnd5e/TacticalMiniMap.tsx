@@ -44,6 +44,8 @@ function shortTokenText(label: string, kind: string): string {
   if (label.includes('拉杆') || label.includes('机关')) return '机';
   if (label.includes('灯油') || label.includes('油壶')) return '油';
   if (label.includes('药水')) return '药';
+  if (label.includes('手斧') || label.includes('巨斧')) return '斧';
+  if (label.includes('匕首')) return '匕';
   return label.slice(0, 1) || '物';
 }
 
@@ -85,7 +87,8 @@ function buildTileActions(
   const chips: TileChip[] = [];
   const hostile = tokensAtCell.find((t) => t.kind === 'hostile');
   const pc = tokensAtCell.find((t) => t.kind === 'pc');
-  const obj = tokensAtCell.find((t) => t.kind === 'object');
+  const objectsAtCell = tokensAtCell.filter((t) => t.kind === 'object');
+  const obj = objectsAtCell[0];
   const trap = tokensAtCell.find((t) => t.kind === 'trap');
 
   const cantrips = dnd?.actor.cantrips ?? [];
@@ -122,7 +125,14 @@ function buildTileActions(
     if (cellInfo?.web_ignitable) {
       chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
     }
+    if (cellInfo?.fog_cloud_ok && slot1 !== null) {
+      chips.push({ label: `施放${p1}云雾术`, command: `在(${x},${y})施放${p1}云雾术` });
+    }
   };
+  const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
+  const thrownWeapons = weapons.filter(
+    (w) => typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
+  );
 
   if (hostile) {
     const hpNote =
@@ -170,9 +180,20 @@ function buildTileActions(
     }
     if (canWeaponAct) {
       const melee =
-        weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
+        weapons.find(
+          (w) =>
+            ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe'].includes(w.id) &&
+            isAvailableWeapon(w),
+        ) ?? weapons.find(isAvailableWeapon);
       if (melee && distFt <= 5) {
         chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
+        if (dnd?.can_reckless && ['greataxe', 'handaxe', 'longsword', 'mace'].includes(melee.id)) {
+          const recklessCmd =
+            melee.id === 'greataxe'
+              ? `鲁莽巨斧挥砍${hostile.label}`
+              : `鲁莽${melee.name}攻击${hostile.label}`;
+          chips.push({ label: `鲁莽${melee.name}`, command: recklessCmd });
+        }
       }
       if (distFt <= 5) {
         if (!hostile.prone) {
@@ -189,6 +210,30 @@ function buildTileActions(
         chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
       } else if (weapons.some((w) => w.id === 'shortbow')) {
         chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
+      }
+      for (const tw of thrownWeapons) {
+        const longRange = tw.thrown_long_range_ft ?? tw.thrown_range_ft! * 3;
+        if (distFt <= longRange) {
+          if (tw.id === 'handaxe') {
+            chips.push({ label: '投掷手斧', command: `投掷手斧攻击${hostile.label}` });
+            if (dnd?.can_reckless) {
+              chips.push({ label: '鲁莽投掷手斧', command: `鲁莽投掷手斧攻击${hostile.label}` });
+            }
+          } else if (tw.id === 'dagger') {
+            chips.push({ label: '掷出匕首', command: `向${hostile.label}掷出匕首` });
+          } else {
+            chips.push({ label: `投掷${tw.name}`, command: `投掷${tw.name}攻击${hostile.label}` });
+          }
+        }
+      }
+    }
+    if (distFt <= 5 && canInteract) {
+      for (const item of objectsAtCell) {
+        const isMech =
+          item.id === 'portcullis_lever' || item.id === 'bell_rope' || /拉杆|钟绳|机关/.test(item.label);
+        if (!isMech) {
+          chips.push({ label: `拿起${item.label}`, command: `拿起${item.label}` });
+        }
       }
     }
     if (grapplingTargetId === hostile.id) {
@@ -233,19 +278,35 @@ function buildTileActions(
     if (dnd?.can_steady_aim) {
       chips.push({ label: '稳瞄', command: '使用稳瞄' });
     }
+    if (dnd?.can_rage) {
+      chips.push({ label: '开启狂暴', command: '开启狂暴' });
+    }
+    if (dnd?.can_extend_rage) {
+      chips.push({ label: '维持狂暴', command: '维持狂暴' });
+    }
+    if (dnd?.can_end_rage) {
+      chips.push({ label: '结束狂暴', command: '结束狂暴' });
+    }
     if (dnd?.can_ready && inCombat) {
       if (cantrips.some((s) => s.includes('火焰箭'))) {
         chips.push({ label: '预备火焰箭', command: '预备火焰箭，有敌人现身就射击' });
       } else if (cantrips.some((s) => s.includes('圣火'))) {
         chips.push({ label: '预备圣火术', command: '预备圣火术，有敌人现身就施放' });
       }
-      const melee = weapons.find((w) => ['longsword', 'shortsword', 'mace', 'quarterstaff'].includes(w.id));
+      const melee = weapons.find(
+        (w) =>
+          ['greataxe', 'longsword', 'shortsword', 'mace', 'quarterstaff', 'handaxe'].includes(w.id) &&
+          isAvailableWeapon(w),
+      );
       const bow = weapons.find((w) => w.id === 'longbow' || w.id === 'shortbow');
       if (melee) {
         chips.push({ label: `预备${melee.name}`, command: `预备${melee.name}攻击，有敌人靠近就挥砍` });
       }
       if (bow) {
         chips.push({ label: `预备${bow.name}`, command: `预备${bow.name}，有敌人现身就射击` });
+      }
+      for (const tw of thrownWeapons) {
+        chips.push({ label: `预备投掷${tw.name}`, command: `预备${tw.name}，有敌人现身就投掷` });
       }
     }
     if (hasThievesTools && lockedDoorHere && canInteract) {
@@ -296,7 +357,7 @@ function buildTileActions(
           chips.push({ label: '环顾四周', command: '环顾四周' });
         }
       }
-      return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 4) };
+      return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 6) };
     }
     // Moving onto an item must keep both pickup and self actions available.
   }
@@ -307,53 +368,63 @@ function buildTileActions(
   const canTeleport = !grate && !obscured && canBonusAct && slot2 !== null &&
     distFt <= 30 && prepared.some((s) => s.includes('迷踪步'));
 
-  if (obj) {
-    const label = pc ? `${pc.label} · ${obj.label}` : obj.label;
+  if (objectsAtCell.length > 0) {
+    const objNames = objectsAtCell.map((item) => item.label).join('、');
+    const label = pc ? `${pc.label} · ${objNames}` : objNames;
     const title = `${label} (${x},${y}) · ${distFt}ft`;
-    const isMechanism =
-      obj.id === 'portcullis_lever' || obj.id === 'bell_rope' || /拉杆|钟绳|机关/.test(obj.label);
     const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
     const relicId = dnd?.objective?.relic_id;
-    const isRelic =
-      obj.id === 'sealed_scroll' || obj.id === 'bronze_chime' || (Boolean(relicId) && obj.id === relicId);
-    if (isMechanism) {
-      if (hasMageHand && canMagicAct && distFt <= 30) {
-        const handVerb = obj.label.includes('绳') ? '拉动' : '拨动';
-        chips.push({ label: `法师之手${handVerb}`, command: `让法师之手${handVerb}${obj.label}` });
-      }
-      if (distFt <= 5 && canInteract) {
-        const pullVerb = obj.label.includes('绳') ? '拉动' : '拨动';
-        chips.unshift({ label: `${pullVerb}机关`, command: `${pullVerb}${obj.label}` });
-      } else if (distFt > 5 && canTeleport) {
-        chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
-      }
-      if (chips.length === 0) {
-        return { title, chips: [], note: '被铁栅栏/钟栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开门' };
-      }
-    } else {
-      if (distFt <= 5) {
+    let sawMechanism = false;
+    let addedMove = false;
+    for (const item of objectsAtCell) {
+      const isMechanism =
+        item.id === 'portcullis_lever' || item.id === 'bell_rope' || /拉杆|钟绳|机关/.test(item.label);
+      const isRelic =
+        item.id === 'sealed_scroll' ||
+        item.id === 'bronze_chime' ||
+        (Boolean(relicId) && item.id === relicId);
+      if (isMechanism) {
+        sawMechanism = true;
+        if (hasMageHand && canMagicAct && distFt <= 30) {
+          const handVerb = item.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({ label: `法师之手${handVerb}`, command: `让法师之手${handVerb}${item.label}` });
+        }
+        if (distFt <= 5 && canInteract) {
+          const pullVerb = item.label.includes('绳') ? '拉动' : '拨动';
+          chips.unshift({ label: `${pullVerb}机关`, command: `${pullVerb}${item.label}` });
+        } else if (distFt > 5 && canTeleport) {
+          chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
+        }
+      } else if (distFt <= 5) {
         if (canInteract) {
-          chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
+          chips.unshift({ label: `拿起${item.label}`, command: `拿起${item.label}` });
         }
       } else {
         const canApproachObj = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate || isRelic;
-        if (canApproachObj) {
-          const move = isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`;
+        if (canApproachObj && !addedMove) {
+          const move = isRelic ? `走到${item.label}旁` : `移动到(${x},${y})`;
           chips.push({ label: move, command: move });
+          addedMove = true;
         }
         const canHandLift =
-          obj.hand_liftable !== undefined
-            ? obj.hand_liftable
+          item.hand_liftable !== undefined
+            ? item.hand_liftable
             : hasMageHand && canMagicAct && distFt <= 30;
         if (canHandLift) {
-          chips.push({ label: '法师之手拾取', command: `让法师之手拿起${obj.label}` });
+          chips.push({
+            label: objectsAtCell.length > 1 ? `法师之手取${item.label}` : '法师之手拾取',
+            command: `让法师之手拿起${item.label}`,
+          });
         }
       }
     }
     if (!chips.length) {
+      if (sawMechanism) {
+        return { title, chips: [], note: '被铁栅栏/钟栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开门' };
+      }
       return { title, chips: [], note: '当前无法直接交互或移动至此格，可调整站位或结束回合' };
     }
-    return { title, chips: chips.slice(0, 4) };
+    return { title, chips: chips.slice(0, Math.max(4, objectsAtCell.length + 3)) };
   }
 
   // Empty visible square (or discovered trap square)
@@ -575,9 +646,11 @@ export function TacticalMiniMap({
                     ? styles.areaBurningWeb
                     : area.kind === 'web'
                       ? styles.areaWeb
-                      : area.kind === 'oil'
-                        ? styles.areaOil
-                        : styles.areaGrease;
+                      : area.kind === 'fog_cloud'
+                        ? styles.areaFogCloud
+                        : area.kind === 'oil'
+                          ? styles.areaOil
+                          : styles.areaGrease;
               const areaName =
                 area.kind === 'burning_oil'
                   ? '燃烧灯油'
@@ -585,9 +658,11 @@ export function TacticalMiniMap({
                     ? '燃烧蛛网（回合始 2d4 火焰）'
                     : area.kind === 'web'
                       ? '蛛网术（困难地形·束缚·可燃）'
-                      : area.kind === 'oil'
-                        ? '地面灯油'
-                        : '油腻术（困难地形·不可燃）';
+                      : area.kind === 'fog_cloud'
+                        ? '云雾术（动态重度遮蔽·盲视可穿透）'
+                        : area.kind === 'oil'
+                          ? '地面灯油'
+                          : '油腻术（困难地形·不可燃）';
               return (
                 <rect
                   key={`a-${idx}-${x}-${y}`}
@@ -833,7 +908,7 @@ export function TacticalMiniMap({
               <i className={styles.legEmber} />炉渣
             </>
           )}
-          {map.cells.some((c) => c.obscured) && (
+          {(map.cells.some((c) => c.obscured) || map.areas.some((a) => a.kind === 'fog_cloud')) && (
             <>
               <i className={styles.legObscured} />浓雾
             </>

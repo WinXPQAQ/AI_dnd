@@ -64,6 +64,26 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 {roll.label && <span className={styles.label}>{roll.label}</span>}
                 <span className={styles.formula}>{roll.formula}</span>
                 {modeTag && <span className={styles.modePill}>{modeTag}</span>}
+                {roll.reckless && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-reckless">
+                    鲁莽
+                  </span>
+                )}
+                {roll.thrown && (
+                  <span className={styles.thrownPill} data-testid="dnd-roll-thrown">
+                    投掷
+                  </span>
+                )}
+                {roll.frenzy && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-frenzy">
+                    狂乱
+                  </span>
+                )}
+                {roll.danger_sense && (
+                  <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
+                    危险感知
+                  </span>
+                )}
                 {typeof roll.cover_bonus === 'number' && roll.cover_bonus > 0 && (
                   <span className={styles.coverPill} data-testid="dnd-roll-cover-bonus">
                     掩护 +{roll.cover_bonus}

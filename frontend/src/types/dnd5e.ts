@@ -9,6 +9,10 @@ export interface DndRollRecord {
   target_dc?: number | null;
   target_ac?: number | null;
   cover_bonus?: number | null;
+  reckless?: boolean;
+  thrown?: boolean;
+  danger_sense?: boolean;
+  frenzy?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -96,7 +100,15 @@ export interface DndActorSheet {
   };
   cantrips?: string[];
   prepared?: string[];
-  weapons?: { id: string; name: string; damage_dice?: string; damage_type?: string }[];
+  weapons?: {
+    id: string;
+    name: string;
+    damage_dice?: string;
+    damage_type?: string;
+    quantity?: number;
+    thrown_range_ft?: number | null;
+    thrown_long_range_ft?: number | null;
+  }[];
 }
 
 export type DndEncounterStatus = 'active' | 'paused' | 'ended';
@@ -143,6 +155,7 @@ export interface DndTacticalCell {
   web_ignitable?: boolean;
   cover_bonus?: number;
   hazard?: 'ember' | string;
+  fog_cloud_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -171,7 +184,7 @@ export interface DndTacticalToken {
 }
 
 export interface DndTacticalArea {
-  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | string;
+  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | string;
   cells: [number, number][];
   remaining_sec?: number;
 }
@@ -204,6 +217,15 @@ export interface Dnd5eView {
   can_escape_web?: boolean;
   can_ready?: boolean;
   ready_action?: DndReadyAction | null;
+  raging?: boolean;
+  rage_maintained?: boolean;
+  can_rage?: boolean;
+  can_extend_rage?: boolean;
+  can_end_rage?: boolean;
+  reckless_active?: boolean;
+  can_reckless?: boolean;
+  frenzy_available?: boolean;
+  rage_uses?: { current: number; max: number } | null;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

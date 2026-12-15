@@ -7,7 +7,10 @@
     "slice_id": "ruin_cellar_srd521",
     "title": "遗迹地窖 · SRD 5.2.1 垂直切片",
     "summary": "暴雨夜躲入荒废修道院地窖，却撞见两只哥布林斥候把守铁栏后的机关密室。",
-    "level_range": [1, 3],
+    "level_range": [
+      1,
+      3
+    ],
     "theme": "ember_road"
   },
   "clock_sec": 0,
@@ -18,51 +21,195 @@
       "name": "地窖石阶",
       "scene": "潮湿的石阶通向地下，火把槽早已熄灭，下方门厅隐约传来尖细的低语。",
       "light": "dim",
-      "bounds": [[0, 0], [3, 2]]
+      "bounds": [
+        [
+          0,
+          0
+        ],
+        [
+          3,
+          2
+        ]
+      ]
     },
     "cellar_hall": {
       "name": "地窖门厅",
       "scene": "残破石柱支起低矮拱顶。北侧是一道生锈铁栅栏，栏后墙边装着一根铁质拉杆；东侧有一扇虚掩的旧木门。",
       "light": "dim",
-      "bounds": [[0, 3], [6, 7]]
+      "bounds": [
+        [
+          0,
+          3
+        ],
+        [
+          6,
+          7
+        ]
+      ]
     },
     "lever_cage": {
       "name": "铁栏机关间",
       "scene": "生锈铁栅栏隔出的窄室，北墙机关拉杆连着通往祭坛的石门滑轮。",
       "light": "dim",
-      "bounds": [[1, 8], [4, 9]]
+      "bounds": [
+        [
+          1,
+          8
+        ],
+        [
+          4,
+          9
+        ]
+      ]
     },
     "guard_alcove": {
       "name": "守卫偏室",
       "scene": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙、一只玻璃灯油瓶与一瓶治疗药水。",
       "light": "bright",
-      "bounds": [[7, 3], [10, 7]]
+      "bounds": [
+        [
+          7,
+          3
+        ],
+        [
+          10,
+          7
+        ]
+      ]
     },
     "altar_vault": {
       "name": "祭坛密室",
       "scene": "石门后是一座尘封的矮石坛，供台上静静躺着一卷封印羊皮纸。",
       "light": "dark",
-      "bounds": [[5, 8], [9, 10]]
+      "bounds": [
+        [
+          5,
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ]
     }
   },
   "grid": {
     "cell_ft": 5,
     "walls": [
-      [[7, 7], [7, 8]],
-      [[8, 7], [8, 8]],
-      [[9, 7], [9, 8]],
-      [[4, 8], [5, 8]],
-      [[4, 9], [5, 9]],
-      [[1, 3], [2, 3]]
+      [
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          8
+        ]
+      ],
+      [
+        [
+          8,
+          7
+        ],
+        [
+          8,
+          8
+        ]
+      ],
+      [
+        [
+          9,
+          7
+        ],
+        [
+          9,
+          8
+        ]
+      ],
+      [
+        [
+          4,
+          8
+        ],
+        [
+          5,
+          8
+        ]
+      ],
+      [
+        [
+          4,
+          9
+        ],
+        [
+          5,
+          9
+        ]
+      ],
+      [
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ]
+      ]
     ],
-    "blocked_cells": [[0, 7], [5, 7], [6, 7], [6, 3], [6, 4], [6, 6]],
+    "blocked_cells": [
+      [
+        0,
+        7
+      ],
+      [
+        5,
+        7
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        6,
+        3
+      ],
+      [
+        6,
+        4
+      ],
+      [
+        6,
+        6
+      ]
+    ],
     "edges": [
       {
         "id": "iron_grate",
         "kind": "grate",
         "name": "生锈铁栅栏",
-        "between_zones": ["cellar_hall", "lever_cage"],
-        "cells": [[1, 7], [2, 7], [3, 7], [4, 7]],
+        "between_zones": [
+          "cellar_hall",
+          "lever_cage"
+        ],
+        "cells": [
+          [
+            1,
+            7
+          ],
+          [
+            2,
+            7
+          ],
+          [
+            3,
+            7
+          ],
+          [
+            4,
+            7
+          ]
+        ],
         "blocks_movement": true,
         "blocks_sight": false,
         "total_cover": false,
@@ -72,8 +219,16 @@
         "id": "guard_door",
         "kind": "door",
         "name": "偏室旧木门",
-        "between_zones": ["cellar_hall", "guard_alcove"],
-        "cells": [[6, 5]],
+        "between_zones": [
+          "cellar_hall",
+          "guard_alcove"
+        ],
+        "cells": [
+          [
+            6,
+            5
+          ]
+        ],
         "closed": true,
         "locked": false,
         "blocks_movement_when_closed": true,
@@ -84,12 +239,23 @@
         "id": "vault_door",
         "kind": "door",
         "name": "祭坛石门",
-        "between_zones": ["cellar_hall", "altar_vault"],
-        "cells": [[5, 7]],
+        "between_zones": [
+          "cellar_hall",
+          "altar_vault"
+        ],
+        "cells": [
+          [
+            5,
+            7
+          ]
+        ],
         "closed": true,
         "locked": true,
         "lockpick_dc": 15,
-        "unlock_by": ["bronze_key", "portcullis_lever"],
+        "unlock_by": [
+          "bronze_key",
+          "portcullis_lever"
+        ],
         "blocks_movement_when_closed": true,
         "blocks_sight_when_closed": true,
         "total_cover_when_closed": true
@@ -105,7 +271,10 @@
       "hit_die": 6,
       "level": 3,
       "zone": "cellar_hall",
-      "pos": [2, 4],
+      "pos": [
+        2,
+        4
+      ],
       "speed_ft": 30,
       "reach_ft": 5,
       "ac": 12,
@@ -121,16 +290,43 @@
         "wis": 12,
         "cha": 10
       },
-      "saving_throw_proficiencies": ["int", "wis"],
-      "skill_proficiencies": ["arcana", "investigation", "perception", "stealth"],
+      "saving_throw_proficiencies": [
+        "int",
+        "wis"
+      ],
+      "skill_proficiencies": [
+        "arcana",
+        "investigation",
+        "perception",
+        "stealth"
+      ],
       "spellcasting": {
         "ability": "int",
         "save_dc": 13,
         "attack_bonus": 5,
-        "slots": {"1": 4, "2": 2},
-        "max_slots": {"1": 4, "2": 2},
-        "cantrips": ["fire_bolt", "mage_hand", "minor_illusion"],
-        "prepared": ["shield", "magic_missile", "grease", "hold_person", "misty_step", "scorching_ray", "web"],
+        "slots": {
+          "1": 4,
+          "2": 2
+        },
+        "max_slots": {
+          "1": 4,
+          "2": 2
+        },
+        "cantrips": [
+          "fire_bolt",
+          "mage_hand",
+          "minor_illusion"
+        ],
+        "prepared": [
+          "shield",
+          "magic_missile",
+          "grease",
+          "hold_person",
+          "misty_step",
+          "scorching_ray",
+          "web",
+          "fog_cloud"
+        ],
         "concentration": null
       },
       "weapons": [
@@ -152,7 +348,10 @@
           "damage_mod": 2,
           "damage_type": "piercing",
           "reach_ft": 5,
-          "range_ft": [20, 60]
+          "range_ft": [
+            20,
+            60
+          ]
         }
       ],
       "features": {
@@ -164,17 +363,25 @@
           "max_slot_level_sum": 2
         }
       },
-      "conditions": []
+      "conditions": [],
+      "weapon_counts": {
+        "dagger": 1
+      }
     },
     "goblin_1": {
       "id": "goblin_1",
       "ai": "goblin",
-      "traits": ["nimble_escape"],
+      "traits": [
+        "nimble_escape"
+      ],
       "name": "哥布林斥候甲",
       "faction": "hostile",
       "cr": "1/4",
       "zone": "cellar_hall",
-      "pos": [3, 4],
+      "pos": [
+        3,
+        4
+      ],
       "speed_ft": 30,
       "reach_ft": 5,
       "ac": 15,
@@ -207,7 +414,10 @@
           "damage_dice": "1d6",
           "damage_mod": 2,
           "damage_type": "piercing",
-          "range_ft": [80, 320]
+          "range_ft": [
+            80,
+            320
+          ]
         }
       ],
       "conditions": []
@@ -215,12 +425,17 @@
     "goblin_2": {
       "id": "goblin_2",
       "ai": "goblin",
-      "traits": ["nimble_escape"],
+      "traits": [
+        "nimble_escape"
+      ],
       "name": "哥布林哨兵乙",
       "faction": "hostile",
       "cr": "1/4",
       "zone": "guard_alcove",
-      "pos": [8, 5],
+      "pos": [
+        8,
+        5
+      ],
       "speed_ft": 30,
       "reach_ft": 5,
       "ac": 15,
@@ -253,7 +468,10 @@
           "damage_dice": "1d6",
           "damage_mod": 2,
           "damage_type": "piercing",
-          "range_ft": [80, 320]
+          "range_ft": [
+            80,
+            320
+          ]
         }
       ],
       "conditions": []
@@ -265,7 +483,10 @@
       "name": "桌边铜钥匙",
       "holder": "guard_alcove",
       "zone": "guard_alcove",
-      "pos": [7, 5],
+      "pos": [
+        7,
+        5
+      ],
       "weight_lb": 0.5,
       "magical": false,
       "worn_by": null,
@@ -277,7 +498,10 @@
       "name": "玻璃灯油瓶",
       "holder": "guard_alcove",
       "zone": "guard_alcove",
-      "pos": [7, 4],
+      "pos": [
+        7,
+        4
+      ],
       "weight_lb": 1.0,
       "magical": false,
       "flammable": true,
@@ -287,10 +511,18 @@
       "id": "healing_potion",
       "equipment_id": "potion_of_healing",
       "name": "治疗药水",
-      "aliases": ["治疗药水", "红药水", "药水", "生命药水"],
+      "aliases": [
+        "治疗药水",
+        "红药水",
+        "药水",
+        "生命药水"
+      ],
       "holder": "guard_alcove",
       "zone": "guard_alcove",
-      "pos": [8, 4],
+      "pos": [
+        8,
+        4
+      ],
       "weight_lb": 0.5,
       "magical": true,
       "worn_by": null
@@ -301,7 +533,10 @@
       "name": "随身灯油瓶",
       "holder": "pc",
       "zone": "cellar_hall",
-      "pos": [2, 4],
+      "pos": [
+        2,
+        4
+      ],
       "weight_lb": 1.0,
       "magical": false,
       "flammable": true,
@@ -312,7 +547,10 @@
       "name": "铁栏后拉杆机关",
       "holder": "lever_cage",
       "zone": "lever_cage",
-      "pos": [2, 8],
+      "pos": [
+        2,
+        8
+      ],
       "kind": "mechanism",
       "weight_lb": 4.0,
       "magical": false,
@@ -324,7 +562,10 @@
       "name": "铁箍石匣",
       "holder": "cellar_hall",
       "zone": "cellar_hall",
-      "pos": [4, 6],
+      "pos": [
+        4,
+        6
+      ],
       "weight_lb": 45.0,
       "magical": false,
       "worn_by": null
@@ -334,7 +575,10 @@
       "name": "嵌壁石板",
       "holder": "cellar_hall",
       "zone": "cellar_hall",
-      "pos": [1, 6],
+      "pos": [
+        1,
+        6
+      ],
       "weight_lb": null,
       "magical": false,
       "worn_by": null
@@ -344,7 +588,10 @@
       "name": "腰间皮袋",
       "holder": "goblin_1",
       "zone": "cellar_hall",
-      "pos": [3, 4],
+      "pos": [
+        3,
+        4
+      ],
       "weight_lb": 1.5,
       "magical": false,
       "worn_by": "goblin_1"
@@ -354,7 +601,10 @@
       "name": "封印羊皮纸",
       "holder": "altar_vault",
       "zone": "altar_vault",
-      "pos": [7, 9],
+      "pos": [
+        7,
+        9
+      ],
       "weight_lb": 0.5,
       "magical": false,
       "worn_by": null,
@@ -366,14 +616,24 @@
       "id": "cellar_scouts",
       "label": "地窖斥候遭遇战",
       "default": true,
-      "trigger_zones": ["cellar_hall", "guard_alcove"],
-      "roster": ["pc", "goblin_1", "goblin_2"]
+      "trigger_zones": [
+        "cellar_hall",
+        "guard_alcove"
+      ],
+      "roster": [
+        "pc",
+        "goblin_1",
+        "goblin_2"
+      ]
     },
     "altar_guardian": {
       "id": "altar_guardian",
       "label": "祭坛守护者遭遇战",
       "trigger_on_enter_zone": "altar_vault",
-      "roster": ["pc", "vault_skeleton"],
+      "roster": [
+        "pc",
+        "vault_skeleton"
+      ],
       "spawn_actors": {
         "vault_skeleton": {
           "id": "vault_skeleton",
@@ -383,7 +643,10 @@
           "creature_type": "undead",
           "cr": "1/4",
           "zone": "altar_vault",
-          "pos": [8, 9],
+          "pos": [
+            8,
+            9
+          ],
           "speed_ft": 30,
           "reach_ft": 5,
           "ac": 14,
@@ -399,9 +662,16 @@
             "wis": 8,
             "cha": 5
           },
-          "vulnerabilities": ["bludgeoning"],
-          "immunities": ["poison"],
-          "condition_immunities": ["exhaustion", "poisoned"],
+          "vulnerabilities": [
+            "bludgeoning"
+          ],
+          "immunities": [
+            "poison"
+          ],
+          "condition_immunities": [
+            "exhaustion",
+            "poisoned"
+          ],
           "weapons": [
             {
               "id": "shortsword",
@@ -419,7 +689,10 @@
               "damage_dice": "1d6",
               "damage_mod": 3,
               "damage_type": "piercing",
-              "range_ft": [80, 320]
+              "range_ft": [
+                80,
+                320
+              ]
             }
           ],
           "conditions": []
@@ -431,9 +704,17 @@
     "cellar_tripwire": {
       "id": "cellar_tripwire",
       "name": "绊索毒镖机关",
-      "aliases": ["绊索陷阱", "毒镖陷阱", "毒镖机关", "陷阱"],
+      "aliases": [
+        "绊索陷阱",
+        "毒镖陷阱",
+        "毒镖机关",
+        "陷阱"
+      ],
       "zone": "cellar_hall",
-      "pos": [3, 6],
+      "pos": [
+        3,
+        6
+      ],
       "armed": true,
       "discovered": false,
       "discover_dc": 12,
@@ -456,7 +737,7 @@
       "id": "wizard",
       "name": "林岚",
       "class_name": "法师",
-      "summary": "3 级法师 · 控场与爆发兼备（灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
+      "summary": "3 级法师 · 控场与爆发兼备（云雾术 / 灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
     },
     "fighter": {
       "id": "fighter",
@@ -472,7 +753,10 @@
         "hit_die": 10,
         "level": 3,
         "zone": "cellar_hall",
-        "pos": [2, 4],
+        "pos": [
+          2,
+          4
+        ],
         "speed_ft": 30,
         "reach_ft": 5,
         "ac": 16,
@@ -488,8 +772,16 @@
           "wis": 12,
           "cha": 8
         },
-        "saving_throw_proficiencies": ["str", "con"],
-        "skill_proficiencies": ["athletics", "perception", "intimidation", "survival"],
+        "saving_throw_proficiencies": [
+          "str",
+          "con"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "perception",
+          "intimidation",
+          "survival"
+        ],
         "weapons": [
           {
             "id": "longsword",
@@ -509,7 +801,10 @@
             "damage_mod": 2,
             "damage_type": "piercing",
             "reach_ft": null,
-            "range_ft": [150, 600]
+            "range_ft": [
+              150,
+              600
+            ]
           },
           {
             "id": "dagger",
@@ -519,7 +814,10 @@
             "damage_mod": 3,
             "damage_type": "piercing",
             "reach_ft": 5,
-            "range_ft": [20, 60]
+            "range_ft": [
+              20,
+              60
+            ]
           }
         ],
         "features": {
@@ -537,7 +835,10 @@
             "recharge": "short_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        }
       }
     },
     "cleric": {
@@ -554,7 +855,10 @@
         "hit_die": 8,
         "level": 3,
         "zone": "cellar_hall",
-        "pos": [2, 4],
+        "pos": [
+          2,
+          4
+        ],
         "speed_ft": 30,
         "reach_ft": 5,
         "ac": 18,
@@ -570,16 +874,38 @@
           "wis": 16,
           "cha": 12
         },
-        "saving_throw_proficiencies": ["wis", "cha"],
-        "skill_proficiencies": ["insight", "medicine", "religion", "perception"],
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "insight",
+          "medicine",
+          "religion",
+          "perception"
+        ],
         "spellcasting": {
           "ability": "wis",
           "save_dc": 13,
           "attack_bonus": 5,
-          "slots": {"1": 4, "2": 2},
-          "max_slots": {"1": 4, "2": 2},
-          "cantrips": ["sacred_flame"],
-          "prepared": ["bless", "cure_wounds", "healing_word", "guiding_bolt", "spiritual_weapon"],
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "sacred_flame"
+          ],
+          "prepared": [
+            "bless",
+            "cure_wounds",
+            "healing_word",
+            "guiding_bolt",
+            "spiritual_weapon"
+          ],
           "concentration": null
         },
         "weapons": [
@@ -601,7 +927,10 @@
             "damage_mod": 2,
             "damage_type": "piercing",
             "reach_ft": 5,
-            "range_ft": [20, 60]
+            "range_ft": [
+              20,
+              60
+            ]
           }
         ],
         "features": {
@@ -613,7 +942,10 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        }
       }
     },
     "rogue": {
@@ -628,7 +960,10 @@
           "name": "盗贼工具",
           "holder": "pc",
           "zone": "cellar_hall",
-          "pos": [2, 4],
+          "pos": [
+            2,
+            4
+          ],
           "weight_lb": 1.0,
           "magical": false,
           "worn_by": "pc"
@@ -643,7 +978,10 @@
         "hit_die": 8,
         "level": 3,
         "zone": "cellar_hall",
-        "pos": [2, 4],
+        "pos": [
+          2,
+          4
+        ],
         "speed_ft": 30,
         "reach_ft": 5,
         "ac": 15,
@@ -659,10 +997,24 @@
           "wis": 12,
           "cha": 10
         },
-        "saving_throw_proficiencies": ["dex", "int"],
-        "skill_proficiencies": ["stealth", "sleight_of_hand", "acrobatics", "perception"],
-        "tool_proficiencies": ["thieves_tools"],
-        "traits": ["cunning_action", "sneak_attack", "steady_aim"],
+        "saving_throw_proficiencies": [
+          "dex",
+          "int"
+        ],
+        "skill_proficiencies": [
+          "stealth",
+          "sleight_of_hand",
+          "acrobatics",
+          "perception"
+        ],
+        "tool_proficiencies": [
+          "thieves_tools"
+        ],
+        "traits": [
+          "cunning_action",
+          "sneak_attack",
+          "steady_aim"
+        ],
         "weapons": [
           {
             "id": "shortsword",
@@ -683,7 +1035,10 @@
             "damage_mod": 3,
             "damage_type": "piercing",
             "reach_ft": null,
-            "range_ft": [80, 320]
+            "range_ft": [
+              80,
+              320
+            ]
           },
           {
             "id": "dagger",
@@ -693,11 +1048,105 @@
             "damage_mod": 3,
             "damage_type": "piercing",
             "reach_ft": 5,
-            "range_ft": [20, 60],
+            "range_ft": [
+              20,
+              60
+            ],
             "finesse": true
           }
         ],
         "features": {},
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        }
+      }
+    },
+    "barbarian": {
+      "id": "barbarian",
+      "name": "霍震山",
+      "class_name": "野蛮人",
+      "summary": "3 级野蛮人 · 狂暴抗性与鲁莽猛攻（无甲防御 AC 15 / HP 35 / 巨斧 / 手斧×2 投掷 / 狂暴×3 / 狂乱 +2d6 / 危险感知）",
+      "actor": {
+        "id": "pc",
+        "name": "霍震山",
+        "faction": "party",
+        "class_id": "barbarian",
+        "class_name": "野蛮人",
+        "hit_die": 12,
+        "level": 3,
+        "zone": "cellar_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 35,
+        "max_hp": 35,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 16,
+          "dex": 14,
+          "con": 16,
+          "int": 8,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "con"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "perception",
+          "intimidation",
+          "survival"
+        ],
+        "traits": [
+          "reckless_attack",
+          "danger_sense",
+          "frenzy"
+        ],
+        "weapons": [
+          {
+            "id": "greataxe",
+            "name": "巨斧",
+            "attack_bonus": 5,
+            "damage_dice": "1d12",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "handaxe",
+            "name": "手斧",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "weapon_counts": {
+          "handaxe": 2
+        },
+        "features": {
+          "rage": {
+            "name": "狂暴",
+            "uses": 3,
+            "max_uses": 3,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          }
+        },
         "conditions": []
       }
     }

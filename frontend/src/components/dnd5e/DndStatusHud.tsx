@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Flame,
   Footprints,
   Hand,
   Heart,
@@ -277,8 +278,46 @@ export function DndStatusHud({
         </div>
       )}
 
-      {(concentration || summons.length > 0 || conditions.length > 0 || visibleFeatures.length > 0 || hit_dice || ready_action) && (
+      {(concentration ||
+        summons.length > 0 ||
+        conditions.length > 0 ||
+        visibleFeatures.length > 0 ||
+        hit_dice ||
+        ready_action ||
+        dnd.raging ||
+        dnd.reckless_active ||
+        dnd.frenzy_available) && (
         <div className={styles.effectsRow}>
+          {dnd.raging && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-rage-badge"
+              title="狂暴状态：钝击/穿刺/挥砍抗性、力量攻击+2伤害、力量检定与豁免优势（不可施法或维持专注）"
+            >
+              <Flame size={11} aria-hidden="true" />
+              狂暴中{dnd.rage_maintained === false ? '（待维持）' : ''}
+            </span>
+          )}
+          {dnd.reckless_active && (
+            <span
+              className={styles.recklessBadge}
+              data-testid="dnd-reckless-badge"
+              title="鲁莽攻击：至你下回合开始前，你的力量攻击具优势，敌人对你的攻击也具优势"
+            >
+              <Swords size={11} aria-hidden="true" />
+              鲁莽（攻防优势）
+            </span>
+          )}
+          {dnd.frenzy_available && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-frenzy-badge"
+              title="狂乱就绪：本回合首次命中的力量攻击额外造成 2d6 同类型伤害"
+            >
+              <Flame size={11} aria-hidden="true" />
+              狂乱就绪 +2d6
+            </span>
+          )}
           {ready_action && (
             <span
               className={styles.concBadge}
@@ -387,7 +426,15 @@ export function DndStatusHud({
                 <span className={styles.sheetKey}>武器</span>
                 <span>
                   {actor.weapons
-                    .map((w) => (w.damage_dice ? `${w.name}(${w.damage_dice})` : w.name))
+                    .map((w) => {
+                      const dmg = w.damage_dice ? `${w.name}(${w.damage_dice})` : w.name;
+                      const qty = typeof w.quantity === 'number' ? `×${w.quantity}` : '';
+                      const thr =
+                        typeof w.thrown_range_ft === 'number'
+                          ? `[投掷${w.thrown_range_ft}/${w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft]`
+                          : '';
+                      return `${dmg}${qty}${thr}`;
+                    })
                     .join(' · ')}
                 </span>
               </div>

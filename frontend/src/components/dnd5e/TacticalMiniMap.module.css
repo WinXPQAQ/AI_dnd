@@ -124,6 +124,13 @@
   stroke-width: 1.3;
 }
 
+.areaFogCloud {
+  fill: rgba(188, 212, 236, 0.36);
+  stroke: rgba(226, 240, 255, 0.78);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 1.5;
+}
+
 .barrierWall {
   stroke: #9e9686;
   stroke-width: 2.6;

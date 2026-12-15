@@ -208,10 +208,18 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasHealingPotion = world.inventory.some(
       (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
     );
+    const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
     const primaryMelee =
-      weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
+      weapons.find(
+        (w) =>
+          ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe'].includes(w.id) &&
+          isAvailableWeapon(w),
+      ) ?? weapons.find(isAvailableWeapon);
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
     const hasShortbow = weapons.some((w) => w.id === 'shortbow');
+    const thrownHandaxe = weapons.find(
+      (w) => w.id === 'handaxe' && typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
+    );
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
     const spiritualWeapon = dnd.summons.find(
@@ -256,6 +264,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           (!dnd.tactical_map || visibleHostiles.some((t) => t.id === e.id)),
       );
       const chips: SuggestedAction[] = [];
+      if (dnd.can_rage) {
+        chips.push({ label: '开启狂暴', text: '开启狂暴', kind: 'upgrade' });
+      } else if (dnd.can_extend_rage && dnd.rage_maintained === false) {
+        chips.push({ label: '维持狂暴', text: '维持狂暴', kind: 'upgrade' });
+      }
       if (dnd.can_escape_web) {
         chips.push({ label: '挣脱蛛网', text: '挣脱蛛网', kind: 'upgrade' });
       }
@@ -316,6 +329,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
             if (greaseAllowedAt(hostileTok?.pos) && chips.length < 3) {
               chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
+            } else if (hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.fog_cloud_ok && chips.length < 3) {
+              const [fx, fy] = hostileTok.pos;
+              chips.push({ label: `${p1}云雾术 → (${fx},${fy})`, text: `在(${fx},${fy})施放${p1}云雾术`, kind: 'item' });
             }
           }
         } else if (canWeaponAct) {
@@ -323,8 +339,24 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             typeof hostile.distance_ft === 'number'
               ? hostile.distance_ft <= 5
               : Boolean(hostileTok && distFtTo(hostileTok.pos) <= 5);
+          const hostileDist =
+            typeof hostile.distance_ft === 'number'
+              ? hostile.distance_ft
+              : hostileTok
+                ? distFtTo(hostileTok.pos)
+                : Infinity;
           const isTargetProne = Boolean(hostileTok?.prone || hostile.conditions?.includes('prone'));
           if (primaryMelee && inMelee) {
+            if (dnd.can_reckless && (primaryMelee.id === 'greataxe' || primaryMelee.id === 'handaxe')) {
+              chips.push({
+                label: `鲁莽${primaryMelee.name} → ${hostile.name}`,
+                text:
+                  primaryMelee.id === 'greataxe'
+                    ? `鲁莽巨斧挥砍${hostile.name}`
+                    : `鲁莽${primaryMelee.name}攻击${hostile.name}`,
+                kind: 'combat_attack',
+              });
+            }
             chips.push({
               label: `${primaryMelee.name} → ${hostile.name}`,
               text: `用${primaryMelee.name}攻击${hostile.name}`,
@@ -348,6 +380,23 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             chips.push({
               label: `短弓射击 → ${hostile.name}`,
               text: `用短弓射击${hostile.name}`,
+              kind: 'combat_attack',
+            });
+          } else if (
+            thrownHandaxe &&
+            hostileDist <= (thrownHandaxe.thrown_long_range_ft ?? 60) &&
+            (!inMelee || chips.length < 2)
+          ) {
+            if (dnd.can_reckless) {
+              chips.push({
+                label: `鲁莽投掷手斧 → ${hostile.name}`,
+                text: `鲁莽投掷手斧攻击${hostile.name}`,
+                kind: 'combat_attack',
+              });
+            }
+            chips.push({
+              label: `投掷手斧 → ${hostile.name}`,
+              text: `投掷手斧攻击${hostile.name}`,
               kind: 'combat_attack',
             });
           }
@@ -662,6 +711,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             text: `用长弓射击${firstVisibleHostile.label}`,
             kind: 'combat_attack',
           });
+        } else if (thrownHandaxe && dFt <= (thrownHandaxe.thrown_long_range_ft ?? 60)) {
+          chips.push({
+            label: `投掷手斧${firstVisibleHostile.label}`,
+            text: `投掷手斧攻击${firstVisibleHostile.label}`,
+            kind: 'combat_attack',
+          });
         }
       }
       if (sideClosedDoor && !sideConn && !hasKey) {
@@ -714,11 +769,24 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         kind: 'item',
       });
     }
+    const visibleDroppedWeapon = mapTokens.find(
+      (t) => t.kind === 'object' && /手斧|匕首/.test(t.label) && distFtTo(t.pos) <= 5,
+    );
+    if (visibleDroppedWeapon) {
+      chips.push({
+        label: `拿起${visibleDroppedWeapon.label}`,
+        text: `拿起${visibleDroppedWeapon.label}`,
+        kind: 'item',
+      });
+    }
     const shortRestBenefit =
       (dnd.actor.hp < dnd.actor.max_hp && (dnd.hit_dice?.current ?? 0) > 0) ||
       (dnd.features ?? []).some(
         (f) =>
-          (f.id === 'action_surge' || f.id === 'second_wind' || f.id === 'channel_divinity') &&
+          (f.id === 'action_surge' ||
+            f.id === 'second_wind' ||
+            f.id === 'channel_divinity' ||
+            f.id === 'rage') &&
           f.uses < f.max_uses,
       );
     if (dnd.can_short_rest && shortRestBenefit) {

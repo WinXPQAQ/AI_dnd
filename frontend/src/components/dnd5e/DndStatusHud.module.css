@@ -297,13 +297,29 @@
 
 .concBadge,
 .summonBadge,
-.condBadge {
+.condBadge,
+.rageBadge,
+.recklessBadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 0.72rem;
+}
+
+.rageBadge {
+  background: rgba(214, 62, 46, 0.28);
+  border: 1px solid rgba(246, 118, 96, 0.65);
+  color: #ffd0c6;
+  font-weight: 600;
+}
+
+.recklessBadge {
+  background: rgba(224, 146, 48, 0.24);
+  border: 1px solid rgba(244, 178, 86, 0.6);
+  color: #ffe0a8;
+  font-weight: 600;
 }
 
 .concBadge {

@@ -83,6 +83,20 @@
   color: #ebd5ae;
 }
 
+.ragePill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(224, 86, 62, 0.26);
+  color: #ffb8a8;
+}
+
+.thrownPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(102, 186, 174, 0.22);
+  color: #a8ebe0;
+}
+
 .target {
   color: #d9b66b;
 }
