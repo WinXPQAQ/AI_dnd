@@ -55,8 +55,20 @@ _MARK = r"(?:猎人印记|猎人标记|hunter['’]?s_?mark)"
 _ENTANGLE = r"(?:纠缠术|entangle)"
 _STRIDER = r"(?:大步奔行|longstrider)"
 _RANGER = re.compile(rf"{_MARK}|印记|宿敌|巨像杀手|{_ENTANGLE}|纠缠|藤蔓|{_STRIDER}", re.IGNORECASE)
+_BLAST = r"(?:(?:普通)?魔能爆|苦痛魔能?爆|eldritch_?blast)"
+_REPELLING = r"(?:斥力魔能?爆|repelling_?blast)"
+_HEX = r"(?:脆弱诅咒|hex)"
+_SLOT_SUFFIX = r"(?:(?:契约)?(?:法术)?位)?"
+_HEX_ABILITIES = {"力量": "str", "敏捷": "dex", "体质": "con", "智力": "int", "感知": "wis", "魅力": "cha"}
+_ABILITY_LABEL = "(?:" + "|".join((*_HEX_ABILITIES, *_HEX_ABILITIES.values())) + ")"
+_HEX_CHOICE = re.compile(
+    rf"(?:,?(?:并且?)?(?:指定|选择|选定)(?:属性)?[:为]?|,)({_ABILITY_LABEL})(?:属性)?(?:检定)?$"
+    rf"|\((?:指定|选择)?({_ABILITY_LABEL})(?:属性)?(?:检定)?\)$", re.IGNORECASE,
+)
+_REBUKE = re.compile(r"炼狱叱喝|hellish_?rebuke|pass_rebuke", re.IGNORECASE)
+_WARLOCK = re.compile(rf"{_BLAST}|{_REPELLING}|斥力|repel|{_HEX}|诅咒|{_REBUKE.pattern}|苏醒|恢复意识|醒来", re.IGNORECASE)
 SUPPORT_SPELLS = frozenset({"bless", "healing_word", "cure_wounds"})
-READY_CANTRIPS = ("fire_bolt", "sacred_flame")
+READY_CANTRIPS = ("fire_bolt", "sacred_flame", "eldritch_blast")
 _FEATURES = {
     "second_wind": r"(?:回气|重振精神|second_?wind)(?:恢复生命值|疗伤|自疗)?",
     "action_surge": r"(?:动作如潮|action_?surge)",
@@ -282,7 +294,8 @@ def _direct_reference(compact, spell, actor_weapons, action):
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
     like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
-    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon", "weapon_target", "hunters_mark"):
+    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon", "weapon_target", "hunters_mark",
+                  "eldritch_blast", "hex"):
         # These grammars already isolate each individual creature argument.
         return bool(re.fullmatch(_ENEMY_LABEL, compact))
     cleaned = compact.rstrip("。！!，,")
@@ -372,9 +385,9 @@ def split_clauses(text: str) -> tuple[str, str | None]:
     normalized = _normalize(text)
     if normalized.startswith("dnd5e_") or not normalized:
         return normalized, None
-    # Smite is a post-hit decision. Never strip an attempted prepayment
-    # from the attack, even when it follows a clause separator.
-    if _SMITE.search(re.sub(r"\s+", "", normalized)):
+    # Decisions made after a hit or damage cannot be prepaid in an action tail.
+    compact = re.sub(r"\s+", "", normalized)
+    if _SMITE.search(compact) or _REBUKE.search(compact):
         return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
     lead = re.match(r"\s*(?:我\s*)?再", text)
@@ -392,9 +405,13 @@ def split_clauses(text: str) -> tuple[str, str | None]:
             continue
         # A trailing payment or throwing modifier isn't a second action.
         # Keeping it on the first clause prevents a cheaper or melee fallback.
-        if (_RANGER.search(first) and re.fullmatch(
-            rf"(?:再|改为)?(?:用|使用|消耗|花费)?(?:免费(?:次数)?|{_N}环(?:位|法术位)?)[。!！]?", next_part,
+        if ((_RANGER.search(first) or _WARLOCK.search(first)) and re.fullmatch(
+            rf"(?:再|改为)?(?:用|使用|消耗|花费)?(?:免费(?:次数)?|{_N}环{_SLOT_SUFFIX})[。!！]?", next_part,
         )):
+            continue
+        # Never silently drop a push distance, a conflicting modifier or a
+        # chosen check ability while keeping the cast.
+        if _WARLOCK.search(first) and re.match(r"(?:击退|推退|推开|指定|选择|斥力|使用斥力)", next_part):
             continue
         if match[0].startswith(("并", "再")) and (
             re.search(_SACRED, first, re.IGNORECASE)
@@ -429,9 +446,13 @@ def ranger_clause(clause):
     return bool(_RANGER.search(re.sub(r"\s+", "", clause)))
 
 
+def warlock_clause(clause):
+    return bool(_WARLOCK.search(re.sub(r"\s+", "", clause)))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
-                and not devotion_clause(clause) and not ranger_clause(clause))
+                and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause))
 
 
 @dataclass(frozen=True)
@@ -478,6 +499,9 @@ class ParsedIntent:
     amount: int | None = None
     condition: str | None = None
     free: bool = False
+    repel: bool = False
+    repel_ft: int | None = None
+    ability: str | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -491,7 +515,7 @@ def _ready_args(compact, state, rules):
     pc = state["actors"][state.get("player_id", "pc")]
     for key in READY_CANTRIPS:
         spell = rules.spells.get(key)
-        if spell and label == spell.zh:
+        if (spell and label == spell.zh) or (key == "eldritch_blast" and re.fullmatch(_BLAST, label, re.IGNORECASE)):
             if near or key not in pc.get("spells", ()) or match["attack"] == "射击":
                 return {}
             if response not in (None, "攻击", "反击", "施放", "释放") and not (
@@ -808,18 +832,30 @@ def _area_point_args(compact, spell):
     return {"action": "cast_spell", "slot_level": level, "point": (int(x), int(y))}
 
 
-def _mark_args(compact, state, rules):
-    """A transfer never authorizes casting. A cast has exactly one payment source."""
+def _mark_args(compact, state, rules, *, spell_id="hunters_mark"):
+    """Separate a transfer from a new cast before reading payment or ability."""
+    is_hex = spell_id == "hex"
+    spell, short = (_HEX, "诅咒") if is_hex else (_MARK, "印记")
     move = re.fullmatch(
-        rf"{_BONUS_LEAD}(?:把|将)?(?:转移(?:{_MARK}|印记)|(?:{_MARK}|印记)转移)(?:给|至|到)(.+)",
+        rf"{_BONUS_LEAD}(?:把|将)?(?:转移(?:{spell}|{short})|(?:{spell}|{short})转移)(?:给|至|到)(.+)",
         compact, re.IGNORECASE,
     )
     if move:
         label = move[1]
-        args = {"action": "move_hunters_mark"}
+        args = {"action": "move_hex" if is_hex else "move_hunters_mark"}
     else:
-        payment = rf"(免费|(?:用|使用|消耗|花费)?{_N}环(?:法术位)?)?"
-        cast = rf"{payment}(?:使用|用|施放|施展|释放)?{payment}{_MARK}"
+        args = {"action": "cast_spell", "spell_id": spell_id}
+        if is_hex:
+            args["ability"] = "str"
+            # Consume only a complete suffix. Words such as 敏捷 in a
+            # creature's name must never become a check selection.
+            if choice := _HEX_CHOICE.search(compact):
+                ability = (choice[1] or choice[2]).lower()
+                args["ability"] = _HEX_ABILITIES.get(ability, ability)
+                compact = compact[:choice.start()]
+        slot = _SLOT_SUFFIX if is_hex else r"(?:法术位)?"
+        payment = rf"(免费|(?:用|使用|消耗|花费)?{_N}环{slot})?"
+        cast = rf"{payment}(?:使用|用|施放|施展|释放)?{payment}{spell}"
         aim = r"(?:对|给|向|朝)"
         if match := re.fullmatch(rf"{_BONUS_LEAD}{payment}{aim}(.+?){cast}", compact, re.IGNORECASE):
             prefix, label, before, after = match.groups()
@@ -831,8 +867,11 @@ def _mark_args(compact, state, rules):
         payments = [value for value in (prefix, before, after) if value]
         if len(payments) > 1:
             return {}
-        args = {"action": "cast_spell", "spell_id": "hunters_mark"}
-        if not payments or payments[0] == "免费":
+        if is_hex and not payments:
+            args["slot_level"] = 2
+        elif not payments or payments[0] == "免费":
+            if is_hex:
+                return {}
             args["free"] = True
         else:
             level = _number(re.search(rf"({_N})环", payments[0])[1])
@@ -841,7 +880,48 @@ def _mark_args(compact, state, rules):
             args["slot_level"] = level
     # Leave an unknown name unbound. It must fail with the same feedback as
     # an unseen creature, never resolve to the only visible alternative.
-    return dict(args, target=_target(label, state, "hunters_mark", None, rules))
+    return dict(args, target=_target(label, state, spell_id, None, rules))
+
+
+def _blast_args(compact, state, rules):
+    """Ordinary Eldritch Blast never gains a push from a loose shove verb."""
+    cast = rf"(?:使用|用|施放|施展|释放)?(?P<spell>{_REPELLING}|{_BLAST})"
+    aim = r"(?:向|对着?|朝着?)"
+    push = r"(?:击退|推退|推开)"
+    verb = rf"(?:攻击|打击|射击|射向|打向|把|将|{push}|{aim})"
+    distance = r"(?<![\d.一二两三四五六七八九十])(?:(?:[5五]|10|十)(?:英尺|尺|ft)|[12一二两]格)"
+    suffix = rf"(?:,?(?:并且?)?(?P<push>{push}))?(?P<distance>{distance})?"
+    match = re.fullmatch(rf"{_ACTION_LEAD}{aim}(?P<label>.+?){cast}{suffix}", compact, re.IGNORECASE)
+    if not match:
+        match = re.fullmatch(rf"{_ACTION_LEAD}{cast}(?P<verb>{verb})?(?P<label>.+?){suffix}", compact, re.IGNORECASE)
+        if not match or match["verb"] in ("把", "将") and not match["push"]:
+            return {}
+    args = {"action": "cast_spell", "spell_id": "eldritch_blast"}
+    pushing = re.fullmatch(push, match.groupdict().get("verb") or "")
+    if pushing and match["push"]:
+        return {}
+    if re.fullmatch(_REPELLING, match["spell"], re.IGNORECASE):
+        args["repel"] = True
+        if amount := match["distance"]:
+            args["repel_ft"] = 5 if amount.startswith(("5", "五", "一格", "1格")) else 10
+    elif pushing or match["push"] or match["distance"]:
+        return {}
+    return dict(args, target=_target(match["label"], state, "eldritch_blast", None, rules))
+
+
+def _warlock_args(compact, state, rules):
+    compact = re.sub(rf"《({_BLAST}|{_REPELLING}|{_HEX})》", r"\1", compact, flags=re.IGNORECASE)
+    if "预备" in compact:
+        return _ready_args(compact, state, rules)
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:结束|停止|解除|放弃)(?:对)?(?:{_HEX}|诅咒)(?:的?专注)?", compact, re.IGNORECASE):
+        return {"action": "end_concentration", "spell_id": "hex"}
+    if _DENY.search(compact):
+        return {}
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:等待|等到|等候|静候|等)(?:自然)?(?:苏醒|恢复意识|醒来)", compact):
+        return {"action": "recover_consciousness"}
+    if re.search(rf"{_HEX}|诅咒", compact, re.IGNORECASE):
+        return _mark_args(compact, state, rules, spell_id="hex")
+    return _blast_args(compact, state, rules)
 
 
 def _ranger_args(compact, state, rules):
@@ -1224,6 +1304,10 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     compact = re.sub(r"\s+", "", text).rstrip("!。")
     if _SMITE.search(compact):
         return intent(spell_id="divine_smite")
+    if _REBUKE.search(compact):
+        return intent(spell_id="hellish_rebuke")
+    if _WARLOCK.search(compact):
+        return intent(**_warlock_args(compact, state, rules))
     if _RANGER.search(compact):
         return intent() if _DENY.search(compact) else intent(**_ranger_args(compact, state, rules))
     if _DEVOTION.search(compact):

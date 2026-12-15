@@ -102,7 +102,9 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
     return resolve(state, command, rules, rng)
 
 
-_RANGER_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记"}
+ABILITY_NAMES = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+_HIT_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记", "hex_damage": "脆弱诅咒（黯蚀）"}
+_EXTRA_PACKETS = {"hunters_mark_damage": "force", "hex_damage": "necrotic"}
 
 
 def _fold_hit(parts):
@@ -132,15 +134,15 @@ def _fold_hit(parts):
             summary = f"{caster}免费施放了至圣斩。"
         elif marker and first.payload.get("free") is False and type(level) is int and 1 <= level <= 9:
             summary = f"{caster}消耗 {level} 环法术位施放了至圣斩。"
-    elif len(set(riders)) == len(riders) and all(kind in _RANGER_RIDERS for kind in riders):
-        # Colossus Slayer is already in the base packet. Only the mark
-        # contributes a second packet, even on a critical hit.
-        marked = "hunters_mark_damage" in riders
-        if len(packets) != (2 if marked else 1):
+    elif len(set(riders)) == len(riders) and all(kind in _HIT_RIDERS for kind in riders):
+        # Slayer is part of the base damage. Mark and Hex are mutually
+        # exclusive and each adds one independent, post-defense packet.
+        extras = [_EXTRA_PACKETS[k] for k in riders if k in _EXTRA_PACKETS]
+        if len(extras) > 1 or len(packets) != 1 + len(extras):
             return None
-        if marked and packets[1].payload.get("damage_type", "force") != "force":
+        if extras and packets[1].payload.get("damage_type", "force") != extras[0]:
             return None
-        summary = "触发了" + "和".join(_RANGER_RIDERS[kind] for kind in riders) + "。"
+        summary = "触发了" + "和".join(_HIT_RIDERS[kind] for kind in riders) + "。"
     else:
         return None
     total = sum(e.payload["amount"] for e in packets)
@@ -156,7 +158,9 @@ def _group_summaries(events):
             return event.kind, event.actor_id, event.target_id
         if event.kind == "web_ignited" and event.summary:
             return event.kind, event.summary
-        if (event.kind in ("divine_smite", "damage") or event.kind in _RANGER_RIDERS) and event.summary:
+        if event.kind == "repelling_blast" and event.payload.get("distance_ft") == 5 and event.summary:
+            return event.kind, event.actor_id, event.target_id, event.summary
+        if (event.kind in ("divine_smite", "damage") or event.kind in _HIT_RIDERS) and event.summary:
             return "hit", event.actor_id, event.target_id
         return None
 
@@ -167,6 +171,16 @@ def _group_summaries(events):
         elif key[0] == "web_ignited":
             fires = list(group)
             yield fires[0], fires[0].summary if len(fires) == 1 else f"{len(fires)} 格蛛网燃烧起来了。"
+        elif key[0] == "repelling_blast":
+            # Only two consecutive, publicly linked steps establish a 10 ft push.
+            steps = list(group)
+            join = steps[0].payload.get("to_pos")
+            if (len(steps) == 2 and join is not None and steps[1].payload.get("from_pos") == join
+                    and " 5 英尺" in steps[0].summary):
+                yield steps[0], steps[0].summary.replace(" 5 英尺", " 10 英尺")
+            else:
+                for step in steps:
+                    yield step, step.summary
         elif key[0] == "hit":
             parts = list(group)
             if folded := _fold_hit(parts):
@@ -175,7 +189,7 @@ def _group_summaries(events):
             for event in parts:
                 # Even partial groups must not present a pre-resistance die
                 # total from the rider's summary as damage actually taken.
-                label = _RANGER_RIDERS.get(event.kind)
+                label = _HIT_RIDERS.get(event.kind)
                 yield event, f"触发了{label}。" if label else event.summary
         else:
             heals = list(group)
@@ -197,12 +211,13 @@ def _tactical_summary(event, summary):
     if not summary:
         return _READY_FACTS.get(event.kind, "")
     labels = []
-    if event.kind == "hunters_mark_applied":
-        # Moving an existing mark is a different event and never pays again.
+    if event.kind in ("hunters_mark_applied", "hex_applied"):
+        # Only the initial cast spends a slot. Favored Enemy applies to Mark alone.
         free, level = event.payload.get("free"), event.payload.get("slot_level")
-        if free is True and "免费" not in summary:
+        if event.kind == "hunters_mark_applied" and free is True and "免费" not in summary:
             labels.append("免费")
-        elif free is False and type(level) is int and 1 <= level <= 9 and "环" not in summary:
+        elif ((free is False or event.kind == "hex_applied")
+              and type(level) is int and 1 <= level <= 9 and "环" not in summary):
             labels.append(f"消耗 {level} 环法术位")
     elif event.kind in ("attack_hit", "attack_missed"):
         for flag, label in (("reckless", "鲁莽"), ("thrown", "投掷"), ("sacred_weapon", "圣化")):
@@ -211,7 +226,21 @@ def _tactical_summary(event, summary):
     elif ((event.kind == "saving_throw" or event.kind.endswith("_save"))
           and event.payload.get("danger_sense") is True and "危险感知" not in summary):
         labels.append("危险感知")
-    if event.kind in ("attack_hit", "attack_missed", "saving_throw"):
+    if event.kind in ("hex_applied", "hex_moved"):
+        ability = ABILITY_NAMES.get(str(event.payload.get("ability")))
+        if ability and "检定" not in summary:
+            labels.append(f"{ability}检定具有劣势")
+    if event.kind == "dark_ones_blessing" and "黑暗赐福" not in summary:
+        summary = summary.replace("获得了", "因黑暗赐福获得了", 1)
+    if event.kind == "stable_recovered" and "苏醒" not in summary:
+        summary = summary.replace("恢复了", "苏醒，恢复了", 1)
+        seconds = event.payload.get("seconds")
+        if type(seconds) is int and seconds > 0:
+            hours, rest = divmod(seconds, 3600)
+            minutes, seconds = divmod(rest, 60)
+            elapsed = " ".join(f"{n} {unit}" for n, unit in ((hours, "小时"), (minutes, "分钟"), (seconds, "秒")) if n)
+            summary = f"{elapsed}后，{summary}"
+    if event.kind in ("attack_hit", "attack_missed", "saving_throw", "hellish_rebuke_save"):
         bonus = event.payload.get("cover_bonus")
         if type(bonus) is int and bonus in (2, 5) and "掩护" not in summary:
             labels.append(f"掩护 +{bonus}")
@@ -264,13 +293,18 @@ def narration_facts(result: Resolution):
             continue
         if (event.kind == "effect_ended" and not summary and event.payload.get("reason") == "voluntary"
                 and event.actor_id == result.state.get("player_id", "pc")):
-            # A voluntary release says nothing about the mark's target or the creatures in the vines.
-            spell = {"hunters_mark": "猎人印记", "entangle": "纠缠术"}.get(event.payload.get("effect"))
+            # A voluntary release discloses the player's spell only.
+            spell = {"hunters_mark": "猎人印记", "entangle": "纠缠术", "hex": "脆弱诅咒"}.get(event.payload.get("effect"))
             if spell:
                 summary = f"你结束了对{spell}的专注。"
         summary = _tactical_summary(event, summary)
         if not summary:
             continue
+        if (event.kind == "attack_hit" and event.payload.get("spell_id") == "eldritch_blast"
+                and event.actor_id == result.state.get("player_id", "pc")
+                and "agonizing_blast" in result.state.get("actors", {}).get(event.actor_id, {}).get("traits", ())
+                and "苦痛魔爆" not in summary):
+            summary = summary.removesuffix("。") + "（苦痛魔爆）。"
         if event.kind == "healed" and self_healer is not None and self_healer == event.actor_id == event.target_id:
             # Use the capped gain, not a die total or the points spent.
             amount = event.payload.get("amount")
