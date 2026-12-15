@@ -253,7 +253,14 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, target=friends[0])
         return
     if action == "combat_maneuver":
-        yield command(action, maneuver=intent.verb)
+        if intent.verb in ("hide", "dash", "disengage"):
+            # The kernel also supports monster maneuvers. Player bonus requests
+            # are limited to Cunning Action, with turn and budget checked in preview.
+            if intent.bonus and (pc.get("class_id") != "rogue" or pc.get("level", 0) < 2):
+                return
+            yield command(action, maneuver=intent.verb, bonus=intent.bonus)
+        else:
+            yield command(action, maneuver=intent.verb)
         return
     if action == "interact_illusion":
         effects = [key for key, effect in turn.effects.items()
@@ -262,6 +269,16 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(action, action=intent.verb, effect_id=key)
         return
     objects = dict(_visible_objects(turn, actor))
+    if action == "interact_object" and intent.item_id == "thieves_tools":
+        # Only a bare request may infer a door. A named door can never be
+        # replaced by a different visible lock, or the tool by a carried key.
+        door = unique(intent.target.names or [
+            key for key, obj in objects.items() if obj.get("kind") == "door" and obj.get("locked")
+            and distance_ft(origin, obj["pos"]) <= 5 and turn.grid.has_clear_path_to_surface(origin, obj["pos"])
+        ])
+        if door == "vault_door" and door in objects and objects.get(intent.item_id, {}).get("holder") == actor:
+            yield command(action, action="unlock", target=door, item_id=intent.item_id)
+        return
     obj_id = object_id(text, objects)
     target = _opponent(turn, actor, intent.target)
     if action in ("move", "cast_spell", "mage_hand"):
@@ -294,9 +311,15 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command("use_oil", action=action, item_id=item, pos=list(intent.point or origin))
         return
     if action == "interact_object":
-        if intent.verb == "take" and re.search("灯油|油瓶", text):
-            obj_id = unique([k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
-                             and obj.get("holder") != actor])
+        if intent.verb == "take":
+            named = named_targets(text, state["objects"])
+            if named:
+                obj_id = unique(named)
+                if obj_id not in objects:
+                    return
+            elif re.search("灯油|油瓶", text):
+                obj_id = unique([k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
+                                 and obj.get("holder") != actor])
         if intent.verb == "unlock":
             obj_id = object_id(text, {key: row for key, row in objects.items() if row.get("kind") == "door"})
         if obj_id:
@@ -482,6 +505,12 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     if not options:
         if state.get("pending"):
             reason = "pending_decision"
+        elif reason == "no_choice" and intent.bonus:
+            reason = "bonus_unavailable"
+        elif reason == "resource_spent" and intent.bonus:
+            reason = "bonus_spent"
+        elif reason in ("no_choice", "cannot_unlock") and intent.item_id == "thieves_tools":
+            reason = "lockpick_unavailable"
         elif reason == "no_choice" and intent.action == "cast_spell" and intent.spell_id == "grease":
             reason = "grease_anchor"
         elif reason == "no_choice" and intent.spell_id in SUPPORT_SPELLS:
@@ -514,6 +543,11 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "already_held": "你已经拿到这件物品了。",
+    "bonus_unavailable": "只有 2 级及以上的游荡者才能使用灵巧动作。",
+    "bonus_spent": "这回合的附赠动作已经用过了。",
+    "lockpick_unavailable": "请带上盗贼工具，走到锁着的门前再试。",
+    "observed_hide": "这里还不能隐匿。请借助遮蔽或掩护，先避开所有敌人的视线。",
     "grease_anchor": "请为油腻术指定一个坐标，或点明要施放在哪个可见敌人的脚下。",
     "invalid_grease_anchor": "这里不能作为油腻术的起点，请重新选格。",
     "cannot_stand": "当前无法起身，请检查倒地状态和剩余移动力。",
@@ -567,7 +601,7 @@ def _story_facts(result):
     # Legacy slices without encounter templates keep one verbatim line per event.
     compact = bool(result.state.get("encounters"))
     lines = []
-    previous = None
+    earlier = previous = None
     finished = False
     for kind, actor, target, summary in adjudicator.narration_facts(result):
         if kind == "adventure_completed":
@@ -581,9 +615,21 @@ def _story_facts(result):
         elif kind == "moved" and previous == ("moved", actor, None):
             # Keep the last square reached, stopping at each intervening event.
             lines[-1] = summary
-        elif kind in ("attack_hit", "attack_missed") and previous == ("attack_roll", actor, target):
+        elif kind in ("attack_hit", "attack_missed") and (
+            previous == ("attack_roll", actor, target)
+            or previous == ("hidden_ended", actor, None) and earlier == ("attack_roll", actor, target)
+        ):
+            # The roll can reveal the attacker before its outcome is committed.
+            index = -1 if previous[0] == "attack_roll" else -2
             outcome = "命中" if kind == "attack_hit" else "未命中"
-            lines[-1] = lines[-1].removesuffix("。") + f"，{outcome}。"
+            lines[index] = lines[index].removesuffix("。") + f"，{outcome}。"
+        elif kind == "hidden_started" and previous == ("hide_check", actor, target):
+            lines[-1] = _join_fact(lines[-1], summary, "的隐匿检定")
+        elif kind == "object_unlock" and previous == ("lockpick_check", actor, target):
+            lines[-1] = summary.replace("打开了", "用盗贼工具撬开了", 1)
+        elif kind == "damage" and previous == ("sneak_attack", actor, target):
+            # The kernel has already included the extra dice in this damage event.
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary.replace("受到 ", "共受到 ", 1)
         elif kind == "feature_used" and previous == ("healed", actor, actor) and summary.endswith("使用了回气。"):
             name = summary.removesuffix("使用了回气。")
             lines[-1] = summary.removesuffix("。") + "，" + lines[-1].removeprefix(name)
@@ -602,7 +648,7 @@ def _story_facts(result):
             lines[-1] = lines[-1].removesuffix("。") + "，滑倒了。"
         else:
             lines.append(summary)
-        previous = kind, actor, target
+        earlier, previous = previous, (kind, actor, target)
     return ["冒险结束了。"] if finished and not lines else lines
 
 

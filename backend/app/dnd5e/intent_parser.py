@@ -21,7 +21,7 @@ _DIRECTIONS = {"东": (1, 0), "右": (1, 0), "西": (-1, 0), "左": (-1, 0),
                "北": (0, 1), "上": (0, 1), "南": (0, -1), "下": (0, -1)}
 _NAMES = {
     "guard_door": ("偏室门", "旧木门", "木门", "偏室的门"),
-    "vault_door": ("祭坛门", "石门", "密室门", "祭坛的门"),
+    "vault_door": ("祭坛门", "石门", "密室门", "祭坛的门", "祭坛的石门"),
     "portcullis_lever": ("拉杆", "拨杆", "机关", "扳手"),
     "bronze_key": ("铜钥匙", "钥匙"), "heavy_chest": ("石匣", "石箱"),
     "unknown_weight_slab": ("石板",), "goblin_pouch": ("皮袋", "腰包"),
@@ -39,6 +39,17 @@ _FEATURES = {
     "second_wind": r"(?:回气|重振精神|second_?wind)(?:恢复生命值|疗伤|自疗)?",
     "action_surge": r"(?:动作如潮|action_?surge)",
 }
+_ACTION_LEAD = r"(?:我|想|要|先|现在|请|直接|立刻|立即|再次?|尝试|试着|原地)*"
+_HIDE = "隐匿|潜行|躲藏|躲藏?起来|藏起来|隐藏自己"
+_DASH = "疾走|疾跑|冲刺"
+_DISENGAGE = "撤离|脱离接触"
+_MANEUVER_WORDS = rf"附赠|灵巧动作|{_HIDE}|{_DASH}|{_DISENGAGE}"
+_MANEUVER = re.compile(
+    rf"{_ACTION_LEAD}(?:使用|用|发动|消耗|选择)?"
+    r"(?:(?P<bonus>附赠(?:动作)?|灵巧动作)|普通动作|动作)?[:,]?(?:进行|执行|使用|来)?(?:一次)?"
+    rf"(?:(?P<hide>{_HIDE})|(?P<dash>{_DASH})|(?P<disengage>{_DISENGAGE}))"
+    r"(?:动作|一下|一次)?"
+)
 _ACTIONS = {
     "unlock": "解锁|开锁|打开.{0,5}门锁",
     "open": "打开|推开|推门|开门|开启|拉开|开.{0,5}门",
@@ -93,7 +104,7 @@ _GENERIC_ENEMIES = frozenset({"敌人", "哥布林", "怪物", "守卫", "对方
 _BARE_ENEMY_FILLERS = frozenset({
     "我", "现在", "先", "再", "继续", "想", "要", "请", "帮我", "直接", "立刻", "马上", "尝试", "试试",
     "用", "使用", "施放", "施展", "释放", "把", "将", "向", "对", "对着", "朝", "朝着", "往", "挥", "挥击", "挥杖", "在",
-    "攻击", "打", "打向", "打击", "砍", "砍向", "刺", "刺向", "捅", "射击", "射向", "射", "敲打", "扔", "扔向", "砸", "砸向", "投掷", "抛", "瞄准",
+    "攻击", "偷袭", "打", "打向", "打击", "砍", "砍向", "刺", "刺向", "捅", "射击", "射向", "射", "敲打", "扔", "扔向", "砸", "砸向", "投掷", "抛", "瞄准",
     "敲击", "锤击", "挥动", "挥舞", "猛砸", "一下",
     "靠近", "走近", "前往", "走到", "走向", "移动到", "泼", "泼洒", "泼在", "泼向", "倒", "倒在", "洒", "点燃",
     "一环", "二环", "三环", "1环", "2环", "3环", "升环",
@@ -164,7 +175,7 @@ def _target_action(text):
     # creature, while 打开 remains an object interaction.
     if re.search(r"射击|射向|弓\s*射", text):
         return "shoot"
-    if re.search("攻击|刺向|砍|捅|投掷|挥击|挥杖|打(?!开)", text) or (
+    if re.search("攻击|偷袭|刺向|砍|捅|投掷|挥击|挥杖|打(?!开)", text) or (
             re.search(_WEAPONS["mace"], text) and re.search("砸|敲击|锤击", text)):
         return "attack"
     return None
@@ -192,7 +203,7 @@ def _direct_reference(compact, spell, actor_weapons, action):
         if tok in _GENERIC_ENEMIES:
             tail = rest[len(tok):]
             if (action in ("attack", "throw") and tail
-                    and not re.fullmatch(r"(?:身上|(?:发起)?(?:攻击|打击|挥击|射击))", tail)):
+                    and not re.fullmatch(r"(?:身上|(?:发起)?(?:攻击|偷袭|打击|挥击|射击))", tail)):
                 return False
             if action == "pour" and tail and not re.fullmatch(r"(?:的)?(?:脚下|脚边|身边|位置|所在|处)", tail):
                 return False
@@ -247,7 +258,8 @@ def _spell_ids(text, rules):
 
 # A conjunction can describe one stimulus ("木箱并发出声音") or multiple objects.
 # Split it only when the right side starts a separate action. Keep the tail verbatim.
-_NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|推开|拉动|拨动|走|移动|前往|进入|撤离|放下|结束回合|观察|环顾"
+_NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|推开|拉动|拨动|走|移动|前往|进入|放下|结束回合|观察|环顾"
+                rf"|{_MANEUVER_WORDS}|撬|解锁|射击|偷袭"
                 r"|发动|开启|回气|重振精神|动作如潮|恢复回合制|继续战斗|回到回合制|起身|站起来"
                 r"|驱散|引导神力|祝福术|疗伤术|治疗真言|圣火术|曳光弹"
                 r"|[向往朝][东西南北左右](?:方|边)?(?:走|移动|退|挪))")
@@ -263,7 +275,9 @@ def split_clauses(text: str) -> tuple[str, str | None]:
     normalized = _normalize(text)
     if normalized.startswith("dnd5e_") or not normalized:
         return normalized, None
-    match = _BOUNDARY.search(text)
+    # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
+    lead = re.match(r"\s*(?:我\s*)?再", text)
+    match = _BOUNDARY.search(text, lead.end() if lead else 0)
     if not match:
         return normalized, None
     head = text[:match.start()].rstrip().rstrip("，,")
@@ -305,6 +319,25 @@ class ParsedIntent:
     recover_slots: tuple[int, ...] = ()
     weapons: tuple[str, ...] = ()
     throwing: bool = False
+    bonus: bool = False
+    item_id: str | None = None
+
+
+def _lockpick_ref(compact, state):
+    """Only a bare pick request may infer a door. Bind explicit names before visibility."""
+    tools = r"(?:使用|用|拿出|拿)?(?:我的|随身的?)?盗贼工具"
+    pick = rf"(?:(?:{tools})?撬(?:开|动)?|{tools}(?:解锁|开|打开))"
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:{pick}(?:门)?锁|{tools}解锁)", compact):
+        return TargetRef(direct=True)
+    for pattern in (rf"{_ACTION_LEAD}{pick}(?:锁)?(.+?)(?:的?锁|的门锁)?",
+                    rf"{_ACTION_LEAD}(?:对|给|为)(.+?)(?:{pick}锁|{tools}解锁)"):
+        if match := re.fullmatch(pattern, compact):
+            label = match[1]
+            doors = [e["id"] for e in state["grid"].get("edges", ()) if e["kind"] == "door"
+                     and label in (e["id"], e.get("name"), *_NAMES.get(e["id"], ()))]
+            if len(doors) == 1:
+                return TargetRef(names=tuple(doors), direct=True)
+    return TargetRef()
 
 
 def _actor_list(labels, state):
@@ -455,6 +488,14 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("enter_turn_based")
     if re.fullmatch(r"(?:我|先|现在)*(?:起身|站起来|爬起来)", compact):
         return intent("combat_maneuver", verb="stand")
+    if match := _MANEUVER.fullmatch(compact):
+        return intent("combat_maneuver", verb=match.lastgroup, bonus=bool(match["bonus"]))
+    # Never let a failed explicit qualifier fall through to a regular action or key.
+    if re.search(_MANEUVER_WORDS, compact):
+        return intent()
+    if "撬" in compact or ("盗贼工具" in compact and re.search("开|锁", compact)):
+        ref = _lockpick_ref(compact, state)
+        return intent("interact_object", verb="unlock", item_id="thieves_tools", target=ref) if ref.direct else intent()
     if "引导神力" in compact or "驱散" in compact:
         return intent("use_feature", feature_id="turn_undead", target=_turn_undead_ref(compact, state))
     for feature_id, name in _FEATURES.items():
@@ -512,13 +553,16 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         if action is None and verb:
             action = "interact_object"
         if action is None:
-            for kind, pattern in (("disengage", "撤离|脱离接触"), ("dash", "疾走|疾跑|冲刺"), ("dodge", "闪避|躲闪")):
-                if re.search(pattern, text):
-                    return intent("combat_maneuver", verb=kind)
+            if re.search("闪避|躲闪", text):
+                return intent("combat_maneuver", verb="dodge")
             if re.search("移动|走到|走向|走进|进入|靠近|前往|退到|往|[向朝][东西南北左右]|挪到|退后|去", text):
                 action = "move"
 
     weapons = tuple(k for k, pat in _WEAPONS.items() if re.search(pat, compact))
+    if len(weapons) > 1 and set(weapons) != {"longbow", "shortbow"}:
+        return intent()
+    if "短弓" in compact and "长弓" in compact:
+        return intent()
     if "mace" in weapons and (len(weapons) != 1 or re.search("投掷|扔|抛", compact)):
         return intent()
     if action == "shoot":
