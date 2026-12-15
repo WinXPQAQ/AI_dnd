@@ -94,36 +94,34 @@ def _visible_barriers(state, grid, origin, visible):
         closed = override.get("closed", barrier.get("closed"))
         locked = override.get("locked", barrier.get("locked"))
         barrier_cells = [position(raw) for raw in barrier["cells"]]
-        preferred_side = None
+        grate_side = None
         if barrier["kind"] == "grate" and len(barrier_cells) > 1:
             xs = {c[0] for c in barrier_cells}
             ys = {c[1] for c in barrier_cells}
             if len(ys) == 1:
                 gy = next(iter(ys))
-                preferred_side = "n" if origin[1] < gy else ("s" if origin[1] > gy else None)
+                grate_side = "n" if origin[1] <= gy else "s"
             elif len(xs) == 1:
                 gx = next(iter(xs))
-                preferred_side = "e" if origin[0] < gx else ("w" if origin[0] > gx else None)
+                grate_side = "e" if origin[0] <= gx else "w"
         for cell in barrier_cells:
             ray = grid._ray(origin, cell, sight=True)
             if ray is None or opaque.intersection(ray[:-1]):
                 continue
-            neighbors = sorted(
-                (
-                    side != preferred_side if preferred_side else False,
-                    adjacent in grid.movement_blocked,
-                    distance_ft(origin, adjacent),
-                    adjacent,
-                    side,
+            if grate_side and cell in visible:
+                # A visible grate cell is its own anchor, even if adjacent tiles are occluded.
+                face, side = cell, grate_side
+            else:
+                neighbors = sorted(
+                    (adjacent in grid.movement_blocked, distance_ft(origin, adjacent), adjacent, side)
+                    for (dx, dy), side in _SIDES.items()
+                    if (adjacent := (cell[0] - dx, cell[1] - dy)) in visible
+                    and grid._open(adjacent, cell)
                 )
-                for (dx, dy), side in _SIDES.items()
-                if (adjacent := (cell[0] - dx, cell[1] - dy)) in visible
-                and grid._open(adjacent, cell)
-            )
-            if not neighbors:
-                continue
-            _, _, _, near, side = neighbors[0]
-            face = cell if barrier["kind"] == "grate" and cell in visible else near
+                if not neighbors:
+                    continue
+                _, _, near, side = neighbors[0]
+                face = cell if barrier["kind"] == "grate" and cell in visible else near
             barriers.append({
                 "pos": list(face), "side": side, "kind": barrier["kind"], "id": barrier["id"],
                 "name": barrier.get("name", barrier["id"]),
