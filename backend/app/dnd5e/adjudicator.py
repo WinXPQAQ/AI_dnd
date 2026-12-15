@@ -136,13 +136,23 @@ _READY_FACTS = {
 
 
 def _tactical_summary(event, summary):
-    """Use the resolved modifier, never recompute it from the final map."""
+    """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
+    labels = []
+    if event.kind in ("attack_hit", "attack_missed"):
+        for flag, label in (("reckless", "鲁莽"), ("thrown", "投掷")):
+            if event.payload.get(flag) is True and label not in summary:
+                labels.append(label)
+    elif ((event.kind == "saving_throw" or event.kind.endswith("_save"))
+          and event.payload.get("danger_sense") is True and "危险感知" not in summary):
+        labels.append("危险感知")
     if event.kind in ("attack_hit", "attack_missed", "saving_throw"):
         bonus = event.payload.get("cover_bonus")
         if type(bonus) is int and bonus in (2, 5) and "掩护" not in summary:
-            return f"{summary.removesuffix('。')}（掩护 +{bonus}）。"
+            labels.append(f"掩护 +{bonus}")
+    if labels:
+        return f"{summary.removesuffix('。')}（{'、'.join(labels)}）。"
     if "炉渣" not in summary and (
         event.kind == "ember_damage" or event.kind == "damage" and event.payload.get("source") == "ember"
     ):

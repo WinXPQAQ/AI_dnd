@@ -12,8 +12,10 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
+    RAGE_FEATURES,
     READY_CANTRIPS,
     SUPPORT_SPELLS,
+    THROWABLE,
     ParsedIntent,
     TargetRef,
     illusion_args,
@@ -38,14 +40,18 @@ def _visible_objects(turn, actor):
         if obj.get("hidden"):
             continue
         if obj.get("holder") == actor or (not blind and obj.get("pos") is not None
-                and obj.get("holder") == obj.get("zone") and turn.grid.can_see(pos, obj["pos"])):
+                and not obj.get("spent") and not obj.get("worn_by")
+                and obj.get("holder") in (None, obj.get("zone")) and turn.grid.can_see(pos, obj["pos"])):
             yield key, obj
     if not blind:
         for edge in turn.state["grid"].get("edges", ()):
-            if edge["kind"] != "door" or edge.get("hidden"):
+            if (edge["kind"] != "door" or edge.get("hidden")
+                    or turn.state["objects"].get(edge["id"], {}).get("hidden")):
                 continue
-            # See the near face, never through it.
+            # Ignore only this door for its near face. Runtime fog is not
+            # present in the static grid stored in the save.
             grid = TacticalGrid(turn.state["grid"], objects={**turn.state["objects"], edge["id"]: {"closed": False}})
+            grid.obscured.update(turn.grid.obscured)
             if grid.can_see(pos, edge["cells"][0]):
                 yield edge["id"], {**edge, "pos": edge["cells"][0]}
 
@@ -225,6 +231,25 @@ def _has_potion(actor, item):
             and not item.get("spent") and not item.get("hidden"))
 
 
+def _pickup_candidates(state, actor, ref, objects):
+    """Only dropped weapons may share a label. Preview reach for each
+    visible match, including Mage Hand's distinct range and movement rules.
+    """
+    if not ref.direct or len(ref.coords) > 1:
+        return
+    if ref.ground == "oil" and not ref.names and not ref.coords:
+        oil = [k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
+               and obj.get("holder") != actor]
+        if len(oil) == 1:
+            yield oil[0]
+        return
+    if len(ref.names) > 1 and not all(state["objects"].get(k, {}).get("weapon_id") for k in ref.names):
+        return
+    for key in ref.names:
+        if key in objects and (not ref.coords or tuple(objects[key].get("pos") or ()) == ref.coords[0]):
+            yield key
+
+
 def _interaction_target(turn, actor, intent, objects):
     """Scope the parsed identity to visible objects before any preview or DM call."""
     if not intent.target.direct:
@@ -247,12 +272,8 @@ def _interaction_target(turn, actor, intent, objects):
         return key if key in legal else None
 
     key = unique(intent.target.names)
-    if not intent.target.names:
-        if verb == "open":
-            key = unique([k for k in doors if k in objects and doors[k].get("closed") and not doors[k].get("locked")])
-        elif verb == "take":
-            key = unique([k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
-                          and obj.get("holder") != actor])
+    if not intent.target.names and verb == "open":
+        key = unique([k for k in doors if k in objects and doors[k].get("closed") and not doors[k].get("locked")])
     if key not in objects:
         return None
     obj = objects[key]
@@ -284,24 +305,63 @@ def _propose(turn, actor, intent: ParsedIntent):
         if text in CONTROLS:
             yield command(CONTROLS[text])
         return
-    if action is None or action == "look":
+    if action is None or action == "look" or type(intent.throwing) is not bool or type(intent.reckless) is not bool:
+        return
+    if intent.feature_id in RAGE_FEATURES:
+        if (intent == ParsedIntent(text, intent.unexecuted_clause, "use_feature", feature_id=intent.feature_id)
+                and "rage" in pc.get("features", {})):
+            yield command(action, feature_id=intent.feature_id)
+        return
+    if intent.spell_id == "fog_cloud":
+        # A point in fog can be targeted without seeing it. Do not infer a
+        # creature, a nearby square or a different level when preview fails.
+        if (intent == ParsedIntent(text, intent.unexecuted_clause, "cast_spell", spell_id="fog_cloud",
+                                   point=intent.point, slot_level=intent.slot_level)
+                and intent.point is not None and type(intent.slot_level) is int and intent.slot_level in (1, 2)):
+            yield command(action, spell_id="fog_cloud", pos=list(intent.point), slot_level=intent.slot_level)
         return
     if action == "ready":
         # A future trigger has no bound victim, coordinates, slot or bonus
         # action. Reject a mixed intent rather than dropping its constraints.
         if intent != ParsedIntent(text, intent.unexecuted_clause, "ready", trigger=intent.trigger,
-                                  spell_id=intent.spell_id, weapons=intent.weapons):
+                                  spell_id=intent.spell_id, weapons=intent.weapons, throwing=intent.throwing):
             return
         if intent.spell_id is not None:
-            if (not intent.weapons and intent.trigger == "hostile_visible"
+            if (not intent.throwing and not intent.weapons and intent.trigger == "hostile_visible"
                     and intent.spell_id in READY_CANTRIPS and intent.spell_id in pc.get("spells", ())):
                 yield command(action, trigger=intent.trigger, spell_id=intent.spell_id)
         elif len(intent.weapons) == 1 and intent.weapons[0] != "unarmed":
             weapon = intent.weapons[0]
             profile = turn.attack_profiles(actor).get(weapon, {})
-            if (intent.trigger == "hostile_enters_reach" and profile.get("reach_ft")
-                    or intent.trigger == "hostile_visible" and profile.get("range_ft")):
+            if intent.throwing:
+                if intent.trigger == "hostile_visible" and weapon in THROWABLE and profile:
+                    yield command(action, trigger=intent.trigger, weapon_id=weapon, thrown=True)
+            elif (intent.trigger == "hostile_enters_reach" and profile.get("reach_ft")
+                  or intent.trigger == "hostile_visible" and profile.get("range_ft")
+                  and weapon not in THROWABLE and ":" not in weapon):
                 yield command(action, trigger=intent.trigger, weapon_id=weapon)
+        return
+    if (intent.throwing or intent.reckless) and (
+        intent != ParsedIntent(text, intent.unexecuted_clause, "attack", target=intent.target,
+                               weapons=intent.weapons, throwing=intent.throwing, reckless=intent.reckless)
+        or len(intent.weapons) > 1 or intent.throwing and unique(intent.weapons) not in THROWABLE
+    ):
+        return
+    if action == "attack":
+        target = _opponent(turn, actor, intent.target)
+        if not target:
+            return
+        flags = {}
+        if intent.throwing:
+            flags["thrown"] = True
+        if intent.reckless:
+            flags["reckless"] = True
+        for key, profile in turn.attack_profiles(actor).items():
+            if ":" in key or intent.weapons and key not in intent.weapons:
+                continue
+            if intent.reckless and not intent.throwing and not profile.get("reach_ft"):
+                continue
+            yield command(action, target=target, weapon_id=key, **flags)
         return
     if action == "short_rest":
         args = {}
@@ -406,6 +466,13 @@ def _propose(turn, actor, intent: ParsedIntent):
         yield from _hand_choices(state, actor, intent, objects, None, None)
         return
     if action == "interact_object" or (action == "mage_hand" and intent.verb):
+        if intent.verb == "take":
+            for obj_id in _pickup_candidates(state, actor, intent.target, objects):
+                if action == "mage_hand":
+                    yield from _hand_choices(state, actor, intent, objects, obj_id, None)
+                else:
+                    yield command(action, action="take", target=obj_id)
+            return
         obj_id = _interaction_target(turn, actor, intent, objects)
         if not obj_id:
             return
@@ -488,13 +555,6 @@ def _propose(turn, actor, intent: ParsedIntent):
         elif intent.target.ground == "point":
             yield command("use_oil", action=action, item_id=item, pos=list(intent.point or origin))
         return
-    if action == "attack" and target:
-        for key in turn.attack_profiles(actor):
-            base = key.split(":")[0]
-            if base == "dagger" and key.endswith(":ranged") != intent.throwing:
-                continue
-            if not intent.weapons or base in intent.weapons:
-                yield command(action, target=target, weapon_id=key)
 
 
 _IMMUTABLE_AMBIENCE = {
@@ -528,7 +588,13 @@ def _surroundings(state, rules):
     zone = zones.get(zone_id) or {}
     zone_name = zone.get("name", zone_id)
     parts = [f"你现在位于{zone_name}（{origin[0]},{origin[1]}）。"]
-    if ambience := zone.get("ambience") or _IMMUTABLE_AMBIENCE.get(zone_id):
+    # Authored room descriptions and route hints can name fixtures behind
+    # the cloud. In that case describe only the current visible projection.
+    cloud = turn.grid.obscured.difference(map(position, state["grid"].get("obscured", ())))
+    obscured = position(origin) in turn.grid.obscured or bool(cloud and cloud & turn.grid.visible_fog_front(origin))
+    if obscured:
+        parts.append("浓雾遮挡了视线。")
+    elif ambience := zone.get("ambience") or _IMMUTABLE_AMBIENCE.get(zone_id):
         parts.append(ambience)
 
     # Visible alive creatures
@@ -582,6 +648,8 @@ def _surroundings(state, rules):
                 status = "仍可触发" if token["armed"] else "已失效"
                 parts.append(f"{token['label']}（{x},{y}）{status}。")
 
+    if obscured:
+        return "".join(parts)
     # Reachable zones computed strictly via TacticalGrid (respects walls & closed/locked doors)
     occupied = turn.occupied(actor)
     reachable = []
@@ -630,6 +698,9 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    if ((intent.reckless or intent.feature_id in RAGE_FEATURES)
+            and (not scene.combat() or scene.current_actor() != actor)):
+        return (), "not_active_turn"
     if intent.action == "ready":
         if not scene.combat() or scene.current_actor() != actor:
             return (), "ready_turn"
@@ -660,8 +731,12 @@ def _legal_choices(state, intent, rules):
             reason = str(error)
             continue
         grants.append(cmd)
+    if intent.verb == "take" and len({cmd.args.get("target") for cmd in grants}) > 1:
+        return (), "ambiguous_pickup"
     if intent.terrain and len(grants) != 1 and (grants or reason in ("no_choice", "shove_blocked")):
         return (), "shove_terrain"
+    if intent.reckless and len(grants) > 1:
+        return (), "choose_reckless_weapon"
     return tuple(grants), reason
 
 
@@ -716,6 +791,12 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "pending_decision"
         elif reason == "no_choice" and "预备" in text:
             reason = "invalid_ready"
+        elif reason == "no_choice" and "鲁莽" in text:
+            reason = "reckless_target"
+        elif reason == "no_choice" and intent.throwing:
+            reason = "invalid_throw"
+        elif reason == "no_choice" and intent.spell_id == "fog_cloud":
+            reason = "invalid_fog_anchor"
         elif reason == "no_choice" and intent.verb == "drink":
             actor = state.get("player_id", "pc")
             held = any(_has_potion(actor, obj) for obj in state["objects"].values())
@@ -730,7 +811,7 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         elif reason == "invalid_destination" and intent.spell_id == "spiritual_weapon":
             reason = "invalid_weapon_destination"
         elif reason == "resource_spent" and (intent.bonus or intent.verb == "drink"
-                                             or intent.feature_id == "steady_aim"
+                                             or intent.feature_id in ("steady_aim", "rage", "extend_rage")
                                              or intent.spell_id == "spiritual_weapon"):
             reason = "bonus_spent"
         elif reason in ("no_choice", "cannot_unlock") and intent.item_id == "thieves_tools":
@@ -770,6 +851,11 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "ambiguous_pickup": "有多件符合描述的物品，请指定坐标或带编号的名称。",
+    "choose_reckless_weapon": "有多种力量攻击可用，请指明用哪把武器发动鲁莽攻击。",
+    "reckless_target": "请为鲁莽攻击指定一名可见敌人和一把使用力量的武器。",
+    "invalid_throw": "请指定一件随身可投掷的武器和一名可见敌人。",
+    "invalid_fog_anchor": "请为云雾术指定一个中心坐标，例如「在(3,4)施放二环云雾术」。",
     "invalid_ready": "请指定一项预备动作和触发条件。近战等敌人靠近，远程武器或伤害戏法等敌人现身。",
     "ready_turn": "只有在战斗中轮到你时才能预备动作。",
     "ready_action_spent": "预备需要本回合的主动作，无法用动作如潮的额外动作代替。",
@@ -877,7 +963,8 @@ def _story_facts(result):
         event.public is True and (
             event.kind in ("undead_fortitude_save", "shove_save", "potion_used",
                            "grapple_save", "escape_grapple", "grapple_dragged",
-                           "web_save", "trap_save", "search_check", "short_rest_healing")
+                           "web_save", "trap_save", "search_check", "short_rest_healing",
+                           "frenzy", "weapon_landed", "fog_cloud_created")
             or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
         )
         for event in result.events
@@ -912,6 +999,9 @@ def _story_facts(result):
               and lines[-1].endswith("施放了灵体武器。") and summary.endswith("召唤了灵体武器。")):
             # The creation summary already carries the caster, spell and actual square.
             lines[-1] = summary
+        elif (kind == "fog_cloud_created" and previous == ("spell_cast", actor, None)
+              and "云雾术" in lines[-1]):
+            lines[-1] = summary if "云雾术" in summary else lines[-1].removesuffix("。") + "，" + summary
         elif kind in ("attack_hit", "attack_missed") and (
             previous == ("attack_roll", actor, target)
             or previous == ("hidden_ended", actor, None) and earlier == ("attack_roll", actor, target)
@@ -919,8 +1009,13 @@ def _story_facts(result):
             # The roll can reveal the attacker before its outcome is committed.
             index = -1 if previous[0] == "attack_roll" else -2
             outcome = "命中" if kind == "attack_hit" else "未命中"
+            # Only the committed result knows the attack mode. Preserve it
+            # when folding the result into the earlier roll.
+            labels = [tag for tag in ("鲁莽", "投掷") if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
-                outcome += f"（掩护 +{cover[1]}）"
+                labels.append(f"掩护 +{cover[1]}")
+            if labels:
+                outcome += f"（{'、'.join(labels)}）"
             lines[index] = lines[index].removesuffix("。") + f"，{outcome}。"
         elif kind == "hidden_started" and previous == ("hide_check", actor, target):
             lines[-1] = _join_fact(lines[-1], summary, "的隐匿检定")
@@ -935,10 +1030,9 @@ def _story_facts(result):
             lines[-1] = _join_fact(lines[-1], re.sub(r"^.+?发现了", "发现了", summary), "仔细搜查")
         elif kind == "damage" and previous and previous[:2] == ("trap_save", target):
             lines[-1] = _join_fact(lines[-1], summary, "的敏捷")
-        elif kind == "shove_save" and summary.endswith("豁免成功。"):
-            lines.append(summary.removesuffix("。") + "，抵住了推撞。")
-        elif kind == "grapple_save" and summary.endswith("豁免成功。"):
-            lines.append(summary.removesuffix("。") + "，未被擒住。")
+        elif kind in ("shove_save", "grapple_save") and summary.endswith(("豁免成功。", "豁免成功（危险感知）。")):
+            outcome = "抵住了推撞" if kind == "shove_save" else "未被擒住"
+            lines.append(summary.removesuffix("。") + f"，{outcome}。")
         elif (kind in ("shove_prone", "shove_pushed") and previous == ("shove_save", target, actor)
               or kind == "grapple_started" and previous == ("grapple_save", target, actor)):
             # A failed save alone cannot establish a grapple against an immune target.
@@ -962,7 +1056,7 @@ def _story_facts(result):
             if damaged_name and hit.endswith("命中了" + damaged_name):
                 hit = hit.removesuffix("了" + damaged_name)
             lines[-1] = hit + "，" + summary
-        elif kind == "damage" and previous == ("sneak_attack", actor, target):
+        elif kind == "damage" and previous in (("sneak_attack", actor, target), ("frenzy", actor, target)):
             # The kernel has already included the extra dice in this damage event.
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary.replace("受到 ", "共受到 ", 1)
         elif kind == "undead_fortitude_save" and previous and previous[0] == "damage" and previous[2] == actor:

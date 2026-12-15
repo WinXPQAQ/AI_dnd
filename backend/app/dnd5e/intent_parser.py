@@ -34,8 +34,13 @@ _NAMES = {
     "sealed_scroll": ("封印羊皮纸", "羊皮纸", "密卷", "卷轴"),
 }
 _WEAPONS = {"quarterstaff": "短棍|法杖|木杖|长棍|手杖", "dagger": "匕首|短刀",
+            "handaxe": "手斧", "greataxe": "巨斧",
             "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "longbow": "长弓|弓箭",
             "mace": "钉头锤|战锤", "unarmed": "徒手|拳"}
+THROWABLE = ("handaxe", "dagger")
+RAGE_FEATURES = ("rage", "extend_rage", "end_rage")
+_THROW = r"(?:投掷|投出|掷出|抛出|扔出|掷|扔|抛|投向)"
+_FOG = r"(?:云雾术|fog_?cloud)"
 SUPPORT_SPELLS = frozenset({"bless", "healing_word", "cure_wounds"})
 READY_CANTRIPS = ("fire_bolt", "sacred_flame")
 _FEATURES = {
@@ -57,7 +62,7 @@ _ACTIONS = {
     "unlock": "解锁|开锁|打开.{0,5}门锁",
     "open": "打开|推开|开启|拉开|开(?=.{0,8}门)|推(?=门)",
     "pull": r"拉动|拨动|扳动|扳下|拉下|拨开|拉(?!杆|开)|扳(?!手)|拨(?!杆)",
-    "take": "拿起?|取走?|捡起?|拾起|拾取?|抓起?|勾起?|提起|拎起|带回|够到|捞起?",
+    "take": "拿起?|取走?|捡回|拾回|回收|捡起?|拾起|拾取?|抓起?|勾起?|提起|拎起|带回|够到|捞起?",
 }
 _MODES = {"enter_turn_based": "进入|切到|切换到|开启|开始|打开",
           "exit_turn_based": "退出|关闭|结束|离开|取消"}
@@ -252,7 +257,7 @@ def _target_action(text):
     # creature, while 打开 remains an object interaction.
     if re.search(r"射击|射向|弓\s*射", text):
         return "shoot"
-    if re.search("攻击|偷袭|刺向|砍|捅|投掷|挥击|挥杖|打(?!开)", text) or (
+    if re.search("攻击|偷袭|刺向|砍|捅|挥击|挥杖|打(?!开)", text) or (
             re.search(_WEAPONS["mace"], text) and re.search("砸|敲击|锤击", text)):
         return "attack"
     return None
@@ -263,7 +268,7 @@ def _direct_reference(compact, spell, actor_weapons, action):
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
     like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
-    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon"):
+    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon", "weapon_target"):
         # These grammars already isolate each individual creature argument.
         return bool(re.fullmatch(_ENEMY_LABEL, compact))
     cleaned = compact.rstrip("。！!，,")
@@ -308,6 +313,7 @@ _LOOK_QUERY = re.compile(
     r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
 )
 _ACTION_MIX = re.compile(
+    rf"狂暴|鲁莽|{_THROW}|{_FOG}|"
     r"预备|短休|生命骰|搜索|搜查|解除|拆除|蛛网|绊索|陷阱|"
     rf"{_SHOVE}|{_DRINK}|{_RAY}|{_WRESTLE}|{_AIM}|{_SPIRIT}|"
     r"攻击|施放|施展|使用|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
@@ -332,6 +338,7 @@ def _spell_ids(text, rules):
 # A conjunction can describe one stimulus ("木箱并发出声音") or multiple objects.
 # Split it only when the right side starts a separate action. Keep the tail verbatim.
 _NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|拉动|拨动|走|移动|前往|进入|放下|结束回合|观察|环顾"
+                rf"|狂暴|维持狂暴|结束狂暴|鲁莽|{_THROW}|{_FOG}|拾取|捡起"
                 r"|预备|短休|短暂休息|(?:仔细)?(?:搜索|搜查|搜寻)|解除|拆除|蛛网术"
                 rf"|{_SHOVE}|{_DRINK}|{_RAY}|(?:把|将).{{1,32}}?{_SHOVE}"
                 rf"|{_WRESTLE}|{_AIM}|{_SPIRIT}|召唤|指挥|操控"
@@ -416,6 +423,7 @@ class ParsedIntent:
     path: tuple[tuple[int, int], ...] = ()
     hit_dice: int | None = None
     trigger: str | None = None
+    reckless: bool = False
 
 
 def _ready_args(compact, state, rules):
@@ -438,11 +446,16 @@ def _ready_args(compact, state, rules):
                 return {}
             return {"action": "ready", "trigger": trigger, "spell_id": key}
 
-    # A thrown profile and its melee counterpart can share the same name.
-    # Require an explicit throw rather than silently switching between them.
-    if match["cast"] or near and match["attack"] == "射击":
+    # Ranged aliases in old sheets never become public command IDs.
+    prefix = re.match(_THROW, label)
+    throwing = bool(prefix or response == "投掷")
+    if prefix:
+        label = label[prefix.end():]
+    if match["cast"] or (near or throwing) and match["attack"] == "射击":
         return {}
-    allowed = ("挥砍", "挥击", "砍", "刺击") if near else ("射击", "投掷")
+    if near and throwing:
+        return {}
+    allowed = ("挥砍", "挥击", "砍", "刺击") if near else ("投掷" if throwing else "射击",)
     if response not in (None, "攻击", "反击", *allowed):
         return {}
     attacks = {p["id"]: p for p in pc.get("attacks", ())}
@@ -450,14 +463,18 @@ def _ready_args(compact, state, rules):
         attacks.setdefault(key, rules.weapons.get(key, {}))
     names = []
     for key, profile in attacks.items():
-        base = key.split(":")[0]
-        if base == "unarmed" or not profile.get("reach_ft" if near else "range_ft"):
+        if key == "unarmed" or ":" in key:
             continue
-        if key.endswith(":ranged") != (response == "投掷"):
+        if throwing:
+            if key not in THROWABLE:
+                continue
+        elif not profile.get("reach_ft" if near else "range_ft") or not near and key in THROWABLE:
             continue
-        if label == profile.get("name") or re.fullmatch(_WEAPONS.get(base, ""), label):
+        if label and (label == profile.get("name") or re.fullmatch(_WEAPONS.get(key, ""), label)):
             names.append(key)
-    return {"action": "ready", "trigger": trigger, "weapons": tuple(names)} if len(names) == 1 else {}
+    if len(names) == 1:
+        return {"action": "ready", "trigger": trigger, "weapons": tuple(names), "throwing": throwing}
+    return {}
 
 
 def _lockpick_ref(compact, state):
@@ -495,14 +512,28 @@ def _interaction_ref(compact, state, verb):
 
     lead = rf"{_ACTION_LEAD}(?:{_HAND_LEAD}(?:隔着?栏杆?|隔着?铁栅栏)?)?"
     op = rf"(?:{_ACTIONS[verb]})"
+    if verb == "take" and (points := _POINT.findall(compact)):
+        # A square qualifies a named item. It must never be treated as a
+        # movement request or authorize an unrelated object on that square.
+        if len(points) != 1:
+            return TargetRef(), None
+        location = rf"(?:位于|在|从)?{_CELL}(?:处|上)?"
+        for pattern in (rf"{op}{location}的?(?P<label>.+)", rf"{location}{op}(?P<label>.+)",
+                        rf"{op}(?P<label>.+?){_CELL}", rf"(?:把|将){location}的?(?P<label>.+?){op}"):
+            if match := re.fullmatch(lead + pattern, compact, re.IGNORECASE):
+                names = tuple(index.get(match["label"], ()))
+                coords = (tuple(map(int, points[0])),)
+                return TargetRef(names=names, coords=coords, direct=bool(names)), None
+        return TargetRef(), None
     for pattern in (rf"{lead}{op}(?:一下)?(.+?)(?:一下|起来|回来)?",
                     rf"{lead}(?:把|将)(.+?){op}(?:一下|起来|回来)?"):
         if match := re.fullmatch(pattern, compact, re.IGNORECASE):
             label = match[1]
             if label in index:
                 return TargetRef(names=tuple(index[label]), direct=True), None
-            if ((verb == "open" and label in ("门", "未上锁的门", "没上锁的门"))
-                    or (verb == "take" and label in ("灯油", "油瓶"))):
+            if verb == "take" and label in ("灯油", "油瓶"):
+                return TargetRef(direct=True, ground="oil"), None
+            if verb == "open" and label in ("门", "未上锁的门", "没上锁的门"):
                 return TargetRef(direct=True), None
     return TargetRef(), None
 
@@ -623,6 +654,79 @@ _TERRAIN = {
     "shallow_water": r"浅水(?:区|区域)?",
 }
 _CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
+
+
+def _fog_args(compact):
+    """One explicit grid point. A hidden creature is never a coordinate source."""
+    slot = rf"(?:升环(?:到|至)?|升至)?{_N}环(?:法术位)?"
+    point = rf"(?:在|向|往|到)?{_CELL}"
+    cast = rf"(?:用|使用|施放|施展|释放)?(?:{slot}(?:施放|施展|的)?)?{_FOG}"
+    if not re.fullmatch(
+        rf"{_ACTION_LEAD}(?:{point}{cast}|{cast}(?:施放|释放|放)?{point}|(?:用|使用)?{slot}{point}{cast})",
+        compact, re.IGNORECASE,
+    ):
+        return {}
+    levels = re.findall(rf"({_N})环", compact)
+    level = _number(levels[0]) if levels else 1
+    if len(levels) > 1 or level not in (1, 2) or "升" in compact and level == 1:
+        return {}
+    x, y = _POINT.search(compact).groups()
+    return {"action": "cast_spell", "slot_level": level, "point": (int(x), int(y))}
+
+
+def _oil_label(compact, state):
+    # A room's flask can alias the generic noun 灯油. Only a more specific
+    # label binds an object; availability is checked on the PC.
+    labels = _mentions(compact, object_rows(state))
+    if labels and set(labels.values()) != {"灯油"} and any(
+        state["objects"].get(k, {}).get("equipment_id") == "oil_flask" for k in labels
+    ):
+        item_id = unique(list(labels))
+        if not item_id:
+            return "", None
+        return compact.replace(labels[item_id], "灯油", 1), item_id
+    return compact, None
+
+
+def _weapon_args(compact, state, rules):
+    """Bind explicit attack modifiers before any generic verb can consume them."""
+    reckless = "鲁莽" in compact
+    throwing = bool(re.search(_THROW, compact))
+    oil = throwing and bool(re.search("灯油|油瓶|油壶", compact))
+    if oil and reckless:
+        return {}
+    item_id = None
+    if throwing:
+        if oil:
+            compact, item_id = _oil_label(compact, state)
+            weapon = r"(?:灯油瓶?|油瓶)"
+        else:
+            weapon = rf"(?:{'|'.join(_WEAPONS[key] for key in THROWABLE)})"
+        strike = (rf"(?:(?:把|将|用)?(?:我的|随身的?)?{weapon}{_THROW}|{_THROW}(?:我的|随身的?)?{weapon})"
+                  r"(?:攻击|偷袭|打击|打向|砸向)?")
+    else:
+        weapon = rf"(?:{'|'.join(_WEAPONS.values())})"
+        strike = rf"(?:{weapon})?(?:攻击|挥砍|砍向|砍|挥击|刺向|打击)"
+    # Permit both 用巨斧鲁莽攻击 and 鲁莽用巨斧攻击, but never strip a
+    # modifier from the target slot or discard an unknown weapon.
+    if reckless:
+        strike = rf"(?:使用|用|发动)?鲁莽(?:使用|用)?{strike}"
+        if not throwing:
+            strike = rf"(?:{strike}|(?:用|使用)?{weapon}鲁莽攻击)"
+    match = re.fullmatch(rf"{_ACTION_LEAD}(?P<strike>{strike})向?(?P<target>.+)", compact)
+    if not match:
+        match = re.fullmatch(rf"{_ACTION_LEAD}(?:向|对着?|朝着?)(?P<target>.+?)(?P<strike>{strike})", compact)
+    if not match:
+        return {}
+    ref = _target(match["target"], state, "weapon_target", None, rules)
+    if not ref.direct or len(ref.coords) > 1:
+        return {}
+    if oil:
+        return {"action": "throw", "target": ref, "item_id": item_id}
+    weapons = tuple(key for key, pattern in _WEAPONS.items() if re.search(pattern, match["strike"]))
+    if len(weapons) > 1 or throwing and (not weapons or weapons[0] not in THROWABLE):
+        return {}
+    return {"action": "attack", "target": ref, "weapons": weapons, "throwing": throwing, "reckless": reckless}
 
 
 def _short_rest_args(compact):
@@ -924,10 +1028,25 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("look")
     if denied := _DENY.findall(text):
         return intent(exclusions=tuple(denied))
-    if re.fullmatch(r"(?:我|请|现在)*(?:结束|跳过|完成)(?:我的|本|这|当前)?(?:个)?回合|过回合", text):
-        return intent("end_turn")
     if re.search("短休|短暂休息|生命骰|奥术回想", compact):
         return intent(**_short_rest_args(compact))
+    if "狂暴" in compact:
+        if re.fullmatch(rf"{_BONUS_LEAD}(?:使用|发动|开启|进入|激活)?狂暴", compact):
+            return intent("use_feature", feature_id="rage")
+        if re.fullmatch(rf"{_BONUS_LEAD}(?:维持|延续|延长)狂暴", compact):
+            return intent("use_feature", feature_id="extend_rage")
+        if re.fullmatch(rf"{_ACTION_LEAD}(?:结束|解除|停止|退出)狂暴", compact):
+            return intent("use_feature", feature_id="end_rage")
+        return intent()
+    if re.search(_FOG, compact, re.IGNORECASE):
+        return intent(spell_id="fog_cloud", **_fog_args(compact))
+    if "鲁莽" in compact or re.search(_THROW, compact):
+        # Even a failed explicit throw must stop before mode and spell recognition.
+        return intent(**_weapon_args(compact, state, rules))
+    if "飞刀" in compact:
+        return intent()
+    if re.fullmatch(r"(?:我|请|现在)*(?:结束|跳过|完成)(?:我的|本|这|当前)?(?:个)?回合|过回合", text):
+        return intent("end_turn")
     if _SEARCH.fullmatch(compact) or re.fullmatch(rf"{_ACTION_LEAD}(?:仔细)?(?:搜索|搜查)", compact):
         return intent("search")
     if re.fullmatch(rf"{_ACTION_LEAD}(?:用力)?(?:挣脱|摆脱)蛛网(?:术)?(?:的?束缚)?", compact):
@@ -1032,17 +1151,11 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("cast_spell", spell_id=spell_id, slot_level=_number(slot[1]) if slot else 1,
                       target=_support_ref(compact, state, spell_id, rules.spells[spell_id]))
     item_id = None
-    if not spell_id and re.search("泼|倒|洒|扔|掷|砸", compact):
-        # A room's flask can alias the generic noun 灯油. Only a more
-        # specific label binds an object; availability is checked on the PC.
-        labels = _mentions(compact, object_rows(state))
-        if labels and set(labels.values()) != {"灯油"} and any(
-            state["objects"].get(k, {}).get("equipment_id") == "oil_flask" for k in labels
-        ):
-            item_id = unique(list(labels))
-            if not item_id:
-                return intent()
-            text = compact = compact.replace(labels[item_id], "灯油", 1)
+    if not spell_id and re.search("泼|倒|洒|砸", compact):
+        text, item_id = _oil_label(compact, state)
+        if not text:
+            return intent()
+        compact = text
     verb = next((v for v, pattern in _ACTIONS.items() if re.search(pattern, text)), None)
     if spell_id == "mage_hand" or not spell_id and _HAND_REFERENCE.search(text):
         action = "mage_hand"
@@ -1065,11 +1178,11 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent(action, verb=verb, target=ref, item_id=item_id, spell_id=spell_id)
 
     weapons = tuple(k for k, pat in _WEAPONS.items() if re.search(pat, compact))
+    if weapons and action in ("throw", "pour"):
+        return intent()
     if len(weapons) > 1 and set(weapons) != {"longbow", "shortbow"}:
         return intent()
     if "短弓" in compact and "长弓" in compact:
-        return intent()
-    if "mace" in weapons and (len(weapons) != 1 or re.search("投掷|扔|抛", compact)):
         return intent()
     if action == "shoot":
         # A shot cannot fall back to a melee profile, even at adjacent range.
@@ -1113,8 +1226,7 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     return intent(action, target=ref, spell_id=spell_id, slot_level=_number(slot[1]) if slot else None,
                   exclusions=exclusions, verb=verb, point=point, item_id=item_id,
                   destination_zone=unique(ref.zones) if action != "move" else None,
-                  weapons=weapons,
-                  throwing=bool(re.search("投掷|飞刀|扔|抛", text)))
+                  weapons=weapons)
 
 
 def illusion_args(intent, origin, dest):
