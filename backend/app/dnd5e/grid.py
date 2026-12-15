@@ -34,6 +34,7 @@ class TacticalGrid:
         self.difficult = {position(p) for p in data.get("difficult", ())}
         self.lightly_obscured = set()
         self.obscured = {position(p) for p in data.get("obscured", ())}
+        self.fog_cloud_cells = set()
         self.cover = {position(row["pos"]): row["bonus"] for row in data.get("cover", ())}
         self.cover_edges = {_edge(*map(position, row["cells"])): row["bonus"]
                             for row in data.get("cover_edges", ())}
@@ -118,6 +119,12 @@ class TacticalGrid:
         cells = self._ray(origin, target)
         return cells is not None and not self.total_cover.intersection(cells)
 
+    def circle_cells(self, center, radius_ft):
+        x, y = position(center)
+        radius = radius_ft / CELL_FEET
+        return sorted(cell for cell in self.cells if (cell[0] - x) ** 2 + (cell[1] - y) ** 2 <= radius ** 2
+                      and self.has_clear_path(center, cell))
+
     def has_clear_path_to_surface(self, origin, target) -> bool:
         cells = self._ray(origin, target)
         return cells is not None and not self.total_cover.intersection(cells[:-1])
@@ -125,6 +132,11 @@ class TacticalGrid:
     def can_see(self, origin, target) -> bool:
         cells = self._ray(origin, target, sight=True)
         return cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)
+
+    def can_see_surface(self, origin, target) -> bool:
+        cells = self._ray(origin, target, sight=True)
+        return (cells is not None and cells[-1] not in self.fog_cloud_cells
+                and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells[:-1]))
 
     def visible_fog_front(self, origin):
         """Return only the exposed fog surfaces, separate from entity visibility."""
