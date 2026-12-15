@@ -312,7 +312,7 @@ export function DndStatusHud({
           {concentration && (
             <span className={styles.concBadge} data-testid="dnd-concentration-badge">
               <Sparkles size={11} aria-hidden="true" />
-              专注：{concentration.spell_name}
+              专注：{concentration.spell_id === 'ready' ? '预备法术' : concentration.spell_name}
             </span>
           )}
           {summons.map((s) => {
