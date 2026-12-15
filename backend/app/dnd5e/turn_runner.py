@@ -68,12 +68,25 @@ def _opponent(turn, actor, ref: TargetRef):
     if (ref.names or ref.coords or ref.zones) and len(enemies) != 1:
         return None
     visible = [key for key, row in enemies.items() if row.get("pos") and row.get("hp", 1) > 0
-               and not {"dead", "invisible"}.intersection(turn.conditions(key))
+               and not row.get("hidden") and not {"dead", "hidden", "invisible"}.intersection(turn.conditions(key))
                and turn.visible(key) and turn.grid.can_see(pc["pos"], row["pos"])]
     if ref.nearest and visible:
         distances = {k: distance_ft(pc["pos"], enemies[k]["pos"]) for k in visible}
         visible = [k for k in visible if distances[k] == min(distances.values())]
     return unique(visible)
+
+
+def _terrain_cells(turn, actor, terrain):
+    """Only public, unexpired areas can select a destination. The kernel
+    previews each explicit landing square before we require a unique one.
+    """
+    scene = projection.project_tactical_map(turn.state, actor, turn.grid)
+    if terrain == "shallow_water":
+        # The live grid also marks Grease as difficult terrain.
+        water = set(map(position, turn.state["grid"].get("difficult", ())))
+        return {position(c["pos"]) for c in scene["cells"]
+                if not c["obscured"] and c["visibility"] == "visible"} & water
+    return {position(p) for area in scene["areas"] if area["kind"] == terrain for p in area["cells"]}
 
 
 def _in_zone(cell, zone):
@@ -201,11 +214,19 @@ def _hand_choices(state, actor, intent, objects, obj_id, dest):
     yield from mage_hand.choices(state, actor, casting=casting, visible_ids=objects, permitted=[interaction])
 
 
+def _has_potion(actor, item):
+    return (item.get("equipment_id") == "potion_of_healing" and item.get("holder") == actor
+            and not item.get("spent") and not item.get("hidden"))
+
+
 def _interaction_target(turn, actor, intent, objects):
     """Scope the parsed identity to visible objects before any preview or DM call."""
     if not intent.target.direct:
         return None
     verb = intent.verb
+    if verb == "drink":
+        key = unique(intent.target.names)
+        return key if _has_potion(actor, objects.get(key, {})) else None
     doors = {edge["id"]: edge for edge in turn.state["grid"].get("edges", ()) if edge["kind"] == "door"}
     if intent.item_id == "thieves_tools":
         tool = objects.get(intent.item_id, {})
@@ -330,7 +351,27 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(action, **args)
         return
 
+    if action == "cast_spell" and intent.spell_id == "scorching_ray":
+        refs = intent.ray_targets or (intent.target,)
+        targets = [_opponent(turn, actor, ref) for ref in refs]
+        if all(targets):
+            allocation = {"targets": targets} if intent.ray_targets else {"target": targets[0]}
+            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, **allocation)
+        return
     target = _opponent(turn, actor, intent.target)
+    if action == "shove":
+        if not target:
+            return
+        args = {"target": target, "mode": intent.verb}
+        if intent.terrain:
+            for cell in sorted(_terrain_cells(turn, actor, intent.terrain)):
+                if distance_ft(turn.actors[target]["pos"], cell) == 5:
+                    yield command(action, **args, to=list(cell))
+        elif intent.point is not None:
+            yield command(action, **args, to=list(intent.point))
+        else:
+            yield command(action, **args)
+        return
     if action in ("move", "cast_spell", "mage_hand"):
         obj_id = intent.destination_object
         if intent.spell_id == "fireball":
@@ -479,6 +520,10 @@ class _Preview:
 
 
 def _legal_choices(state, intent, rules):
+    # The kernel expands a one-element list into a volley. An explicit split
+    # must never spend the other rays on that one target implicitly.
+    if intent.ray_targets and len(intent.ray_targets) != intent.slot_level + 1:
+        return (), "assign_all_rays"
     actor = state.get("player_id", "pc")
     scene = kernel._Turn(state, rules, _Preview())
     reason = "no_choice"
@@ -498,6 +543,8 @@ def _legal_choices(state, intent, rules):
             reason = str(error)
             continue
         grants.append(cmd)
+    if intent.terrain and len(grants) != 1 and (grants or reason in ("no_choice", "shove_blocked")):
+        return (), "shove_terrain"
     return tuple(grants), reason
 
 
@@ -550,9 +597,13 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     if not options:
         if state.get("pending"):
             reason = "pending_decision"
+        elif reason == "no_choice" and intent.verb == "drink":
+            actor = state.get("player_id", "pc")
+            held = any(_has_potion(actor, obj) for obj in state["objects"].values())
+            reason = "cannot_drink" if held else "potion_unavailable"
         elif reason == "no_choice" and intent.bonus:
             reason = "bonus_unavailable"
-        elif reason == "resource_spent" and intent.bonus:
+        elif reason == "resource_spent" and (intent.bonus or intent.verb == "drink"):
             reason = "bonus_spent"
         elif reason in ("no_choice", "cannot_unlock") and intent.item_id == "thieves_tools":
             reason = "lockpick_unavailable"
@@ -588,6 +639,13 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "shove_blocked": "推退方向没有可用的落脚格，请换个方向或尝试推倒。",
+    "shove_terrain": "无法确定唯一可推入的可见地形格，请指定一个合法落点。",
+    "target_too_large": "目标体型太大，无法推撞。",
+    "potion_unavailable": "你随身没有未使用的治疗药水。",
+    "cannot_drink": "请直接指定一瓶随身的治疗药水，自己饮用。",
+    "already_full_hp": "你当前生命值已满，不必浪费治疗药水。",
+    "assign_all_rays": "请指定一个齐射目标，或按顺序分配全部射线。",
     "already_held": "你已经拿到这件物品了。",
     "bonus_unavailable": "只有 2 级及以上的游荡者才能使用灵巧动作。",
     "bonus_spent": "这回合的附赠动作已经用过了。",
@@ -641,24 +699,43 @@ def _join_fact(first, second, separator):
     return first.removesuffix("。") + "，" + second
 
 
+def _join_shove(save, result):
+    """Keep the saving creature as subject when both public summaries name it."""
+    failed = re.fullmatch(r"(.+)的(?:力量|敏捷)(?:推撞)?豁免失败。", save)
+    if failed:
+        source, matched, effect = result.partition("将" + failed[1])
+        if matched and source:
+            result = f"被{source}{effect}"
+        else:
+            result = result.removeprefix(failed[1])
+    return save.removesuffix("。") + "，" + result
+
+
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     # Legacy slices without encounter templates keep one verbatim line per event.
     compact = bool(result.state.get("encounters")) or any(
-        event.public is True and event.kind == "undead_fortitude_save" for event in result.events
+        event.public is True and (event.kind in ("undead_fortitude_save", "shove_save", "potion_used")
+                                  or event.kind == "spell_cast" and "灼热射线" in event.summary)
+        for event in result.events
     )
     lines = []
     earlier = previous = None
     finished = False
     damaged_name = ""
+    ray_caster = None
     for kind, actor, target, summary in adjudicator.narration_facts(result):
         if kind == "adventure_completed":
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
             continue
-        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "turn_undead_save",
+        if kind == "spell_cast" and "灼热射线" in summary:
+            ray_caster = actor
+        elif kind in ("turn_started", "encounter_started", "encounter_ended"):
+            ray_caster = None
+        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "turn_undead_save",
                                 "undead_fortitude_save"):
-            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
+            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞)?豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
         if kind == "damage":
             subject, sep, _ = summary.partition("受到")
             damaged_name = subject if sep else ""
@@ -679,6 +756,25 @@ def _story_facts(result):
             lines[-1] = _join_fact(lines[-1], summary, "的隐匿检定")
         elif kind == "object_unlock" and previous == ("lockpick_check", actor, target):
             lines[-1] = summary.replace("打开了", "用盗贼工具撬开了", 1)
+        elif kind == "healed" and actor == target and previous == ("potion_used", actor, None):
+            lines[-1] = _join_fact(lines[-1], summary, "饮下了")
+        elif kind == "shove_save" and summary.endswith("豁免成功。"):
+            lines.append(summary.removesuffix("。") + "，抵住了推撞。")
+        elif kind in ("shove_prone", "shove_pushed") and previous == ("shove_save", target, actor):
+            lines[-1] = _join_shove(lines[-1], summary)
+        elif (previous and previous[0] == "shove_pushed"
+              and (kind == "damage" and previous[2] == target or kind == "grease_save" and previous[2] == actor)):
+            # The owner of burning oil need not be the one who shoved the creature.
+            if kind == "damage" and damaged_name and lines[-1].startswith(damaged_name + "的"):
+                summary = summary.removeprefix(damaged_name)
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
+        elif kind == "damage" and ray_caster and actor == ray_caster and previous == ("attack_hit", actor, target):
+            # A resumed hit can have no attack_roll. Keep each final damage
+            # packet next to its own hit, including repeated targets.
+            hit = lines[-1].removesuffix("。")
+            if damaged_name and hit.endswith("命中了" + damaged_name):
+                hit = hit.removesuffix("了" + damaged_name)
+            lines[-1] = hit + "，" + summary
         elif kind == "damage" and previous == ("sneak_attack", actor, target):
             # The kernel has already included the extra dice in this damage event.
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary.replace("受到 ", "共受到 ", 1)

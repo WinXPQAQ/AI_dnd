@@ -86,6 +86,7 @@ def narration_facts(result: Resolution):
     if result.status != "committed":
         return
     survived = set()
+    drinker = None
     for event in result.events:
         if event.public is not True:
             continue
@@ -97,8 +98,22 @@ def narration_facts(result: Resolution):
             survived.add(event.actor_id)
         elif event.kind in ("downed", "died") and event.actor_id in survived:
             continue
-        if event.summary:
-            yield event.kind, event.actor_id, event.target_id, event.summary
+        elif (event.kind == "shove_prone" and event.payload.get("applied") is False
+              and "推倒" in event.summary):
+            # Keep explicit immunity/already-prone outcomes, never claim a new fall.
+            continue
+        summary = event.summary
+        if not summary:
+            continue
+        if event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
+            # Only the capped gain of the drinker is a narration fact. Never
+            # use a die total, HP snapshot or spell-healing payload instead.
+            amount = event.payload.get("amount")
+            if type(amount) is int and amount >= 0:
+                name, _, _ = summary.rpartition("恢复了")
+                summary = f"{name}恢复了 {amount} 点生命值。"
+        drinker = event.actor_id if event.kind == "potion_used" else None
+        yield event.kind, event.actor_id, event.target_id, summary
 
 
 def public_facts(result: Resolution) -> tuple[str, ...]:
