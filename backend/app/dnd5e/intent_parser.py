@@ -1,0 +1,460 @@
+"""D&D clause grammar. Only the first clause can produce a command.
+
+All identities (even unavailable ones) participate in name matching. This module
+describes constraints, never grants access, selects a replacement or rolls dice.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from unicodedata import normalize
+
+from . import minor_illusion
+from .compendium import DEFAULT_RULES
+
+_NUMBERS = {ch: i for i, ch in enumerate("零一二三四五六七八九十")}
+_NUMBERS["两"] = 2
+_N = r"(?:[0-9]{1,4}|[一二两三四五六七八九十])"
+_POINT = re.compile(r"(?<![\d.-])(-?\d{1,3})\s*[,，]\s*(-?\d{1,3})(?![\d.])")
+_OFFSET = re.compile(rf"(?:向|往|朝)?([东西南北左右上下])(?:方|边)?(?:移动|走|移|退|挪|跨|跳|传送)*({_N})(格|步|英尺|尺)")
+_DIRECTIONS = {"东": (1, 0), "右": (1, 0), "西": (-1, 0), "左": (-1, 0),
+               "北": (0, 1), "上": (0, 1), "南": (0, -1), "下": (0, -1)}
+_NAMES = {
+    "guard_door": ("偏室门", "旧木门", "木门", "偏室的门"),
+    "vault_door": ("祭坛门", "石门", "密室门", "祭坛的门"),
+    "portcullis_lever": ("拉杆", "拨杆", "机关", "扳手"),
+    "bronze_key": ("铜钥匙", "钥匙"), "heavy_chest": ("石匣", "石箱"),
+    "unknown_weight_slab": ("石板",), "goblin_pouch": ("皮袋", "腰包"),
+    "oil_flask_pc": ("随身灯油", "我的灯油"), "oil_flask_table": ("桌上灯油", "桌上的灯油", "桌上的那瓶灯油", "桌边灯油"),
+    "goblin_1": ("斥候甲", "哥布林甲", "斥候", "一号哥布林"),
+    "goblin_2": ("哨兵乙", "哥布林乙", "哨兵", "二号哥布林"),
+    "vault_skeleton": ("祭坛骸骨守卫", "骸骨守卫", "骷髅", "守卫", "骨架"),
+    "sealed_scroll": ("封印羊皮纸", "羊皮纸", "密卷", "卷轴"),
+}
+_WEAPONS = {"quarterstaff": "短棍|法杖|木杖|长棍|手杖", "dagger": "匕首|短刀",
+            "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "unarmed": "徒手|拳"}
+_ACTIONS = {
+    "unlock": "解锁|开锁|打开.{0,5}门锁",
+    "open": "打开|推开|推门|开门|开启|拉开|开.{0,5}门",
+    "pull": r"拉动|拨动|扳动|扳下|拉下|拨开|拉(?!杆).{0,6}(?:机关|拉杆)|扳(?!手)|拨(?!杆)",
+    "take": "拿|取|捡|拾|抓|勾|提起|拎起|带回|够到|捞",
+}
+_MODES = {"enter_turn_based": "进入|切到|切换到|开启|开始|打开",
+          "exit_turn_based": "退出|关闭|结束|离开|取消"}
+_DENY = re.compile(
+    r'不(?:要|想|能|会|打|准备|动手|攻|施|拿|用|开|拉|碰|使|放|去|捡|移动|走|进入|结束|休|切换|再|急|是|必|做)'
+    r'|别|没有(?:用|拿|施|打)|禁止|取消施法|如果|假如|假装|假设|能否|能不能|考虑|想知道|问问|说(?!话声)'
+    r'|准备(?:施|使用)|命令|[?？]|吗[。!！]?$|(?:告诉|询问|让)哥布林|喊道|问道|查看|看看|看了看|回顾|怎么|如何'
+    r'|介绍|规则|说明|能做什么|打算|观察|描述|[「“"]|放弃(?!专注)|躲开.{0,8}攻击|(?:哥布林|敌人).{0,6}攻击我'
+)
+_HAND_REFERENCE = re.compile("控制(?:它|手|那只手)|操控(?:它|手|那只手)|让它|让手|指挥它|那只手|魔法手|操纵它")
+_OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的油")
+CONTROLS = {"dnd5e_end_turn": "end_turn"}
+
+
+def _number(s):
+    return int(s) if s.isdecimal() else _NUMBERS[s]
+
+
+def matches(text, key, row):
+    return any(label and label in text for label in (row.get("name"), key, *_NAMES.get(key, ())))
+
+
+def _relative_point(text, origin):
+    if re.search("自己脚|我(?:的)?(?:脚下|脚边|身边|这里|这儿|身旁)|原地|放回来|带回来|放到身边", text):
+        return tuple(origin)
+    match = _OFFSET.search(text)
+    if match:
+        direction, n, unit = match.groups()
+        steps = _number(n)
+        if unit.endswith("尺"):
+            if steps % 5:
+                return None
+            steps //= 5
+        return tuple(v + d * steps for v, d in zip(origin, _DIRECTIONS[direction]))
+    return None
+
+
+def named_targets(text, rows):
+    return [key for key, row in rows.items() if matches(text, key, row)]
+
+
+def unique(keys):
+    return keys[0] if len(keys) == 1 else None
+
+
+_GENERIC_ENEMIES = frozenset({"敌人", "哥布林", "怪物", "守卫", "对方", "它", "他", "目标"})
+_BARE_ENEMY_FILLERS = frozenset({
+    "我", "现在", "先", "再", "继续", "想", "要", "请", "帮我", "直接", "立刻", "马上", "尝试", "试试",
+    "用", "使用", "施放", "施展", "释放", "把", "将", "向", "对", "对着", "朝", "朝着", "往", "挥", "挥击", "挥杖", "在",
+    "攻击", "打", "打向", "打击", "砍", "砍向", "刺", "刺向", "捅", "射击", "射向", "敲打", "扔", "扔向", "砸", "砸向", "投掷", "抛", "瞄准",
+    "靠近", "走近", "前往", "走到", "走向", "移动到", "泼", "泼洒", "泼在", "泼向", "倒", "倒在", "洒", "点燃",
+    "一环", "二环", "三环", "1环", "2环", "3环", "升环",
+    "随身", "我的", "灯油瓶", "灯油", "油瓶", "脚下", "脚边", "身上", "附近", "旁边", "身边", "面前", "跟前", "最近", "眼前",
+    "的", "那只", "那个", "那名", "这只", "这个", "这名", "一只", "一名", "橡木短棍", "飞刀", "武器", "法术之手",
+})
+
+
+def _normalize_enemy_refs(text):
+    # Strip spaces and normalize bracketed/numbered enemy qualifiers before binding.
+    # Preserve role-vs-ordinal conflicts so "哥布林哨兵1号" can never silently bind to "斥候甲".
+    compact = re.sub(r"\s+", "", text)
+    compact = re.sub(r"[（(]([甲乙丙丁戊己庚辛壬癸])[）)]", r"\1", compact)
+    num_pat = r"([一二两三四五六七八九十0-9]+)"
+
+    def to_cn(raw):
+        return {"1": "一", "2": "二", "两": "二", "3": "三", "4": "四", "5": "五"}.get(raw, raw)
+
+    def numbered(match):
+        raw = next(g for g in match.groups() if g)
+        label = to_cn(raw) + "号哥布林"
+        role = re.search("斥候|哨兵", match[0])
+        if role and not any(role[0] in aliases and label in aliases for aliases in _NAMES.values()):
+            return match[0]
+        return label
+
+    noun = r"(?:(?:哥布林)?(?:斥候|哨兵)|哥布林)"
+    compact = re.sub(
+        rf"第{num_pat}[只个名位]?{noun}|{noun}第{num_pat}[只个名位]?|"
+        rf"{num_pat}号{noun}|{noun}{num_pat}号|{noun}{num_pat}(?![,，0-9])",
+        numbered,
+        compact,
+    )
+    return compact
+
+
+def _spell_creature_clause(clause, spell):
+    # After binding names and locations, require the creature to occupy the
+    # direct target slot. Equipment and environmental nouns have no implicit owner target.
+    noun = "(?:" + "|".join(map(re.escape, sorted(_GENERIC_ENEMIES))) + ")"
+    target = rf"(?:在)?(?:最近|眼前|面前|身边|旁边)?的?(?:[那这一][只个名])?{noun}"
+    if spell == "火焰箭":
+        target += r"(?:脚下的?(?:灯油|油迹|油渍|油洼|油面)|身上的?灯油)?"
+    cast = rf"(?:使用|用|施放|释放|施展)?(?:升环)?(?:{_N}环)?{re.escape(spell)}"
+    aim = r"(?:攻击|打击|打向|打|射向|瞄准|点燃|对着|朝着|向|对|朝|往)?"
+    lead = r"(?:(?:我|现在|先|再|继续|想|要|请|帮我|直接|立刻|马上|尝试|试试))*"
+    return bool(re.fullmatch(rf"{lead}(?:{cast}{aim}{target}|{aim}{target}{cast})", clause))
+
+
+def _target_action(text):
+    """Classify the non-spell target action ONCE on the original clause so target
+    validation and command dispatch always agree (no duplicate verb tables)."""
+    if re.search("灯油|油瓶", text) and re.search("泼|倒|洒|扔|掷|砸", text):
+        return "throw" if re.search("扔|掷|砸", text) else "pour"
+    # Target identity belongs to TargetRef. The verb works for any spawned
+    # creature, while 打开 remains an object interaction.
+    if re.search("攻击|刺向|砍|射击|捅|投掷|挥击|挥杖|打(?!开)", text):
+        return "attack"
+    return None
+
+
+def _direct_reference(compact, spell, actor_weapons, action):
+    """Verify the entire clause decomposes cleanly into known action/spell/weapon words
+    plus exactly one enemy reference in a valid target role (either direct creature target
+    or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
+    like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
+    cleaned = compact.rstrip("。！!，,")
+    if spell:
+        return _spell_creature_clause(cleaned, spell.zh)
+    tokens = set(_BARE_ENEMY_FILLERS)
+    for base in actor_weapons:
+        if pattern := _WEAPONS.get(base):
+            tokens.update(pattern.split("|"))
+    vocab = sorted(tokens | _GENERIC_ENEMIES, key=len, reverse=True)
+    rest = cleaned
+    refs = 0
+    while rest:
+        tok = next((w for w in vocab if w and rest.startswith(w)), None)
+        if tok is None:
+            return False
+        if tok in _GENERIC_ENEMIES:
+            tail = rest[len(tok):]
+            if (action in ("attack", "throw") and tail
+                    and not re.fullmatch(r"(?:身上|(?:发起)?(?:攻击|打击|挥击|射击))", tail)):
+                return False
+            if action == "pour" and tail and not re.fullmatch(r"(?:的)?(?:脚下|脚边|身边|位置|所在|处)", tail):
+                return False
+            refs += 1
+        rest = rest[len(tok):]
+    return refs == 1
+
+
+def object_id(text, objects):
+    named = named_targets(text, objects)
+    if not named and re.search("开门|推门|门口|门前|到门边|没上锁的门|未上锁的门", text) and not re.search("石门|木门|祭坛|偏室", text):
+        named = [k for k, obj in objects.items() if obj.get("kind") == "door"]
+    if not named and "灯油" in text and not re.search("桌|守卫|别人", text):
+        named = [k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"]
+    return unique(named)
+
+
+_ZONE_ALIASES = {
+    "entry_stairs": ("石阶", "台阶"),
+    "cellar_hall": ("门厅", "大厅"),
+    "guard_alcove": ("偏室", "守卫室"),
+    "altar_vault": ("祭坛", "密室"),
+    "lever_cage": ("机关间", "铁栏后"),
+}
+
+
+_LOOK_QUERY = re.compile(
+    r"(?:观察|环顾|看看|查看|看一看|打量)(?:一下)?(?:四周|周围|周边|环境|现场)"
+    r"|(?:有|还有)(?:什么|哪些)(?:地方|区域|路|出口|门)(?:能走|可以走|能去|可走|可去)"
+    r"|(?:能|可以)(?:去|走到|走向|前往)(?:哪里|哪儿|哪些地方)"
+    r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
+)
+_ACTION_MIX = re.compile(
+    r"攻击|施放|施展|使用|推开|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
+)
+
+
+def _normalize(text):
+    # Machine IDs are opaque. Unicode folding applies only to human language.
+    if text.startswith("dnd5e_"):
+        return text
+    normalized = normalize("NFKC", text).strip()
+    return "" if normalized.startswith("dnd5e_") else normalized
+
+
+def _spell_ids(text, rules):
+    return [key for key, spell in rules.spells.items()
+            if spell.zh in text or key in text or spell.name.casefold() in text.casefold()
+            or key == "mage_hand" and "法术之手" in text
+            or key == "minor_illusion" and re.search(r"(?:用|施放|施展|释放)幻象(?:制造|造出|变出)", text)]
+
+
+# A conjunction can describe one stimulus ("木箱并发出声音") or multiple objects.
+# Split it only when the right side starts a separate action. Keep the tail verbatim.
+_NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|推开|拉动|拨动|走|移动|前往|进入|撤离|放下|结束回合|观察|环顾"
+                r"|[向往朝][东西南北左右](?:方|边)?(?:走|移动|退|挪))")
+_BOUNDARY = re.compile(
+    rf"[。；;！!]+|然后|接着|之后再|随后|接下来|并(?:且)?(?!使?用奥术回想)(?=\s*(?:趁机|立即|立刻|再)?{_NEXT_ACTION})"
+    rf"|再(?=\s*(?:{_NEXT_ACTION}|开|拉|放|施))"
+)
+_EXCLUSION = re.compile(r"除了?|以外|之外|排除|而非|而不是|的同伴|不包括|不含")
+
+
+def split_clauses(text: str) -> tuple[str, str | None]:
+    """Normalize only the executable human clause. Control IDs stay byte-exact."""
+    normalized = _normalize(text)
+    if normalized.startswith("dnd5e_") or not normalized:
+        return normalized, None
+    match = _BOUNDARY.search(text)
+    if not match:
+        return normalized, None
+    head = text[:match.start()].rstrip().rstrip("，,")
+    tail = text[match.end():].strip().lstrip("，,").strip()
+    return _normalize(head), tail or None
+
+
+def is_look(clause):
+    return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause))
+
+
+@dataclass(frozen=True)
+class TargetRef:
+    names: tuple[str, ...] = ()
+    zones: tuple[str, ...] = ()
+    coords: tuple[tuple[int, int], ...] = ()
+    creature_kind: str | None = None
+    nearest: bool = False
+    direct: bool = False
+    # Ground oil accepts a named creature's cell, an explicit point or a unique
+    # visible patch. An unbound actor must never become one of the last two.
+    ground: str | None = None
+
+
+@dataclass(frozen=True)
+class ParsedIntent:
+    clause: str
+    unexecuted_clause: str | None
+    action: str | None = None
+    target: TargetRef = TargetRef()
+    exclusions: tuple[str, ...] = ()
+    spell_id: str | None = None
+    slot_level: int | None = None
+    verb: str | None = None
+    point: tuple[int, int] | None = None
+    destination_zone: str | None = None
+    seconds: int | None = None
+    recover_slots: tuple[int, ...] = ()
+    weapons: tuple[str, ...] = ()
+    throwing: bool = False
+
+
+def _ground_reference(text, action, spell_id):
+    compact = re.sub(r"\s+", "", text).rstrip("。！!，,")
+    coord = rf"\({_POINT.pattern}\)|{_POINT.pattern}"
+    if action == "pour":
+        loc = rf"(?:{coord}|(?:我(?:的)?)?脚[下边]|原地|地面|地上|地板)"
+        if re.fullmatch(rf"(?:我|现在|先|再|请|把|将|用)*(?:我的|随身)?(?:灯油瓶?|油瓶)"
+                        rf"(?:泼洒|泼|倒|洒)(?:在|到|向)?{loc}", compact):
+            return "point"
+        return "actor"
+    if spell_id == "fire_bolt" and _OIL.search(text) and not re.search("身上|沾[上着了满]*灯油", text):
+        loc = rf"(?:{coord}|我(?:的)?脚[下边]|原地)"
+        match = re.fullmatch(
+            rf"(?:我|现在|先|再|请)?(?:用|使用|施放|释放|施展)?火焰箭(?:点燃|引燃|攻击|打向|射向|打)?"
+            rf"(?:(?P<loc>{loc})的?)?(?:地面?上(?:的)?)?(?:{_OIL.pattern})", compact,
+        )
+        if match:
+            return "point" if match["loc"] else "patch"
+        return "actor" if "脚下" in compact else "invalid"
+    return None
+
+
+def _target(text, state, action, spell_id, rules):
+    actor = state.get("player_id", "pc")
+    pc = state["actors"][actor]
+    enemies = {key: row for key, row in state["actors"].items()
+               if key != actor and row.get("team") != pc.get("team")}
+    coords = tuple((int(x), int(y)) for x, y in _POINT.findall(text))
+    compact = _normalize_enemy_refs(re.sub(r"[（(\[]\s*[）)\]]", "", _POINT.sub("", text)))
+    # A zone name may contain a shorter actor alias, e.g. 守卫偏室 vs 守卫.
+    zones = state.get("zones") or {}
+    identity = compact
+    for zone in zones.values():
+        if zone.get("name"):
+            identity = identity.replace(zone["name"], " ")
+    names = tuple(named_targets(identity, enemies))
+    # Fold the complete name first. A name like 祭坛守护者 does not by itself
+    # constrain its bearer to the 祭坛 zone.
+    if len(names) == 1:
+        key = names[0]
+        aliases = (key, enemies[key].get("name"), *_NAMES.get(key, ()))
+        label = max((a for a in aliases if a and a in identity), key=len)
+        compact = compact.replace(label, "敌人", 1)
+    labels = {key: max((a for a in (row.get("name"), *_ZONE_ALIASES.get(key, ())) if a and a in compact),
+                       key=len, default="") for key, row in zones.items()}
+    hits = tuple(k for k, label in labels.items() if label)
+    if len(hits) == 1:
+        compact = re.sub(re.escape(labels[hits[0]]) + r"[里内中]?", "", compact, count=1)
+    weapons = set(pc.get("weapons", () if pc.get("attacks") else ("unarmed",)))
+    weapons.update(entry["id"].split(":")[0] for entry in pc.get("attacks", ()))
+    return TargetRef(
+        names=names, zones=hits, coords=coords, nearest=bool(re.search("最近|面前|旁边|身边", compact)),
+        creature_kind="哥布林" if "哥布林" in compact else None,
+        direct=_direct_reference(compact, rules.spells.get(spell_id), weapons, action),
+        ground=_ground_reference(text, action, spell_id),
+    )
+
+
+def _zone_name(text, zones):
+    if re.search("门(?!厅)|拉杆|机关|药箱|钥匙|灯油|石匣|石板|哥布林", text):
+        return None
+    return unique([key for key, row in zones.items() if any(
+        label and label in text for label in (row.get("name"), key, *_ZONE_ALIASES.get(key, ()))
+    )])
+
+
+def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
+    """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
+    text, tail = split_clauses(text)
+
+    def intent(action=None, **parts):
+        return ParsedIntent(text, tail, action, **parts)
+
+    if state.get("pending") or text.startswith("dnd5e_"):
+        return intent("control")
+    if not text:
+        return intent()
+    if is_look(text):
+        return intent("look")
+    if denied := _DENY.findall(text):
+        return intent(exclusions=tuple(denied))
+    if re.fullmatch(r"(?:我|请|现在)*(?:结束|跳过|完成)(?:我的|本|这|当前)?(?:个)?回合|过回合", text):
+        return intent("end_turn")
+    for kind, verbs in _MODES.items():
+        if re.search(rf"(?:{verbs})(?:战斗)?回合制|(?:{verbs})战斗(?:模式)?", text):
+            return intent(kind)
+    if re.search("恢复探索|返回探索|回到探索|切换到探索|切回探索|进入探索模式", text):
+        return intent("exit_turn_based")
+    if re.fullmatch(r"(?:我|在这里|在此|原地|就地|现在|进行|来|想|先|要|一次|一下|休整)*"
+                    r"(?:(?:短休息?|短暂休息)(?:[一1]小时)?|(?:长休息?|长时间休息)(?:[八8]小时)?)(?:一下|一次)?", text):
+        return intent("short_rest" if "短" in text else "long_rest")
+    if match := re.fullmatch(rf"(?:我|原地|先)*(?:等|等待|等候|静候|等上)\s*({_N})\s*(秒钟?|分钟)", text):
+        return intent("wait", seconds=_number(match[1]) * (60 if match[2] == "分钟" else 1))
+    if re.search("放弃专注|结束专注|解除专注|停止专注", text):
+        return intent("end_concentration")
+    # Recovery is an opt-in part of a short rest. Neither the hour spent nor
+    # the chosen spell slots can be inferred from a feature name alone.
+    if "奥术回想" in text:
+        match = re.fullmatch(
+            r"(?:我|现在|就地|原地|进行|在)*(?:短休息?|短暂休息)(?:时|期间)?,?(?:并且?)?"
+            r"(?:使用|用|发动|启动)?奥术回想(?:恢复|回复|回补)?"
+            r"(?:([一二两12])个)?([一二12])环(?:法术位|位)?", re.sub(r"\s+", "", text),
+        )
+        if not match:
+            return intent("choose_slot")
+        count, level = match.groups()
+        return intent("short_rest", recover_slots=(_number(level),) * _number(count or "一"))
+    if re.search("研究|调查|触碰|摸|碰触|检查", text) and re.search("幻[象像影]|影像|声音", text):
+        return intent("interact_illusion", verb="touch" if re.search("触|摸", text) else "study")
+
+    zones = state.get("zones") or {}
+    if match := re.fullmatch(r"(?:我|现在|先|想|要)?(?:前往|走到|走向|走进|进入|回到|返回|去)(.+)", text):
+        label = match[1].strip()
+        if any(label in (row.get("name"), k, *_ZONE_ALIASES.get(k, ())) for k, row in zones.items()):
+            return intent("move", destination_zone=_zone_name(label, zones))
+
+    spells = _spell_ids(text, rules)
+    if len(spells) > 1:
+        return intent()
+    spell_id = unique(spells)
+    verb = next((v for v, pattern in _ACTIONS.items() if re.search(pattern, text)), None)
+    if spell_id == "mage_hand" or not spell_id and _HAND_REFERENCE.search(text):
+        action = "mage_hand"
+    elif spell_id:
+        action = "cast_spell"
+    else:
+        action = _target_action(text)
+        if action is None and verb:
+            action = "interact_object"
+        if action is None:
+            for kind, pattern in (("disengage", "撤离|脱离接触"), ("dash", "疾走|疾跑|冲刺"), ("dodge", "闪避|躲闪")):
+                if re.search(pattern, text):
+                    return intent("combat_maneuver", verb=kind)
+            if re.search("移动|走到|走向|走进|进入|靠近|前往|退到|往|[向朝][东西南北左右]|挪到|退后|去", text):
+                action = "move"
+
+    ref = _target(text, state, action, spell_id, rules)
+    origin = state["actors"][state.get("player_id", "pc")]["pos"]
+    point = ref.coords[0] if ref.coords else _relative_point(text, origin)
+    slot = re.search(rf"({_N})环", text)
+    exclusions = tuple(_EXCLUSION.findall(text))
+    if len(ref.coords) > 1 or exclusions:
+        action = None
+    return intent(action, target=ref, spell_id=spell_id, slot_level=_number(slot[1]) if slot else None,
+                  exclusions=exclusions, verb=verb, point=point, destination_zone=_zone_name(text, zones),
+                  weapons=tuple(k for k, pat in _WEAPONS.items() if re.search(pat, text)),
+                  throwing=bool(re.search("投掷|飞刀|扔|抛", text)))
+
+
+def illusion_args(intent, origin, dest):
+    text = intent.clause
+    if re.search("发光|照亮|闪光|燃烧|散发|气味|(?<!金属)碰撞|实体|挡住|阻挡|同步|又能|同时|伤害|造成|真实的", text):
+        return
+    if not dest and re.search(r"旁边|身[前后]|对面|远处|坐标|门[前后外]|[尺格步]外|\d[,，]\d", text):
+        return
+    if _OFFSET.search(text):
+        if intent.point is None:
+            return
+        text = _OFFSET.sub("", text)
+    text = re.sub(r"(?:在|到)(?:偏室|旧|木|石|祭坛|那扇)*门(?:口|边|前|旁|外|后)", "", text)
+    sounds = list(minor_illusion.SUBJECTS["sound"].finditer(text))
+    images = [m for m in minor_illusion.SUBJECTS["image"].finditer(text)
+              if not any(s.start() <= m.start() < s.end() for s in sounds)]
+    subjects = [(form, m.group().lstrip("的")) for form, matches in (("sound", sounds), ("image", images))
+                for m in matches]
+    if len(subjects) != 1:
+        return
+    form, subject = subjects[0]
+    args = {"spell_id": "minor_illusion", "form": form, "subject": subject, "pos": dest or origin}
+    if form == "image":
+        if re.search("发出|发声|声音|带声|响起|照明|会动|活人|冒光|移动的", text):
+            return
+        sizes = re.findall(rf"({_N})\s*(?:英尺|尺)", text)
+        if re.search(r"米|英寸|巨大|巨型|庞大|超过|大于|十[一二三四五六七八九]|百|千|\d[.]\d", text):
+            return
+        args["size_ft"] = max(map(_number, sizes), default=5)
+    return args
