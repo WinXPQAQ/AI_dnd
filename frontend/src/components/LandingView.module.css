@@ -222,7 +222,8 @@
   background: rgba(24, 28, 40, 0.78);
 }
 
-.presetCardActive {
+.presetCard.presetCardActive,
+.presetCard.presetCardActive:hover {
   border-color: rgba(242, 200, 114, 0.92);
   background: rgba(44, 36, 22, 0.78);
   box-shadow: inset 3px 0 0 #e6b85c;
