@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
+import { isGrateCell, lowestAvailableSlot } from '../../utils/suggestedActions';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
@@ -41,15 +42,6 @@ function shortTokenText(label: string, kind: string): string {
 
 function chebyshevFt(a: [number, number], b: [number, number], cellFt: number): number {
   return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) * cellFt;
-}
-
-function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number): number | null {
-  if (!dnd) return null;
-  const levels = Object.entries(dnd.spell_slots)
-    .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
-    .map(([lvl]) => Number(lvl))
-    .sort((a, b) => a - b);
-  return levels[0] ?? null;
 }
 
 const SLOT_ZH: Record<number, string> = { 2: '二环', 3: '三环', 4: '四环', 5: '五环' };
@@ -211,6 +203,11 @@ function buildTileActions(
     // Moving onto an item must keep both pickup and self actions available.
   }
 
+  const grate = isGrateCell(barriersAtOrNear, x, y);
+  const obscured = dnd?.tactical_map?.cells.some((cell) => cell.pos[0] === x && cell.pos[1] === y && cell.obscured);
+  const canTeleport = !grate && !obscured && canBonusAct && slot2 !== null &&
+    distFt <= 30 && prepared.some((s) => s.includes('迷踪步'));
+
   if (obj) {
     const label = pc ? `${pc.label} · ${obj.label}` : obj.label;
     const title = `${label} (${x},${y}) · ${distFt}ft`;
@@ -228,7 +225,7 @@ function buildTileActions(
       if (distFt <= 5 && canWeaponAct) {
         const pullVerb = obj.label.includes('绳') ? '拉动' : '拨动';
         chips.unshift({ label: `${pullVerb}机关`, command: `${pullVerb}${obj.label}` });
-      } else if (distFt > 5 && canBonusAct && prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
+      } else if (distFt > 5 && canTeleport) {
         chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
       }
       if (chips.length === 0) {
@@ -240,10 +237,10 @@ function buildTileActions(
           chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
         }
       } else {
-        chips.push({
-          label: isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`,
-          command: isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`,
-        });
+        if (!grate || isRelic) {
+          const move = isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`;
+          chips.push({ label: move, command: move });
+        }
         if (hasMageHand && canMagicAct && distFt <= 30) {
           chips.push({ label: '法师之手拾取', command: `让法师之手拿起${obj.label}` });
         }
@@ -257,19 +254,20 @@ function buildTileActions(
 
   // Empty visible square
   const title = `坐标 (${x},${y}) · 距 ${distFt}ft`;
-  chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+  if (!grate) chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
   if (canMagicAct && prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
     chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
   }
-  if (canBonusAct && prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
+  if (canTeleport) {
     chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
   }
-  if (canWeaponAct && hasOil && distFt <= 5) {
+  if (!grate && canWeaponAct && hasOil && distFt <= 5) {
     chips.push({ label: '泼洒灯油', command: `把随身灯油泼在(${x},${y})` });
   }
   if (canMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
     chips.push({ label: '次级幻象', command: `用次级幻象在(${x},${y})制造一个木箱` });
   }
+  if (grate && !chips.length) return { title, chips, note: '栅栏占据此格，无法在此落脚' };
   return { title, chips: chips.slice(0, 4) };
 }
 

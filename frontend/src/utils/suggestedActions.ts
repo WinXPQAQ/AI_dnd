@@ -1,6 +1,20 @@
 import type { SuggestedAction, WorldView } from '../types';
-import type { DndTacticalBarrier, DndTacticalMap, DndTacticalToken } from '../types/dnd5e';
+import type { Dnd5eView, DndTacticalBarrier, DndTacticalMap, DndTacticalToken } from '../types/dnd5e';
 import { getActionMinutes } from './timePressure';
+
+export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number): number | null {
+  if (!dnd || (dnd.mode === 'turn_based' && dnd.economy.leveled_slot_used_this_turn)) return null;
+  const levels = Object.entries(dnd.spell_slots)
+    .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
+    .map(([lvl]) => Number(lvl))
+    .sort((a, b) => a - b);
+  return levels[0] ?? null;
+}
+
+// Grates occupy their projected cells. Their side controls the drawing, unlike wall edges.
+export function isGrateCell(barriers: DndTacticalBarrier[], x: number, y: number): boolean {
+  return barriers.some((b) => b.kind === 'grate' && b.pos[0] === x && b.pos[1] === y);
+}
 
 function barrierTargetCell(b: DndTacticalBarrier): [number, number] {
   const [bx, by] = b.pos;
@@ -27,7 +41,7 @@ function pickSafeStepChip(
       .map((t) => `${t.pos[0]},${t.pos[1]}`),
   );
   const blocks = (b: DndTacticalBarrier) =>
-    b.kind === 'wall' || b.kind === 'grate' || (b.kind === 'door' && b.state !== 'open');
+    b.kind === 'wall' || (b.kind === 'door' && b.state !== 'open');
   const dirs: readonly [number, number, string, string, string][] = [
     [-1, 0, '西', 'w', 'e'],
     [1, 0, '东', 'e', 'w'],
@@ -38,7 +52,7 @@ function pickSafeStepChip(
     const nx = px + dx;
     const ny = py + dy;
     const targetCell = cellMap.get(`${nx},${ny}`);
-    if (!targetCell || occupied.has(`${nx},${ny}`)) continue;
+    if (!targetCell || occupied.has(`${nx},${ny}`) || isGrateCell(map.barriers, nx, ny)) continue;
     const stepCost = targetCell.difficult ? 10 : 5;
     if (movementFt < stepCost) continue;
     const blocked = map.barriers.some(
@@ -67,10 +81,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const weapons = dnd.actor.weapons ?? [];
     const cantrips = dnd.actor.cantrips ?? [];
     const prepared = dnd.actor.prepared ?? [];
-    const slot1Level = Object.entries(dnd.spell_slots)
-      .filter(([lvl, tier]) => Number(lvl) >= 1 && (tier?.current ?? 0) > 0)
-      .map(([lvl]) => Number(lvl))
-      .sort((a, b) => a - b)[0] ?? null;
+    const slot1Level = lowestAvailableSlot(dnd, 1);
     const hasSlot1 = slot1Level !== null;
     const p1 = slot1Level && slot1Level > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Level] ?? `${slot1Level}环`) : '';
     const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
