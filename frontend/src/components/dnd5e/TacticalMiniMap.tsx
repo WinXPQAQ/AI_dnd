@@ -400,7 +400,9 @@ export function TacticalMiniMap({
     map.cells.filter((c) => c.visibility !== 'seen').map((c) => `${c.pos[0]},${c.pos[1]}`),
   );
   const activeSelected =
-    selectedPos && visibleCellKeySet.has(`${selectedPos[0]},${selectedPos[1]}`) ? selectedPos : null;
+    onPrefillCommand && selectedPos && visibleCellKeySet.has(`${selectedPos[0]},${selectedPos[1]}`)
+      ? selectedPos
+      : null;
 
   const handleSelectCell = (pos: [number, number]) => {
     if (!interactive) return;
@@ -430,7 +432,7 @@ export function TacticalMiniMap({
     <div
       className={styles.wrap}
       data-testid="dnd-tactical-map"
-      aria-label="2D 战术态势图（点击可见格快速填入指令）"
+      aria-label={onPrefillCommand ? '2D 战术态势图（点击可见格快速填入指令）' : '2D 战术态势图'}
     >
       <div className={styles.canvasBox}>
         <svg

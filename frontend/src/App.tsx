@@ -626,7 +626,7 @@ function App() {
               hasHealingPotion={world.inventory.some(
                 (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
               )}
-              onPrefillCommand={replaceDraftAction}
+              onPrefillCommand={world.finished ? undefined : replaceDraftAction}
               onEndTurn={() => {
                 void executeAction({
                   action_id: 'dnd5e_end_turn',
