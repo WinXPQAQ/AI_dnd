@@ -146,7 +146,7 @@ export function ActionComposer({
           </button>
         </div>
       ) : (
-        <div className={styles.composeInner}>
+        <div className={styles.composeInner} hidden={world.mode === 'dnd5e' && Boolean(world.dnd5e?.pending)}>
           {!isOpenTrpg && suggestions.length > 0 && (
             <div
               className={`${styles.suggestionsBar} ${

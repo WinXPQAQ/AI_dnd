@@ -69,3 +69,15 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+@media (max-width: 420px) {
+  .banner {
+    padding: 8px 10px;
+  }
+  .optionBtn {
+    padding-inline: 8px;
+  }
+  .hint {
+    display: none;
+  }
+}
