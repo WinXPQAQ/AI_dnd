@@ -51,7 +51,8 @@ SPELLS = {
     "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
     "mage_hand": Spell("Mage Hand", "法师之手", 0, "action", 30, duration_sec=60, components="VS"),
     "grease": Spell("Grease", "油腻术", 1, "action", 60, executable=True, duration_sec=60, components="VSM"),
-    "fog_cloud": Spell("Fog Cloud", "云雾术", 1, "action", 120, concentration=True, duration_sec=3600, components="VS"),
+    "fog_cloud": Spell("Fog Cloud", "云雾术", 1, "action", 120, executable=True,
+                       concentration=True, duration_sec=3600, components="VS"),
     "minor_illusion": Spell("Minor Illusion", "次级幻象", 0, "action", 30, duration_sec=60, components="SM"),
     "misty_step": Spell("Misty Step", "迷踪步", 2, "bonus", 30, True, components="V"),
     "suggestion": Spell("Suggestion", "暗示术", 2, "action", 30, concentration=True, duration_sec=28800, components="VM"),
@@ -76,6 +77,7 @@ def full_caster_slots(level):
 
 
 CLASSES = {
+    "barbarian": {"hit_die": 12, "saving_throws": ("str", "con")},
     "fighter": {"hit_die": 10, "saving_throws": ("str", "con")},
     "rogue": {"hit_die": 8, "saving_throws": ("dex", "int")},
     "wizard": {"hit_die": 6, "saving_throws": ("int", "wis"), "spell_ability": "int"},
@@ -88,7 +90,11 @@ EQUIPMENT = {
 
 WEAPONS = {
     "unarmed": {"reach_ft": 5, "flat_damage": 1, "damage_type": "bludgeoning", "ability": "str"},
-    "dagger": {"reach_ft": 5, "damage": "1d4", "damage_type": "piercing", "ability": "finesse"},
+    "dagger": {"name": "匕首", "reach_ft": 5, "damage": "1d4", "damage_type": "piercing", "ability": "finesse",
+               "thrown_range_ft": 20, "thrown_long_range_ft": 60, "weight_lb": 1},
+    "greataxe": {"name": "巨斧", "reach_ft": 5, "damage": "1d12", "damage_type": "slashing", "ability": "str"},
+    "handaxe": {"name": "手斧", "reach_ft": 5, "damage": "1d6", "damage_type": "slashing", "ability": "str",
+                "thrown_range_ft": 20, "thrown_long_range_ft": 60, "weight_lb": 2},
     "mace": {"name": "钉头锤", "reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
     "quarterstaff": {"reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
     "shortsword": {"reach_ft": 5, "damage": "1d6", "damage_type": "piercing", "ability": "finesse"},

@@ -7,9 +7,10 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
-    actor_visible, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, grease_footprint,
-    hide_geometry, hit_dice_view, is_active, mundane_action_refusal, proficiency_bonus, ready_action_refusal,
-    rest_refusal, spell_available,
+    actor_visible, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, fog_cloud_anchor_ok,
+    frenzy_available, grease_footprint, hide_geometry, hit_dice_view, is_active, mundane_action_refusal,
+    proficiency_bonus, rage_maintained, rage_refusal, rage_state, ready_action_refusal, reckless_refusal,
+    rest_refusal, spell_available, weapon_quantity,
     spiritual_reaches, spiritual_weapon_refusal, steady_aim_refusal, tactical_grid, trap_disarm_refusal, web_footprint,
     web_ignitable,
 )
@@ -30,6 +31,7 @@ _ROLL_LABELS = {
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
     "search_check": "察觉搜查", "disarm_trap": "解除陷阱", "trap_save": "陷阱豁免",
     "web_save": "蛛网豁免", "web_escape": "挣脱蛛网", "ember_damage": "炉渣灼伤",
+    "frenzy": "狂乱伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
@@ -137,7 +139,6 @@ def _visible_barriers(state, grid, origin, visible):
             if side:
                 barriers.append({"pos": list(a), "side": side, "kind": "wall", "state": "solid"})
 
-    opaque = grid.obscured | grid.sight_blocked | grid.total_cover
     for barrier in state["grid"].get("edges", ()):
         if barrier["kind"] not in ("door", "grate") or barrier.get("hidden"):
             continue
@@ -158,8 +159,7 @@ def _visible_barriers(state, grid, origin, visible):
                 gx = next(iter(xs))
                 grate_side = "e" if origin[0] <= gx else "w"
         for cell in barrier_cells:
-            ray = grid._ray(origin, cell, sight=True)
-            if ray is None or opaque.intersection(ray[:-1]):
+            if not grid.can_see_surface(origin, cell):
                 continue
             if grate_side and cell in visible:
                 # A visible grate cell is its own anchor, even if adjacent tiles are occluded.
@@ -294,6 +294,9 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     can_fire_bolt = ready and fire_bolt and fire_bolt.executable and spell_available(
         state, player_id, "fire_bolt", fire_bolt, 0,
     )
+    fog_cloud = rules.spells.get("fog_cloud")
+    can_cast_fog = (ready and fog_cloud is not None and fog_cloud.executable
+                    and any(spell_available(state, player_id, "fog_cloud", fog_cloud, slot) for slot in (1, 2)))
     cells = []
     for cell in sorted(rendered):
         row = {"pos": list(cell), "visibility": "visible",
@@ -310,6 +313,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                 row[f"{spell_id}_ok"] = _area_anchor_ok(footprint, grid, origin, cell, reach)
         if can_fire_bolt and cell in visible:
             row["web_ignitable"] = web_ignitable(state, grid, player_id, cell, fire_bolt.range_ft)
+        if can_cast_fog:
+            row["fog_cloud_ok"] = fog_cloud_anchor_ok(grid, origin, cell, fog_cloud.range_ft)
         cells.append(row)
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
@@ -350,6 +355,12 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     )
     areas = []
     for row in state["effects"].values():
+        if row["kind"] == "fog_cloud":
+            covered = sorted(fog_front.intersection(map(position, row["cells"])))
+            remaining = row["expires_at_sec"] - state["clock_sec"]
+            if covered and remaining > 0:
+                areas.append({"kind": "fog_cloud", "cells": [list(cell) for cell in covered], "remaining_sec": remaining})
+            continue
         if row["kind"] == "web":
             burning = {position(fire["pos"]): fire for fire in row.get("burning", {}).values()}
             intact = visible.intersection(map(position, row["cells"])) - burning.keys()
@@ -418,6 +429,17 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
                     **({"damage_dice": attack["damage"]} if "damage" in attack else {}),
                     "damage_type": attack["damage_type"]} for attack in actor.get("attacks", ())
                    if not attack["id"].endswith(":ranged"))
+    known_weapons = {weapon["id"] for weapon in weapons}
+    for key in sorted(actor.get("weapon_counts", {}).keys() - known_weapons):
+        if key in rules.weapons:
+            spec = rules.weapons[key]
+            weapons.append({"id": key, "name": spec["name"], "damage_dice": spec["damage"],
+                            "damage_type": spec["damage_type"]})
+    for weapon in weapons:
+        spec = rules.weapons.get(weapon["id"], {})
+        if "thrown_range_ft" in spec:
+            weapon.update(quantity=weapon_quantity(actor, weapon["id"]), thrown_range_ft=spec["thrown_range_ft"],
+                          thrown_long_range_ft=spec["thrown_long_range_ft"])
     sheet["weapons"] = weapons
     initiative = []
     if encounter:
@@ -483,6 +505,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
                 and has_encounter and hide_geometry(state, grid, player_id))
     grapple = effect_key(state, player_id, "grapple", owner=True)
     prepared_action = effect_key(state, player_id, "ready", owner=True)
+    rage = rage_state(state, player_id)
+    rage_feature = actor.get("features", {}).get("rage")
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -494,11 +518,19 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
         "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
         "can_ready": ready and ready_action_refusal(state, player_id) is None and (
-            any(weapon["id"] != "unarmed" for weapon in weapons)
+            any(weapon["id"] != "unarmed" and weapon.get("quantity", 1) > 0 for weapon in weapons)
             or any(spell_available(state, player_id, key, rules.spells[key], 0)
                    for key in ("fire_bolt", "sacred_flame") if key in rules.spells and rules.spells[key].executable)
         ),
         "ready_action": dict(state["effects"][prepared_action]["action"]) if prepared_action else None,
+        "raging": rage is not None, "rage_maintained": rage_maintained(state, rage),
+        "rage_uses": {"current": rage_feature["uses"], "max": rage_feature["max_uses"]} if rage_feature else None,
+        "can_rage": ready and rage_refusal(state, player_id, "rage") is None,
+        "can_extend_rage": ready and rage_refusal(state, player_id, "extend_rage") is None,
+        "can_end_rage": not (state.get("ending") or state.get("pending")) and rage is not None,
+        "reckless_active": effect_key(state, player_id, "reckless_attack", owner=True) is not None,
+        "can_reckless": ready and reckless_refusal(state, player_id) is None,
+        "frenzy_available": not (state.get("ending") or state.get("pending")) and frenzy_available(state, player_id),
         "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
         "hit_dice": hit_dice_view(actor),
         "can_short_rest": ready and rest_refusal(state, grid, player_id) is None,
@@ -539,6 +571,11 @@ def project_rolls(events, player_id=None):
                 "modifier": roll.modifier, "total": roll.total, "mode": roll.mode,
             }
             if index == 0:
+                for flag in ("reckless", "thrown", "danger_sense"):
+                    if event.payload.get(flag):
+                        record[flag] = True
+                if event.kind == "frenzy":
+                    record["frenzy"] = True
                 if cover := event.payload.get("cover_bonus"):
                     record["cover_bonus"] = cover
                 if event.kind == "attack_hit":
