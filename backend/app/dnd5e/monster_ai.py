@@ -62,6 +62,8 @@ def next_command(turn, actor):
     if (not target or not row.get("pos") or not target.get("pos") or target["hp"] <= 0
             or turn.conditions(actor) & _NO_ACTION or not _can_target(turn, actor, player)):
         return end
+    if turn.stand_cost(actor) is not None:
+        return Command("combat_maneuver", actor, {"maneuver": "stand"})
 
     origin, goal = position(row["pos"]), position(target["pos"])
     sees_player = ("blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(player)

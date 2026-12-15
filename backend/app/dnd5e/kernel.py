@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 from importlib import import_module
 import json
 from math import ceil
@@ -42,6 +43,20 @@ def require(condition, reason):
 
 def _new_resources(speed):
     return {"action": True, "bonus": True, "reaction": True, "movement_ft": speed}
+
+
+def _resource_key(resources, resource, *, magic=False):
+    if resource == "action" and not magic and resources.get("extra_action"):
+        return "extra_action"
+    return resource
+
+
+def tactical_grid(state):
+    grid = TacticalGrid(state["grid"], objects=state["objects"])
+    for effect in state["effects"].values():
+        if effect["kind"] == "grease" and state["clock_sec"] < effect["expires_at_sec"]:
+            grid.difficult.update(map(position, effect.get("cells", ())))
+    return grid
 
 
 def conditions_for(state, actor):
@@ -239,7 +254,7 @@ class _Turn:
         self.rules = rules
         self.dice = Roller(rng, state["rng_cursor"])
         self.actors = state["actors"]
-        self.grid = TacticalGrid(state["grid"], objects=state["objects"])
+        self.grid = tactical_grid(state)
         self.effects = state["effects"]
         self.events = []
 
@@ -257,7 +272,7 @@ class _Turn:
         self.state = result.state
         self.actors = self.state["actors"]
         self.effects = self.state["effects"]
-        self.grid = TacticalGrid(self.state["grid"], objects=self.state["objects"])
+        self.grid = tactical_grid(self.state)
         self.dice.cursor = self.state["rng_cursor"]
         for event in result.events:
             self.state["event_seq"] += 1
@@ -294,7 +309,7 @@ class _Turn:
             "cast_spell": self.cast_spell, "combat_maneuver": self.maneuver,
             "ability_check": self.check, "saving_throw": self.check,
             "end_concentration": self.drop_concentration, "wait": self.wait,
-            "interact_object": self.interact_object, "use_oil": self.use_oil,
+            "interact_object": self.interact_object, "use_oil": self.use_oil, "use_feature": self.use_feature,
             "short_rest": self.short_rest, "long_rest": self.long_rest,
         }
         handler = handlers.get(command.kind)
@@ -327,9 +342,10 @@ class _Turn:
     def able(self, actor):
         require(not self.conditions(actor) & _NO_ACTION, "incapacitated")
 
-    def spend(self, actor, resource):
+    def spend(self, actor, resource, *, magic=False):
         self.able(actor)
         resources = self.actors[actor]["resources"]
+        resource = _resource_key(resources, resource, magic=magic)
         require(resources[resource], "resource_spent")
         resources[resource] = False
         self.event("resource_spent", actor, resource=resource)
@@ -349,7 +365,7 @@ class _Turn:
             rolls.append(self.dice.dice("1d4"))
         return roll.kept[0], sum(r.total for r in rolls), rolls
 
-    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0):
+    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, **context):
         conditions = self.conditions(actor)
         modifier = self.actors[actor].get("save_modifiers", {}).get(ability)
         if modifier is None:
@@ -365,7 +381,7 @@ class _Turn:
                                              disadvantage=ability == "dex" and "restrained" in conditions)
         success = total is not None and total >= dc
         self.event(kind, actor, summary=f"{self.name(actor)}的{ability.upper()}豁免{'成功' if success else '失败'}。",
-                   rolls=rolls, ability=ability, dc=dc, success=success, total=total)
+                   rolls=rolls, ability=ability, dc=dc, success=success, total=total, **context)
         return success
 
     def name(self, actor):
@@ -460,6 +476,8 @@ class _Turn:
         require(self.state["pending"] is None, "pending_decision")
         current = self.state.pop("encounter")
         self.state["mode"] = "exploration"
+        for person in current["roster"]:
+            self.actors[person]["resources"].pop("extra_action", None)
         for effect_id, effect in list(self.effects.items()):
             if effect["kind"] == "oil":
                 effect.pop("expires_at_turn_end", None)
@@ -569,7 +587,9 @@ class _Turn:
 
     def _turn_boundary(self, actor, phase, *, reset_resources=True):
         if phase == "end":
+            self.actors[actor]["resources"].pop("extra_action", None)
             self.oil_hazard(actor)
+            self.grease_entry(actor, trigger="turn_end")
             self.expire_oil(at_turn_end=True)
         for effect_id, effect in list(self.effects.items()):
             if effect.get("turn_boundary") == [actor, phase]:
@@ -639,6 +659,8 @@ class _Turn:
         effect = self.effects.pop(effect_id, None)
         if effect is None:
             return
+        if effect["kind"] == "grease":
+            self.grid = tactical_grid(self.state)
         owner = effect["owner"]
         if self.actors[owner].get("concentration") == effect_id:
             del self.actors[owner]["concentration"]
@@ -748,6 +770,31 @@ class _Turn:
         for feature in row.get("features", {}).values():
             if feature.get("recharge") in recharge_at:
                 feature["uses"] = feature["max_uses"]
+            elif rest == "short_rest" and feature.get("short_rest_recover"):
+                feature["uses"] = min(feature["max_uses"], feature["uses"] + feature["short_rest_recover"])
+
+    def use_feature(self, actor, args):
+        self.keys(args, "feature_id")
+        feature_id = args.get("feature_id")
+        require(feature_id in ("second_wind", "action_surge"), "unsupported_feature")
+        self.able(actor)
+        if self.combat():
+            self.active(actor)
+        row = self.actors[actor]
+        feature = row.get("features", {}).get(feature_id, {})
+        require(feature.get("uses", 0) > 0, "feature_unavailable")
+        if feature_id == "second_wind":
+            self.spend(actor, "bonus")
+            roll = self.dice.dice(f"1d10+{feature.get('fighter_level', row.get('level', 1))}")
+            self.heal(actor, actor, roll.total, [roll])
+        else:
+            require(row.get("action_surge_turn") != self.state["turn_id"], "feature_unavailable")
+            row["action_surge_turn"] = self.state["turn_id"]
+            row["resources"]["extra_action"] = True
+        feature["uses"] -= 1
+        label = "回气" if feature_id == "second_wind" else "动作如潮"
+        self.event("feature_used", actor, feature_id=feature_id, uses=feature["uses"],
+                   summary=f"{self.name(actor)}使用了{label}。")
 
     def long_rest(self, actor, args):
         self.keys(args)
@@ -824,7 +871,7 @@ class _Turn:
             self.spend(actor, "action")
         else:
             self.explore_seconds(6)
-        self.grid = TacticalGrid(self.state["grid"], objects=self.state["objects"])
+        self.grid = tactical_grid(self.state)
         self.event("object_" + action, actor, summary=summary, object_id=target)
 
     def oil_at(self, cell):
@@ -911,14 +958,84 @@ class _Turn:
             patch["damaged_on"][actor] = turn
             self.damage(patch["ignited_by"], actor, 5, "fire")
 
+    def cast_grease(self, actor, spell, slot, anchor, dc):
+        origin = position(self.actors[actor]["pos"])
+        vertex = tuple(2 * coordinate + 1 for coordinate in anchor)
+        rays = tuple(b - 2 * a for a, b in zip(origin, vertex))
+        require(5 * max(map(abs, rays)) <= 2 * spell.range_ft, "out_of_range")
+        require(anchor in self.grid.cells, "invalid_grease_anchor")
+        # Trace to the vertex itself. Stop before making either of the
+        # crossings that coincides with the target corner.
+        direction = tuple(1 if delta > 0 else -1 for delta in rays)
+        crossed = [0, 0]
+        near = origin
+        blocked = self.grid.total_cover
+        while True:
+            times = [Fraction(2 * count + 1, abs(delta)) for count, delta in zip(crossed, rays)]
+            first = min(times)
+            if first >= 1:
+                break
+            step = [time == first for time in times]
+            cell = tuple(p + d * cross for p, d, cross in zip(near, direction, step))
+            require(cell not in blocked and self.grid._cross(near, cell, blocked), "total_cover")
+            near = cell
+            crossed = [count + cross for count, cross in zip(crossed, step)]
+        cells = [(anchor[0] + dx, anchor[1] + dy) for dx in (0, 1) for dy in (0, 1)]
+        covered = [cell for cell in cells if cell not in blocked and self.grid._cross(near, cell, blocked)]
+        require(near not in blocked and covered, "total_cover")
+        self.spend_spell(actor, "grease", spell, slot)
+        self.add_effect("grease", actor, [], duration_sec=spell.duration_sec,
+                        cells=[list(cell) for cell in covered], save_dc=dc, entered_on={})
+        self.grid = tactical_grid(self.state)
+        affected = [person for person, row in self.actors.items()
+                    if row.get("pos") and position(row["pos"]) in covered and "dead" not in self.conditions(person)]
+        self.mark_hostility(actor, affected)
+        self.event("grease_created", actor, summary="地面覆上一层滑腻的油脂。")
+        for person in sorted(affected):
+            self.grease_save(person, dc, "cast")
+
+    def grease_entry(self, actor, *, before=None, trigger="enter"):
+        row = self.actors[actor]
+        if row.get("pos") is None or "dead" in self.conditions(actor):
+            return
+        current_pos = row["pos"]
+        areas = [area for area in self.effects.values()
+                 if area["kind"] == "grease" and current_pos in area.get("cells", ())]
+        if trigger == "enter":
+            turn_id = self.state["turn_id"]
+            areas = [area for area in areas if list(before) not in area["cells"]
+                     and area["entered_on"].get(actor) != turn_id]
+            for area in areas:
+                area["entered_on"][actor] = turn_id
+        if areas:
+            selected = max(areas, key=lambda area: area["save_dc"])
+            self.mark_hostility(selected["owner"], [actor])
+            self.grease_save(actor, selected["save_dc"], trigger)
+
+    def grease_save(self, actor, dc, trigger):
+        success = self.saving_throw(actor, "dex", dc, kind="grease_save", trigger=trigger)
+        row = self.actors[actor]
+        if not success and "prone" not in self.conditions(actor) and "prone" not in row.get("condition_immunities", ()):
+            row["conditions"] = [*row["conditions"], "prone"]
+            self.event("condition_applied", actor, condition="prone", summary=f"{self.name(actor)}滑倒了。")
+
     def maneuver(self, actor, args):
         self.keys(args, "maneuver", "bonus")
         self.active(actor)
         kind = args.get("maneuver")
-        require(kind in ("dash", "disengage", "dodge"), "unsupported_maneuver")
+        require(kind in ("dash", "disengage", "dodge", "stand"), "unsupported_maneuver")
         bonus = args.get("bonus", False)
         require(type(bonus) is bool and (not bonus or kind == "disengage"
                 and "nimble_escape" in self.actors[actor].get("traits", ())), "bonus_unavailable")
+        if kind == "stand":
+            self.able(actor)
+            cost = self.stand_cost(actor)
+            require(cost is not None, "cannot_stand")
+            row = self.actors[actor]
+            row["resources"]["movement_ft"] -= cost
+            row["conditions"] = [value for value in row["conditions"] if value != "prone"]
+            self.event("maneuver", actor, maneuver=kind, cost_ft=cost, summary=f"{self.name(actor)}站了起来。")
+            return
         self.spend(actor, "bonus" if bonus else "action")
         if kind == "dash":
             self.actors[actor]["resources"]["movement_ft"] += self.speed(actor)
@@ -927,6 +1044,14 @@ class _Turn:
             self.add_effect(kind, actor, [actor], turn_boundary=[actor, phase])
         maneuver_zh = {"dash": "疾走", "disengage": "撤离", "dodge": "闪避"}.get(kind, kind)
         self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{maneuver_zh}。")
+
+    def stand_cost(self, actor):
+        row = self.actors[actor]
+        speed = self.speed(actor)
+        cost = (speed + 1) // 2
+        if "prone" in row["conditions"] and speed > 0 and cost <= row["resources"]["movement_ft"]:
+            return cost
+        return None
 
     def occupied(self, actor):
         return {position(row["pos"]) for other, row in self.actors.items()
@@ -1014,6 +1139,7 @@ class _Turn:
                    summary=f"{self.name(actor)}移到 {after}。")
         self.expire_hand()
         self.oil_hazard(actor)
+        self.grease_entry(actor, before=before)
         if module := _optional_rules("minor_illusion"):
             module.on_move(self, actor)
         if self.enter_encounter_zone(actor):
@@ -1277,7 +1403,8 @@ class _Turn:
 
     def can_cast(self, actor, spell_id, spell, slot):
         row = self.actors[actor]
-        return (not self.conditions(actor) & _NO_ACTION and row["resources"][spell.cost]
+        resources = row["resources"]
+        return (not self.conditions(actor) & _NO_ACTION and resources[_resource_key(resources, spell.cost, magic=True)]
                 and spell_id in row.get("spells", ()) and _spell_components(row, spell)
                 and (spell.level == 0 or (
                     row["slots"].get(str(slot), 0) > 0 and row.get("slot_turn") != self.state["turn_id"]
@@ -1285,7 +1412,7 @@ class _Turn:
 
     def spend_spell(self, actor, spell_id, spell, slot):
         require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
-        self.spend(actor, spell.cost)
+        self.spend(actor, spell.cost, magic=True)
         if spell.level:
             row = self.actors[actor]
             row["slots"][str(slot)] -= 1
@@ -1344,6 +1471,10 @@ class _Turn:
         require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
         modifier, spell_attack = self.spellcasting(actor)
         dc = 8 + spell_attack
+        if spell_id == "grease":
+            require("target" not in args and "targets" not in args, "invalid_targets")
+            self.cast_grease(actor, spell, slot, position(args.get("pos")), dc)
+            return
         if spell_id == "fire_bolt" and "pos" in args:
             require("target" not in args and "targets" not in args, "invalid_targets")
             dest = position(args["pos"])
@@ -1368,6 +1499,7 @@ class _Turn:
                        summary=f"{self.name(actor)}传送到 {dest}。")
             self.expire_hand()
             self.oil_hazard(actor)
+            self.grease_entry(actor, before=position(origin))
             if module := _optional_rules("minor_illusion"):
                 module.on_move(self, actor)
             self.enter_encounter_zone(actor)
@@ -1513,13 +1645,15 @@ class _HandServices:
             actor in effect["targets"] and effect.get("condition") in _NO_ACTION for effect in state["effects"].values()
         ):
             return False
-        if not row["resources"]["action"]:
+        resources = row["resources"]
+        resource = _resource_key(resources, "action", magic=True)
+        if not resources[resource]:
             return False
         if command.kind == "cast_spell" and (
             "mage_hand" not in row.get("spells", ()) or not _spell_components(row, self.rules.spells["mage_hand"])
         ):
             return False
-        row["resources"]["action"] = False
+        resources[resource] = False
         return True
 
     def check(self, state, actor_id, check_id, rng):

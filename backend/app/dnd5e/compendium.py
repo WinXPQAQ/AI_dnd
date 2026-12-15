@@ -46,7 +46,7 @@ SPELLS = {
     "sacred_flame": Spell("Sacred Flame", "圣火术", 0, "action", 60, True, components="VS"),
     "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
     "mage_hand": Spell("Mage Hand", "法师之手", 0, "action", 30, duration_sec=60, components="VS"),
-    "grease": Spell("Grease", "油腻术", 1, "action", 60, duration_sec=60, components="VSM"),
+    "grease": Spell("Grease", "油腻术", 1, "action", 60, executable=True, duration_sec=60, components="VSM"),
     "fog_cloud": Spell("Fog Cloud", "云雾术", 1, "action", 120, concentration=True, duration_sec=3600, components="VS"),
     "minor_illusion": Spell("Minor Illusion", "次级幻象", 0, "action", 30, duration_sec=60, components="SM"),
     "misty_step": Spell("Misty Step", "迷踪步", 2, "bonus", 30, True, components="V"),
@@ -86,6 +86,8 @@ WEAPONS = {
     "longsword": {"reach_ft": 5, "damage": "1d8", "damage_type": "slashing", "ability": "str"},
     "glaive": {"reach_ft": 10, "damage": "1d10", "damage_type": "slashing", "ability": "str"},
     "shortbow": {"range_ft": 80, "long_range_ft": 320, "damage": "1d6", "damage_type": "piercing", "ability": "dex"},
+    "longbow": {"name": "长弓", "range_ft": 150, "long_range_ft": 600, "damage": "1d8",
+                "damage_type": "piercing", "ability": "dex"},
 }
 
 MONSTERS = {

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from . import encounter as encounters
 from .compendium import DEFAULT_RULES
-from .grid import TacticalGrid, distance_ft
+from .grid import distance_ft, position
 from .kernel import (
     ABILITIES, ability_modifier, actor_visible, conditions_for, effective_speed,
-    exhaustion_level, proficiency_bonus,
+    exhaustion_level, proficiency_bonus, tactical_grid,
 )
 
 _CONDITIONS_ZH = {
@@ -21,6 +21,7 @@ _ROLL_LABELS = {
     "initiative": "先攻", "attack_hit": "攻击", "attack_missed": "攻击",
     "saving_throw": "豁免", "concentration_save": "专注豁免", "ability_check": "属性检定",
     "damage": "伤害", "healed": "治疗", "death_save": "死亡豁免", "short_rest_healing": "生命骰",
+    "grease_save": "油腻术豁免",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
 }
@@ -70,12 +71,108 @@ def project_objective(state, player_id):
     return {"id": key, "label": label, "status": "active"}
 
 
+_SIDES = {(0, 1): "n", (0, -1): "s", (1, 0): "e", (-1, 0): "w"}
+
+
+def _visible_barriers(state, grid, origin, visible):
+    barriers = []
+    for a, b in sorted(grid.walls):
+        if a not in visible:
+            a, b = b, a
+        if a in visible:
+            side = _SIDES.get((b[0] - a[0], b[1] - a[1]))
+            if side:
+                barriers.append({"pos": list(a), "side": side, "kind": "wall", "state": "solid"})
+
+    opaque = grid.obscured | grid.sight_blocked | grid.total_cover
+    for barrier in state["grid"].get("edges", ()):
+        if barrier["kind"] not in ("door", "grate") or barrier.get("hidden"):
+            continue
+        override = state["objects"].get(barrier["id"], {})
+        if override.get("hidden"):
+            continue
+        closed = override.get("closed", barrier.get("closed"))
+        locked = override.get("locked", barrier.get("locked"))
+        for raw in barrier["cells"]:
+            cell = position(raw)
+            ray = grid._ray(origin, cell, sight=True)
+            if ray is None or opaque.intersection(ray[:-1]):
+                continue
+            neighbors = sorted(
+                (adjacent in grid.movement_blocked, distance_ft(origin, adjacent), adjacent, side)
+                for (dx, dy), side in _SIDES.items()
+                if (adjacent := (cell[0] - dx, cell[1] - dy)) in visible
+                and grid._open(adjacent, cell)
+            )
+            if not neighbors:
+                continue
+            _, _, near, side = neighbors[0]
+            face = cell if barrier["kind"] == "grate" and cell in visible else near
+            barriers.append({
+                "pos": list(face), "side": side, "kind": barrier["kind"], "id": barrier["id"],
+                "name": barrier.get("name", barrier["id"]),
+                "state": "locked" if locked else "closed" if closed else "open",
+            })
+    return barriers
+
+
+def project_tactical_map(state, player_id, grid):
+    """Use line of sight, not pathfinding or whole-zone membership, for each tile."""
+    player = state["actors"][player_id]
+    origin = position(player["pos"]) if player.get("pos") is not None else None
+    visible = ({cell for cell in grid.cells if grid.can_see(origin, cell)}
+               if origin is not None and "blinded" not in conditions_for(state, player_id) else set())
+    cells = [{"pos": list(cell), "visibility": "visible", "difficult": cell in grid.difficult}
+             for cell in sorted(visible)]
+    if origin is not None and origin not in visible:
+        cells.append({"pos": list(origin), "visibility": "seen", "difficult": False})
+    barriers = _visible_barriers(state, grid, origin, visible) if visible else []
+
+    def in_view(row):
+        return row.get("pos") is not None and position(row["pos"]) in visible
+
+    tokens = [
+        {"id": key, "pos": list(row["pos"]), "kind": "pc" if key == player_id else
+         "hostile" if row.get("team") == "hostile" else "ally", "label": row.get("name", key),
+         "hp": row["hp"], "max_hp": row["max_hp"], "prone": "prone" in conditions_for(state, key)}
+        for key, row in sorted(state["actors"].items())
+        if (key == player_id and origin is not None)
+        or (in_view(row) and actor_visible(state, grid, player_id, key))
+    ]
+    tokens.extend(
+        {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key)}
+        for key, row in sorted(state["objects"].items())
+        if in_view(row) and not row.get("hidden") and not row.get("spent") and not row.get("worn_by")
+        and row.get("holder") in (None, row.get("zone"))
+    )
+    tokens.extend(
+        {"id": key, "pos": list(row["pos"]), "kind": "summon",
+         "label": row.get("name") or ("法师之手" if row["kind"] == "mage_hand" else "召唤物")}
+        for key, row in sorted(state["summons"].items())
+        if in_view(row) and row["owner"] == player_id
+    )
+    areas = []
+    for row in state["effects"].values():
+        if row["kind"] not in ("grease", "oil"):
+            continue
+        remaining = row["expires_at_sec"] - state["clock_sec"] if "expires_at_sec" in row else None
+        footprint = [row["pos"]] if row["kind"] == "oil" else row.get("cells", ())
+        covered = sorted(visible.intersection(map(position, footprint)))
+        if covered and (remaining is None or remaining > 0):
+            kind = "burning_oil" if row["kind"] == "oil" and "ignited_by" in row else row["kind"]
+            area = {"kind": kind, "cells": [list(cell) for cell in covered]}
+            if remaining is not None:
+                area["remaining_sec"] = remaining
+            areas.append(area)
+    return {"cell_ft": 5, "cells": cells, "barriers": barriers, "tokens": tokens, "areas": areas}
+
+
 def project_view(state, player_id=None, rules=DEFAULT_RULES):
     """Build Dnd5eView for the authenticated player; retain no references to the save."""
     player_id = player_id or state.get("player_id", "pc")
     actor = state["actors"][player_id]
     clock = state["clock_sec"]
-    grid = TacticalGrid(state["grid"], objects=state.get("objects"))
+    grid = tactical_grid(state)
     encounter = state.get("encounter") if state["mode"] == "turn_based" else None
     completed = state.get("completed_encounters", ())
     latest = state.get("encounter") or (completed[-1] if completed else {})
@@ -163,10 +260,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "encounter_status": encounters.status(state) or ("ended" if completed else None),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
+        "tactical_map": project_tactical_map(state, player_id, grid),
         "features": [{"id": name, **{key: row[key] for key in ("name", "uses", "max_uses")}}
                      for name, row in actor.get("features", {}).items()],
         "economy": {
             "action": available and resources["action"], "bonus_action": available and resources["bonus"],
+            "extra_action": available and resources.get("extra_action", False),
             "reaction": available and resources["reaction"],
             "movement_remaining_ft": resources["movement_ft"] if speed > 0 else 0, "movement_max_ft": speed,
             "leveled_slot_used_this_turn": actor.get("slot_turn") == state["turn_id"],
