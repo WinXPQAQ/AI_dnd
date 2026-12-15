@@ -206,6 +206,11 @@ def _event_record(row):
     return AuthoritativeEvent(**{**row, "rolls": tuple(_roll_record(roll) for roll in row["rolls"])})
 
 
+def _already_held(state, actor, target):
+    return (isinstance(target, str) and actor in state["actors"]
+            and state["objects"].get(target, {}).get("holder") == actor)
+
+
 def resolve(state: dict, command: Command, rules, rng: DiceRng) -> Resolution:
     """Settle an authorized command or suspend at the next decision.
 
@@ -229,10 +234,16 @@ def resolve(state: dict, command: Command, rules, rng: DiceRng) -> Resolution:
                               trace={"duplicate": True, "committed_version": prior["version"]})
         require(command.state_version is None or type(command.state_version) is int
                 and command.state_version == state["state_version"], "stale_snapshot")
-        require(not state.get("ending"), "adventure_finished")
+        if state.get("ending"):
+            args = command.args
+            if (command.kind == "interact_object" and args.get("action") == "take"
+                    and args.keys() <= {"action", "target", "item_id"}):
+                require(not _already_held(state, command.actor_id, args.get("target")), "already_held")
+            raise IllegalCommand("adventure_finished")
         turn = _Turn(deepcopy(state), rules, rng)
         turn.execute(command)
         turn.settle_encounters()
+        turn.refresh_hidden()
         if turn.state.get("auto_monsters"):
             from .monster_ai import advance
             advance(turn)
@@ -293,6 +304,8 @@ class _Turn:
                 or command.kind == "command_summon" and str(args.get("summon_id", "")).startswith("mage_hand:")):
             before = self.actors[actor]["resources"]["action"]
             module = _mage_hand()
+            if command.kind == "cast_spell":
+                self.reveal(actor, "verbal_spell")
             self.adopt(module.resolve(self.state, command, _HandServices(self.rules, command), self.dice.rng))
             if before and not self.actors[actor]["resources"]["action"]:
                 self.event("resource_spent", actor, resource="action")
@@ -673,6 +686,39 @@ class _Turn:
     def effect_on(self, actor, kind):
         return any(effect["kind"] == kind and actor in effect["targets"] for effect in self.effects.values())
 
+    def reveal(self, actor, reason):
+        for effect_id, effect in list(self.effects.items()):
+            if effect["kind"] == "hidden" and effect["owner"] == actor:
+                self.remove_effect(effect_id, reason)
+
+    def enemy_observers(self, actor):
+        team = self.actors[actor].get("team")
+        for other, row in self.actors.items():
+            if (other != actor and row.get("team") not in (team, None, "neutral")
+                    and row.get("pos") is not None and encounter.in_play(row)
+                    and "dead" not in self.conditions(other)):
+                yield other, row
+
+    def refresh_hidden(self):
+        for effect_id, effect in list(self.effects.items()):
+            if effect["kind"] != "hidden":
+                continue
+            actor = effect["owner"]
+            origin = self.actors[actor]["pos"]
+            if origin is None:
+                continue
+            for other, row in self.enemy_observers(actor):
+                if self.conditions(other) & (_NO_ACTION | {"blinded"}) or not self.grid.can_see(row["pos"], origin):
+                    continue
+                passive = row.get("passive_perception")
+                if passive is None:
+                    passive = 10 + self.modifier(other, "wis")
+                    if "perception" in row.get("skill_proficiencies", ()):
+                        passive += self.proficiency(other)
+                if passive >= effect["detection_dc"]:
+                    self.remove_effect(effect_id, "detected")
+                    break
+
     def remove_effect(self, effect_id, reason):
         effect = self.effects.pop(effect_id, None)
         if effect is None:
@@ -691,6 +737,8 @@ class _Turn:
         if kind == "turn_undead":
             self.event("undead_turn_ended", owner, target, reason=reason,
                        summary=f"{self.name(target)}身上的驱散效果结束了。")
+        elif kind == "hidden":
+            self.event("hidden_ended", owner, reason=reason, summary=f"{self.name(owner)}结束了隐匿。")
 
     def drop_concentration(self, actor, args):
         self.keys(args)
@@ -911,6 +959,8 @@ class _Turn:
                      if edge["kind"] == "door" and edge["id"] == target), None)
         obj = door or self.state["objects"].get(target)
         require(obj is not None and not obj.get("hidden"), "unavailable_object")
+        if action == "take":
+            require(not _already_held(self.state, actor, target), "already_held")
         origin = self.actors[actor]["pos"]
         dest = door["cells"][0] if door else obj.get("pos")
         require(dest is not None and distance_ft(origin, dest) <= 5
@@ -922,9 +972,12 @@ class _Turn:
             summary = f"{self.name(actor)}打开了{obj['name']}。"
         elif action == "unlock":
             require(door is not None and obj["locked"], "cannot_unlock")
+            selected = args.get("item_id")
+            if selected == "thieves_tools":
+                self.pick_lock(actor, door)
+                return
             keys = [key for key, item in self.state["objects"].items() if item.get("holder") == actor
                     and item.get("unlocks") == target and key in obj.get("unlock_by", ())]
-            selected = args.get("item_id")
             require(selected in keys if selected is not None else len(keys) == 1, "wrong_key")
             obj["locked"] = False
             summary = f"{self.name(actor)}打开了{obj['name']}的锁。"
@@ -948,8 +1001,34 @@ class _Turn:
             self.spend(actor, "action")
         else:
             self.explore_seconds(6)
+        if action in ("open", "pull"):
+            self.reveal(actor, "noise")
         self.grid = tactical_grid(self.state)
         self.event("object_" + action, actor, summary=summary, object_id=target)
+
+    def pick_lock(self, actor, door):
+        tool = self.state["objects"].get("thieves_tools", {})
+        require(tool.get("holder") == actor and not tool.get("spent"), "lockpick_unavailable")
+        dc = door.get("lockpick_dc", 15)
+        require(type(dc) is int and dc > 0, "cannot_unlock")
+        combat = self.combat()
+        if combat:
+            self.spend(actor, "action")
+        row = self.actors[actor]
+        proficient = "thieves_tools" in row.get("tool_proficiencies", ())
+        advantage = proficient and "sleight_of_hand" in row.get("skill_proficiencies", ())
+        modifier = self.modifier(actor, "dex") + (self.proficiency(actor) if proficient else 0)
+        _, total, rolls = self.test_roll(actor, modifier, advantage=advantage,
+                                         disadvantage=bool(self.conditions(actor) & {"poisoned", "frightened"}))
+        success = total >= dc
+        if not combat:
+            self.explore_seconds(6)
+        self.event("lockpick_check", actor, rolls=rolls, ability="dex", object_id=door["id"],
+                   dc=dc, success=success, total=total,
+                   summary=f"{self.name(actor)}尝试用盗贼工具撬开{door['name']}，{'成功' if success else '失败'}。")
+        if success:
+            door["locked"] = False
+            self.event("object_unlock", actor, object_id=door["id"], summary=f"{self.name(actor)}打开了{door['name']}的锁。")
 
     def oil_at(self, cell):
         x, y = position(cell)
@@ -989,6 +1068,7 @@ class _Turn:
         require(cover is not None and distance_ft(origin, dest) <= 20, "invalid_oil_target")
         self.spend(actor, "action")
         item.update(spent=True, holder=None, pos=None, zone=None)
+        self.reveal(actor, "noise")
         self.event("oil_thrown", actor, target, summary=f"{self.name(actor)}掷出一瓶灯油。")
         self.mark_hostility(actor, [target])
         if not self.saving_throw(target, "dex", 8 + self.modifier(actor, "dex") + self.proficiency(actor), extra=cover):
@@ -1098,17 +1178,25 @@ class _Turn:
 
     def maneuver(self, actor, args):
         self.keys(args, "maneuver", "bonus")
-        self.active(actor)
         kind = args.get("maneuver")
-        require(kind in ("dash", "disengage", "dodge", "stand"), "unsupported_maneuver")
+        require(kind in ("dash", "disengage", "dodge", "stand", "hide"), "unsupported_maneuver")
         bonus = args.get("bonus", False)
-        require(type(bonus) is bool and (not bonus or kind == "disengage"
-                and "nimble_escape" in self.actors[actor].get("traits", ())), "bonus_unavailable")
+        row = self.actors[actor]
+        traits = row.get("traits", ())
+        cunning = "cunning_action" in traits or row.get("class_id") == "rogue" and row.get("level", 1) >= 2
+        require(type(bonus) is bool and (not bonus
+                or kind in ("dash", "disengage", "hide") and cunning
+                or kind == "disengage" and "nimble_escape" in traits), "bonus_unavailable")
+        exploring_hide = kind == "hide" and not bonus and self.state["mode"] == "exploration"
+        if not exploring_hide:
+            self.active(actor)
+        if kind == "hide":
+            self.hide(actor, "bonus" if bonus else "action", exploration=exploring_hide)
+            return
         if kind == "stand":
             self.able(actor)
             cost = self.stand_cost(actor)
             require(cost is not None, "cannot_stand")
-            row = self.actors[actor]
             row["resources"]["movement_ft"] -= cost
             row["conditions"] = [value for value in row["conditions"] if value != "prone"]
             self.event("maneuver", actor, maneuver=kind, cost_ft=cost, summary=f"{self.name(actor)}站了起来。")
@@ -1121,6 +1209,42 @@ class _Turn:
             self.add_effect(kind, actor, [actor], turn_boundary=[actor, phase])
         maneuver_zh = {"dash": "疾走", "disengage": "撤离", "dodge": "闪避"}.get(kind, kind)
         self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{maneuver_zh}。")
+
+    def hide(self, actor, resource, *, exploration):
+        row = self.actors[actor]
+        self.able(actor)
+        origin = position(row["pos"])
+        require(origin in self.grid.cells, "observed_hide")
+        covered = origin in self.grid.obscured or self.grid.cover.get(origin, 0) >= 5
+        for other, observer in self.enemy_observers(actor):
+            require("blinded" in self.conditions(other) or not self.grid.can_see(observer["pos"], origin),
+                    "observed_hide")
+            cover = self.grid.cover_bonus(observer["pos"], origin)
+            covered |= cover is None or cover >= 5
+        require(covered, "observed_hide")
+        if encounter.status(self.state) == "paused":
+            require(self.current_actor() == actor, "not_active_turn")
+        if not exploration or encounter.status(self.state) == "paused":
+            self.spend(actor, resource)
+        modifier = self.modifier(actor, "dex")
+        if "stealth" in row.get("skill_proficiencies", ()):
+            modifier += self.proficiency(actor)
+        dc = 15
+        _, total, rolls = self.test_roll(actor, modifier,
+                                         disadvantage=bool(self.conditions(actor) & {"poisoned", "frightened"}))
+        success = total >= dc
+        if exploration:
+            self.explore_seconds(6)
+        self.event("hide_check", actor, rolls=rolls, ability="dex", skill="stealth", dc=dc,
+                   success=success, total=total, summary=f"{self.name(actor)}的隐匿检定{'成功' if success else '失败'}。")
+        if success:
+            hidden = next((effect for effect in self.effects.values()
+                           if effect["kind"] == "hidden" and effect["owner"] == actor), None)
+            if hidden is None:
+                self.add_effect("hidden", actor, [actor], condition="invisible", detection_dc=total)
+            else:
+                hidden["detection_dc"] = total
+            self.event("hidden_started", actor, summary=f"{self.name(actor)}藏了起来。")
 
     def stand_cost(self, actor):
         row = self.actors[actor]
@@ -1208,6 +1332,7 @@ class _Turn:
                 self.opportunity(reactor, profile, frame)
             return None
         self.place_actor(actor, after)
+        self.refresh_hidden()
         if exploration:
             self.explore_seconds(ceil(6 * cost / self.speed(actor)))
         else:
@@ -1226,6 +1351,9 @@ class _Turn:
         return {**frame, "path": path[1:], "processed": []}
 
     def place_actor(self, actor, dest):
+        if self.state.get("auto_monsters") and actor == self.state.get("player_id"):
+            from .monster_ai import remember_player
+            remember_player(self)
         row = self.actors[actor]
         row["pos"] = list(dest)
         for zone_id, zone in self.state["zones"].items():
@@ -1304,8 +1432,13 @@ class _Turn:
             if weapon == "unarmed" or weapon in row.get("weapon_proficiencies", ()):
                 spec["attack_bonus"] += self.proficiency(actor)
             spec["damage_modifier"] = modifier
+            if ability == "finesse":
+                spec["finesse"] = True
             profiles[weapon] = spec
-        profiles.update({entry["id"]: entry for entry in row.get("attacks", ())})
+        for entry in row.get("attacks", ()):
+            weapon_id = entry["id"]
+            weapon = self.rules.weapons.get(weapon_id.split(":", 1)[0], {})
+            profiles[weapon_id] = ({"finesse": True, **entry} if weapon.get("ability") == "finesse" else entry)
         return profiles
 
     def attack(self, actor, args):
@@ -1368,6 +1501,7 @@ class _Turn:
         hit = natural == 20 or natural != 1 and total >= self.ac(target, cover)
         self.event("attack_roll", actor, target, rolls=rolls, total=total,
                    summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
+        self.reveal(actor, "attack_roll")
         if mark is not None:
             self.remove_effect(mark, "attack_roll")
         frame = {"kind": "attack_damage", "actor": actor, "target": target, "profile": profile,
@@ -1392,6 +1526,7 @@ class _Turn:
         critical = natural == 20 or (frame["distance"] <= 5 and bool(
             self.conditions(target) & {"paralyzed", "unconscious"}))
         profile = frame["profile"]
+        mode = rolls[0].mode if rolls else ("advantage" if frame.get("advantage") else "normal")
         self.event("attack_hit", actor, target, rolls=rolls, target_ac=target_ac, critical=critical,
                    summary=f"{self.name(actor)}命中了{self.name(target)}。")
         rolls = []
@@ -1404,13 +1539,39 @@ class _Turn:
             roll = self.dice.dice(profile["advantage_damage"], critical=critical)
             rolls.append(roll)
             amount += roll.total
+        amount += self.sneak_attack(actor, target, profile, mode, critical)
         self.damage(actor, target, amount, profile["damage_type"], rolls=rolls, critical=critical)
-        if profile.get("spell_id") == "guiding_bolt":
+        if profile.get("spell_id") == "guiding_bolt" and encounter.in_play(self.actors[target]):
             self.add_effect("guiding_bolt", actor, [target], event_target=target, turn_boundary=[actor, "start"],
                             exploration_expiry_turn=self.state["turn_id"] + 2)
             self.event("guiding_bolt_marked", actor, target,
                        summary=f"{self.name(target)}身上亮起曳光，下一次针对其的攻击检定获得优势。")
         return frame["after"]
+
+    def sneak_attack(self, actor, target, profile, mode, critical):
+        row = self.actors[actor]
+        turn_id = self.state["turn_id"]
+        if (not (row.get("class_id") == "rogue" or "sneak_attack" in row.get("traits", ()))
+                or profile.get("spell_id") or not (profile.get("finesse") or "range_ft" in profile)
+                or row.get("sneak_attack_turn") == turn_id or mode == "disadvantage"):
+            return 0
+        if mode != "advantage" and not self.adjacent_ally(actor, target):
+            return 0
+        roll = self.dice.dice(f"{ceil(row.get('level', 1) / 2)}d6", critical=critical)
+        row["sneak_attack_turn"] = turn_id
+        self.event("sneak_attack", actor, target, rolls=[roll], raw_amount=roll.total,
+                   damage_type=profile["damage_type"], critical=critical,
+                   summary=f"{self.name(actor)}发动偷袭，额外掷出 {roll.total} 点伤害。")
+        return roll.total
+
+    def adjacent_ally(self, actor, target):
+        team = self.actors[actor].get("team")
+        dest = self.actors[target]["pos"]
+        return team is not None and any(
+            other not in (actor, target) and row.get("team") == team and row.get("pos") is not None
+            and not self.conditions(other) & _NO_ACTION and distance_ft(row["pos"], dest) <= 5
+            for other, row in self.actors.items()
+        )
 
     def damage(self, source, target, amount, damage_type, *, rolls=(), critical=False):
         row = self.actors[target]
@@ -1502,6 +1663,8 @@ class _Turn:
     def spend_spell(self, actor, spell_id, spell, slot):
         require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
         self.spend(actor, spell.cost, magic=True)
+        if "V" in spell.components:
+            self.reveal(actor, "verbal_spell")
         if spell.level:
             row = self.actors[actor]
             row["slots"][str(slot)] -= 1

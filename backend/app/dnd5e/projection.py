@@ -22,6 +22,7 @@ _ROLL_LABELS = {
     "saving_throw": "豁免", "concentration_save": "专注豁免", "ability_check": "属性检定",
     "damage": "伤害", "healed": "治疗", "death_save": "死亡豁免", "short_rest_healing": "生命骰",
     "grease_save": "油腻术豁免", "turn_undead_save": "驱散不死豁免",
+    "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
 }
@@ -268,6 +269,9 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         {"id": cond, "name": _CONDITIONS_ZH.get(cond, cond)}
         for cond in sorted(conditions_for(state, player_id) - {"exhaustion"})
     ]
+    if any(effect["kind"] == "hidden" and effect["owner"] == player_id for effect in state["effects"].values()):
+        conditions = [condition for condition in conditions if condition["id"] != "invisible"]
+        conditions.append({"id": "hidden", "name": "隐匿"})
     if level := exhaustion_level(actor):
         conditions.append({"id": "exhaustion", "name": f"力竭 {level}"})
     return {
