@@ -42,6 +42,15 @@ def _controlled(turn, actor):
             and row.get("ai") in ("goblin", "skeleton"))
 
 
+def remember_player(turn):
+    from .kernel import actor_visible
+
+    player = turn.state.get("player_id")
+    for actor, row in turn.actors.items():
+        if _controlled(turn, actor) and actor_visible(turn.state, turn.grid, actor, player):
+            row["ai_last_seen"] = list(turn.actors[player]["pos"])
+
+
 def _reaction(pending):
     # An order-of-effects decision is also owned by the moving character.
     options = pending["options"]
@@ -54,7 +63,7 @@ def _reaction(pending):
 
 
 def next_command(turn, actor):
-    from .kernel import _NO_ACTION
+    from .kernel import _NO_ACTION, actor_visible
 
     state = turn.state
     player = state.get("player_id")
@@ -65,16 +74,16 @@ def next_command(turn, actor):
                     if effect["kind"] == "turn_undead" and actor in effect["targets"]), None)
     if turning is not None:
         return _flee(turn, actor, turning["owner"]) or end
-    if (not target or not row.get("pos") or not target.get("pos") or target["hp"] <= 0
+    if (not target or not row.get("pos") or target["hp"] <= 0
             or turn.conditions(actor) & _NO_ACTION or not _can_target(turn, actor, player)):
         return end
     if turn.stand_cost(actor) is not None:
         return Command("combat_maneuver", actor, {"maneuver": "stand"})
 
-    origin, goal = position(row["pos"]), position(target["pos"])
-    sees_player = ("blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(player)
-                   and turn.grid.can_see(origin, goal))
+    origin = position(row["pos"])
+    sees_player = actor_visible(state, turn.grid, actor, player)
     if sees_player:
+        goal = position(target["pos"])
         row["ai_last_seen"] = list(goal)
     elif row.get("ai_last_seen") is not None:
         goal = position(row["ai_last_seen"])
@@ -118,7 +127,12 @@ def _can_target(turn, actor, target):
 
 def _flee(turn, actor, caster):
     row = turn.actors[actor]
-    caster_pos = turn.actors[caster].get("pos")
+    if not turn.effect_on(caster, "hidden"):
+        caster_pos = turn.actors[caster].get("pos")
+    elif caster == turn.state.get("player_id"):
+        caster_pos = row.get("ai_last_seen")
+    else:
+        caster_pos = None
     if row.get("pos") is None or caster_pos is None or not turn.speed(actor):
         return None
 
