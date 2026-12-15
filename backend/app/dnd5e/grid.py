@@ -70,6 +70,22 @@ class TacticalGrid:
             return None
         return CELL_FEET * (2 if b in self.difficult and not self.tiny else 1)
 
+    def shove_destinations(self, origin, target, *, occupied=()):
+        """Legal one-cell pushes, in the order used for an unspecified destination."""
+        origin, target = position(origin), position(target)
+        vx, vy = target[0] - origin[0], target[1] - origin[1]
+        direct = target[0] + (vx > 0) - (vx < 0), target[1] + (vy > 0) - (vy < 0)
+        reach = distance_ft(origin, target)
+        candidates = []
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                dot = dx * vx + dy * vy
+                cell = target[0] + dx, target[1] + dy
+                if (dot > 0 and cell not in occupied and distance_ft(origin, cell) > reach
+                        and self.step_cost_ft(target, cell) is not None):
+                    candidates.append((cell != direct, -dot, cell))
+        return tuple(cell for _, _, cell in sorted(candidates))
+
     def _ray(self, origin, target, *, sight=False):
         origin, target = position(origin), position(target)
         if origin not in self.cells or target not in self.cells:
