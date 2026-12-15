@@ -837,7 +837,8 @@ class _Turn:
         for person in roster:
             row = self.actors[person]
             bonus = row.get("initiative_bonus", self.modifier(person, "dex"))
-            _, total, rolls = self.test_roll(person, bonus, disadvantage=row.get("surprised", False))
+            disadvantage = row.get("surprised", False) or "poisoned" in self.conditions(person)
+            _, total, rolls = self.test_roll(person, bonus, disadvantage=disadvantage)
             scores[person] = total
             self.event("initiative", person, rolls=rolls, total=total,
                        summary=f"{self.name(person)}的先攻为 {total}。")
@@ -1151,7 +1152,7 @@ class _Turn:
         elif kind == "sacred_weapon":
             self.event("sacred_weapon_ended", owner, reason=reason, weapon_id=effect["weapon_id"],
                        attack_bonus=effect["attack_bonus"], duration_sec=600,
-                       summary=f"{self.name(owner)}的圣化武器效果结束了。")
+                       summary=f"{effect['weapon_name']}的圣化效果结束了。")
 
     def remove_condition(self, actor, target, condition, source_feature):
         row = self.actors[target]
@@ -1375,9 +1376,9 @@ class _Turn:
         self.spend(actor, "bonus")
         feature = self.actors[actor]["features"]["lay_on_hands"]
         feature["uses"] -= points
-        purpose = "治疗" if mode == "heal" else "解毒"
+        purpose = "" if mode == "heal" else "（解毒）"
         self.event("lay_on_hands", actor, target, mode=mode, points_spent=points, pool_remaining=feature["uses"],
-                   summary=f"{self.name(actor)}施展了圣手{purpose}。")
+                   summary=f"{self.name(actor)}施展了圣手治疗{purpose}。")
         if mode == "heal":
             self.heal(actor, target, points)
         else:
