@@ -1,4 +1,4 @@
-"""Deterministic actions for the Ruin Cellar's supported monsters."""
+"""Deterministic actions for enemy units controlled by the encounter."""
 
 from heapq import heappop, heappush
 
@@ -39,7 +39,7 @@ def advance(turn):
 def _controlled(turn, actor):
     row = turn.actors[actor]
     return (actor != turn.state.get("player_id") and row.get("team") == "hostile"
-            and row.get("ai") in ("goblin", "skeleton"))
+            and bool(row.get("ai")))
 
 
 def remember_player(turn):

@@ -105,6 +105,29 @@ def actor_visible(state, grid, viewer, actor):
             and "invisible" not in conditions_for(state, actor) and grid.can_see(origin, dest))
 
 
+def _enemy_observers(state, actor):
+    team = state["actors"][actor].get("team")
+    return ((other, row) for other, row in state["actors"].items()
+            if other != actor and row.get("team") not in (team, None, "neutral")
+            and row.get("pos") is not None and encounter.in_play(row))
+
+
+def hide_geometry(state, grid, actor):
+    origin = state["actors"][actor].get("pos")
+    if origin is None or (origin := position(origin)) not in grid.cells:
+        return False
+    covered = origin in grid.obscured or grid.cover.get(origin, 0) >= 5
+    for other, observer in _enemy_observers(state, actor):
+        conditions = conditions_for(state, other)
+        if "dead" in conditions:
+            continue
+        if "blinded" not in conditions and grid.can_see(observer["pos"], origin):
+            return False
+        cover = grid.cover_bonus(observer["pos"], origin)
+        covered |= cover is None or cover >= 5
+    return covered
+
+
 def _initialize_actor(source):
     actor = deepcopy(source)
     actor.setdefault("max_hp", actor["hp"])
@@ -381,7 +404,7 @@ class _Turn:
             rolls.append(self.dice.dice("1d4"))
         return roll.kept[0], sum(r.total for r in rolls), rolls
 
-    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, source=None, **context):
+    def _saving_throw_roll(self, actor, ability, extra=0):
         conditions = self.conditions(actor)
         modifier = self.actors[actor].get("save_modifiers", {}).get(ability)
         if modifier is None:
@@ -395,6 +418,10 @@ class _Turn:
             _, total, rolls = self.test_roll(actor, modifier + extra, bless=True,
                                              advantage=ability == "dex" and self.effect_on(actor, "dodge"),
                                              disadvantage=ability == "dex" and "restrained" in conditions)
+        return total, rolls
+
+    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, source=None, **context):
+        total, rolls = self._saving_throw_roll(actor, ability, extra)
         success = total is not None and total >= dc
         label = "驱散不死" if kind == "turn_undead_save" else ability.upper()
         self.event(kind, actor, source, summary=f"{self.name(actor)}的{label}豁免{'成功' if success else '失败'}。",
@@ -579,9 +606,9 @@ class _Turn:
                         self.finish_encounter(marked["actor"], {})
                     self.enter_authored_encounter(marked["actor"], template_id)
         victory = self.state.get("victory")
-        if (victory and not self.state.get("ending")
+        if (victory and actor in self.actors and not self.state.get("ending")
                 and encounter.cleared(self.state, victory["require_encounter_cleared"])
-                and self.state["objects"][victory["relic_object_id"]].get("holder") == actor):
+                and self.state["objects"].get(victory["relic_object_id"], {}).get("holder") == actor):
             ending = {key: victory[key] for key in ("id", "title", "text", "scene")}
             self.state["ending"] = ending
             self.event("adventure_completed", actor, ending_id=ending["id"], summary=ending["text"])
@@ -691,14 +718,6 @@ class _Turn:
             if effect["kind"] == "hidden" and effect["owner"] == actor:
                 self.remove_effect(effect_id, reason)
 
-    def enemy_observers(self, actor):
-        team = self.actors[actor].get("team")
-        for other, row in self.actors.items():
-            if (other != actor and row.get("team") not in (team, None, "neutral")
-                    and row.get("pos") is not None and encounter.in_play(row)
-                    and "dead" not in self.conditions(other)):
-                yield other, row
-
     def refresh_hidden(self):
         for effect_id, effect in list(self.effects.items()):
             if effect["kind"] != "hidden":
@@ -707,7 +726,7 @@ class _Turn:
             origin = self.actors[actor]["pos"]
             if origin is None:
                 continue
-            for other, row in self.enemy_observers(actor):
+            for other, row in _enemy_observers(self.state, actor):
                 if self.conditions(other) & (_NO_ACTION | {"blinded"}) or not self.grid.can_see(row["pos"], origin):
                     continue
                 passive = row.get("passive_perception")
@@ -971,7 +990,7 @@ class _Turn:
             obj["closed"] = False
             summary = f"{self.name(actor)}打开了{obj['name']}。"
         elif action == "unlock":
-            require(door is not None and obj["locked"], "cannot_unlock")
+            require(door is not None and obj["locked"] is True, "cannot_unlock")
             selected = args.get("item_id")
             if selected == "thieves_tools":
                 self.pick_lock(actor, door)
@@ -984,10 +1003,13 @@ class _Turn:
         elif action == "pull":
             require(not door and obj.get("kind") == "mechanism" and obj.get("toggled") is False,
                     "unavailable_mechanism")
+            controls = obj.get("controls")
+            if controls is not None:
+                linked = next((edge for edge in self.state["grid"].get("edges", ())
+                               if edge["kind"] == "door" and edge["id"] == controls), None)
+                require(linked is not None and target in linked.get("unlock_by", ()), "unavailable_mechanism")
+                linked["locked"] = False
             obj["toggled"] = True
-            for edge in self.state["grid"].get("edges", ()):
-                if edge["id"] == obj.get("controls") and target in edge.get("unlock_by", ()):
-                    edge["locked"] = False
             summary = f"{self.name(actor)}拨动了{obj['name']}。"
         elif action == "take":
             require(not door and obj.get("kind", "item") == "item" and not obj.get("fixed")
@@ -1009,7 +1031,7 @@ class _Turn:
     def pick_lock(self, actor, door):
         tool = self.state["objects"].get("thieves_tools", {})
         require(tool.get("holder") == actor and not tool.get("spent"), "lockpick_unavailable")
-        dc = door.get("lockpick_dc", 15)
+        dc = door.get("lockpick_dc")
         require(type(dc) is int and dc > 0, "cannot_unlock")
         combat = self.combat()
         if combat:
@@ -1213,15 +1235,7 @@ class _Turn:
     def hide(self, actor, resource, *, exploration):
         row = self.actors[actor]
         self.able(actor)
-        origin = position(row["pos"])
-        require(origin in self.grid.cells, "observed_hide")
-        covered = origin in self.grid.obscured or self.grid.cover.get(origin, 0) >= 5
-        for other, observer in self.enemy_observers(actor):
-            require("blinded" in self.conditions(other) or not self.grid.can_see(observer["pos"], origin),
-                    "observed_hide")
-            cover = self.grid.cover_bonus(observer["pos"], origin)
-            covered |= cover is None or cover >= 5
-        require(covered, "observed_hide")
+        require(hide_geometry(self.state, self.grid, actor), "observed_hide")
         if encounter.status(self.state) == "paused":
             require(self.current_actor() == actor, "not_active_turn")
         if not exploration or encounter.status(self.state) == "paused":
@@ -1593,14 +1607,29 @@ class _Turn:
         before_hp = row["hp"]
         absorbed = min(amount, row["temp_hp"])
         row["temp_hp"] -= absorbed
-        row["hp"] = max(0, before_hp - (amount - absorbed))
+        hp_after = max(0, before_hp - (amount - absorbed))
+        fortitude = None
+        if (before_hp > 0 and hp_after == 0 and "dead" not in conditions
+                and damage_type != "radiant" and not critical and "undead_fortitude" in row.get("traits", ())):
+            dc = 5 + amount
+            total, save_rolls = self._saving_throw_roll(target, "con")
+            survived = total >= dc
+            fortitude = (dc, total, save_rolls, survived)
+            if survived:
+                hp_after = 1
+        row["hp"] = hp_after
         self.event("damage", source, target, rolls=rolls, amount=amount, damage_type=damage_type,
                    absorbed=absorbed, hp_after=row["hp"], summary=f"{self.name(target)}受到 {amount} 点伤害。")
+        if fortitude is not None:
+            dc, total, save_rolls, survived = fortitude
+            name = self.name(target)
+            summary = (f"{name}凭不死韧性挺住了致命一击，勉强留存 1 点生命值。"
+                       if survived else f"{name}的不死韧性豁免失败。")
+            self.event("undead_fortitude_save", target, source, summary=summary, rolls=save_rolls,
+                       ability="con", dc=dc, total=total, success=survived, survived=survived,
+                       damage_type=damage_type, damage_taken=amount)
         if amount == 0:
             return
-        for effect_id, effect in list(self.effects.items()):
-            if effect["kind"] == "turn_undead" and target in effect["targets"]:
-                self.remove_effect(effect_id, "damage")
         self.mark_hostility(source, [target])
         if row["hp"] == 0:
             if not row.get("death_saves", False) or amount - absorbed - before_hp >= row["max_hp"]:
@@ -1612,6 +1641,9 @@ class _Turn:
                     row["dead"] = True
             self.event("died" if row.get("dead") else "downed", target,
                        summary=f"{self.name(target)}倒下了。")
+        for effect_id, effect in list(self.effects.items()):
+            if effect["kind"] == "turn_undead" and target in effect["targets"]:
+                self.remove_effect(effect_id, "damage")
         if self.conditions(target) & _NO_ACTION:
             self.end_incapacitated_effects(target)
         elif row.get("concentration"):
