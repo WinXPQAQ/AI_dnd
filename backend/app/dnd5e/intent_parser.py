@@ -60,16 +60,23 @@ _ACTIONS = {
 }
 _MODES = {"enter_turn_based": "进入|切到|切换到|开启|开始|打开",
           "exit_turn_based": "退出|关闭|结束|离开|取消"}
+_SPIRIT = r"(?:灵体武器|spiritual_?weapon)"
+_AIM = r"(?:稳瞄|稳定瞄准|steady_?aim)"
+_GRAB = r"(?:擒抱|擒住|抓住|抱住|擒拿)"
+_LET_GO = r"(?:放开|松开|松手|解除擒抱)"
+_DRAG = r"(?:拖着|拖动|拖行|拖拽|拖带)"
+_WRESTLE = rf"(?:{_GRAB}|{_LET_GO}|挣脱|{_DRAG})"
+_BONUS_LEAD = rf"{_ACTION_LEAD}(?:(?:使用|用|消耗)?附赠(?:动作)?(?:来)?)?"
 _DENY = re.compile(
     r'不(?:要|想|能|会|打|准备|动手|攻|施|拿|用|开|拉|碰|使|放|去|捡|移动|走|进入|结束|休|切换|再|急|是|必|做)'
     r'|(?<!分)别|没有(?:用|拿|施|打)|禁止|取消施法|如果|假如|假装|假设|能否|能不能|考虑|想知道|问问|说(?!话声)'
-    r'|准备(?:施|使用)|命令|[?？]|吗[。!！]?$|(?:告诉|询问|让)哥布林|喊道|问道|查看|看看|看了看|回顾|怎么|如何'
+    r'|准备(?:施|使用)|命令(?!灵体武器)|[?？]|吗[。!！]?$|(?:告诉|询问|让)哥布林|喊道|问道|查看|看看|看了看|回顾|怎么|如何'
     r'|介绍|规则|说明|能做什么|打算|观察|描述|[「“"]|放弃(?!专注)|躲开.{0,8}攻击|(?:哥布林|敌人).{0,6}攻击我'
 )
 _HAND_REFERENCE = re.compile("控制(?:它|手|那只手)|操控(?:它|手|那只手)|让它|让手|指挥它|那只手|魔法手|操纵它")
 _HAND_LEAD = (rf"(?:(?:使用|用|让|操控|控制|施放|施展|释放|召唤|指挥|重新)*(?:法[术师]之手|mage_hand|magehand)"
               rf"|{_HAND_REFERENCE.pattern})(?:来|去|帮我)?")
-HAND_DROP = re.compile("放下|放在|放到|丢下|松开|放回|送回")
+_HAND_DROP = r"(?:放下|放在|放到|丢下|松开|放开|放回|送回)"
 _ILLUSION_DOOR = re.compile(r"(?:在|到)([^,，。()]{1,24}?门)(?:口|边|前|旁|外|后)")
 _OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的油")
 _DRINK = r"(?:喝下?|饮用|饮下?|服用|服下)"
@@ -240,7 +247,7 @@ def _direct_reference(compact, spell, actor_weapons, action):
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
     like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
-    if action in ("shove", "scorching_ray"):
+    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon"):
         # These grammars already isolate each individual creature argument.
         return bool(re.fullmatch(_ENEMY_LABEL, compact))
     cleaned = compact.rstrip("。！!，,")
@@ -285,7 +292,7 @@ _LOOK_QUERY = re.compile(
     r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
 )
 _ACTION_MIX = re.compile(
-    rf"{_SHOVE}|{_DRINK}|{_RAY}|"
+    rf"{_SHOVE}|{_DRINK}|{_RAY}|{_WRESTLE}|{_AIM}|{_SPIRIT}|"
     r"攻击|施放|施展|使用|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
 )
 
@@ -309,6 +316,7 @@ def _spell_ids(text, rules):
 # Split it only when the right side starts a separate action. Keep the tail verbatim.
 _NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|拉动|拨动|走|移动|前往|进入|放下|结束回合|观察|环顾"
                 rf"|{_SHOVE}|{_DRINK}|{_RAY}|(?:把|将).{{1,32}}?{_SHOVE}"
+                rf"|{_WRESTLE}|{_AIM}|{_SPIRIT}|召唤|指挥|操控"
                 rf"|{_MANEUVER_WORDS}|撬|解锁|射击|偷袭"
                 r"|发动|开启|回气|重振精神|动作如潮|恢复回合制|继续战斗|回到回合制|起身|站起来"
                 r"|驱散|引导神力|祝福术|疗伤术|治疗真言|圣火术|曳光弹"
@@ -327,12 +335,17 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
     lead = re.match(r"\s*(?:我\s*)?再", text)
-    match = _BOUNDARY.search(text, lead.end() if lead else 0)
-    if not match:
-        return normalized, None
-    head = text[:match.start()].rstrip().rstrip("，,")
-    tail = text[match.end():].strip().lstrip("，,").strip()
-    return _normalize(head), tail or None
+    for match in _BOUNDARY.finditer(text, lead.end() if lead else 0):
+        head = text[:match.start()].rstrip().rstrip("，,")
+        tail = text[match.end():].strip().lstrip("，,").strip()
+        # Moving the spiritual weapon and making its attack is ONE bonus
+        # action. Keep even an invalid attack attached so it can't become
+        # an unintended move-only or cast-only command.
+        if (match[0].startswith("并") and tail.startswith("攻击")
+                and re.search(_SPIRIT, _normalize(head).replace(" ", ""), re.IGNORECASE)):
+            continue
+        return _normalize(head), tail or None
+    return normalized, None
 
 
 def is_look(clause):
@@ -374,6 +387,8 @@ class ParsedIntent:
     item_id: str | None = None
     terrain: str | None = None
     ray_targets: tuple[TargetRef, ...] = ()
+    drag: bool = False
+    path: tuple[tuple[int, int], ...] = ()
 
 
 def _lockpick_ref(compact, state):
@@ -538,6 +553,112 @@ _TERRAIN = {
 _CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
 
 
+def _hand_drop_args(compact, state):
+    """A hand can release only its held item. Bind even an unknown noun
+    before deciding whether an omitted item can be inferred.
+    """
+    match = re.fullmatch(rf"{_ACTION_LEAD}{_HAND_LEAD}(?:(?:把|将)(.+?))?({_HAND_DROP})(.*)",
+                         compact, re.IGNORECASE)
+    if not match:
+        return {}
+    label, verb, place = match.groups()
+    if not label and verb in ("放下", "丢下", "松开", "放开"):
+        label, place = place, ""
+    args = {"action": "mage_hand", "verb": "drop"}
+    if label and label not in ("物件", "物品", "手里的物品", "手里的东西"):
+        key = unique(_label_index(state["objects"]).get(label, ()))
+        if not key:
+            return {}
+        args["item_id"] = key
+    if re.fullmatch(_CELL, place):
+        args["point"] = tuple(map(int, _POINT.search(place).groups()))
+    elif place in ("我面前", "我身边", "身边", "我脚下", "我的脚下", "脚下", "自己脚下") or (
+            not place and verb == "送回"):
+        args["point"] = tuple(state["actors"][state.get("player_id", "pc")]["pos"])
+    elif place not in ("原处", "地上", "地面", "原地") and (place or verb in ("放在", "放到", "放回")):
+        return {}
+    return args
+
+
+def _wrestle_args(compact, state, rules):
+    """A named partner is a constraint even for commands with implicit targets."""
+    lead = _ACTION_LEAD
+    if match := re.fullmatch(rf"{lead}{_DRAG}(.+?)(?:移动到|走到|前往|到|至|经过?|沿)(.+)", compact):
+        label, route = match.groups()
+        if not re.fullmatch(rf"{_CELL}(?:(?:、|,|→|->|再?到|至|移动到){_CELL})*", route):
+            return {}
+        cells = tuple((int(x), int(y)) for x, y in _POINT.findall(route))
+        parts = {"action": "move", "drag": True}
+        if len(cells) == 1:
+            parts["point"] = cells[0]
+        else:
+            parts["path"] = cells
+    elif match := re.fullmatch(rf"{lead}(?:尝试)?挣脱(.*?)(?:的?擒抱|的?束缚)?", compact):
+        label = match[1]
+        parts = {"action": "escape_grapple"}
+    elif match := re.fullmatch(rf"{lead}{_LET_GO}(?:对)?(.*?)(?:的?擒抱)?", compact):
+        label = match[1]
+        parts = {"action": "release_grapple"}
+    elif (match := re.fullmatch(rf"{lead}(?:用?徒手)?{_GRAB}(.+)", compact)
+          or re.fullmatch(rf"{lead}(?:对|把|将)(.+?)(?:进行|发起|发动)?(?:徒手)?{_GRAB}", compact)):
+        label = match[1]
+        parts = {"action": "grapple"}
+    else:
+        return {}
+    if parts["action"] != "grapple" and label in ("", "目标", "它", "他", "对方"):
+        return parts
+    ref = _target(label, state, "grapple", None, rules)
+    return {**parts, "target": ref} if ref.direct else {}
+
+
+def _spiritual_args(compact, state, rules):
+    """Bind the operation, optional summon square and victim independently.
+
+    Never infer cast vs control from the presence of a summon. A provided
+    square cannot rescue a failed target binding (or vice versa).
+    """
+    level = rf"(?:(?:升环(?:到|至)?)?(?P<level>{_N})环(?:法术位)?(?:施放|召唤|的)?)?"
+    cast = rf"(?P<recast>重新)?(?:使用|用|施放|施展|释放|召唤)?{level}{_SPIRIT}"
+    control = rf"(?:指挥|操控|控制|命令|让|操纵|移动){_SPIRIT}"
+    lead = re.sub(rf"^{_BONUS_LEAD}", "", compact, count=1)
+    label = point = None
+    if match := re.match(rf"在(?P<cell>{_CELL}),?", lead):
+        point = match["cell"]
+        lead = lead[match.end():]
+    elif match := re.fullmatch(rf"(?:对|向|朝)(?P<label>.+?){cast}", lead, re.IGNORECASE):
+        label = match["label"]
+        lead = lead[match.end("label"):]
+
+    if match := re.match(control, lead, re.IGNORECASE):
+        args = {"action": "command_summon"}
+    elif match := re.match(cast, lead, re.IGNORECASE):
+        slot = _number(match["level"]) if match["level"] else 2
+        if not 2 <= slot <= 9:
+            return {}
+        args = {"action": "cast_spell", "slot_level": slot, "verb": "recast" if match["recast"] else "cast"}
+    else:
+        return {}
+    tail = lead[match.end():]
+    if move := re.match(rf"(?:移动到|移动至|移到|移至|前往|飞到|到|至|在)(?P<cell>{_CELL})", tail):
+        if point or (args["action"] == "cast_spell" and not tail.startswith(("在", "到", "至"))):
+            return {}
+        point = move["cell"]
+        tail = tail[move.end():]
+    if tail:
+        attack = re.fullmatch(r",?(?:并且?|来|去)?(?:攻击|打击|打向|打|击打|袭击|对|向)(.+)", tail)
+        if not attack or label:
+            return {}
+        label = attack[1]
+    if point:
+        args["point"] = tuple(map(int, _POINT.search(point).groups()))
+    if label:
+        ref = _target(label, state, "spiritual_weapon", None, rules)
+        if not ref.direct:
+            return {}
+        args["target"] = ref
+    return args if point or label else {}
+
+
 def _shove_args(compact, state, rules):
     """Keep creature coordinates separate from a requested landing square."""
     lead = rf"{_ACTION_LEAD}(?:用?徒手)?"
@@ -569,7 +690,7 @@ def _shove_args(compact, state, rules):
 
 
 def _drink_ref(compact, state):
-    lead = rf"{_ACTION_LEAD}(?:(?:使用|用|消耗)?附赠动作)?"
+    lead = _BONUS_LEAD
     held = r"(?:我的?)?(?:随身的?|背包里?的?|手中的?)?(?:一瓶|这瓶|那瓶)?"
     for pattern in (rf"{lead}{_DRINK}{held}(.+?)(?:回血|恢复生命值)?",
                     rf"{lead}(?:把|将){held}(.+?){_DRINK}"):
@@ -685,6 +806,17 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("combat_maneuver", verb="stand")
     if match := _MANEUVER.fullmatch(compact):
         return intent("combat_maneuver", verb=match.lastgroup, bonus=bool(match["bonus"]))
+    if re.search(_SPIRIT, compact, re.IGNORECASE):
+        args = _spiritual_args(compact, state, rules)
+        return intent(spell_id="spiritual_weapon", **args) if args else intent()
+    if re.search(_AIM, compact, re.IGNORECASE):
+        if re.fullmatch(rf"{_BONUS_LEAD}(?:使用|用|开启|发动|激活)?(?:游荡者特性)?{_AIM}", compact, re.IGNORECASE):
+            return intent("use_feature", feature_id="steady_aim")
+        return intent()
+    if re.search(_HAND_DROP, compact) and re.match(rf"{_ACTION_LEAD}{_HAND_LEAD}", compact, re.IGNORECASE):
+        return intent(**_hand_drop_args(compact, state))
+    if re.search(_WRESTLE, compact):
+        return intent(**_wrestle_args(compact, state, rules))
     if re.search(_DRINK, compact):
         return intent("interact_object", verb="drink", target=_drink_ref(compact, state))
     # Never let a failed explicit qualifier fall through to a regular action or key.
@@ -806,7 +938,7 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         if point or not parts.get("destination_object"):
             return intent()
         return intent(action, spell_id=spell_id, **parts)
-    if action and (spell_id == "misty_step" or action == "mage_hand" and not HAND_DROP.search(compact)):
+    if action and (spell_id == "misty_step" or action == "mage_hand"):
         cast = (rf"(?:使用|用|施放|施展|释放)?(?:升环)?(?:{_N}环)?(?:迷踪步|misty_step|mistystep)"
                 if spell_id == "misty_step" else _HAND_LEAD)
         match = re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:传送到?|移动到?|移到|靠近|伸到|飘到|悬停在?|前往|到|至|在)?(.*)",
