@@ -758,6 +758,7 @@ _FEEDBACK = {
     "bonus_unavailable": "只有 2 级及以上的游荡者才能使用灵巧动作。",
     "bonus_spent": "这回合的附赠动作已经用过了。",
     "lockpick_unavailable": "请带上盗贼工具，走到锁着的门前再试。",
+    "thieves_tools_required": "你需要随身携带可用的盗贼工具才能解除陷阱。",
     "observed_hide": "这里还不能隐匿。请借助遮蔽或掩护，先避开所有敌人的视线。",
     "grease_anchor": "请为油腻术指定一个坐标，或点明要施放在哪个可见敌人的脚下。",
     "invalid_grease_anchor": "这里不能作为油腻术的起点，请重新选格。",
@@ -884,7 +885,8 @@ def _story_facts(result):
         elif kind == "short_rest_healing" and previous == ("short_rest", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
         elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
-            lines[-1] = _join_fact(lines[-1], summary, "仔细搜查")
+            # The search uses second person, while the discovery can name the PC.
+            lines[-1] = _join_fact(lines[-1], re.sub(r"^.+?发现了", "发现了", summary), "仔细搜查")
         elif kind == "damage" and previous and previous[:2] == ("trap_save", target):
             lines[-1] = _join_fact(lines[-1], summary, "的敏捷")
         elif kind == "shove_save" and summary.endswith("豁免成功。"):

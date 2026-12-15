@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from copy import deepcopy
+from itertools import groupby
 
 from .types import RULESET_ID, Command, PendingWindow, Resolution
 
@@ -101,6 +102,25 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
     return resolve(state, command, rules, rng)
 
 
+def _rest_summaries(events):
+    """Keep each die on its own roll card, but report the capped total once."""
+    def healing_key(event):
+        amount = event.payload.get("amount")
+        if (event.kind == "short_rest_healing" and event.summary
+                and type(amount) is int and amount >= 0):
+            return event.actor_id, event.target_id
+        return None
+
+    for key, group in groupby(events, key=healing_key):
+        if key is None:
+            for event in group:
+                yield event, event.summary
+        else:
+            heals = list(group)
+            amount = sum(e.payload["amount"] for e in heals)
+            yield heals[0], f"消耗 {len(heals)} 枚生命骰，恢复了 {amount} 点生命值。"
+
+
 def narration_facts(result: Resolution):
     """Expose only committed summaries and the keys needed to group adjacent events."""
     if result.status != "committed":
@@ -118,9 +138,7 @@ def narration_facts(result: Resolution):
                 return traps.get(trap_id, {}).get("discovered") is True
         return True
 
-    for event in result.events:
-        if not disclosed(event):
-            continue
+    for event, summary in _rest_summaries(filter(disclosed, result.events)):
         # A check is public even on a miss. Never echo a hidden target,
         # discovery DC or count from a search, even in a diagnostic summary.
         if event.kind == "search_check":
@@ -141,14 +159,9 @@ def narration_facts(result: Resolution):
               and "推倒" in event.summary):
             # Keep explicit immunity/already-prone outcomes, never claim a new fall.
             continue
-        summary = event.summary
         if not summary:
             continue
-        if event.kind == "short_rest_healing":
-            amount = event.payload.get("amount")
-            if type(amount) is int and amount >= 0:
-                summary = f"消耗 1 枚生命骰，恢复了 {amount} 点生命值。"
-        elif event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
+        if event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
             # Only the capped gain of the drinker is a narration fact. Never
             # use a die total, HP snapshot or spell-healing payload instead.
             amount = event.payload.get("amount")
