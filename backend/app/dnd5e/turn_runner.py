@@ -14,10 +14,12 @@ from .intent_parser import (
     CONTROLS,
     RAGE_FEATURES,
     READY_CANTRIPS,
+    RESTORABLE,
     SUPPORT_SPELLS,
     THROWABLE,
     ParsedIntent,
     TargetRef,
+    devotion_clause,
     illusion_args,
     is_look,
     named_targets,
@@ -284,6 +286,9 @@ def _interaction_target(turn, actor, intent, objects):
     return key
 
 
+_DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
+
+
 def _propose(turn, actor, intent: ParsedIntent):
     text, action = intent.clause, intent.action
     state = turn.state
@@ -293,19 +298,60 @@ def _propose(turn, actor, intent: ParsedIntent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
+    if (any(type(flag) is not bool for flag in (intent.throwing, intent.reckless,
+                                                intent.sacred_weapon, intent.sacred_radiant, intent.bonus, intent.drag))
+            or not isinstance(text, str) or not isinstance(intent.weapons, tuple)
+            or intent.amount is not None and type(intent.amount) is not int
+            or intent.slot_level is not None and type(intent.slot_level) is not int):
+        return
     pending = state.get("pending")
     if pending:
-        if pending["responder_id"] == actor:
+        if pending["responder_id"] == actor and intent == ParsedIntent(text, None, "control"):
             for option in pending["options"]:
                 pid, oid = pending["pending_id"], option["option_id"]
                 if text == f"dnd5e_pending:{pid}:{oid}":
                     yield command("respond", pending_id=pid, option_id=oid)
         return
+    # Re-bind protected instructions at the authorization boundary, including
+    # when a stale intent has lost its modifier or gained a different recipient.
+    if intent.spell_id == "divine_smite" or intent.feature_id == "paladins_smite":
+        return
+    protected = (intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
+                 or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
+                 or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
+                 or devotion_clause(text))
+    if protected and replace(intent, unexecuted_clause=None) != parse_intent(text, state, turn.rules):
+        return
     if action == "control":
         if text in CONTROLS:
             yield command(CONTROLS[text])
         return
-    if action is None or action == "look" or type(intent.throwing) is not bool or type(intent.reckless) is not bool:
+    if action is None or action == "look":
+        return
+    if ((intent.sacred_weapon or intent.sacred_radiant or intent.feature_id == "end_sacred_weapon")
+            and "sacred_weapon" not in pc.get("traits", ())):
+        return
+    if intent.feature_id == "lay_on_hands":
+        if intent.target.names == (actor,) and "lay_on_hands" in pc.get("features", {}):
+            args = {"target": actor, "feature_id": intent.feature_id, "mode": intent.verb}
+            if intent.amount is not None:
+                args["amount"] = intent.amount
+            yield command(action, **args)
+        return
+    if intent.feature_id == "end_sacred_weapon":
+        yield command(action, feature_id=intent.feature_id)
+        return
+    if intent.spell_id in _DIVINE_SUPPORT:
+        if intent.target.names != (actor,) or intent.spell_id not in pc.get("spells", ()):
+            return
+        args = {"spell_id": intent.spell_id, "target": actor, "slot_level": intent.slot_level}
+        if intent.spell_id == "lesser_restoration":
+            eligible = turn.conditions(actor).intersection(RESTORABLE)
+            condition = intent.condition or unique(tuple(eligible))
+            if condition not in eligible:
+                return
+            args["condition"] = condition
+        yield command(action, **args)
         return
     if intent.feature_id in RAGE_FEATURES:
         if (intent == ParsedIntent(text, intent.unexecuted_clause, "use_feature", feature_id=intent.feature_id)
@@ -341,9 +387,10 @@ def _propose(turn, actor, intent: ParsedIntent):
                   and weapon not in THROWABLE and ":" not in weapon):
                 yield command(action, trigger=intent.trigger, weapon_id=weapon)
         return
-    if (intent.throwing or intent.reckless) and (
+    if (intent.throwing or intent.reckless or intent.sacred_weapon or intent.sacred_radiant) and (
         intent != ParsedIntent(text, intent.unexecuted_clause, "attack", target=intent.target,
-                               weapons=intent.weapons, throwing=intent.throwing, reckless=intent.reckless)
+                               weapons=intent.weapons, throwing=intent.throwing, reckless=intent.reckless,
+                               sacred_weapon=intent.sacred_weapon, sacred_radiant=intent.sacred_radiant)
         or len(intent.weapons) > 1 or intent.throwing and unique(intent.weapons) not in THROWABLE
     ):
         return
@@ -356,6 +403,14 @@ def _propose(turn, actor, intent: ParsedIntent):
             flags["thrown"] = True
         if intent.reckless:
             flags["reckless"] = True
+        if intent.sacred_weapon:
+            flags["sacred_weapon"] = True
+        if intent.sacred_radiant:
+            flags["sacred_radiant"] = True
+        if intent.weapons == ("unarmed",):
+            if turn.weapon_attack_profile(actor, "unarmed"):
+                yield command(action, target=target, weapon_id="unarmed", **flags)
+            return
         for key, profile in turn.attack_profiles(actor).items():
             if ":" in key or intent.weapons and key not in intent.weapons:
                 continue
@@ -698,6 +753,9 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    if (intent.spell_id == "lesser_restoration" and intent.condition is None
+            and len(scene.conditions(actor).intersection(RESTORABLE)) > 1):
+        return (), "choose_condition"
     # Voluntary release is free even while initiative is paused or after a clear.
     if ((intent.reckless or intent.feature_id in RAGE_FEATURES)
             and (not kernel.is_active(state, actor) or (not scene.combat() and intent.feature_id != "end_rage"))):
@@ -790,6 +848,18 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     if not options:
         if state.get("pending"):
             reason = "pending_decision"
+        elif intent.spell_id == "divine_smite":
+            reason = "smite_window_only"
+        elif not intent.action and "圣化" in text:
+            reason = "sacred_target"
+        elif intent.feature_id == "lay_on_hands" and reason == "invalid_lay_on_hands_amount":
+            pc = state["actors"][state.get("player_id", "pc")]
+            if intent.verb == "cure_poison":
+                reason = "cure_unavailable"
+            elif pc["hp"] >= pc["max_hp"]:
+                reason = "healing_not_needed"
+        elif reason == "no_choice" and intent.spell_id == "lesser_restoration":
+            reason = "condition_unavailable"
         elif reason == "no_choice" and "预备" in text:
             reason = "invalid_ready"
         elif reason == "no_choice" and "鲁莽" in text:
@@ -812,8 +882,8 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         elif reason == "invalid_destination" and intent.spell_id == "spiritual_weapon":
             reason = "invalid_weapon_destination"
         elif reason == "resource_spent" and (intent.bonus or intent.verb == "drink"
-                                             or intent.feature_id in ("steady_aim", "rage", "extend_rage")
-                                             or intent.spell_id == "spiritual_weapon"):
+                                             or intent.feature_id in ("steady_aim", "rage", "extend_rage", "lay_on_hands")
+                                             or intent.spell_id in ("spiritual_weapon", *_DIVINE_SUPPORT)):
             reason = "bonus_spent"
         elif reason in ("no_choice", "cannot_unlock") and intent.item_id == "thieves_tools":
             reason = "lockpick_unavailable"
@@ -852,6 +922,16 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "smite_window_only": "请先单独发动攻击。命中后若能施放至圣斩，会出现选择窗口。",
+    "sacred_target": "请指定要圣化的武器和攻击目标，例如「圣化长剑攻击最近的敌人」。",
+    "sacred_weapon_unavailable": "圣化武器需要可用的引导神力和一把近战武器。",
+    "no_sacred_weapon": "你当前没有圣化中的武器。",
+    "sacred_weapon_required": "请先圣化这把武器，或在这次攻击时一并圣化。",
+    "healing_not_needed": "你的生命值已满，无需使用圣手治疗。",
+    "invalid_lay_on_hands_amount": "圣手治疗至少消耗 1 点，不能超过缺失的生命值或治疗池余量。",
+    "cure_unavailable": "圣手解毒需要你处于中毒状态，且治疗池至少剩余 5 点。",
+    "choose_condition": "次级复原术每次只能解除一种状态，请指明要解除哪一种。",
+    "condition_unavailable": "请确认自己有可解除的中毒、目盲、失聪或麻痹状态。",
     "ambiguous_pickup": "有多件符合描述的物品，请指定坐标或带编号的名称。",
     "choose_reckless_weapon": "有多种力量攻击可用，请指明用哪把武器发动鲁莽攻击。",
     "reckless_target": "请为鲁莽攻击指定一名可见敌人和一把使用力量的武器。",
@@ -959,13 +1039,16 @@ def _join_control(save, result):
 
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
+    spell_effects = {"fog_cloud_created": "云雾术", "shield_of_faith": "虔诚护盾",
+                     "lesser_restoration": "次级复原术", "divine_smite": "至圣斩"}
     # Legacy slices without encounter templates keep one verbatim line per event.
     compact = bool(result.state.get("encounters")) or any(
         event.public is True and (
             event.kind in ("undead_fortitude_save", "shove_save", "potion_used",
                            "grapple_save", "escape_grapple", "grapple_dragged",
                            "web_save", "trap_save", "search_check", "short_rest_healing",
-                           "frenzy", "weapon_landed", "fog_cloud_created")
+                           "frenzy", "weapon_landed", "lay_on_hands", "sacred_weapon_started")
+            or event.kind in spell_effects
             or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
         )
         for event in result.events
@@ -1000,9 +1083,9 @@ def _story_facts(result):
               and lines[-1].endswith("施放了灵体武器。") and summary.endswith("召唤了灵体武器。")):
             # The creation summary already carries the caster, spell and actual square.
             lines[-1] = summary
-        elif (kind == "fog_cloud_created" and previous == ("spell_cast", actor, None)
-              and "云雾术" in lines[-1]):
-            lines[-1] = summary if "云雾术" in summary else lines[-1].removesuffix("。") + "，" + summary
+        elif (kind in spell_effects and previous == ("spell_cast", actor, None)
+              and spell_effects[kind] in lines[-1]):
+            lines[-1] = summary if spell_effects[kind] in summary else lines[-1].removesuffix("。") + "，" + summary
         elif kind in ("attack_hit", "attack_missed") and (
             previous == ("attack_roll", actor, target)
             or previous == ("hidden_ended", actor, None) and earlier == ("attack_roll", actor, target)
@@ -1012,7 +1095,7 @@ def _story_facts(result):
             outcome = "命中" if kind == "attack_hit" else "未命中"
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
-            labels = [tag for tag in ("鲁莽", "投掷") if tag in summary and tag not in lines[index]]
+            labels = [tag for tag in ("鲁莽", "投掷", "圣化") if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
             if labels:
@@ -1024,6 +1107,18 @@ def _story_facts(result):
             lines[-1] = summary.replace("打开了", "用盗贼工具撬开了", 1)
         elif kind == "healed" and actor == target and previous == ("potion_used", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "饮下了")
+        elif kind == "healed" and actor == target and previous and previous[:2] == ("lay_on_hands", actor):
+            lines[-1] = _join_fact(lines[-1], summary, "施展" if "施展" in lines[-1] else "使用")
+        elif (kind == "condition_removed" and actor == target and previous in (
+                ("lay_on_hands", actor, target), ("lesser_restoration", actor, target))):
+            # Both events must be public. A cast alone cannot confirm a cure.
+            subject, sep, condition = summary.rpartition("的")
+            if sep and subject and lines[-1].startswith(subject):
+                if lines[-1] == f"{subject}以次级复原术净化了{subject}。":
+                    lines[-1] = f"{subject}施放了次级复原术。"
+                lines[-1] = lines[-1].removesuffix("。") + "，" + condition
+            else:
+                lines.append(summary)
         elif kind == "short_rest_healing" and previous == ("short_rest", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
         elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
@@ -1057,6 +1152,8 @@ def _story_facts(result):
             if damaged_name and hit.endswith("命中了" + damaged_name):
                 hit = hit.removesuffix("了" + damaged_name)
             lines[-1] = hit + "，" + summary
+        elif kind == "damage" and previous == ("divine_smite", actor, target):
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif kind == "damage" and previous in (("sneak_attack", actor, target), ("frenzy", actor, target)):
             # The kernel has already included the extra dice in this damage event.
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary.replace("受到 ", "共受到 ", 1)
@@ -1102,6 +1199,9 @@ def _feedback(result, *, structured=False):
                 and {o.option_id for o in result.pending.options} == {"use_ready", "pass_ready"}):
             return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
         if result.pending and result.pending.kind == "decision":
+            if (result.pending.responder_id == result.state.get("player_id", "pc")
+                    and any(option.command_kind == "divine_smite" for option in result.pending.options)):
+                return "攻击已命中。是否以附赠动作施放至圣斩？"
             if any(option.command_kind == "short_rest_hit_die" for option in result.pending.options):
                 return "短休中，你可以花一枚生命骰恢复体力，也可以结束短休。"
             return "还有一项选择待确认，请先做决定。"
