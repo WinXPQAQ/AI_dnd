@@ -550,6 +550,8 @@ export function TacticalMiniMap({
       <div className={styles.canvasBox}>
         <svg
           className={styles.svg}
+          width={Math.round(width * 1.25)}
+          height={Math.round(height * 1.25)}
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
