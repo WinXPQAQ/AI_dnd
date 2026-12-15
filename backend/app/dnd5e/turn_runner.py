@@ -25,6 +25,7 @@ from .intent_parser import (
     named_targets,
     object_rows,
     parse_intent,
+    ranger_clause,
     split_clauses,
     unique,
 )
@@ -287,6 +288,7 @@ def _interaction_target(turn, actor, intent, objects):
 
 
 _DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
+_RANGER_SPELLS = ("hunters_mark", "longstrider", "entangle")
 
 
 def _propose(turn, actor, intent: ParsedIntent):
@@ -298,8 +300,14 @@ def _propose(turn, actor, intent: ParsedIntent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
-    if (any(type(flag) is not bool for flag in (intent.throwing, intent.reckless,
-                                                intent.sacred_weapon, intent.sacred_radiant, intent.bonus, intent.drag))
+    if (not isinstance(intent.target, TargetRef)
+            or any(type(flag) is not bool for flag in (
+                intent.throwing, intent.reckless, intent.sacred_weapon, intent.sacred_radiant, intent.bonus,
+                intent.drag, intent.free, intent.target.direct, intent.target.nearest,
+            ))
+            or not isinstance(intent.target.coords, tuple)
+            or any(not isinstance(pair, tuple) or len(pair) != 2 or any(type(n) is not int for n in pair)
+                   for pair in intent.target.coords)
             or not isinstance(text, str) or not isinstance(intent.weapons, tuple)
             or intent.amount is not None and type(intent.amount) is not int
             or intent.slot_level is not None and type(intent.slot_level) is not int):
@@ -319,7 +327,11 @@ def _propose(turn, actor, intent: ParsedIntent):
     protected = (intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
                  or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
-                 or devotion_clause(text))
+                 or devotion_clause(text) or ranger_clause(text) or intent.free or intent.spell_id in _RANGER_SPELLS
+                 or action in ("move_hunters_mark", "escape_entangle", "escape_web", "escape_grapple", "end_concentration")
+                 or "挣脱" in text or "预备" in text
+                 or pc.get("class_id") == "ranger" and (
+                     action in ("attack", "ready") or re.search("长弓|短剑|匕首|投掷|掷出", text)))
     if protected and replace(intent, unexecuted_clause=None) != parse_intent(text, state, turn.rules):
         return
     if action == "control":
@@ -327,6 +339,31 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(CONTROLS[text])
         return
     if action is None or action == "look":
+        return
+    if action == "end_concentration" and intent.spell_id:
+        # A named release must not drop a different spell after a stale click.
+        effect = turn.effects.get(pc.get("concentration"), {})
+        if effect.get("kind") == intent.spell_id and effect.get("owner") == actor:
+            yield command(action)
+        return
+    if action == "move_hunters_mark":
+        if target := _opponent(turn, actor, intent.target):
+            yield command(action, target=target)
+        return
+    if intent.spell_id in _RANGER_SPELLS and intent.spell_id not in pc.get("spells", ()):
+        return
+    if intent.spell_id == "hunters_mark":
+        target = _opponent(turn, actor, intent.target)
+        if not target:
+            return
+        if intent.free:
+            if pc.get("features", {}).get("favored_enemy", {}).get("uses", 0) > 0:
+                yield command(action, spell_id="hunters_mark", target=target, free=True)
+        else:
+            yield command(action, spell_id="hunters_mark", target=target, slot_level=intent.slot_level)
+        return
+    if intent.spell_id == "longstrider":
+        yield command(action, spell_id="longstrider", target=actor, slot_level=intent.slot_level)
         return
     if ((intent.sacred_weapon or intent.sacred_radiant or intent.feature_id == "end_sacred_weapon")
             and "sacred_weapon" not in pc.get("traits", ())):
@@ -358,13 +395,14 @@ def _propose(turn, actor, intent: ParsedIntent):
                 and "rage" in pc.get("features", {})):
             yield command(action, feature_id=intent.feature_id)
         return
-    if intent.spell_id == "fog_cloud":
+    if intent.spell_id in ("fog_cloud", "entangle"):
         # A point in fog can be targeted without seeing it. Do not infer a
         # creature, a nearby square or a different level when preview fails.
-        if (intent == ParsedIntent(text, intent.unexecuted_clause, "cast_spell", spell_id="fog_cloud",
+        if (intent == ParsedIntent(text, intent.unexecuted_clause, "cast_spell", spell_id=intent.spell_id,
                                    point=intent.point, slot_level=intent.slot_level)
-                and intent.point is not None and type(intent.slot_level) is int and intent.slot_level in (1, 2)):
-            yield command(action, spell_id="fog_cloud", pos=list(intent.point), slot_level=intent.slot_level)
+                and isinstance(intent.point, tuple) and len(intent.point) == 2
+                and all(type(n) is int for n in intent.point) and intent.slot_level in (1, 2)):
+            yield command(action, spell_id=intent.spell_id, pos=list(intent.point), slot_level=intent.slot_level)
         return
     if action == "ready":
         # A future trigger has no bound victim, coordinates, slot or bonus
@@ -438,7 +476,7 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(action, target=key)
         return
     if action in ("end_turn", "enter_turn_based", "exit_turn_based", "long_rest", "end_concentration",
-                  "search", "escape_web"):
+                  "search", "escape_web", "escape_entangle"):
         yield command(action)
         return
     if action == "wait":
@@ -740,7 +778,7 @@ class _Preview:
 def _legal_choices(state, intent, rules):
     # The kernel expands a one-element list into a volley. An explicit split
     # must never spend the other rays on that one target implicitly.
-    if intent.ray_targets and len(intent.ray_targets) != intent.slot_level + 1:
+    if intent.ray_targets and (type(intent.slot_level) is not int or len(intent.ray_targets) != intent.slot_level + 1):
         return (), "assign_all_rays"
     actor = state.get("player_id", "pc")
     if state.get("ending") and not (intent.action == "interact_object" and intent.verb == "take"):
@@ -846,14 +884,30 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         return Resolution("rejected", state, reason="choose_slot")
     options, reason = _legal_choices(state, intent, rules)
     if not options:
+        pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif intent.action == "move_hunters_mark":
+            # Never allow the host's exploration auto-wait to renew a bonus action.
+            reason = "mark_transfer_unavailable"
+        elif reason == "no_choice" and intent.action == "end_concentration" and intent.spell_id in _RANGER_SPELLS:
+            reason = "wrong_concentration"
+        elif not intent.action and re.search("纠缠|藤蔓", text) and re.search("点燃|引燃|烧", text):
+            reason = "vines_not_flammable"
+        elif not intent.action and "挣脱" in text:
+            reason = "choose_binding"
+        elif (intent.free and intent.spell_id == "hunters_mark" and reason == "no_choice"
+              and pc.get("features", {}).get("favored_enemy", {}).get("uses") == 0):
+            reason = "free_mark_spent"
+        elif reason == "no_choice" and intent.spell_id == "hunters_mark" and intent.action == "cast_spell":
+            reason = "mark_target"
+        elif reason in ("no_choice", "invalid_web_anchor") and intent.spell_id == "entangle":
+            reason = "invalid_entangle_anchor"
         elif intent.spell_id == "divine_smite":
             reason = "smite_window_only"
         elif not intent.action and "圣化" in text:
             reason = "sacred_target"
         elif intent.feature_id == "lay_on_hands" and reason == "invalid_lay_on_hands_amount":
-            pc = state["actors"][state.get("player_id", "pc")]
             if intent.verb == "cure_poison":
                 reason = "cure_unavailable"
             elif pc["hp"] >= pc["max_hp"]:
@@ -898,7 +952,7 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "turn_undead_unavailable" if intent.feature_id == "turn_undead" else "feature_unavailable"
         elif (reason in ("not_later_turn", "magic_unavailable", "resource_spent", "spell_unavailable")
               and state["mode"] == "exploration" and not state.get("encounter")
-              and not state["actors"][state.get("player_id", "pc")]["resources"]["action"]):
+              and not pc["resources"]["action"]):
             reason = "action_recharging"
         return Resolution("rejected", state, reason=reason)
     model = ""
@@ -972,6 +1026,14 @@ _FEEDBACK = {
     "web_anchor": "请为蛛网术指定一个可见坐标，或点明要施放在哪个可见敌人的脚下。",
     "invalid_web_anchor": "这里无法铺开蛛网，请重新选格。",
     "not_restrained_by_web": "你没有被蛛网束缚，无需挣脱。",
+    "invalid_entangle_anchor": "请为纠缠术指定一个有效起点，例如「在(3,4)施放纠缠术」。",
+    "not_restrained_by_entangle": "你没有被纠缠藤蔓束缚，无需挣脱。",
+    "choose_binding": "请明确要挣脱的束缚，例如「挣脱纠缠藤蔓」「挣脱蛛网」或「挣脱擒抱」。",
+    "vines_not_flammable": "纠缠术的藤蔓无法点燃。",
+    "wrong_concentration": "你没有在维持这项法术的专注。",
+    "mark_target": "请为猎人印记指定一个 90 英尺内可见的敌人。",
+    "free_mark_spent": "宿敌的免费次数已用完。要消耗法术位，请明确指定环位，例如「消耗一环对目标施放猎人印记」。",
+    "mark_transfer_unavailable": "转移需要维持猎人印记专注、原目标生命值归零，且你有附赠动作。请指定 90 英尺内另一个可见目标。",
     "no_unlit_web": "那里没有可点燃的蛛网。",
     "invalid_hit_dice": "请指定生命骰的枚数，不能超过剩余数量。",
     "invalid_arcane_recovery": "请核对要恢复的法术位数量和环阶。",
@@ -1040,6 +1102,7 @@ def _join_control(save, result):
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     spell_effects = {"fog_cloud_created": "云雾术", "shield_of_faith": "虔诚护盾",
+                     "hunters_mark_applied": "猎人印记", "entangle_created": "纠缠术", "longstrider_applied": "大步奔行",
                      "lesser_restoration": "次级复原术", "divine_smite": "至圣斩"}
     # Legacy slices without encounter templates keep one verbatim line per event.
     compact = bool(result.state.get("encounters")) or any(
@@ -1047,6 +1110,7 @@ def _story_facts(result):
             event.kind in ("undead_fortitude_save", "shove_save", "potion_used",
                            "grapple_save", "escape_grapple", "grapple_dragged",
                            "web_save", "trap_save", "search_check", "short_rest_healing",
+                           "hunters_mark_moved", "hunters_mark_damage", "colossus_slayer", "entangle_save", "escape_entangle",
                            "frenzy", "weapon_landed", "lay_on_hands", "sacred_weapon_started")
             or event.kind in spell_effects
             or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
@@ -1063,12 +1127,12 @@ def _story_facts(result):
             finished = True
             continue
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
-                                "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save"):
-            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|蛛网|陷阱)?豁免)",
+                                "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save"):
+            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|蛛网|陷阱|纠缠(?:术)?)?豁免)",
                              lambda m: _SAVE_NAMES[m[1]], summary)
         if kind in ("damage", "ember_damage"):
             subject, sep, _ = summary.partition("受到")
-            damaged_name = subject if sep else ""
+            damaged_name = subject.removesuffix("共") if sep else ""
         if not compact:
             lines.append(summary)
         elif kind == "moved" and previous == ("moved", actor, None):
@@ -1144,15 +1208,17 @@ def _story_facts(result):
             if damaged_name and lines[-1].startswith(damaged_name + "的") and kind in ("damage", "ember_damage"):
                 summary = summary.removeprefix(damaged_name)
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary
-        elif (kind == "damage" and previous == ("attack_hit", actor, target)
+        elif (kind in ("damage", "hunters_mark_damage", "colossus_slayer")
+              and previous == ("attack_hit", actor, target)
               and earlier != ("hidden_ended", actor, None)):
             # A resumed hit can have no attack_roll. Keep each final damage
             # packet next to its own hit, including repeated targets.
             hit = lines[-1].removesuffix("。")
-            if damaged_name and hit.endswith("命中了" + damaged_name):
+            if kind == "damage" and damaged_name and hit.endswith("命中了" + damaged_name):
                 hit = hit.removesuffix("了" + damaged_name)
             lines[-1] = hit + "，" + summary
-        elif kind == "damage" and previous == ("divine_smite", actor, target):
+        elif (kind == "damage" and previous and previous[1:] == (actor, target)
+              and previous[0] in ("divine_smite", "hunters_mark_damage", "colossus_slayer")):
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif kind == "damage" and previous in (("sneak_attack", actor, target), ("frenzy", actor, target)):
             # The kernel has already included the extra dice in this damage event.

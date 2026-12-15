@@ -102,6 +102,51 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
     return resolve(state, command, rules, rng)
 
 
+_RANGER_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记"}
+
+
+def _fold_hit(parts):
+    """Only total a complete, adjacent set of public post-defense packets."""
+    riders = []
+    for event in parts:
+        if event.kind == "damage":
+            break
+        riders.append(event.kind)
+    packets = parts[len(riders):]
+    if not riders or not packets or not all(
+        e.kind == "damage" and type(e.payload.get("amount")) is int and e.payload["amount"] >= 0
+        for e in packets
+    ):
+        return None
+    first, base = parts[0], packets[0]
+    name, sep, _ = base.summary.rpartition("受到")
+    if not sep:
+        return None
+    if riders == ["divine_smite"]:
+        if len(packets) != 2 or packets[1].payload.get("damage_type", "radiant") != "radiant":
+            return None
+        caster, marker, _ = first.summary.partition("以至圣斩追加")
+        level = first.payload.get("slot_level")
+        summary = first.summary
+        if marker and first.payload.get("free") is True:
+            summary = f"{caster}免费施放了至圣斩。"
+        elif marker and first.payload.get("free") is False and type(level) is int and 1 <= level <= 9:
+            summary = f"{caster}消耗 {level} 环法术位施放了至圣斩。"
+    elif len(set(riders)) == len(riders) and all(kind in _RANGER_RIDERS for kind in riders):
+        # Colossus Slayer is already in the base packet. Only the mark
+        # contributes a second packet, even on a critical hit.
+        marked = "hunters_mark_damage" in riders
+        if len(packets) != (2 if marked else 1):
+            return None
+        if marked and packets[1].payload.get("damage_type", "force") != "force":
+            return None
+        summary = "触发了" + "和".join(_RANGER_RIDERS[kind] for kind in riders) + "。"
+    else:
+        return None
+    total = sum(e.payload["amount"] for e in packets)
+    return (first, summary), (base, f"{name}共受到 {total} 点伤害。")
+
+
 def _group_summaries(events):
     """Group adjacent public results without combining their dice or durations."""
     def group_key(event):
@@ -111,8 +156,8 @@ def _group_summaries(events):
             return event.kind, event.actor_id, event.target_id
         if event.kind == "web_ignited" and event.summary:
             return event.kind, event.summary
-        if event.kind in ("divine_smite", "damage") and event.summary:
-            return "divine_smite", event.actor_id, event.target_id
+        if (event.kind in ("divine_smite", "damage") or event.kind in _RANGER_RIDERS) and event.summary:
+            return "hit", event.actor_id, event.target_id
         return None
 
     for key, group in groupby(events, key=group_key):
@@ -122,32 +167,16 @@ def _group_summaries(events):
         elif key[0] == "web_ignited":
             fires = list(group)
             yield fires[0], fires[0].summary if len(fires) == 1 else f"{len(fires)} 格蛛网燃烧起来了。"
-        elif key[0] == "divine_smite":
-            # Only fold a confirmed smite and its two adjacent public damage
-            # packets. Both amounts already reflect defenses; raw_amount does not.
+        elif key[0] == "hit":
             parts = list(group)
-            if (len(parts) == 3 and parts[0].kind == "divine_smite"
-                    and parts[2].payload.get("damage_type", "radiant") == "radiant"
-                    and all(e.kind == "damage" and type(e.payload.get("amount")) is int
-                            and e.payload["amount"] >= 0 for e in parts[1:])):
-                smite, weapon, radiant = parts
-                name, sep, _ = weapon.summary.rpartition("受到")
-                if sep:
-                    total = weapon.payload["amount"] + radiant.payload["amount"]
-                    # The kernel's extra die total is pre-resistance. Keep the
-                    # payment method and report only the settled damage below.
-                    caster, marker, _ = smite.summary.partition("以至圣斩追加")
-                    level = smite.payload.get("slot_level")
-                    if marker and smite.payload.get("free") is True:
-                        yield smite, f"{caster}免费施放了至圣斩。"
-                    elif marker and smite.payload.get("free") is False and type(level) is int and 1 <= level <= 9:
-                        yield smite, f"{caster}消耗 {level} 环法术位施放了至圣斩。"
-                    else:
-                        yield smite, smite.summary
-                    yield weapon, f"{name}共受到 {total} 点伤害。"
-                    continue
+            if folded := _fold_hit(parts):
+                yield from folded
+                continue
             for event in parts:
-                yield event, event.summary
+                # Even partial groups must not present a pre-resistance die
+                # total from the rider's summary as damage actually taken.
+                label = _RANGER_RIDERS.get(event.kind)
+                yield event, f"触发了{label}。" if label else event.summary
         else:
             heals = list(group)
             amount = sum(e.payload["amount"] for e in heals)
@@ -168,7 +197,14 @@ def _tactical_summary(event, summary):
     if not summary:
         return _READY_FACTS.get(event.kind, "")
     labels = []
-    if event.kind in ("attack_hit", "attack_missed"):
+    if event.kind == "hunters_mark_applied":
+        # Moving an existing mark is a different event and never pays again.
+        free, level = event.payload.get("free"), event.payload.get("slot_level")
+        if free is True and "免费" not in summary:
+            labels.append("免费")
+        elif free is False and type(level) is int and 1 <= level <= 9 and "环" not in summary:
+            labels.append(f"消耗 {level} 环法术位")
+    elif event.kind in ("attack_hit", "attack_missed"):
         for flag, label in (("reckless", "鲁莽"), ("thrown", "投掷"), ("sacred_weapon", "圣化")):
             if event.payload.get(flag) is True and label not in summary:
                 labels.append(label)

@@ -51,6 +51,10 @@ RESTORABLE = {
 RAGE_FEATURES = ("rage", "extend_rage", "end_rage")
 _THROW = r"(?:投掷|投出|掷出|抛出|扔出|掷|扔|抛|投向)"
 _FOG = r"(?:云雾术|fog_?cloud)"
+_MARK = r"(?:猎人印记|猎人标记|hunter['’]?s_?mark)"
+_ENTANGLE = r"(?:纠缠术|entangle)"
+_STRIDER = r"(?:大步奔行|longstrider)"
+_RANGER = re.compile(rf"{_MARK}|印记|宿敌|巨像杀手|{_ENTANGLE}|纠缠|藤蔓|{_STRIDER}", re.IGNORECASE)
 SUPPORT_SPELLS = frozenset({"bless", "healing_word", "cure_wounds"})
 READY_CANTRIPS = ("fire_bolt", "sacred_flame")
 _FEATURES = {
@@ -193,7 +197,7 @@ _BARE_ENEMY_FILLERS = frozenset({
     "我", "现在", "先", "再", "继续", "想", "要", "请", "帮我", "直接", "立刻", "马上", "尝试", "试试",
     "用", "使用", "施放", "施展", "释放", "把", "将", "向", "对", "对着", "朝", "朝着", "往", "挥", "挥击", "挥杖", "在",
     "攻击", "偷袭", "打", "打向", "打击", "砍", "砍向", "刺", "刺向", "捅", "射击", "射向", "射", "敲打", "扔", "扔向", "砸", "砸向", "投掷", "抛", "瞄准",
-    "敲击", "锤击", "挥动", "挥舞", "猛砸", "一下",
+    "敲击", "锤击", "挥动", "挥舞", "猛砸", "刺击", "一下",
     "靠近", "走近", "前往", "走到", "走向", "移动到", "泼", "泼洒", "泼在", "泼向", "倒", "倒在", "洒", "点燃",
     "一环", "二环", "三环", "1环", "2环", "3环", "升环",
     "随身", "我的", "灯油瓶", "灯油", "油瓶", "脚下", "脚边", "身上", "附近", "旁边", "身边", "面前", "跟前", "最近", "眼前",
@@ -267,7 +271,7 @@ def _target_action(text):
     # creature, while 打开 remains an object interaction.
     if re.search(r"射击|射向|弓\s*射", text):
         return "shoot"
-    if re.search("攻击|偷袭|刺向|砍|捅|挥击|挥杖|打(?!开)", text) or (
+    if re.search("攻击|偷袭|刺向|刺击|砍|捅|挥击|挥杖|打(?!开)", text) or (
             re.search(_WEAPONS["mace"], text) and re.search("砸|敲击|锤击", text)):
         return "attack"
     return None
@@ -278,7 +282,7 @@ def _direct_reference(compact, spell, actor_weapons, action):
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
     like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
-    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon", "weapon_target"):
+    if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon", "weapon_target", "hunters_mark"):
         # These grammars already isolate each individual creature argument.
         return bool(re.fullmatch(_ENEMY_LABEL, compact))
     cleaned = compact.rstrip("。！!，,")
@@ -386,9 +390,16 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         if (re.search(_RESTORE, first, re.IGNORECASE)
                 and re.match(r"(?:只|仅|再)*(?:解除|清除|净化|移除|治疗|解毒)", next_part)):
             continue
+        # A trailing payment or throwing modifier isn't a second action.
+        # Keeping it on the first clause prevents a cheaper or melee fallback.
+        if (_RANGER.search(first) and re.fullmatch(
+            rf"(?:再|改为)?(?:用|使用|消耗|花费)?(?:免费(?:次数)?|{_N}环(?:位|法术位)?)[。!！]?", next_part,
+        )):
+            continue
         if match[0].startswith(("并", "再")) and (
             re.search(_SACRED, first, re.IGNORECASE)
             or "标枪" in first and re.match(_THROW, next_part)
+            or re.search("匕首|短刀|短剑|长弓", first) and re.fullmatch(rf"{_THROW}[。!！]?", next_part)
             or re.match(r"(?:发动|开启|使用)?(?:圣化|光耀|转为光耀)", next_part)
         ):
             continue
@@ -414,9 +425,13 @@ def devotion_clause(clause):
     return bool(_DEVOTION.search(compact) or _SMITE.search(compact))
 
 
+def ranger_clause(clause):
+    return bool(_RANGER.search(re.sub(r"\s+", "", clause)))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
-                and not devotion_clause(clause))
+                and not devotion_clause(clause) and not ranger_clause(clause))
 
 
 @dataclass(frozen=True)
@@ -462,6 +477,7 @@ class ParsedIntent:
     sacred_radiant: bool = False
     amount: int | None = None
     condition: str | None = None
+    free: bool = False
 
 
 def _ready_args(compact, state, rules):
@@ -774,11 +790,11 @@ _TERRAIN = {
 _CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
 
 
-def _fog_args(compact):
+def _area_point_args(compact, spell):
     """One explicit grid point. A hidden creature is never a coordinate source."""
     slot = rf"(?:升环(?:到|至)?|升至)?{_N}环(?:法术位)?"
     point = rf"(?:在|向|往|到)?{_CELL}"
-    cast = rf"(?:用|使用|施放|施展|释放)?(?:{slot}(?:施放|施展|的)?)?{_FOG}"
+    cast = rf"(?:用|使用|施放|施展|释放)?(?:{slot}(?:施放|施展|的)?)?{spell}"
     if not re.fullmatch(
         rf"{_ACTION_LEAD}(?:{point}{cast}|{cast}(?:施放|释放|放)?{point}|(?:用|使用)?{slot}{point}{cast})",
         compact, re.IGNORECASE,
@@ -790,6 +806,70 @@ def _fog_args(compact):
         return {}
     x, y = _POINT.search(compact).groups()
     return {"action": "cast_spell", "slot_level": level, "point": (int(x), int(y))}
+
+
+def _mark_args(compact, state, rules):
+    """A transfer never authorizes casting. A cast has exactly one payment source."""
+    move = re.fullmatch(
+        rf"{_BONUS_LEAD}(?:把|将)?(?:转移(?:{_MARK}|印记)|(?:{_MARK}|印记)转移)(?:给|至|到)(.+)",
+        compact, re.IGNORECASE,
+    )
+    if move:
+        label = move[1]
+        args = {"action": "move_hunters_mark"}
+    else:
+        payment = rf"(免费|(?:用|使用|消耗|花费)?{_N}环(?:法术位)?)?"
+        cast = rf"{payment}(?:使用|用|施放|施展|释放)?{payment}{_MARK}"
+        aim = r"(?:对|给|向|朝)"
+        if match := re.fullmatch(rf"{_BONUS_LEAD}{payment}{aim}(.+?){cast}", compact, re.IGNORECASE):
+            prefix, label, before, after = match.groups()
+        elif match := re.fullmatch(rf"{_BONUS_LEAD}{cast}(?:施加给|施放在|{aim})?(.+)", compact, re.IGNORECASE):
+            before, after, label = match.groups()
+            prefix = None
+        else:
+            return {}
+        payments = [value for value in (prefix, before, after) if value]
+        if len(payments) > 1:
+            return {}
+        args = {"action": "cast_spell", "spell_id": "hunters_mark"}
+        if not payments or payments[0] == "免费":
+            args["free"] = True
+        else:
+            level = _number(re.search(rf"({_N})环", payments[0])[1])
+            if not 1 <= level <= 9:
+                return {}
+            args["slot_level"] = level
+    # Leave an unknown name unbound. It must fail with the same feedback as
+    # an unseen creature, never resolve to the only visible alternative.
+    return dict(args, target=_target(label, state, "hunters_mark", None, rules))
+
+
+def _ranger_args(compact, state, rules):
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:用力)?(?:挣脱|摆脱)(?:纠缠(?:术)?(?:的?藤蔓)?|藤蔓)(?:的?束缚)?", compact):
+        return {"action": "escape_entangle"}
+    if match := re.fullmatch(
+        rf"{_ACTION_LEAD}(?:结束|停止|解除|放弃)(?:对)?({_MARK}|印记|{_ENTANGLE})(?:的?专注)?", compact, re.IGNORECASE,
+    ):
+        kind = "entangle" if re.fullmatch(_ENTANGLE, match[1], re.IGNORECASE) else "hunters_mark"
+        return {"action": "end_concentration", "spell_id": kind}
+    if re.search(_ENTANGLE, compact, re.IGNORECASE):
+        return dict(_area_point_args(compact, _ENTANGLE), spell_id="entangle")
+    if re.search(_STRIDER, compact, re.IGNORECASE):
+        cast = rf"(?:使用|用|施放|释放|施展)?(?:({_N})环(?:法术位)?(?:施放|释放)?)?{_STRIDER}"
+        aim = r"(?:给|对|为|向)"
+        match = re.fullmatch(rf"{_ACTION_LEAD}{aim}(.+?){cast}", compact, re.IGNORECASE)
+        if match:
+            label, level = match.groups()
+        elif match := re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:{aim}?(.+))?", compact, re.IGNORECASE):
+            level, label = match.groups()
+        else:
+            return {}
+        target = _actor_list(label or "自己", state)
+        slot = _number(level) if level else 1
+        if target.names != (state.get("player_id", "pc"),) or slot not in (1, 2):
+            return {}
+        return {"action": "cast_spell", "spell_id": "longstrider", "slot_level": slot, "target": target}
+    return _mark_args(compact, state, rules)
 
 
 def _oil_label(compact, state):
@@ -1144,6 +1224,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     compact = re.sub(r"\s+", "", text).rstrip("!。")
     if _SMITE.search(compact):
         return intent(spell_id="divine_smite")
+    if _RANGER.search(compact):
+        return intent() if _DENY.search(compact) else intent(**_ranger_args(compact, state, rules))
     if _DEVOTION.search(compact):
         if _DENY.search(compact):
             return intent()
@@ -1182,7 +1264,7 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
             return intent("use_feature", feature_id="end_rage")
         return intent()
     if re.search(_FOG, compact, re.IGNORECASE):
-        return intent(spell_id="fog_cloud", **_fog_args(compact))
+        return intent(spell_id="fog_cloud", **_area_point_args(compact, _FOG))
     if "鲁莽" in compact or re.search(_THROW, compact):
         # Even a failed explicit throw must stop before mode and spell recognition.
         return intent(**_weapon_args(compact, state, rules))
@@ -1196,9 +1278,9 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("escape_web")
     if re.fullmatch(rf"{_ACTION_LEAD}挣脱(?:束缚)?", compact):
         actor = state.get("player_id", "pc")
-        bindings = {e["kind"] for e in state["effects"].values() if actor in e.get("targets", ())}
-        if "web" in bindings:
-            return intent() if "grapple" in bindings else intent("escape_web")
+        bindings = [e["kind"] for e in state["effects"].values()
+                    if e["kind"] in ("grapple", "web", "entangle") and actor in e.get("targets", ())]
+        return intent(f"escape_{bindings[0]}") if len(bindings) == 1 else intent()
     if "火焰箭" in compact and "蛛网" in compact:
         point = _web_fire(compact)
         if point:
@@ -1324,6 +1406,9 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if len(weapons) > 1 and set(weapons) != {"longbow", "shortbow"}:
         return intent()
     if "短弓" in compact and "长弓" in compact:
+        return intent()
+    if (action == "attack" and any(key in ("shortbow", "longbow") for key in weapons)
+            and re.search("刺向|刺击|砍|捅|挥击", compact)):
         return intent()
     if action == "shoot":
         # A shot cannot fall back to a melee profile, even at adjacent range.
