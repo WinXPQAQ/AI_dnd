@@ -247,6 +247,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (dnd.mode === 'turn_based') {
         return [{ label: '退出回合制', text: '退出回合制', kind: 'inspect' }];
       }
+      // A paused encounter hides End Turn. Restore initiative to continue death saves.
+      if (dnd.encounter_status === 'paused' && !dnd.stable) {
+        return [{ label: '恢复回合制', text: '恢复回合制', kind: 'inspect' }];
+      }
       return [];
     }
     const tracked = tracksTurnEconomy(dnd);

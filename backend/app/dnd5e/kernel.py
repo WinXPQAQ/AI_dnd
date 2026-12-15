@@ -294,6 +294,15 @@ def rest_site_refusal(state, grid, actor, *, short=True, disengaged=()):
     return None
 
 
+def can_roll_death_save(state, actor):
+    """Free exploration has no initiative loop to start a dying player's next turn."""
+    row = state["actors"][actor]
+    return (state["mode"] == "exploration" and not state.get("encounter")
+            and not state.get("pending") and not state.get("ending") and encounter.solo_player(state, actor)
+            and row["hp"] == 0 and row.get("death_saves") is True and not row.get("stable")
+            and "dead" not in conditions_for(state, actor))
+
+
 def stable_recovery_refusal(state, grid, actor):
     from .monster_ai import standing_down
 
@@ -996,7 +1005,8 @@ class _Turn:
         record = {"encounter_id": encounter_id, "template_id": template_id, "label": label,
                   "outcome": outcome, "ended_at_sec": self.state["clock_sec"], "rounds": rounds}
         self.state.setdefault("completed_encounters", []).append(record)
-        summary = "这一波敌人已被击退。" if outcome == "cleared" else "你已脱离这场遭遇。"
+        # Defeat already has its own public ending. A retreat would contradict it.
+        summary = {"cleared": "这一波敌人已被击退。", "retreated": "你已脱离这场遭遇。"}.get(outcome, "")
         self.event("encounter_ended", actor, encounter_id=encounter_id, template_id=template_id,
                    label=label, outcome=outcome, summary=summary)
 
@@ -1100,8 +1110,26 @@ class _Turn:
                 self.actors[other]["ai_stood_down_for"] = actor
             self.end_encounter(actor, "retreated")
 
+    def advance_dying_player(self, actor):
+        # Preserve turn-end hazards and run the normal start-of-turn death save once.
+        self._turn_boundary(actor, "end")
+        if "dead" not in self.conditions(actor):
+            self.advance_clock(6)
+            self.state["turn_id"] += 1
+            self._turn_boundary(actor, "start")
+            self.actors[actor]["resources"]["movement_ft"] = self.speed(actor)
+            # The player can fall again after recovering from a retreat. Apply the
+            # same stand-down rule only at a real stabilization, never on load.
+            if self.actors[actor].get("stable") and self.state.get("auto_monsters"):
+                for other in encounter.living_hostiles(self.state, self.actors):
+                    if self.actors[other].get("ai"):
+                        self.actors[other]["ai_stood_down_for"] = actor
+
     def end_turn(self, actor, args):
         self.keys(args)
+        if can_roll_death_save(self.state, actor):
+            self.advance_dying_player(actor)
+            return
         self.active(actor)
         self._turn_boundary(actor, "end")
         self.settle_encounters()

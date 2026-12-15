@@ -7,7 +7,7 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
-    actor_visible, armor_class, conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
+    actor_visible, armor_class, can_roll_death_save, conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
     exhaustion_level, fog_cloud_anchor_ok,
     frenzy_available, grease_footprint, hex_move_refusal, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
     hunters_mark_target_refusal, is_active, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
@@ -548,6 +548,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
         "encounter_id": encounters.identifier(state),
         "encounter_status": status or ("ended" if completed else None),
+        **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
         "tactical_map": project_tactical_map(state, player_id, grid, rules),
@@ -577,6 +578,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "pact_magic": pact, "hex_target": hex_target, "can_move_hex": can_move_hex,
         "stable": bool(actor.get("stable") and actor["hp"] == 0 and "dead" not in conditions_for(state, player_id)),
         "can_recover_stable": stable_recovery_refusal(state, grid, player_id) is None,
+        "can_roll_death_save": can_roll_death_save(state, player_id),
         "longstrider": ({"speed_bonus_ft": stride["speed_bonus_ft"], "remaining_sec": stride["expires_at_sec"] - clock}
                         if stride else None),
         "sacred_weapon_active": ({"weapon_id": sacred["weapon_id"], "weapon_name": sacred["weapon_name"],

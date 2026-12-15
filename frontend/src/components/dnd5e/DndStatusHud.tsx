@@ -87,6 +87,8 @@ export function DndStatusHud({
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   const isTurnBased = dnd.mode === 'turn_based';
   const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
+  const defeated = objective?.kind === 'defeat' || dnd.encounter_outcome === 'defeat';
+  const withdrew = dnd.encounter_outcome === 'retreated';
   const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
   const hasTacticalMap = Boolean(tactical_map && tactical_map.cells && tactical_map.cells.length > 0);
   const visibleFeatures = Array.isArray(features) ? features : [];
@@ -125,15 +127,16 @@ export function DndStatusHud({
               {encounter_label ? `${encounter_label} · 暂停` : '遇敌暂停'}
             </span>
           )}
-          {!isTurnBased && encounter_status === 'ended' && (
+          {!isTurnBased && encounter_status === 'ended' && !defeated && (
             <span
               className={styles.encounterBadge}
-              data-status="ended"
+              data-status={withdrew ? 'retreated' : 'ended'}
               data-testid="dnd-encounter-badge"
-              title="上一场遇敌已清场结束"
+              title={withdrew ? '已脱离上一场遭遇' : '上一场遇敌已清场结束'}
             >
-              <CheckCircle2 size={11} aria-hidden="true" />
-              {encounter_label ? `${encounter_label} · 已清场` : '本场已清场'}
+              {!withdrew && <CheckCircle2 size={11} aria-hidden="true" />}
+              {encounter_label ? `${encounter_label} · ` : '本场'}
+              {withdrew ? '已脱战' : '已清场'}
             </span>
           )}
           <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
@@ -191,7 +194,7 @@ export function DndStatusHud({
             </button>
           )}
 
-          {isTurnBased && !dnd.pending && onEndTurn && (
+          {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
             <button
               type="button"
               className={styles.endTurnBtn}
@@ -200,7 +203,7 @@ export function DndStatusHud({
               data-testid="dnd-end-turn-btn"
             >
               <SkipForward size={12} aria-hidden="true" />
-              结束回合
+              {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
             </button>
           )}
         </div>
@@ -287,7 +290,9 @@ export function DndStatusHud({
                 ? '冒险战败'
                 : '当前目标'}
           </span>
-          <span className={styles.objectiveLabel}>{objective.label}</span>
+          {!(defeated && objective.label === '冒险战败') && (
+            <span className={styles.objectiveLabel}>{objective.label}</span>
+          )}
         </div>
       )}
 

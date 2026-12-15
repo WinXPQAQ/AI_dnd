@@ -183,11 +183,14 @@ export function computeDndEncounterDiffBadges(
   // projected encounter status is actually 'ended'.
   if (
     n.encounter_status === 'ended' &&
+    n.encounter_outcome !== 'defeat' &&
+    n.objective?.kind !== 'defeat' &&
     (p.encounter_status !== 'ended' || nextDone > prevDone)
   ) {
+    const withdrew = n.encounter_outcome === 'retreated';
     badges.push({
-      kind: 'upgrade',
-      text: n.encounter_label ? `${n.encounter_label}已清场` : '遇敌已清场',
+      kind: withdrew ? 'combat' : 'upgrade',
+      text: `${n.encounter_label || '遇敌'}${withdrew ? '已脱战' : '已清场'}`,
     });
   }
 

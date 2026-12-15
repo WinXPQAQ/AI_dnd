@@ -107,6 +107,12 @@
   color: #9cefc0;
 }
 
+.encounterBadge[data-status='retreated'] {
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #cbd5e1;
+}
+
 .objectiveRow {
   display: flex;
   align-items: center;

@@ -214,6 +214,7 @@ export interface Dnd5eView {
   encounter_id?: string | null;
   encounter_status?: DndEncounterStatus | string | null;
   encounter_label?: string | null;
+  encounter_outcome?: 'cleared' | 'retreated' | 'defeat' | null;
   completed_encounters_count?: number;
   objective?: DndObjective | null;
   features?: DndFeatureBadge[];
@@ -258,6 +259,7 @@ export interface Dnd5eView {
   can_move_hex?: boolean;
   stable?: boolean;
   can_recover_stable?: boolean;
+  can_roll_death_save?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;
