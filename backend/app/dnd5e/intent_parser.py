@@ -62,7 +62,7 @@ _MODES = {"enter_turn_based": "进入|切到|切换到|开启|开始|打开",
           "exit_turn_based": "退出|关闭|结束|离开|取消"}
 _DENY = re.compile(
     r'不(?:要|想|能|会|打|准备|动手|攻|施|拿|用|开|拉|碰|使|放|去|捡|移动|走|进入|结束|休|切换|再|急|是|必|做)'
-    r'|别|没有(?:用|拿|施|打)|禁止|取消施法|如果|假如|假装|假设|能否|能不能|考虑|想知道|问问|说(?!话声)'
+    r'|(?<!分)别|没有(?:用|拿|施|打)|禁止|取消施法|如果|假如|假装|假设|能否|能不能|考虑|想知道|问问|说(?!话声)'
     r'|准备(?:施|使用)|命令|[?？]|吗[。!！]?$|(?:告诉|询问|让)哥布林|喊道|问道|查看|看看|看了看|回顾|怎么|如何'
     r'|介绍|规则|说明|能做什么|打算|观察|描述|[「“"]|放弃(?!专注)|躲开.{0,8}攻击|(?:哥布林|敌人).{0,6}攻击我'
 )
@@ -72,6 +72,9 @@ _HAND_LEAD = (rf"(?:(?:使用|用|让|操控|控制|施放|施展|释放|召唤|
 HAND_DROP = re.compile("放下|放在|放到|丢下|松开|放回|送回")
 _ILLUSION_DOOR = re.compile(r"(?:在|到)([^,，。()]{1,24}?门)(?:口|边|前|旁|外|后)")
 _OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的油")
+_DRINK = r"(?:喝下?|饮用|饮下?|服用|服下)"
+_SHOVE = r"(?:推倒|推退|推开|推进|推入|推到|推至|推撞|击退)"
+_RAY = r"(?:灼热射线|scorching_?ray)"
 CONTROLS = {"dnd5e_end_turn": "end_turn"}
 
 
@@ -197,11 +200,14 @@ def _grease_clause(clause, location):
     return bool(re.fullmatch(rf"{lead}(?:{cast}{aim}{location}|{aim}{location}{cast})", clause, re.IGNORECASE))
 
 
+_ENEMY_NOUN = "(?:" + "|".join(map(re.escape, sorted(_GENERIC_ENEMIES))) + ")"
+_ENEMY_LABEL = rf"(?:在)?(?:最近|眼前|面前|身边|旁边)?的?(?:[那这一][只个名])?{_ENEMY_NOUN}"
+
+
 def _spell_creature_clause(clause, spell):
     # After binding names and locations, require the creature to occupy the
     # direct target slot. Equipment and environmental nouns have no implicit owner target.
-    noun = "(?:" + "|".join(map(re.escape, sorted(_GENERIC_ENEMIES))) + ")"
-    target = rf"(?:在)?(?:最近|眼前|面前|身边|旁边)?的?(?:[那这一][只个名])?{noun}"
+    target = _ENEMY_LABEL
     if spell == "油腻术":
         return _grease_clause(clause, rf"{target}的?脚下")
     if spell == "火焰箭":
@@ -234,6 +240,9 @@ def _direct_reference(compact, spell, actor_weapons, action):
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
     like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
+    if action in ("shove", "scorching_ray"):
+        # These grammars already isolate each individual creature argument.
+        return bool(re.fullmatch(_ENEMY_LABEL, compact))
     cleaned = compact.rstrip("。！!，,")
     if spell:
         return _spell_creature_clause(cleaned, spell.zh)
@@ -276,7 +285,8 @@ _LOOK_QUERY = re.compile(
     r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
 )
 _ACTION_MIX = re.compile(
-    r"攻击|施放|施展|使用|推开|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
+    rf"{_SHOVE}|{_DRINK}|{_RAY}|"
+    r"攻击|施放|施展|使用|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
 )
 
 
@@ -297,7 +307,8 @@ def _spell_ids(text, rules):
 
 # A conjunction can describe one stimulus ("木箱并发出声音") or multiple objects.
 # Split it only when the right side starts a separate action. Keep the tail verbatim.
-_NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|推开|拉动|拨动|走|移动|前往|进入|放下|结束回合|观察|环顾"
+_NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|拉动|拨动|走|移动|前往|进入|放下|结束回合|观察|环顾"
+                rf"|{_SHOVE}|{_DRINK}|{_RAY}|(?:把|将).{{1,32}}?{_SHOVE}"
                 rf"|{_MANEUVER_WORDS}|撬|解锁|射击|偷袭"
                 r"|发动|开启|回气|重振精神|动作如潮|恢复回合制|继续战斗|回到回合制|起身|站起来"
                 r"|驱散|引导神力|祝福术|疗伤术|治疗真言|圣火术|曳光弹"
@@ -361,6 +372,8 @@ class ParsedIntent:
     throwing: bool = False
     bonus: bool = False
     item_id: str | None = None
+    terrain: str | None = None
+    ray_targets: tuple[TargetRef, ...] = ()
 
 
 def _lockpick_ref(compact, state):
@@ -517,6 +530,102 @@ def _target(text, state, action, spell_id, rules):
     )
 
 
+_TERRAIN = {
+    "burning_oil": r"(?:正在)?燃烧(?:中)?的?灯油|着火的?灯油|灯油火区|火区",
+    "grease": r"油腻术(?:的?区域|范围)?",
+    "shallow_water": r"浅水(?:区|区域)?",
+}
+_CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
+
+
+def _shove_args(compact, state, rules):
+    """Keep creature coordinates separate from a requested landing square."""
+    lead = rf"{_ACTION_LEAD}(?:用?徒手)?"
+    distance = r"(?:[5五](?:英尺|尺|ft)|[一1]格)"
+    if match := re.fullmatch(rf"{lead}(?:把|将)(.+?)({_SHOVE})(.*)", compact):
+        label, verb, suffix = match.groups()
+    elif match := re.fullmatch(rf"{lead}(推倒|推退|推开|击退)(.+?)({distance}|[到至进入].+)?", compact, re.IGNORECASE):
+        verb, label, suffix = match.groups()
+    else:
+        return {}
+    ref = _target(label, state, "shove", None, rules)
+    if not ref.direct:
+        return {}
+    if verb == "推倒":
+        return {"verb": "prone", "target": ref} if not suffix or suffix == "在地" else {}
+    args = {"verb": "push", "target": ref}
+    if verb in ("推退", "推开", "击退", "推撞"):
+        if verb != "推撞" and (not suffix or re.fullmatch(distance, suffix, re.IGNORECASE)):
+            return args
+        if not suffix or suffix[0] not in "到至进入":
+            return {}
+        suffix = suffix[1:]
+    if re.fullmatch(_CELL, suffix):
+        return {**args, "point": tuple(map(int, _POINT.search(suffix).groups()))}
+    for terrain, pattern in _TERRAIN.items():
+        if re.fullmatch(rf"(?:{pattern})(?:里|上|中|内)?", suffix):
+            return {**args, "terrain": terrain}
+    return {}
+
+
+def _drink_ref(compact, state):
+    lead = rf"{_ACTION_LEAD}(?:(?:使用|用|消耗)?附赠动作)?"
+    held = r"(?:我的?)?(?:随身的?|背包里?的?|手中的?)?(?:一瓶|这瓶|那瓶)?"
+    for pattern in (rf"{lead}{_DRINK}{held}(.+?)(?:回血|恢复生命值)?",
+                    rf"{lead}(?:把|将){held}(.+?){_DRINK}"):
+        if match := re.fullmatch(pattern, compact):
+            names = _label_index(state["objects"]).get(match[1], ())
+            return TargetRef(names=tuple(names), direct=bool(names))
+    return TargetRef()
+
+
+def _ray_args(compact, state, rules):
+    """Parse an ordered allocation. Never infer the unassigned rays of a split."""
+    cast = rf"(?:使用|用|施放|施展|释放)?(?:(?:升环(?:到|至)?)?({_N})环(?:法术位)?(?:施放|施展|的)?)?{_RAY}"
+    after = re.fullmatch(rf"{_ACTION_LEAD}{cast}[:,]?(.*)", compact, re.IGNORECASE)
+    before = re.fullmatch(rf"{_ACTION_LEAD}(?:对|向|朝)(.+?){cast}", compact, re.IGNORECASE)
+    if after:
+        level, allocation = after.groups()
+    elif before:
+        allocation, level = before.groups()
+    else:
+        return {}
+    slot = _number(level) if level else 2
+    if not 2 <= slot <= 9:
+        return {}
+    split = re.match(r"(?:分射|分别)[:,]?", allocation)
+    if split:
+        allocation = allocation[split.end():]
+    # A comma inside a coordinate is not a separator between assignments.
+    parts = re.split(r"、|(?<!\d),|,(?!\d)|以及|和|与|及", allocation)
+    refs = []
+    aim = r"(?:攻击|打击|射向|打向|打|射击|瞄准|对着|朝着|向|对|朝|给)?"
+    single = len(parts) == 1 and not split
+    if single and re.fullmatch(r"(?:对|向|朝).+齐射", allocation):
+        parts = [allocation.removesuffix("齐射")]
+    for index, part in enumerate(parts):
+        if index and re.match(rf"另{_N}道", part):
+            part = part[1:]
+        match = re.fullmatch(rf"(?:({_N})道)?((?:全部|全都|全)?(?:齐射|集火)?){aim}(.+?)(?:({_N})道)?", part)
+        if not match:
+            return {}
+        prefix, focus, label, suffix = match.groups()
+        if (prefix and suffix) or (focus and not single):
+            return {}
+        count = _number(prefix or suffix or "一")
+        if not 1 <= count <= slot + 1:
+            return {}
+        ref = _target(label, state, "scorching_ray", None, rules)
+        if not ref.direct:
+            return {}
+        if single and not (prefix or suffix):
+            return {"slot_level": slot, "target": ref}
+        refs.extend([ref] * count)
+        if len(refs) > slot + 1:
+            return {}
+    return {"slot_level": slot, "ray_targets": tuple(refs)}
+
+
 def _landmark(label, state):
     """Bind one complete destination. Never reinterpret a hidden 值房钥匙
     as its containing zone 值房 or a 钟绳隔间 as the object 钟绳.
@@ -576,9 +685,23 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("combat_maneuver", verb="stand")
     if match := _MANEUVER.fullmatch(compact):
         return intent("combat_maneuver", verb=match.lastgroup, bonus=bool(match["bonus"]))
+    if re.search(_DRINK, compact):
+        return intent("interact_object", verb="drink", target=_drink_ref(compact, state))
     # Never let a failed explicit qualifier fall through to a regular action or key.
     if re.search(_MANEUVER_WORDS, compact):
         return intent()
+    if re.search(_RAY, compact, re.IGNORECASE):
+        args = _ray_args(compact, state, rules)
+        return intent("cast_spell", spell_id="scorching_ray", **args) if args else intent()
+    # A named terrain may itself be a spell (油腻术). Parse the shove before
+    # ordinary spell discovery, while preserving door and Mage Hand grammar.
+    if match := re.search(_SHOVE, compact):
+        args = _shove_args(compact, state, rules)
+        door = match[0] == "推开" and _interaction_ref(compact, state, "open")[0].direct
+        if args:
+            return intent() if door else intent("shove", **args)
+        if not door:
+            return intent()
     if "撬" in compact or ("盗贼工具" in compact and re.search("开|锁", compact)):
         ref = _lockpick_ref(compact, state)
         return intent("interact_object", verb="unlock", item_id="thieves_tools", target=ref) if ref.direct else intent()
