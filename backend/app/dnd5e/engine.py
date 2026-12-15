@@ -57,37 +57,106 @@ def _extract_unexecuted_clause(trace: dict[str, Any] | None) -> str | None:
 
 def _derive_public_objective(state: dict[str, Any]) -> dict[str, str] | None:
     """Fallback public objective derived strictly from committed facts (no hidden-seed leaks)."""
+    spec = (state.get("meta") or {}).get("objective_spec") or {}
+    door_id = spec.get("door_id") or "vault_door"
+    sanctum_zone = spec.get("sanctum_zone") or "altar_vault"
+    first_enc = spec.get("first_encounter_id") or "cellar_scouts"
+    second_enc = spec.get("second_encounter_id") or "altar_guardian"
+    guardian_ids = tuple(spec.get("guardian_ids") or ("vault_skeleton",))
+    relic_id = spec.get("relic_id") or (state.get("victory") or {}).get("relic_object_id") or "sealed_scroll"
+    stages = spec.get("stages") or {}
+    base_meta = {"door_id": door_id, "sanctum_zone": sanctum_zone, "relic_id": relic_id}
+
     if state.get("ending"):
-        return {"id": "victory", "label": "已取得封印羊皮纸，遗迹地窖通关", "status": "completed"}
+        return {
+            "id": "victory",
+            "kind": "victory",
+            "label": spec.get("victory_label") or "已取得封印羊皮纸，遗迹地窖通关",
+            "status": "completed",
+            **base_meta,
+        }
     enc = state.get("encounter") or {}
     actors = state.get("actors") or {}
-    vs = actors.get("vault_skeleton")
-    if enc.get("template_id") == "altar_guardian" or (
-        isinstance(vs, dict) and vs.get("hp", 0) > 0 and not vs.get("dead")
-    ):
-        return {"id": "defeat_altar_guardian", "label": "击败祭坛骸骨守卫", "status": "active"}
-    vault_door = next(
-        (e for e in (state.get("grid") or {}).get("edges", ()) if isinstance(e, dict) and e.get("id") == "vault_door"),
+    guardian_alive = any(
+        isinstance(actors.get(gid), dict)
+        and actors[gid].get("hp", 0) > 0
+        and not actors[gid].get("dead")
+        for gid in guardian_ids
+    )
+    if enc.get("template_id") == second_enc or guardian_alive:
+        st = stages.get("defeat_guardian") or {}
+        return {
+            "id": st.get("id") or "defeat_altar_guardian",
+            "kind": "defeat_guardian",
+            "label": st.get("label") or "击败祭坛骸骨守卫",
+            "status": "active",
+            **base_meta,
+        }
+    door = next(
+        (e for e in (state.get("grid") or {}).get("edges", ()) if isinstance(e, dict) and e.get("id") == door_id),
         None,
     )
-    if not vault_door:
+    if not door:
         return None
     pc_zone = (actors.get("pc") or {}).get("zone")
-    if (not vault_door.get("locked") and not vault_door.get("closed")) or pc_zone == "altar_vault":
-        return {"id": "claim_sealed_scroll", "label": "进入祭坛密室取走封印羊皮纸", "status": "active"}
-    if not vault_door.get("locked") and vault_door.get("closed"):
-        return {"id": "open_vault_door", "label": "祭坛石门已解锁，推开石门进入密室", "status": "active"}
+    if (not door.get("locked") and not door.get("closed")) or pc_zone == sanctum_zone:
+        st = stages.get("claim_relic") or {}
+        return {
+            "id": st.get("id") or "claim_sealed_scroll",
+            "kind": "claim_relic",
+            "label": st.get("label") or "进入祭坛密室取走封印羊皮纸",
+            "status": "active",
+            **base_meta,
+        }
+    if not door.get("locked") and door.get("closed"):
+        st = stages.get("open_door") or {}
+        return {
+            "id": st.get("id") or "open_vault_door",
+            "kind": "open_door",
+            "label": st.get("label") or "祭坛石门已解锁，推开石门进入密室",
+            "status": "active",
+            **base_meta,
+        }
     completed_ids = {
         row.get("template_id") for row in (state.get("completed_encounters") or ()) if isinstance(row, dict)
     }
-    g1, g2 = actors.get("goblin_1"), actors.get("goblin_2")
-    scouts_cleared = "cellar_scouts" in completed_ids or (
-        isinstance(g1, dict) and (g1.get("hp", 0) <= 0 or g1.get("dead"))
-        and isinstance(g2, dict) and (g2.get("hp", 0) <= 0 or g2.get("dead"))
+    first_roster = [
+        aid for aid in ((state.get("encounters") or {}).get(first_enc) or {}).get("roster", ("goblin_1", "goblin_2"))
+        if aid != "pc"
+    ]
+    first_cleared = first_enc in completed_ids or (
+        bool(first_roster)
+        and all(
+            isinstance(actors.get(aid), dict) and (actors[aid].get("hp", 0) <= 0 or actors[aid].get("dead"))
+            for aid in first_roster
+        )
     )
-    if scouts_cleared:
-        return {"id": "unlock_vault_door", "label": "斥候已清场，拨动铁栏拉杆或用铜钥匙解锁祭坛石门", "status": "active"}
-    return {"id": "clear_or_bypass_scouts", "label": "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙", "status": "active"}
+    has_tools = any(
+        isinstance(obj, dict) and oid == "thieves_tools" and obj.get("holder") == "pc" and not obj.get("spent")
+        for oid, obj in (state.get("objects") or {}).items()
+    )
+    if first_cleared:
+        st = (stages.get("unlock_door_thieves") if has_tools else None) or stages.get("unlock_door") or {}
+        default_label = (
+            "斥候已清场，拨动铁栏拉杆、用铜钥匙或盗贼工具解锁祭坛石门"
+            if has_tools
+            else "斥候已清场，拨动铁栏拉杆或用铜钥匙解锁祭坛石门"
+        )
+        return {
+            "id": st.get("id") or "unlock_vault_door",
+            "kind": "unlock_door",
+            "label": st.get("label") or default_label,
+            "status": "active",
+            **base_meta,
+        }
+    st = stages.get("initial") or {}
+    return {
+        "id": st.get("id") or "clear_or_bypass_scouts",
+        "kind": "initial",
+        "label": st.get("label") or "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙",
+        "status": "active",
+        **base_meta,
+    }
 
 
 def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
@@ -452,7 +521,7 @@ class Dnd5eEngine:
             grid["walls"] = existing
 
     def _sync_seed_metadata(self) -> None:
-        """Backfill static walls & M3/M6 seed metadata (encounters/victory/relic/features/lockpick_dc) safely."""
+        """Backfill static walls & M3/M6/M7 seed metadata (encounters/victory/relic/aliases/objective_spec) safely."""
         self._sync_static_map_walls()
         seed_edges = {
             edge.get("id"): edge
@@ -464,18 +533,25 @@ class Dnd5eEngine:
                 seed_edge = seed_edges[edge["id"]]
                 if "lockpick_dc" in seed_edge and "lockpick_dc" not in edge:
                     edge["lockpick_dc"] = seed_edge["lockpick_dc"]
+                if "aliases" in seed_edge and "aliases" not in edge:
+                    edge["aliases"] = deepcopy(seed_edge["aliases"])
+        seed_meta = self.dnd_seed.get("meta") or {}
+        if "objective_spec" in seed_meta and "objective_spec" not in (self.state.get("meta") or {}):
+            self.state.setdefault("meta", {})["objective_spec"] = deepcopy(seed_meta["objective_spec"])
         if self.dnd_seed.get("encounters") and not self.state.get("encounters"):
             self.state["encounters"] = deepcopy(self.dnd_seed["encounters"])
         if self.dnd_seed.get("victory") and not self.state.get("victory"):
             self.state["victory"] = deepcopy(self.dnd_seed["victory"])
         seed_objects = self.dnd_seed.get("objects") or {}
-        if "sealed_scroll" in seed_objects and "sealed_scroll" not in (self.state.get("objects") or {}):
-            has_vault = any(
-                isinstance(edge, dict) and edge.get("id") == "vault_door"
+        relic_id = (self.dnd_seed.get("victory") or {}).get("relic_object_id") or "sealed_scroll"
+        door_id = (seed_meta.get("objective_spec") or {}).get("door_id") or "vault_door"
+        if relic_id in seed_objects and relic_id not in (self.state.get("objects") or {}):
+            has_door = any(
+                isinstance(edge, dict) and edge.get("id") == door_id
                 for edge in (self.state.get("grid") or {}).get("edges", ())
             )
-            if has_vault:
-                self.state.setdefault("objects", {})["sealed_scroll"] = deepcopy(seed_objects["sealed_scroll"])
+            if has_door:
+                self.state.setdefault("objects", {})[relic_id] = deepcopy(seed_objects[relic_id])
         seed_pc_features = ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("features")
         pc = (self.state.get("actors") or {}).get("pc")
         if (

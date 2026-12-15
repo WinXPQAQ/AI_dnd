@@ -70,6 +70,14 @@
   stroke-dasharray: 2 2;
 }
 
+.cellObscured {
+  fill: rgba(196, 214, 232, 0.3);
+  stroke: rgba(224, 238, 252, 0.62);
+  stroke-width: 0.9;
+  stroke-dasharray: 2 1.5;
+  pointer-events: none;
+}
+
 .areaGrease {
   fill: rgba(124, 176, 138, 0.34);
   stroke: rgba(154, 214, 168, 0.65);
@@ -294,4 +302,8 @@
 
 .legDoor {
   background: #e8645a;
+}
+
+.legObscured {
+  background: rgba(196, 214, 232, 0.75);
 }

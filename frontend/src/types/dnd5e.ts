@@ -100,8 +100,12 @@ export type DndEncounterStatus = 'active' | 'paused' | 'ended';
 
 export interface DndObjective {
   id: string;
+  kind?: string;
   label: string;
   status: 'active' | 'completed' | string;
+  door_id?: string;
+  sanctum_zone?: string;
+  relic_id?: string;
 }
 
 export interface DndFeatureBadge {
@@ -115,6 +119,7 @@ export interface DndTacticalCell {
   pos: [number, number];
   visibility: 'visible' | 'seen' | string;
   difficult?: boolean;
+  obscured?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -163,6 +168,8 @@ export interface Dnd5eView {
   objective?: DndObjective | null;
   features?: DndFeatureBadge[];
   tactical_map?: DndTacticalMap | null;
+  can_hide?: boolean;
+  can_enter_turn_based?: boolean;
   actor: DndActorSheet;
   economy: DndActionEconomy;
   spell_slots: Record<string, DndSpellSlotTier>;

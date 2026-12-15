@@ -1,5 +1,58 @@
 import type { SuggestedAction, WorldView } from '../types';
+import type { DndTacticalBarrier, DndTacticalMap, DndTacticalToken } from '../types/dnd5e';
 import { getActionMinutes } from './timePressure';
+
+function barrierTargetCell(b: DndTacticalBarrier): [number, number] {
+  const [bx, by] = b.pos;
+  if (b.side === 'n') return [bx, by + 1];
+  if (b.side === 's') return [bx, by - 1];
+  if (b.side === 'e') return [bx + 1, by];
+  return [bx - 1, by];
+}
+
+function pickSafeStepChip(
+  map: DndTacticalMap | null | undefined,
+  pcTok: DndTacticalToken | undefined,
+  movementFt: number,
+): SuggestedAction | null {
+  if (movementFt < 5) return null;
+  if (!map || !pcTok) {
+    return { label: '向西移动 1 格', text: '向西移动1格', kind: 'move' };
+  }
+  const [px, py] = pcTok.pos;
+  const cellMap = new Map(map.cells.map((c) => [`${c.pos[0]},${c.pos[1]}`, c]));
+  const occupied = new Set(
+    map.tokens
+      .filter((t) => (t.kind === 'hostile' || t.kind === 'ally') && (typeof t.hp !== 'number' || t.hp > 0))
+      .map((t) => `${t.pos[0]},${t.pos[1]}`),
+  );
+  const blocks = (b: DndTacticalBarrier) =>
+    b.kind === 'wall' || b.kind === 'grate' || (b.kind === 'door' && b.state !== 'open');
+  const dirs: readonly [number, number, string, string, string][] = [
+    [-1, 0, '西', 'w', 'e'],
+    [1, 0, '东', 'e', 'w'],
+    [0, 1, '北', 'n', 's'],
+    [0, -1, '南', 's', 'n'],
+  ];
+  for (const [dx, dy, dirZh, outSide, inSide] of dirs) {
+    const nx = px + dx;
+    const ny = py + dy;
+    const targetCell = cellMap.get(`${nx},${ny}`);
+    if (!targetCell || occupied.has(`${nx},${ny}`)) continue;
+    const stepCost = targetCell.difficult ? 10 : 5;
+    if (movementFt < stepCost) continue;
+    const blocked = map.barriers.some(
+      (b) =>
+        blocks(b) &&
+        ((b.pos[0] === px && b.pos[1] === py && b.side === outSide) ||
+          (b.pos[0] === nx && b.pos[1] === ny && b.side === inSide)),
+    );
+    if (!blocked) {
+      return { label: `向${dirZh}移动 1 格`, text: `向${dirZh}移动1格`, kind: 'move' };
+    }
+  }
+  return null;
+}
 
 export function buildSuggestedActions(world: WorldView | null | undefined): SuggestedAction[] {
   if (!world || world.finished || world.probe || world.mode === 'open_trpg') return [];
@@ -36,16 +89,25 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasHealingWord = prepared.some((s) => s.includes('治疗真言')) && hasSlot1;
     const hasCureWounds = prepared.some((s) => s.includes('疗伤')) && hasSlot1;
     const mapTokens = dnd.tactical_map?.tokens ?? [];
+    const mapCells = dnd.tactical_map?.cells ?? [];
+    const mapBarriers = dnd.tactical_map?.barriers ?? [];
     const pcTok = mapTokens.find((t) => t.kind === 'pc');
     const cellFt = dnd.tactical_map?.cell_ft || 5;
     const visibleHostiles = mapTokens.filter(
       (t) => t.kind === 'hostile' && (typeof t.hp !== 'number' || t.hp > 0),
     );
     const isHidden = dnd.conditions.some((c) => c.id === 'hidden');
+    const canHideNow =
+      dnd.can_hide !== undefined
+        ? dnd.can_hide
+        : !isHidden && visibleHostiles.length === 0 && dnd.encounter_status !== 'ended';
     const distFtTo = (pos: [number, number]) =>
       pcTok ? Math.max(Math.abs(pcTok.pos[0] - pos[0]), Math.abs(pcTok.pos[1] - pos[1])) * cellFt : Infinity;
 
     if (dnd.mode === 'turn_based') {
+      const canMagicAct = Boolean(dnd.economy.action);
+      const canWeaponAct = Boolean(dnd.economy.action || dnd.economy.extra_action);
+      const canBonusAct = Boolean(dnd.economy.bonus_action);
       const hostile = dnd.initiative_order.find(
         (e) =>
           e.faction === 'hostile' &&
@@ -55,14 +117,16 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       const chips: SuggestedAction[] = [];
       if (hostile) {
         if (isCleric) {
-          if (hasGuidingBolt) {
-            chips.push({ label: `${p1}曳光弹 → ${hostile.name}`, text: `用${p1}曳光弹攻击${hostile.name}`, kind: 'item' });
+          if (canMagicAct) {
+            if (hasGuidingBolt) {
+              chips.push({ label: `${p1}曳光弹 → ${hostile.name}`, text: `用${p1}曳光弹攻击${hostile.name}`, kind: 'item' });
+            }
+            chips.push({ label: `圣火术 → ${hostile.name}`, text: `用圣火术攻击${hostile.name}`, kind: 'item' });
+            if (hasChannelDivinity && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.name)) {
+              chips.push({ label: '驱散不死生物', text: `对${hostile.name}使用驱散不死生物`, kind: 'upgrade' });
+            }
           }
-          chips.push({ label: `圣火术 → ${hostile.name}`, text: `用圣火术攻击${hostile.name}`, kind: 'item' });
-          if (hasChannelDivinity && /骸骨|骷髅|不死/.test(hostile.name)) {
-            chips.push({ label: '驱散不死生物', text: `对${hostile.name}使用驱散不死生物`, kind: 'upgrade' });
-          }
-          if (primaryMelee && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 5)) {
+          if (canWeaponAct && primaryMelee && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 5)) {
             chips.push({
               label: `${primaryMelee.name} → ${hostile.name}`,
               text: `用${primaryMelee.name}攻击${hostile.name}`,
@@ -70,14 +134,16 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         } else if (isWizard) {
-          if (hasSlot1) {
-            chips.push({ label: `${p1}魔法飞弹 → ${hostile.name}`, text: `用${p1}魔法飞弹攻击${hostile.name}`, kind: 'item' });
+          if (canMagicAct) {
+            if (hasSlot1) {
+              chips.push({ label: `${p1}魔法飞弹 → ${hostile.name}`, text: `用${p1}魔法飞弹攻击${hostile.name}`, kind: 'item' });
+            }
+            chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
+            if (hasGrease) {
+              chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
+            }
           }
-          chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
-          if (hasGrease) {
-            chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
-          }
-        } else {
+        } else if (canWeaponAct) {
           if (primaryMelee && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 5)) {
             chips.push({
               label: `${primaryMelee.name} → ${hostile.name}`,
@@ -100,64 +166,122 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           }
         }
       }
-      if (isRogue && dnd.economy.bonus_action) {
-        if (visibleHostiles.length === 0) {
+      if (isRogue && canBonusAct) {
+        if (canHideNow) {
           chips.push({ label: '附赠隐匿', text: '用附赠动作隐匿', kind: 'upgrade' });
         } else {
           chips.push({ label: '附赠撤离', text: '用附赠动作撤离', kind: 'upgrade' });
         }
       }
-      if (isCleric && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
+      if (isCleric && canBonusAct && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: `${p1}治疗真言自疗`, text: `对自己施放${p1}治疗真言`, kind: 'item' });
-      } else if (isCleric && hasBless && chips.length < 4) {
+      } else if (isCleric && canMagicAct && hasBless && chips.length < 4) {
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
-      if (hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
+      if (canBonusAct && hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '回气自疗', text: '使用回气恢复生命值', kind: 'item' });
       }
       if (hasActionSurge && !dnd.economy.extra_action) {
         chips.push({ label: '动作如潮', text: '使用动作如潮', kind: 'upgrade' });
       }
-      chips.push(
-        { label: '向西移动 1 格', text: '向西移动1格', kind: 'move' },
-        { label: '退出回合制', text: '退出回合制', kind: 'inspect' },
-      );
+      const stepChip = pickSafeStepChip(dnd.tactical_map, pcTok, dnd.economy.movement_remaining_ft);
+      if (stepChip) {
+        chips.push(stepChip);
+      }
+      chips.push({ label: '退出回合制', text: '退出回合制', kind: 'inspect' });
       return chips.slice(0, 5);
     }
 
     const hand = dnd.summons.find((s) => s.name.includes('法师之手'));
-    const hasOil = world.inventory.some((item) => item.name.includes('灯油'));
-    const hasKey = world.inventory.some((item) => item.name.includes('铜钥匙'));
-    const alcoveOpen = world.location.connections.some((c) => c.id === 'guard_alcove');
-    const vaultOpen = world.location.connections.some((c) => c.id === 'altar_vault');
+    const hasOil = world.inventory.some((item) => item.name.includes('灯油') || item.name.includes('油壶'));
+    const keyItem = world.inventory.find((item) => item.name.includes('钥匙'));
+    const hasKey = Boolean(keyItem);
     const objId = dnd.objective?.id;
+    const objKind =
+      dnd.objective?.kind ??
+      (objId === 'open_vault_door'
+        ? 'open_door'
+        : objId === 'claim_sealed_scroll'
+          ? 'claim_relic'
+          : objId === 'unlock_vault_door'
+            ? 'unlock_door'
+            : undefined);
+    const sanctumZoneId = dnd.objective?.sanctum_zone ?? 'altar_vault';
+    const sanctumDoorId = dnd.objective?.door_id ?? 'vault_door';
+    const relicId = dnd.objective?.relic_id ?? 'sealed_scroll';
+
+    const lockedDoor = mapBarriers.find((b) => b.kind === 'door' && b.state === 'locked');
+    const closedUnlockedDoors = mapBarriers.filter((b) => b.kind === 'door' && b.state === 'closed');
+    const mainClosedDoor =
+      closedUnlockedDoors.find((b) => b.id === sanctumDoorId) ??
+      (objKind === 'open_door' ? closedUnlockedDoors[0] : undefined);
+    const sideClosedDoor = closedUnlockedDoors.find((b) => b.id !== sanctumDoorId);
+    const sanctumConn = world.location.connections.find((c) => c.id === sanctumZoneId);
+    const sideConn = world.location.connections.find(
+      (c) => c.id === 'guard_alcove' || c.id === 'bell_vestry',
+    );
+    const mechanismTok = mapTokens.find(
+      (t) =>
+        t.kind === 'object' &&
+        (t.id === 'portcullis_lever' || t.id === 'bell_rope' || /拉杆|钟绳|机关/.test(t.label)),
+    );
+    const visibleKeyTok = mapTokens.find((t) => t.kind === 'object' && t.label.includes('钥匙'));
+    const relicTok = mapTokens.find(
+      (t) =>
+        t.kind === 'object' &&
+        (t.id === relicId || t.id === 'sealed_scroll' || t.id === 'bronze_chime'),
+    );
+    const lockedDoorName = lockedDoor?.name || (sanctumDoorId === 'sanctum_door' ? '钟室铁木门' : '祭坛石门');
+    const mainDoorName = mainClosedDoor?.name || lockedDoorName;
+    const lockedDoorCell = lockedDoor ? barrierTargetCell(lockedDoor) : null;
+    const nearLockedDoor = Boolean(lockedDoorCell && distFtTo(lockedDoorCell) <= 5);
+    const mainDoorCell = mainClosedDoor ? barrierTargetCell(mainClosedDoor) : null;
+    const nearMainDoor = Boolean(mainDoorCell && distFtTo(mainDoorCell) <= 5);
+    const sideDoorCell = sideClosedDoor ? barrierTargetCell(sideClosedDoor) : null;
+    const nearSideDoor = Boolean(sideDoorCell && distFtTo(sideDoorCell) <= 5);
+
     const chips: SuggestedAction[] = [];
 
-    if (objId === 'open_vault_door') {
-      chips.push({ label: '推开祭坛石门', text: '推开祭坛石门', kind: 'move' });
-    } else if (objId === 'claim_sealed_scroll') {
-      if (world.location.id === 'altar_vault') {
-        // Distance-aware scroll guidance: prompt approaching first if > 5ft away
-        const tokens = dnd.tactical_map?.tokens ?? [];
-        const pcTok = tokens.find((t) => t.kind === 'pc');
-        const scrollTok = tokens.find((t) => t.id === 'sealed_scroll');
-        const distFt =
-          pcTok && scrollTok
-            ? Math.max(Math.abs(pcTok.pos[0] - scrollTok.pos[0]), Math.abs(pcTok.pos[1] - scrollTok.pos[1])) * 5
-            : 0;
+    if (objKind === 'open_door') {
+      if (nearMainDoor) {
+        chips.push({ label: `推开${mainDoorName}`, text: `推开${mainDoorName}`, kind: 'move' });
+      } else if (mainClosedDoor) {
+        const [dx, dy] = mainClosedDoor.pos;
+        chips.push({ label: `靠近${mainDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+      }
+    } else if (objKind === 'claim_relic') {
+      if (world.location.id === sanctumZoneId) {
+        const relicName = relicTok?.label || (relicId === 'bronze_chime' ? '裂纹青铜镇钟铃' : '封印羊皮纸');
+        const distFt = relicTok ? distFtTo(relicTok.pos) : 0;
         if (distFt > 5) {
-          chips.push({ label: '走到封印羊皮纸旁', text: '走到封印羊皮纸旁', kind: 'move' });
+          chips.push({ label: `走到${relicName}旁`, text: `走到${relicName}旁`, kind: 'move' });
         } else {
-          chips.push({ label: '取走封印羊皮纸', text: '拿起封印羊皮纸', kind: 'item' });
+          chips.push({ label: `取走${relicName}`, text: `拿起${relicName}`, kind: 'item' });
         }
-      } else if (vaultOpen) {
-        chips.push({ label: '进入祭坛密室', text: '前往祭坛密室', kind: 'move' });
+      } else if (sanctumConn) {
+        chips.push({ label: `进入${sanctumConn.name}`, text: `前往${sanctumConn.name}`, kind: 'move' });
       }
     }
 
+    const firstVisibleHostile = visibleHostiles[0];
+    const sideDoorName = sideClosedDoor?.name || '木门';
+
     if (isWizard) {
       if (!hand) {
-        chips.push({ label: '法师之手推开偏室木门', text: '用法师之手推开偏室旧木门', kind: 'item' });
+        if (sideClosedDoor) {
+          chips.push({
+            label: `法师之手推开${sideDoorName}`,
+            text: `用法师之手推开${sideDoorName}`,
+            kind: 'item',
+          });
+        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `用法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
       } else if (hand.holding) {
         chips.push({
           label: `法师之手放下${hand.holding}`,
@@ -165,42 +289,71 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'item',
         });
       } else {
-        if (alcoveOpen && !hasKey) {
-          chips.push({ label: '法师之手取铜钥匙', text: '让法师之手拿起铜钥匙', kind: 'item' });
+        if (sideConn && !hasKey && visibleKeyTok) {
+          chips.push({
+            label: `法师之手取${visibleKeyTok.label}`,
+            text: `让法师之手拿起${visibleKeyTok.label}`,
+            kind: 'item',
+          });
         }
-        chips.push({ label: '法师之手拨动铁栏拉杆', text: '让法师之手拨动铁栏后的拉杆机关', kind: 'item' });
+        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `让法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
       }
-      if (hasGrease && world.npcs.length > 0) {
+      if (hasGrease && firstVisibleHostile) {
         chips.push({
-          label: `${p1}油腻术 → ${world.npcs[0].name}脚下`,
-          text: `在${world.npcs[0].name}脚下施放${p1}油腻术`,
+          label: `${p1}油腻术 → ${firstVisibleHostile.label}脚下`,
+          text: `在${firstVisibleHostile.label}脚下施放${p1}油腻术`,
           kind: 'item',
         });
-      } else {
-        chips.push({ label: '次级幻象造木箱', text: '用次级幻象在(4,4)制造一个木箱', kind: 'inspect' });
+      } else if (firstVisibleHostile) {
+        chips.push({
+          label: `火焰箭 → ${firstVisibleHostile.label}`,
+          text: `用火焰箭攻击${firstVisibleHostile.label}`,
+          kind: 'item',
+        });
       }
     } else if (isCleric) {
-      if (world.npcs.length > 0) {
+      if (firstVisibleHostile) {
         if (hasGuidingBolt) {
           chips.push({
-            label: `${p1}曳光弹 → ${world.npcs[0].name}`,
-            text: `用${p1}曳光弹攻击${world.npcs[0].name}`,
+            label: `${p1}曳光弹 → ${firstVisibleHostile.label}`,
+            text: `用${p1}曳光弹攻击${firstVisibleHostile.label}`,
             kind: 'item',
           });
         } else {
           chips.push({
-            label: `圣火术 → ${world.npcs[0].name}`,
-            text: `用圣火术攻击${world.npcs[0].name}`,
+            label: `圣火术 → ${firstVisibleHostile.label}`,
+            text: `用圣火术攻击${firstVisibleHostile.label}`,
             kind: 'item',
           });
         }
       }
-      if (!alcoveOpen) {
-        chips.push({ label: '推开偏室旧木门', text: '推开偏室旧木门', kind: 'move' });
-      } else if (!hasKey) {
-        chips.push({ label: '前往守卫偏室', text: '前往守卫偏室', kind: 'move' });
-      } else if (objId === 'unlock_vault_door') {
-        chips.push({ label: '铜钥匙解锁祭坛石门', text: '用铜钥匙解锁祭坛石门', kind: 'item' });
+      if (sideClosedDoor && !sideConn && !hasKey) {
+        if (nearSideDoor) {
+          chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
+        } else {
+          const [dx, dy] = sideClosedDoor.pos;
+          chips.push({ label: `靠近${sideDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+        }
+      } else if (sideConn && !hasKey) {
+        chips.push({ label: `前往${sideConn.name}`, text: `前往${sideConn.name}`, kind: 'move' });
+      } else if (hasKey && lockedDoor) {
+        if (nearLockedDoor) {
+          chips.push({
+            label: `${keyItem!.name}解锁${lockedDoorName}`,
+            text: `用${keyItem!.name}解锁${lockedDoorName}`,
+            kind: 'item',
+          });
+        } else {
+          const [dx, dy] = lockedDoor.pos;
+          chips.push({ label: `靠近${lockedDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+        }
       }
       if (dnd.actor.hp < dnd.actor.max_hp && (hasHealingWord || hasCureWounds)) {
         chips.push({
@@ -212,7 +365,6 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
     } else if (isRogue) {
-      const firstVisibleHostile = visibleHostiles[0];
       if (firstVisibleHostile) {
         const dFt = distFtTo(firstVisibleHostile.pos);
         if (dFt <= 5 && primaryMelee) {
@@ -229,75 +381,103 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           });
         }
       }
-      const atPillarCover = Boolean(pcTok && pcTok.pos[0] === 1 && pcTok.pos[1] === 3);
-      if (atPillarCover) {
-        if (!isHidden && visibleHostiles.length === 0) {
-          chips.push({ label: '原地隐匿', text: '隐匿', kind: 'upgrade' });
-        }
+      const visibleFogCell = mapCells.find(
+        (c) =>
+          c.obscured &&
+          (!pcTok || c.pos[0] !== pcTok.pos[0] || c.pos[1] !== pcTok.pos[1]),
+      );
+      if (canHideNow) {
+        chips.push({ label: '原地隐匿', text: '隐匿', kind: 'upgrade' });
+      } else if (visibleHostiles.length > 0 && visibleFogCell) {
+        const [fx, fy] = visibleFogCell.pos;
+        chips.push({ label: `踏入浓雾(${fx},${fy})`, text: `移动到(${fx},${fy})`, kind: 'move' });
       } else if (
         world.location.id === 'cellar_hall' &&
         visibleHostiles.length > 0 &&
-        (dnd.tactical_map?.cells ?? []).some((c) => c.pos[0] === 1 && c.pos[1] === 3 && c.visibility !== 'seen')
+        !(pcTok && pcTok.pos[0] === 1 && pcTok.pos[1] === 3) &&
+        mapCells.some((c) => c.pos[0] === 1 && c.pos[1] === 3 && c.visibility !== 'seen')
       ) {
         chips.push({ label: '躲至石柱后(1,3)', text: '移动到(1,3)', kind: 'move' });
       }
-      const lockedDoor = (dnd.tactical_map?.barriers ?? []).find(
-        (b) => b.kind === 'door' && b.state === 'locked',
-      );
-      const lockedDoorCell: [number, number] | null = lockedDoor
-        ? [
-            lockedDoor.pos[0] + (lockedDoor.side === 'e' ? 1 : lockedDoor.side === 'w' ? -1 : 0),
-            lockedDoor.pos[1] + (lockedDoor.side === 'n' ? 1 : lockedDoor.side === 's' ? -1 : 0),
-          ]
-        : null;
-      const nearLockedDoor = Boolean(lockedDoorCell && distFtTo(lockedDoorCell) <= 5);
-      if (hasThievesTools && !vaultOpen && objId !== 'open_vault_door' && objId !== 'claim_sealed_scroll') {
+      if (hasThievesTools && !sanctumConn && objKind !== 'open_door' && objKind !== 'claim_relic') {
         if (nearLockedDoor) {
-          chips.push({ label: '盗贼工具撬祭坛石门', text: '用盗贼工具撬开祭坛石门', kind: 'item' });
+          chips.push({
+            label: `盗贼工具撬${lockedDoorName}`,
+            text: `用盗贼工具撬开${lockedDoorName}`,
+            kind: 'item',
+          });
         } else if (
-          world.location.id === 'cellar_hall' &&
+          lockedDoor &&
           pcTok &&
           !(pcTok.pos[0] === 5 && pcTok.pos[1] === 6) &&
-          (dnd.tactical_map?.cells ?? []).some((c) => c.pos[0] === 5 && c.pos[1] === 6)
+          mapCells.some((c) => c.pos[0] === 5 && c.pos[1] === 6)
         ) {
-          chips.push({ label: '靠近祭坛石门(5,6)', text: '移动到(5,6)', kind: 'move' });
+          chips.push({ label: `靠近${lockedDoorName}(5,6)`, text: '移动到(5,6)', kind: 'move' });
         }
-      } else if (!alcoveOpen) {
-        chips.push({ label: '推开偏室旧木门', text: '推开偏室旧木门', kind: 'move' });
+      } else if (sideClosedDoor && nearSideDoor) {
+        chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
       }
     } else {
-      if (world.npcs.length > 0 && primaryMelee) {
-        chips.push({
-          label: `${primaryMelee.name}攻击${world.npcs[0].name}`,
-          text: `用${primaryMelee.name}攻击${world.npcs[0].name}`,
-          kind: 'combat_attack',
-        });
+      if (firstVisibleHostile) {
+        const dFt = distFtTo(firstVisibleHostile.pos);
+        if (dFt <= 5 && primaryMelee) {
+          chips.push({
+            label: `${primaryMelee.name}攻击${firstVisibleHostile.label}`,
+            text: `用${primaryMelee.name}攻击${firstVisibleHostile.label}`,
+            kind: 'combat_attack',
+          });
+        } else if (hasLongbow && dFt <= 150) {
+          chips.push({
+            label: `长弓射击${firstVisibleHostile.label}`,
+            text: `用长弓射击${firstVisibleHostile.label}`,
+            kind: 'combat_attack',
+          });
+        }
       }
-      if (!alcoveOpen) {
-        chips.push({ label: '推开偏室旧木门', text: '推开偏室旧木门', kind: 'move' });
-      } else if (!hasKey) {
-        chips.push({ label: '前往守卫偏室', text: '前往守卫偏室', kind: 'move' });
-      } else if (objId === 'unlock_vault_door') {
-        chips.push({ label: '铜钥匙解锁祭坛石门', text: '用铜钥匙解锁祭坛石门', kind: 'item' });
+      if (sideClosedDoor && !sideConn && !hasKey) {
+        if (nearSideDoor) {
+          chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
+        } else {
+          const [dx, dy] = sideClosedDoor.pos;
+          chips.push({ label: `靠近${sideDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+        }
+      } else if (sideConn && !hasKey) {
+        chips.push({ label: `前往${sideConn.name}`, text: `前往${sideConn.name}`, kind: 'move' });
+      } else if (hasKey && lockedDoor) {
+        if (nearLockedDoor) {
+          chips.push({
+            label: `${keyItem!.name}解锁${lockedDoorName}`,
+            text: `用${keyItem!.name}解锁${lockedDoorName}`,
+            kind: 'item',
+          });
+        } else {
+          const [dx, dy] = lockedDoor.pos;
+          chips.push({ label: `靠近${lockedDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+        }
       }
       if (hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '回气自疗', text: '使用回气恢复生命值', kind: 'item' });
       }
     }
 
-    if (hasOil && pcTok) {
-      const oilCellVisible = (dnd.tactical_map?.cells ?? []).some(
-        (c) => c.pos[0] === 3 && c.pos[1] === 4 && c.visibility !== 'seen',
-      );
-      if (distFtTo([3, 4]) <= 5 && oilCellVisible) {
-        chips.push({ label: '泼洒灯油', text: '把随身灯油泼在(3,4)', kind: 'item' });
+    if (hasOil && pcTok && firstVisibleHostile) {
+      const [hx, hy] = firstVisibleHostile.pos;
+      if (distFtTo([hx, hy]) <= 5) {
+        chips.push({ label: '泼洒灯油', text: `把随身灯油泼在(${hx},${hy})`, kind: 'item' });
       }
     }
-    chips.push({
-      label: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
-      text: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
-      kind: 'move',
-    });
+    const canEnterTb =
+      dnd.can_enter_turn_based !== undefined
+        ? dnd.can_enter_turn_based
+        : dnd.encounter_status === 'paused' ||
+          (dnd.encounter_status !== 'ended' && (visibleHostiles.length > 0 || world.npcs.length > 0));
+    if (canEnterTb) {
+      chips.push({
+        label: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
+        text: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
+        kind: 'move',
+      });
+    }
     return chips.slice(0, 5);
   }
 

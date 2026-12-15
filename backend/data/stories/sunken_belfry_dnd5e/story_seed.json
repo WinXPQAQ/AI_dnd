@@ -1,0 +1,1145 @@
+{
+  "engine": "dnd5e",
+  "world_meta": {
+    "campaign_id": "sunken_belfry_dnd5e",
+    "title": "沉水钟楼 · D&D 5e 模组",
+    "summary": "暴雨淹没江畔废弃钟楼，浅水困难地形与西侧江雾重度遮蔽交织，SRD 5.2.1 僵尸（不死韧性）与骸骨哨兵把守着钟座密室，全四职业可玩。",
+    "reader": {
+      "theme": "ember_road",
+      "place": "江畔废弃渡口 · 沉水钟楼",
+      "premise": "暴雨漫灌江畔钟楼，积水礼拜堂与西侧浓雾中徘徊着不死僵尸，青铜钟栏后垂着钟绳机关，钟座密室里封存着裂纹青铜镇钟铃。",
+      "chapter": "SRD 5.2.1 · 四职业通用模组",
+      "notebook_title": "钟楼手记",
+      "finale": "沉水钟楼",
+      "restart": "重回积水礼拜堂",
+      "title": "沉水钟楼 · D&D 5e 模组"
+    },
+    "opening": {
+      "scene_text": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是林岚，一名 3 级法师，此刻站在积水礼拜堂（2,4）的干燥石阶上。你随身携带着橡木短棍、匕首与一瓶随身灯油，法术书里备妥了戏法（火焰箭、法师之手、次级幻象）与法术（护盾术、魔法飞弹、油腻术、定身术、迷踪步）。\n\n前方 10 英尺的浅水中（4,4），一具浸水浮肿的溺水僵尸正拖着僵硬步子向你逼近。北侧是青铜钟栏，隔着钟栏能看见隔间内垂着一条青铜钟绳机关（2,8）；钟栏东侧是一扇上锁的钟室铁木门；东侧则有一扇关着的值房木门，门缝里透着微弱灯光。\n\n你可以用自由中文行动——例如用「火焰箭」或「油腻术」借浅水困难地形风筝僵尸、施放「法师之手」隔栏拉动青铜钟绳解锁铁木门、推开值房木门搜寻钥匙，或直接「进入回合制」迎战。"
+    }
+  },
+  "dnd5e": {
+    "engine": "dnd5e",
+    "ruleset_id": "srd-5.2.1",
+    "compendium_revision": "srd-5.2.1-m1",
+    "variant_id": "pure",
+    "meta": {
+      "slice_id": "sunken_belfry_srd521",
+      "title": "沉水钟楼 · SRD 5.2.1 冒险模组",
+      "summary": "暴雨漫灌江畔废弃钟楼，积水困难地形与江雾重度遮蔽交错，溺水僵尸（不死韧性）与骸骨哨兵把守着钟座密室中的镇钟铃。",
+      "level_range": [
+        1,
+        3
+      ],
+      "theme": "ember_road",
+      "objective_spec": {
+        "victory_label": "已取得裂纹青铜镇钟铃，沉水钟楼通关",
+        "door_id": "sanctum_door",
+        "sanctum_zone": "belfry_sanctum",
+        "first_encounter_id": "belfry_undead",
+        "second_encounter_id": "sanctum_warden",
+        "guardian_ids": [
+          "sanctum_zombie"
+        ],
+        "relic_id": "bronze_chime",
+        "stages": {
+          "defeat_guardian": {
+            "id": "defeat_sanctum_warden",
+            "label": "击败钟座密室的腐朽敲钟人"
+          },
+          "claim_relic": {
+            "id": "claim_bronze_chime",
+            "label": "进入钟座密室取走裂纹青铜镇钟铃"
+          },
+          "open_door": {
+            "id": "open_sanctum_door",
+            "label": "钟室铁木门已解锁，推开铁木门进入钟座密室"
+          },
+          "unlock_door": {
+            "id": "unlock_sanctum_door",
+            "label": "礼拜堂已清场，拉动钟绳机关或用值房钥匙解锁钟室铁木门"
+          },
+          "unlock_door_thieves": {
+            "id": "unlock_sanctum_door",
+            "label": "礼拜堂已清场，拉动钟绳机关、用值房钥匙或盗贼工具撬开钟室铁木门"
+          },
+          "initial": {
+            "id": "clear_belfry_undead",
+            "label": "应对积水礼拜堂中的不死生物，设法开启北侧钟室铁木门"
+          }
+        }
+      }
+    },
+    "clock_sec": 0,
+    "auto_monsters": true,
+    "mode": "exploration",
+    "zones": {
+      "ferry_steps": {
+        "name": "渡口湿阶",
+        "aliases": [
+          "渡口",
+          "湿阶",
+          "石阶"
+        ],
+        "scene": "江水顺着青苔石阶不断拍岸，高处的废弃钟楼半截浸在雨雾里。",
+        "light": "dim",
+        "bounds": [
+          [
+            0,
+            0
+          ],
+          [
+            3,
+            2
+          ]
+        ]
+      },
+      "belfry_nave": {
+        "name": "积水礼拜堂",
+        "aliases": [
+          "礼拜堂",
+          "中庭",
+          "积水大厅"
+        ],
+        "scene": "半尺深的江水漫过礼拜堂中段，西侧断柱间浓雾弥漫；北侧是青铜钟栏与锁闭的钟室铁木门，东侧掩着值房木门。",
+        "light": "dim",
+        "bounds": [
+          [
+            0,
+            3
+          ],
+          [
+            6,
+            7
+          ]
+        ]
+      },
+      "belfry_niche": {
+        "name": "钟绳隔间",
+        "aliases": [
+          "隔间",
+          "钟栏后"
+        ],
+        "scene": "青铜钟栏隔出的窄间，梁上垂下一根连向钟室门闩的青铜钟绳机关。",
+        "light": "dim",
+        "bounds": [
+          [
+            1,
+            8
+          ],
+          [
+            4,
+            9
+          ]
+        ]
+      },
+      "bell_vestry": {
+        "name": "守钟人值房",
+        "aliases": [
+          "值房",
+          "偏室",
+          "守钟人室"
+        ],
+        "scene": "干燥的石砖小屋内灯火微弱，木案上放着一枚值房黄铜钥匙与一只值房灯油壶。",
+        "light": "bright",
+        "bounds": [
+          [
+            7,
+            3
+          ],
+          [
+            10,
+            7
+          ]
+        ]
+      },
+      "belfry_sanctum": {
+        "name": "钟座密室",
+        "aliases": [
+          "密室",
+          "钟座",
+          "钟室"
+        ],
+        "scene": "沉重的铁木门后积着两洼冷雨，断裂的钟架下静静摆着一只裂纹青铜镇钟铃。",
+        "light": "dark",
+        "bounds": [
+          [
+            5,
+            8
+          ],
+          [
+            9,
+            10
+          ]
+        ]
+      }
+    },
+    "grid": {
+      "cell_ft": 5,
+      "walls": [
+        [
+          [
+            7,
+            7
+          ],
+          [
+            7,
+            8
+          ]
+        ],
+        [
+          [
+            8,
+            7
+          ],
+          [
+            8,
+            8
+          ]
+        ],
+        [
+          [
+            9,
+            7
+          ],
+          [
+            9,
+            8
+          ]
+        ],
+        [
+          [
+            4,
+            8
+          ],
+          [
+            5,
+            8
+          ]
+        ],
+        [
+          [
+            4,
+            9
+          ],
+          [
+            5,
+            9
+          ]
+        ]
+      ],
+      "blocked_cells": [
+        [
+          6,
+          3
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          6,
+          7
+        ],
+        [
+          0,
+          7
+        ]
+      ],
+      "difficult": [
+        [
+          3,
+          4
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          2,
+          6
+        ],
+        [
+          6,
+          8
+        ],
+        [
+          7,
+          8
+        ]
+      ],
+      "obscured": [
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "edges": [
+        {
+          "id": "belfry_grate",
+          "kind": "grate",
+          "name": "青铜钟栏",
+          "aliases": [
+            "钟栏",
+            "铁栏",
+            "栅栏"
+          ],
+          "between_zones": [
+            "belfry_nave",
+            "belfry_niche"
+          ],
+          "cells": [
+            [
+              1,
+              7
+            ],
+            [
+              2,
+              7
+            ],
+            [
+              3,
+              7
+            ],
+            [
+              4,
+              7
+            ]
+          ],
+          "blocks_movement": true,
+          "blocks_sight": false,
+          "total_cover": false,
+          "allows_tiny_hand": true
+        },
+        {
+          "id": "vestry_door",
+          "kind": "door",
+          "name": "值房木门",
+          "aliases": [
+            "值房门",
+            "木门",
+            "守钟人门",
+            "值房的门"
+          ],
+          "between_zones": [
+            "belfry_nave",
+            "bell_vestry"
+          ],
+          "cells": [
+            [
+              6,
+              5
+            ]
+          ],
+          "closed": true,
+          "locked": false,
+          "blocks_movement_when_closed": true,
+          "blocks_sight_when_closed": true,
+          "total_cover_when_closed": true
+        },
+        {
+          "id": "sanctum_door",
+          "kind": "door",
+          "name": "钟室铁木门",
+          "aliases": [
+            "钟室门",
+            "铁木门",
+            "密室门",
+            "钟室的门",
+            "铁门"
+          ],
+          "between_zones": [
+            "belfry_nave",
+            "belfry_sanctum"
+          ],
+          "cells": [
+            [
+              5,
+              7
+            ]
+          ],
+          "closed": true,
+          "locked": true,
+          "lockpick_dc": 15,
+          "unlock_by": [
+            "belfry_key",
+            "bell_rope"
+          ],
+          "blocks_movement_when_closed": true,
+          "blocks_sight_when_closed": true,
+          "total_cover_when_closed": true
+        }
+      ]
+    },
+    "actors": {
+      "pc": {
+        "id": "pc",
+        "name": "林岚",
+        "faction": "party",
+        "class_name": "法师",
+        "hit_die": 6,
+        "level": 3,
+        "zone": "belfry_nave",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 12,
+        "hp": 20,
+        "max_hp": 20,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 16,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "int",
+          "wis"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "investigation",
+          "perception",
+          "stealth"
+        ],
+        "spellcasting": {
+          "ability": "int",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "fire_bolt",
+            "mage_hand",
+            "minor_illusion"
+          ],
+          "prepared": [
+            "shield",
+            "magic_missile",
+            "grease",
+            "hold_person",
+            "misty_step"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "quarterstaff",
+            "name": "橡木短棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "arcane_recovery": {
+            "name": "奥术回想",
+            "uses": 1,
+            "max_uses": 1,
+            "recharge": "long_rest",
+            "max_slot_level_sum": 2
+          }
+        },
+        "conditions": []
+      },
+      "nave_zombie": {
+        "id": "nave_zombie",
+        "ai": "zombie",
+        "name": "溺水僵尸",
+        "aliases": [
+          "溺水僵尸",
+          "礼拜堂僵尸",
+          "僵尸"
+        ],
+        "faction": "hostile",
+        "creature_type": "undead",
+        "cr": "1/4",
+        "zone": "belfry_nave",
+        "pos": [
+          4,
+          4
+        ],
+        "speed_ft": 20,
+        "reach_ft": 5,
+        "ac": 8,
+        "hp": 15,
+        "max_hp": 15,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 13,
+          "dex": 6,
+          "con": 16,
+          "int": 3,
+          "wis": 6,
+          "cha": 5
+        },
+        "immunities": [
+          "poison"
+        ],
+        "condition_immunities": [
+          "exhaustion",
+          "poisoned"
+        ],
+        "traits": [
+          "undead_fortitude"
+        ],
+        "weapons": [
+          {
+            "id": "slam",
+            "name": "猛击",
+            "attack_bonus": 3,
+            "damage_dice": "1d8",
+            "damage_mod": 1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5
+          }
+        ],
+        "conditions": [],
+        "save_proficiencies": [
+          "wis"
+        ]
+      },
+      "vestry_skeleton": {
+        "id": "vestry_skeleton",
+        "ai": "skeleton",
+        "name": "钟楼骸骨哨兵",
+        "faction": "hostile",
+        "creature_type": "undead",
+        "cr": "1/4",
+        "zone": "bell_vestry",
+        "pos": [
+          8,
+          5
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "hp": 13,
+        "max_hp": 13,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 15,
+          "int": 6,
+          "wis": 8,
+          "cha": 5
+        },
+        "vulnerabilities": [
+          "bludgeoning"
+        ],
+        "immunities": [
+          "poison"
+        ],
+        "condition_immunities": [
+          "exhaustion",
+          "poisoned"
+        ],
+        "weapons": [
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5
+          },
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "range_ft": [
+              80,
+              320
+            ]
+          }
+        ],
+        "conditions": [],
+        "aliases": [
+          "骸骨哨兵",
+          "骷髅哨兵",
+          "哨兵",
+          "骷髅",
+          "骸骨"
+        ]
+      }
+    },
+    "objects": {
+      "belfry_key": {
+        "id": "belfry_key",
+        "name": "值房黄铜钥匙",
+        "aliases": [
+          "黄铜钥匙",
+          "值房钥匙",
+          "铜钥匙",
+          "钥匙"
+        ],
+        "holder": "bell_vestry",
+        "zone": "bell_vestry",
+        "pos": [
+          7,
+          5
+        ],
+        "weight_lb": 0.5,
+        "magical": false,
+        "worn_by": null,
+        "unlocks": "sanctum_door"
+      },
+      "vestry_oil": {
+        "id": "vestry_oil",
+        "equipment_id": "oil_flask",
+        "name": "值房灯油壶",
+        "aliases": [
+          "灯油壶",
+          "油壶",
+          "玻璃油壶",
+          "灯油"
+        ],
+        "holder": "bell_vestry",
+        "zone": "bell_vestry",
+        "pos": [
+          7,
+          4
+        ],
+        "weight_lb": 1.0,
+        "magical": false,
+        "flammable": true,
+        "worn_by": null
+      },
+      "oil_flask_pc": {
+        "id": "oil_flask_pc",
+        "equipment_id": "oil_flask",
+        "name": "随身灯油瓶",
+        "aliases": [
+          "随身灯油",
+          "油瓶"
+        ],
+        "holder": "pc",
+        "zone": "belfry_nave",
+        "pos": [
+          2,
+          4
+        ],
+        "weight_lb": 1.0,
+        "magical": false,
+        "flammable": true,
+        "worn_by": "pc"
+      },
+      "bell_rope": {
+        "id": "bell_rope",
+        "name": "青铜钟绳机关",
+        "aliases": [
+          "钟绳",
+          "钟绳机关",
+          "拉绳",
+          "机关"
+        ],
+        "holder": "belfry_niche",
+        "zone": "belfry_niche",
+        "pos": [
+          2,
+          8
+        ],
+        "kind": "mechanism",
+        "weight_lb": 4.0,
+        "magical": false,
+        "toggled": false,
+        "controls": "sanctum_door"
+      },
+      "bronze_chime": {
+        "id": "bronze_chime",
+        "name": "裂纹青铜镇钟铃",
+        "aliases": [
+          "青铜镇钟铃",
+          "镇钟铃",
+          "青铜铃",
+          "钟铃",
+          "铃铛"
+        ],
+        "holder": "belfry_sanctum",
+        "zone": "belfry_sanctum",
+        "pos": [
+          7,
+          9
+        ],
+        "weight_lb": 2.0,
+        "magical": true,
+        "worn_by": null
+      }
+    },
+    "encounters": {
+      "belfry_undead": {
+        "id": "belfry_undead",
+        "label": "积水礼拜堂遭遇战",
+        "default": true,
+        "trigger_zones": [
+          "belfry_nave",
+          "bell_vestry"
+        ],
+        "roster": [
+          "pc",
+          "nave_zombie",
+          "vestry_skeleton"
+        ]
+      },
+      "sanctum_warden": {
+        "id": "sanctum_warden",
+        "label": "钟座守卫遭遇战",
+        "trigger_on_enter_zone": "belfry_sanctum",
+        "roster": [
+          "pc",
+          "sanctum_zombie"
+        ],
+        "spawn_actors": {
+          "sanctum_zombie": {
+            "id": "sanctum_zombie",
+            "ai": "zombie",
+            "name": "腐朽敲钟人",
+            "aliases": [
+              "敲钟人",
+              "腐朽敲钟人",
+              "密室僵尸",
+              "僵尸守卫",
+              "僵尸"
+            ],
+            "faction": "hostile",
+            "creature_type": "undead",
+            "cr": "1/4",
+            "zone": "belfry_sanctum",
+            "pos": [
+              8,
+              9
+            ],
+            "speed_ft": 20,
+            "reach_ft": 5,
+            "ac": 8,
+            "hp": 15,
+            "max_hp": 15,
+            "temp_hp": 0,
+            "proficiency_bonus": 2,
+            "abilities": {
+              "str": 13,
+              "dex": 6,
+              "con": 16,
+              "int": 3,
+              "wis": 6,
+              "cha": 5
+            },
+            "immunities": [
+              "poison"
+            ],
+            "condition_immunities": [
+              "exhaustion",
+              "poisoned"
+            ],
+            "traits": [
+              "undead_fortitude"
+            ],
+            "weapons": [
+              {
+                "id": "slam",
+                "name": "猛击",
+                "attack_bonus": 3,
+                "damage_dice": "1d8",
+                "damage_mod": 1,
+                "damage_type": "bludgeoning",
+                "reach_ft": 5
+              }
+            ],
+            "conditions": [],
+            "save_proficiencies": [
+              "wis"
+            ]
+          }
+        }
+      }
+    },
+    "victory": {
+      "id": "belfry_relic_secured",
+      "relic_object_id": "bronze_chime",
+      "require_encounter_cleared": "sanctum_warden",
+      "title": "镇钟铃重归平静",
+      "text": "腐朽敲钟人终于彻底散落进冷水里，你从断裂钟架下取走裂纹青铜镇钟铃，沉水钟楼中的亡灵余响随之平息。",
+      "scene": "暴雨渐歇，铁木门后的江水不再翻涌。裂纹青铜镇钟铃在你掌中安静泛着微光，你可以带着它从容离开渡口。"
+    },
+    "character_presets": {
+      "wizard": {
+        "id": "wizard",
+        "name": "林岚",
+        "class_name": "法师",
+        "summary": "3 级法师 · 控场与戏法机关专家（油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）",
+        "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是林岚，一名 3 级法师，此刻站在积水礼拜堂（2,4）的干燥石阶上。你随身携带着橡木短棍、匕首与一瓶随身灯油，法术书里备妥了戏法（火焰箭、法师之手、次级幻象）与法术（护盾术、魔法飞弹、油腻术、定身术、迷踪步）。\n\n前方 10 英尺的浅水中（4,4），一具浸水浮肿的溺水僵尸正拖着僵硬步子向你逼近。北侧是青铜钟栏，隔着钟栏能看见隔间内垂着一条青铜钟绳机关（2,8）；钟栏东侧是一扇上锁的钟室铁木门；东侧则有一扇关着的值房木门，门缝里透着微弱灯光。\n\n你可以用自由中文行动——例如用「火焰箭」或「油腻术」借浅水困难地形风筝僵尸、施放「法师之手」隔栏拉动青铜钟绳解锁铁木门、推开值房木门搜寻钥匙，或直接「进入回合制」迎战。"
+      },
+      "fighter": {
+        "id": "fighter",
+        "name": "沈岳",
+        "class_name": "战士",
+        "summary": "3 级战士 · 高甲前排与爆发斩杀（重甲 AC 16 / HP 28 / 长剑长弓 / 回气×2 / 动作如潮）",
+        "actor": {
+          "id": "pc",
+          "name": "沈岳",
+          "faction": "party",
+          "class_id": "fighter",
+          "class_name": "战士",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            2,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 16,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 16,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "con"
+          ],
+          "skill_proficiencies": [
+            "athletics",
+            "perception",
+            "intimidation",
+            "survival"
+          ],
+          "weapons": [
+            {
+              "id": "longsword",
+              "name": "长剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "longbow",
+              "name": "长弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d8",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                150,
+                600
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "second_wind": {
+              "name": "回气",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            },
+            "action_surge": {
+              "name": "动作如潮",
+              "uses": 1,
+              "max_uses": 1,
+              "recharge": "short_rest"
+            }
+          },
+          "conditions": []
+        },
+        "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是沈岳，一名 3 级战士，身披链甲（AC 16，生命值 28/28），此刻站在积水礼拜堂（2,4）的干燥石阶上。你随身携带着长剑、长弓与一瓶随身灯油，精通「回气」自疗（2 次）与「动作如潮」（额外动作，不可施法）。\n\n前方 10 英尺的浅水中（4,4），一具溺水僵尸正缓缓涉水逼近；东侧关着的值房木门后隐约传来骨节碰撞声，北侧是上锁的钟室铁木门。\n\n你可以用自由中文行动——例如先以长弓远射或借「动作如潮」爆发斩杀不死敌人、推开东侧值房木门夺取值房黄铜钥匙，再打开北侧钟室铁木门夺回裂纹青铜镇钟铃。"
+      },
+      "cleric": {
+        "id": "cleric",
+        "name": "陆明薇",
+        "class_name": "牧师",
+        "summary": "3 级牧师 · 圣光支援与不死克星（重甲持盾 AC 18 / 圣火术 / 曳光弹 / 祝福 / 治疗真言 / 驱散不死）",
+        "actor": {
+          "id": "pc",
+          "name": "陆明薇",
+          "faction": "party",
+          "class_id": "cleric",
+          "class_name": "牧师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            2,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 14,
+            "dex": 10,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 12
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "insight",
+            "medicine",
+            "religion",
+            "perception"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "sacred_flame"
+            ],
+            "prepared": [
+              "bless",
+              "cure_wounds",
+              "healing_word",
+              "guiding_bolt"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "mace",
+              "name": "钉头锤",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "channel_divinity": {
+              "name": "引导神力",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": []
+        },
+        "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是陆明薇，一名 3 级牧师，身着链甲手持盾牌（AC 18，生命值 24/24），此刻站在积水礼拜堂（2,4）的干燥石阶上。你随身携带着钉头锤、匕首与一瓶随身灯油，备妥了神术（圣火术、曳光弹、祝福术、治疗真言、疗伤术）与 2 次「引导神力 · 驱散不死生物」。\n\n前方 10 英尺的浅水中（4,4），一具散发死气的溺水僵尸正蹒跚逼近；僵尸的「不死韧性」在面对光耀伤害时会彻底失效！东侧值房木门后还潜伏着不死哨兵，北侧是上锁的钟室铁木门。\n\n你可以用自由中文行动——例如施放「曳光弹」或「圣火术」以光耀神术克制僵尸的不死韧性、发动「驱散不死生物」击退亡灵，或推开值房木门寻得钥匙进入钟座密室。"
+      },
+      "rogue": {
+        "id": "rogue",
+        "name": "谢无咎",
+        "class_name": "游荡者",
+        "summary": "3 级游荡者 · 隐匿偷袭与撬锁潜行（镶钉皮甲 AC 15 / 灵巧动作 / 偷袭 +2d6 / 盗贼工具撬锁）",
+        "starting_objects": {
+          "thieves_tools": {
+            "id": "thieves_tools",
+            "equipment_id": "thieves_tools",
+            "name": "盗贼工具",
+            "holder": "pc",
+            "zone": "belfry_nave",
+            "pos": [
+              2,
+              4
+            ],
+            "weight_lb": 1.0,
+            "magical": false,
+            "worn_by": "pc"
+          }
+        },
+        "actor": {
+          "id": "pc",
+          "name": "谢无咎",
+          "faction": "party",
+          "class_id": "rogue",
+          "class_name": "游荡者",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            2,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 14,
+            "int": 12,
+            "wis": 12,
+            "cha": 10
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "int"
+          ],
+          "skill_proficiencies": [
+            "stealth",
+            "sleight_of_hand",
+            "acrobatics",
+            "perception"
+          ],
+          "tool_proficiencies": [
+            "thieves_tools"
+          ],
+          "traits": [
+            "cunning_action",
+            "sneak_attack"
+          ],
+          "weapons": [
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            },
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "features": {},
+          "conditions": []
+        },
+        "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是谢无咎，一名 3 级游荡者，身着轻便的镶钉皮甲（AC 15，生命值 24/24），此刻站在积水礼拜堂（2,4）的干燥石阶上。你随身携带着短剑、短弓、匕首、一套「盗贼工具」与一瓶随身灯油，精通「灵巧动作」（附赠疾走/撤离/隐匿）与「偷袭」（优势命中额外造成 +2d6 伤害）。\n\n前方 10 英尺的浅水中（4,4）有一具溺水僵尸；左后一步之外（1,3）正是一团重度遮蔽的江雾，踏入雾中即可遮蔽身形隐匿。北侧是青铜钟栏与上锁的钟室铁木门，东侧是一扇未上锁的值房木门。\n\n你可以用自由中文行动——例如一步踏入西侧浓雾（1,3）执行「隐匿」再出雾以短弓/短剑触发「偷袭」，或直接贴近北侧钟室铁木门用「盗贼工具」撬开铁木门锁，开辟第三条潜行通关路线。"
+      }
+    }
+  }
+}

@@ -27,12 +27,15 @@ function shortTokenText(label: string, kind: string): string {
     if (label.includes('甲')) return '甲';
     if (label.includes('乙')) return '乙';
     if (label.includes('骸骨') || label.includes('骷髅')) return '骸';
+    if (label.includes('僵尸') || label.includes('敲钟')) return '尸';
     return label.slice(0, 1) || '敌';
   }
   if (label.includes('钥匙')) return '钥';
   if (label.includes('羊皮纸') || label.includes('密卷')) return '卷';
+  if (label.includes('镇钟') || label.includes('钟铃')) return '铃';
+  if (label.includes('钟绳')) return '绳';
   if (label.includes('拉杆') || label.includes('机关')) return '机';
-  if (label.includes('灯油')) return '油';
+  if (label.includes('灯油') || label.includes('油壶')) return '油';
   return label.slice(0, 1) || '物';
 }
 
@@ -88,6 +91,10 @@ function buildTileActions(
   const slot1 = lowestAvailableSlot(dnd, 1);
   const slot2 = lowestAvailableSlot(dnd, 2);
   const p1 = upcastPrefix(slot1, 1);
+  const inCombat = dnd?.mode === 'turn_based';
+  const canMagicAct = !inCombat || Boolean(dnd?.economy.action);
+  const canWeaponAct = !inCombat || Boolean(dnd?.economy.action || dnd?.economy.extra_action);
+  const canBonusAct = !inCombat || Boolean(dnd?.economy.bonus_action);
 
   if (hostile) {
     const hpNote =
@@ -96,34 +103,41 @@ function buildTileActions(
         : '';
     const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}`;
 
-    if (prepared.some((s) => s.includes('曳光')) && slot1 !== null && distFt <= 120) {
-      chips.push({ label: `${p1}曳光弹`, command: `用${p1}曳光弹攻击${hostile.label}` });
+    if (canMagicAct) {
+      if (prepared.some((s) => s.includes('曳光')) && slot1 !== null && distFt <= 120) {
+        chips.push({ label: `${p1}曳光弹`, command: `用${p1}曳光弹攻击${hostile.label}` });
+      }
+      if (cantrips.some((s) => s.includes('圣火')) && distFt <= 60) {
+        chips.push({ label: '圣火术', command: `用圣火术攻击${hostile.label}` });
+      }
+      if (prepared.some((s) => s.includes('魔法飞弹')) && slot1 !== null && distFt <= 120) {
+        chips.push({ label: `${p1}魔法飞弹`, command: `用${p1}魔法飞弹攻击${hostile.label}` });
+      }
+      if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
+        chips.push({ label: '火焰箭', command: `用火焰箭攻击${hostile.label}` });
+      }
+      if (prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
+        chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
+      }
+      const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
+      if (cd && distFt <= 30 && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.label)) {
+        chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
+      }
     }
-    if (cantrips.some((s) => s.includes('圣火')) && distFt <= 60) {
-      chips.push({ label: '圣火术', command: `用圣火术攻击${hostile.label}` });
+    if (canWeaponAct) {
+      const melee =
+        weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
+      if (melee && distFt <= 5) {
+        chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
+      }
+      if (weapons.some((w) => w.id === 'longbow')) {
+        chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
+      } else if (weapons.some((w) => w.id === 'shortbow')) {
+        chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
+      }
     }
-    if (prepared.some((s) => s.includes('魔法飞弹')) && slot1 !== null && distFt <= 120) {
-      chips.push({ label: `${p1}魔法飞弹`, command: `用${p1}魔法飞弹攻击${hostile.label}` });
-    }
-    if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
-      chips.push({ label: '火焰箭', command: `用火焰箭攻击${hostile.label}` });
-    }
-    if (prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
-      chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
-    }
-    const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
-    if (cd && distFt <= 30 && /骸骨|骷髅|不死/.test(hostile.label)) {
-      chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
-    }
-    const melee =
-      weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
-    if (melee && distFt <= 5) {
-      chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
-    }
-    if (weapons.some((w) => w.id === 'longbow')) {
-      chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
-    } else if (weapons.some((w) => w.id === 'shortbow')) {
-      chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
+    if (!chips.length) {
+      return { title, chips: [], note: '本回合主动作已消耗，可先移动、使用附赠动作或结束回合' };
     }
     return { title, chips: chips.slice(0, 4) };
   }
@@ -133,40 +147,52 @@ function buildTileActions(
   const hasVisibleHostile = (dnd?.tactical_map?.tokens ?? []).some(
     (t) => t.kind === 'hostile' && (typeof t.hp !== 'number' || t.hp > 0),
   );
+  const canHideNow =
+    dnd?.can_hide !== undefined
+      ? dnd.can_hide
+      : !isHidden && !hasVisibleHostile && dnd?.encounter_status !== 'ended';
   const cellFt = dnd?.tactical_map?.cell_ft || 5;
-  const lockedVaultHere = barriersAtOrNear.some(
+  const lockedDoorHere = barriersAtOrNear.find(
     (b) => b.kind === 'door' && b.state === 'locked' && chebyshevFt(pos, barrierTargetCell(b), cellFt) <= 5,
+  );
+  const closedUnlockedDoorHere = barriersAtOrNear.find(
+    (b) => b.kind === 'door' && b.state === 'closed' && chebyshevFt(pos, barrierTargetCell(b), cellFt) <= 5,
   );
 
   if (pc) {
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
-    if (hasThievesTools && lockedVaultHere) {
-      chips.push({ label: '盗贼工具撬锁', command: '用盗贼工具撬开祭坛石门' });
+    if (hasThievesTools && lockedDoorHere && canWeaponAct) {
+      const doorName = lockedDoorHere.name || '祭坛石门';
+      chips.push({ label: '盗贼工具撬锁', command: `用盗贼工具撬开${doorName}` });
+    }
+    if (closedUnlockedDoorHere && canWeaponAct) {
+      const doorName = closedUnlockedDoorHere.name || '木门';
+      chips.push({ label: `推开${doorName}`, command: `推开${doorName}` });
     }
     if (isRogue) {
-      if (dnd?.mode === 'turn_based') {
-        if (dnd.economy.bonus_action) {
-          if (!hasVisibleHostile) {
+      if (inCombat) {
+        if (dnd?.economy.bonus_action) {
+          if (canHideNow) {
             chips.push({ label: '附赠隐匿', command: '用附赠动作隐匿' });
           }
           chips.push({ label: '附赠撤离', command: '用附赠动作撤离' });
-        } else if (dnd.economy.action && !isHidden && !hasVisibleHostile) {
+        } else if (canWeaponAct && canHideNow) {
           chips.push({ label: '隐匿', command: '隐匿' });
         }
-      } else if (!hasVisibleHostile) {
+      } else if (canHideNow) {
         chips.push({ label: '隐匿', command: '隐匿' });
       }
     }
-    if (prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
+    if (canMagicAct && prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
     }
-    if (injured && prepared.some((s) => s.includes('治疗真言')) && slot1 !== null) {
+    if (injured && canBonusAct && prepared.some((s) => s.includes('治疗真言')) && slot1 !== null) {
       chips.push({ label: `${p1}治疗真言`, command: `对自己施放${p1}治疗真言` });
     }
-    if (injured && prepared.some((s) => s.includes('疗伤')) && slot1 !== null) {
+    if (injured && canMagicAct && prepared.some((s) => s.includes('疗伤')) && slot1 !== null) {
       chips.push({ label: `${p1}疗伤术`, command: `对自己施放${p1}疗伤术` });
     }
-    if (injured && features.some((f) => f.id === 'second_wind' && f.uses > 0)) {
+    if (injured && canBonusAct && features.some((f) => f.id === 'second_wind' && f.uses > 0)) {
       chips.push({ label: '回气自疗', command: '使用回气恢复生命值' });
     }
     if (features.some((f) => f.id === 'action_surge' && f.uses > 0) && !dnd?.economy.extra_action) {
@@ -174,7 +200,7 @@ function buildTileActions(
     }
     if (!obj) {
       if (!chips.length) {
-        if (dnd?.mode === 'turn_based' && dnd.economy.action) {
+        if (inCombat && canWeaponAct) {
           chips.push({ label: '闪避', command: '闪避' });
         } else {
           chips.push({ label: '环顾四周', command: '环顾四周' });
@@ -188,32 +214,43 @@ function buildTileActions(
   if (obj) {
     const label = pc ? `${pc.label} · ${obj.label}` : obj.label;
     const title = `${label} (${x},${y}) · ${distFt}ft`;
-    const isLever = obj.id === 'portcullis_lever' || obj.label.includes('拉杆');
+    const isMechanism =
+      obj.id === 'portcullis_lever' || obj.id === 'bell_rope' || /拉杆|钟绳|机关/.test(obj.label);
     const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
-    if (isLever) {
-      if (hasMageHand && distFt <= 30) {
-        chips.push({ label: '法师之手拨动', command: `让法师之手拨动${obj.label}` });
+    const relicId = dnd?.objective?.relic_id;
+    const isRelic =
+      obj.id === 'sealed_scroll' || obj.id === 'bronze_chime' || (Boolean(relicId) && obj.id === relicId);
+    if (isMechanism) {
+      if (hasMageHand && canMagicAct && distFt <= 30) {
+        const handVerb = obj.label.includes('绳') ? '拉动' : '拨动';
+        chips.push({ label: `法师之手${handVerb}`, command: `让法师之手${handVerb}${obj.label}` });
       }
-      if (distFt <= 5) {
-        chips.unshift({ label: '拨动机关', command: `拨动${obj.label}` });
-      } else if (prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
+      if (distFt <= 5 && canWeaponAct) {
+        const pullVerb = obj.label.includes('绳') ? '拉动' : '拨动';
+        chips.unshift({ label: `${pullVerb}机关`, command: `${pullVerb}${obj.label}` });
+      } else if (distFt > 5 && canBonusAct && prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
         chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
       }
       if (chips.length === 0) {
-        return { title, chips: [], note: '被铁栅栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开石门' };
+        return { title, chips: [], note: '被铁栅栏/钟栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开门' };
       }
     } else {
       if (distFt <= 5) {
-        chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
+        if (canWeaponAct) {
+          chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
+        }
       } else {
         chips.push({
-          label: obj.id === 'sealed_scroll' ? '走到羊皮纸旁' : `移动到(${x},${y})`,
-          command: obj.id === 'sealed_scroll' ? '走到封印羊皮纸旁' : `移动到(${x},${y})`,
+          label: isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`,
+          command: isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`,
         });
-        if (hasMageHand && distFt <= 30) {
+        if (hasMageHand && canMagicAct && distFt <= 30) {
           chips.push({ label: '法师之手拾取', command: `让法师之手拿起${obj.label}` });
         }
       }
+    }
+    if (!chips.length) {
+      return { title, chips: [], note: '当前行动资源不足，可结束回合或切换其他操作' };
     }
     return { title, chips: chips.slice(0, 4) };
   }
@@ -221,16 +258,16 @@ function buildTileActions(
   // Empty visible square
   const title = `坐标 (${x},${y}) · 距 ${distFt}ft`;
   chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
-  if (prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
+  if (canMagicAct && prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
     chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
   }
-  if (prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
+  if (canBonusAct && prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
     chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
   }
-  if (hasOil && distFt <= 5) {
+  if (canWeaponAct && hasOil && distFt <= 5) {
     chips.push({ label: '泼洒灯油', command: `把随身灯油泼在(${x},${y})` });
   }
-  if (cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
+  if (canMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
     chips.push({ label: '次级幻象', command: `用次级幻象在(${x},${y})制造一个木箱` });
   }
   return { title, chips: chips.slice(0, 4) };
@@ -340,7 +377,7 @@ export function TacticalMiniMap({
                   height={CELL_SIZE}
                   className={isSeen ? styles.cellSeen : styles.cellVisible}
                 >
-                  <title>{`(${x},${y})${distLabel}${cell.difficult ? ' · 困难地形' : ''}`}</title>
+                  <title>{`(${x},${y})${distLabel}${cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}`}</title>
                 </rect>
                 {cell.difficult && (
                   <rect
@@ -350,6 +387,16 @@ export function TacticalMiniMap({
                     height={CELL_SIZE - 4}
                     rx={3}
                     className={styles.cellDifficult}
+                  />
+                )}
+                {cell.obscured && (
+                  <rect
+                    x={rx + 2}
+                    y={ry + 2}
+                    width={CELL_SIZE - 4}
+                    height={CELL_SIZE - 4}
+                    rx={4}
+                    className={styles.cellObscured}
                   />
                 )}
                 {isSelected && (
@@ -582,6 +629,11 @@ export function TacticalMiniMap({
           <i className={styles.legHostile} />敌
           <i className={styles.legObj} />物
           <i className={styles.legGrease} />油腻
+          {map.cells.some((c) => c.obscured) && (
+            <>
+              <i className={styles.legObscured} />浓雾
+            </>
+          )}
           <i className={styles.legDoor} />锁门
         </span>
       </div>
