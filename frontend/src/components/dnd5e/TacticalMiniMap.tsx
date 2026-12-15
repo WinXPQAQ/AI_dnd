@@ -111,12 +111,21 @@ function buildTileActions(
       ? cellInfo.grease_ok
       : canMagicAct && prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60;
 
+  const addWebActions = () => {
+    if (cellInfo?.web_ok && slot2 !== null) {
+      chips.push({ label: `施放${p2}蛛网术`, command: `在(${x},${y})施放${p2}蛛网术` });
+    }
+    if (cellInfo?.web_ignitable) {
+      chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
+    }
+  };
+
   if (hostile) {
     const hpNote =
       typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
         ? ` · HP ${hostile.hp}/${hostile.max_hp}`
         : '';
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (canMagicAct) {
       if (prepared.some((s) => s.includes('灼热射线')) && slot2 !== null && distFt <= 120) {
@@ -134,6 +143,7 @@ function buildTileActions(
       if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
         chips.push({ label: '火焰箭', command: `用火焰箭攻击${hostile.label}` });
       }
+      addWebActions();
       if (canGreaseAtCell && slot1 !== null) {
         chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
       }
@@ -335,12 +345,7 @@ function buildTileActions(
     chips.push({ label: '解除陷阱', command: `用盗贼工具解除${trap.label}` });
   }
   if (canMoveHere) chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
-  if (cellInfo?.web_ok && slot2 !== null) {
-    chips.push({ label: `施放${p2}蛛网术`, command: `在(${x},${y})施放${p2}蛛网术` });
-  }
-  if (cellInfo?.web_ignitable) {
-    chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
-  }
+  addWebActions();
   if (canGreaseAtCell && slot1 !== null) {
     chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
   }

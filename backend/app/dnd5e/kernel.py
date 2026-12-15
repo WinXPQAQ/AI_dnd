@@ -1906,6 +1906,8 @@ class _Turn:
             if choice == "hit_die":
                 self.spend_hit_die(actor)
                 self.rest_choice(actor)
+            elif choice == "finish_rest":
+                self.event("short_rest_finished", actor, summary="短休结束，剩余生命骰已保留。")
             return
         if frame["kind"] in ("attack_damage", "missiles"):
             if option["command_kind"] == "cast_spell":

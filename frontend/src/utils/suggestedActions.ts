@@ -660,6 +660,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: '泼洒灯油', text: `把随身灯油泼在(${hx},${hy})`, kind: 'item' });
       }
     }
+    if (dnd.can_escape_web) {
+      chips.unshift({ label: '挣脱蛛网', text: '挣脱蛛网', kind: 'upgrade' });
+    }
     const disarmableTrapExplore = mapTokens.find((t) => t.kind === 'trap' && t.trap_disarm_ok);
     if (disarmableTrapExplore) {
       chips.unshift({
