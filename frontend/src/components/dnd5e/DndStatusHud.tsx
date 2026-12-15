@@ -22,7 +22,7 @@ import styles from './DndStatusHud.module.css';
 interface DndStatusHudProps {
   dnd: Dnd5eView;
   busy?: boolean;
-  hasOil?: boolean;
+  oilName?: string;
   hasThievesTools?: boolean;
   hasHealingPotion?: boolean;
   onEndTurn?: () => void;
@@ -50,7 +50,7 @@ function bandLabel(band?: string, ft?: number | null): string {
 export function DndStatusHud({
   dnd,
   busy = false,
-  hasOil = false,
+  oilName,
   hasThievesTools = false,
   hasHealingPotion = false,
   onEndTurn,
@@ -340,7 +340,7 @@ export function DndStatusHud({
           map={tactical_map}
           dnd={dnd}
           busy={busy}
-          hasOil={hasOil}
+          oilName={oilName}
           hasThievesTools={hasThievesTools}
           hasHealingPotion={hasHealingPotion}
           onPrefillCommand={onPrefillCommand}

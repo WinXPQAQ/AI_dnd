@@ -25,7 +25,7 @@ import type {
 } from './types';
 import { buildMastheadModelBadge } from './utils/modelDisplay';
 import { resolveStoryTheme } from './utils/storyTheme';
-import { buildSuggestedActions } from './utils/suggestedActions';
+import { buildSuggestedActions, heldOilName } from './utils/suggestedActions';
 import { getEmberFogHeightPercent } from './utils/timePressure';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
@@ -91,8 +91,14 @@ function App() {
   const [nearBottom, setNearBottom] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const endingRef = useRef<HTMLParagraphElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
+  // A long D&D finale can exceed the available space below the tactical map.
+  const latestTop = useCallback((node: HTMLDivElement) => {
+    const bottom = node.scrollHeight - node.clientHeight;
+    return endingRef.current ? Math.min(bottom, Math.max(0, endingRef.current.offsetTop - 12)) : bottom;
+  }, []);
   const syncedModelTokenRef = useRef<string>('');
 
   const { refresh: refreshModelConfig } = modelConfig;
@@ -193,9 +199,9 @@ function App() {
 
   useEffect(() => {
     if (follow.current && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      scrollRef.current.scrollTop = latestTop(scrollRef.current);
     }
-  }, [messages, session?.session_id, turnDiffs]);
+  }, [messages, session?.session_id, turnDiffs, latestTop]);
 
   const openArchives = () => {
     setModal('archive');
@@ -294,7 +300,7 @@ function App() {
       follow.current = true;
       setNearBottom(true);
       requestAnimationFrame(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        if (scrollRef.current) scrollRef.current.scrollTop = latestTop(scrollRef.current);
       });
     }
   };
@@ -621,7 +627,7 @@ function App() {
             <DndStatusHud
               dnd={world.dnd5e}
               busy={busy || Boolean(world.dnd5e.pending)}
-              hasOil={world.inventory.some((item) => item.name.includes('灯油'))}
+              oilName={heldOilName(world.inventory)}
               hasThievesTools={world.inventory.some((item) => item.name.includes('盗贼工具'))}
               hasHealingPotion={world.inventory.some(
                 (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
@@ -646,16 +652,17 @@ function App() {
             )}
             <StoryTranscript
               scrollRef={scrollRef}
+              endingRef={endingRef}
               onScroll={() => {
                 if (!scrollRef.current) return;
                 const node = scrollRef.current;
-                follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 75;
+                follow.current = latestTop(node) - node.scrollTop < 75;
                 setNearBottom(follow.current);
               }}
               nearBottom={nearBottom}
               onJumpLatest={() => {
                 if (scrollRef.current) {
-                  scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+                  scrollRef.current.scrollTop = latestTop(scrollRef.current);
                 }
               }}
               playerName={session.player_name || '旅人'}

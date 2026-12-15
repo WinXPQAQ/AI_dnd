@@ -29,6 +29,7 @@ import styles from './StoryTranscript.module.css';
 
 interface StoryTranscriptProps {
   scrollRef: RefObject<HTMLDivElement | null>;
+  endingRef: RefObject<HTMLParagraphElement | null>;
   onScroll: () => void;
   nearBottom: boolean;
   onJumpLatest: () => void;
@@ -93,6 +94,7 @@ function TurnDiffBanner({ diff }: { diff: TurnDiffSummary }) {
 
 export function StoryTranscript({
   scrollRef,
+  endingRef,
   onScroll,
   nearBottom,
   onJumpLatest,
@@ -328,7 +330,9 @@ export function StoryTranscript({
           {world.finished && world.ending && (
             <section className={styles.ending}>
               <FlameKindling size={22} />
-              <p className={styles.endingKicker}>{reader?.finale || '终局'} · 终局</p>
+              <p className={styles.endingKicker} ref={world.mode === 'dnd5e' ? endingRef : undefined}>
+                {reader?.finale || '终局'} · 终局
+              </p>
               <h2>{world.ending.title}</h2>
               {world.ending.afterword ? (
                 <>

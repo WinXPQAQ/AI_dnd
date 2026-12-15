@@ -7,6 +7,19 @@ export function tracksTurnEconomy(dnd: Dnd5eView | undefined): boolean {
   return dnd?.mode === 'turn_based' || dnd?.encounter_status === 'paused';
 }
 
+// Prefer the starting flask while held. A picked-up flask must be named
+// explicitly once the starting item has been spent.
+export function heldOilName(inventory: WorldView['inventory']): string | undefined {
+  if (inventory.some((item) => item.name.includes('随身灯油'))) return '随身灯油';
+  return inventory.find((item) => /灯油|油壶/.test(item.name))?.name;
+}
+
+export function oilAt(map: DndTacticalMap | null | undefined, x: number, y: number): boolean {
+  return Boolean(map?.areas?.some((a) =>
+    (a.kind === 'oil' || a.kind === 'burning_oil') && a.cells.some(([ax, ay]) => ax === x && ay === y),
+  ));
+}
+
 export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number): number | null {
   if (!dnd) return null;
   // Exploration auto-waits only after the main action has been spent.
@@ -135,7 +148,12 @@ function pickSafeStepChip(
     const nx = px + dx;
     const ny = py + dy;
     const targetCell = cellMap.get(`${nx},${ny}`);
-    if (!targetCell) continue;
+    // Keep deliberate hazards selectable on the map, but do not
+    // recommend them as a generic step. Use only visible markers.
+    if (!targetCell || targetCell.hazard === 'ember') continue;
+    if (map.tokens.some((t) => t.kind === 'trap' && t.armed && t.pos[0] === nx && t.pos[1] === ny)) continue;
+    if (map.areas?.some((a) => (a.kind === 'burning_web' || a.kind === 'burning_oil') &&
+      a.cells.some(([x, y]) => x === nx && y === ny))) continue;
     if (targetCell.reachable !== undefined) {
       if (targetCell.reachable) {
         return { label: `向${dirZh}移动 1 格`, text: `向${dirZh}移动1格`, kind: 'move' };
@@ -382,7 +400,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
 
     const hand = dnd.summons.find((s) => s.name.includes('法师之手'));
-    const hasOil = world.inventory.some((item) => item.name.includes('灯油') || item.name.includes('油壶'));
+    const oilName = heldOilName(world.inventory);
     const keyItem = world.inventory.find((item) => item.name.includes('钥匙'));
     const hasKey = Boolean(keyItem);
     const objId = dnd.objective?.id;
@@ -679,10 +697,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     if (!hasHealingPotion && visiblePotionTok && distFtTo(visiblePotionTok.pos) <= 5) {
       chips.push({ label: `拿起${visiblePotionTok.label}`, text: `拿起${visiblePotionTok.label}`, kind: 'item' });
     }
-    if (hasOil && pcTok && firstVisibleHostile) {
+    if (oilName && pcTok && firstVisibleHostile) {
       const [hx, hy] = firstVisibleHostile.pos;
-      if (distFtTo([hx, hy]) <= 5) {
-        chips.push({ label: '泼洒灯油', text: `把随身灯油泼在(${hx},${hy})`, kind: 'item' });
+      if (distFtTo([hx, hy]) <= 5 && !oilAt(dnd.tactical_map, hx, hy)) {
+        chips.push({ label: '泼洒灯油', text: `把${oilName}泼在(${hx},${hy})`, kind: 'item' });
       }
     }
     if (dnd.can_escape_web) {

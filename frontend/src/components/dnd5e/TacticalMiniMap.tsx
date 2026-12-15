@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
-import { hasLegalShovePushCell, isGrateCell, lowestAvailableSlot, tracksTurnEconomy } from '../../utils/suggestedActions';
+import { hasLegalShovePushCell, isGrateCell, lowestAvailableSlot, oilAt, tracksTurnEconomy } from '../../utils/suggestedActions';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
   map: DndTacticalMap;
   dnd?: Dnd5eView;
   busy?: boolean;
-  hasOil?: boolean;
+  oilName?: string;
   hasThievesTools?: boolean;
   hasHealingPotion?: boolean;
   onPrefillCommand?: (text: string) => void;
@@ -73,7 +73,7 @@ function buildTileActions(
   distFt: number,
   tokensAtCell: DndTacticalToken[],
   dnd: Dnd5eView | undefined,
-  hasOil: boolean,
+  oil: string | boolean | undefined,
   hasThievesTools: boolean,
   hasHealingPotion: boolean,
   barriersAtOrNear: DndTacticalMap['barriers'],
@@ -238,9 +238,14 @@ function buildTileActions(
         chips.push({ label: '预备火焰箭', command: '预备火焰箭，有敌人现身就射击' });
       } else if (cantrips.some((s) => s.includes('圣火'))) {
         chips.push({ label: '预备圣火术', command: '预备圣火术，有敌人现身就施放' });
-      } else if (weapons.some((w) => w.id === 'longsword' || w.id === 'shortsword' || w.id === 'mace')) {
-        const mw = weapons.find((w) => w.id === 'longsword' || w.id === 'shortsword' || w.id === 'mace')!;
-        chips.push({ label: `预备${mw.name}`, command: `预备${mw.name}攻击，有敌人靠近就挥砍` });
+      }
+      const melee = weapons.find((w) => ['longsword', 'shortsword', 'mace', 'quarterstaff'].includes(w.id));
+      const bow = weapons.find((w) => w.id === 'longbow' || w.id === 'shortbow');
+      if (melee) {
+        chips.push({ label: `预备${melee.name}`, command: `预备${melee.name}攻击，有敌人靠近就挥砍` });
+      }
+      if (bow) {
+        chips.push({ label: `预备${bow.name}`, command: `预备${bow.name}，有敌人现身就射击` });
       }
     }
     if (hasThievesTools && lockedDoorHere && canInteract) {
@@ -377,8 +382,10 @@ function buildTileActions(
       chips.push({ label: '移动灵体武器', command: `让灵体武器移动到(${x},${y})` });
     }
   }
-  if (!grate && canWeaponAct && hasOil && distFt <= 5) {
-    chips.push({ label: '泼洒灯油', command: `把随身灯油泼在(${x},${y})` });
+  // Older map callers supply only a starting-flask flag.
+  const oilName = oil === true ? '随身灯油' : oil;
+  if (!grate && canWeaponAct && oilName && distFt <= 5 && !oilAt(map, x, y)) {
+    chips.push({ label: '泼洒灯油', command: `把${oilName}泼在(${x},${y})` });
   }
   if (canMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
     chips.push({ label: '次级幻象', command: `用次级幻象在(${x},${y})制造一个木箱` });
@@ -394,7 +401,7 @@ export function TacticalMiniMap({
   map,
   dnd,
   busy = false,
-  hasOil = false,
+  oilName,
   hasThievesTools = false,
   hasHealingPotion = false,
   onPrefillCommand,
@@ -453,7 +460,7 @@ export function TacticalMiniMap({
             (t) => t.pos[0] === activeSelected[0] && t.pos[1] === activeSelected[1],
           ),
           dnd,
-          hasOil,
+          oilName,
           hasThievesTools,
           hasHealingPotion,
           map.barriers,
