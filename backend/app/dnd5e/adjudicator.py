@@ -102,23 +102,52 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
     return resolve(state, command, rules, rng)
 
 
-def _rest_summaries(events):
-    """Keep each die on its own roll card, but report the capped total once."""
-    def healing_key(event):
+def _group_summaries(events):
+    """Group adjacent public results without combining their dice or durations."""
+    def group_key(event):
         amount = event.payload.get("amount")
         if (event.kind == "short_rest_healing" and event.summary
                 and type(amount) is int and amount >= 0):
-            return event.actor_id, event.target_id
+            return event.kind, event.actor_id, event.target_id
+        if event.kind == "web_ignited" and event.summary:
+            return event.kind, event.summary
         return None
 
-    for key, group in groupby(events, key=healing_key):
+    for key, group in groupby(events, key=group_key):
         if key is None:
             for event in group:
                 yield event, event.summary
+        elif key[0] == "web_ignited":
+            fires = list(group)
+            yield fires[0], fires[0].summary if len(fires) == 1 else f"{len(fires)} 格蛛网燃烧起来了。"
         else:
             heals = list(group)
             amount = sum(e.payload["amount"] for e in heals)
             yield heals[0], f"消耗 {len(heals)} 枚生命骰，恢复了 {amount} 点生命值。"
+
+
+_READY_FACTS = {
+    "ready_set": "已预备动作，等待触发。",
+    "ready_triggered": "预备动作已触发。",
+    "ready_used": "已消耗反应，执行预备动作。",
+    "ready_passed": "已忽略本次触发，保留反应和预备动作。",
+    "ready_expired": "预备动作已失效。",
+}
+
+
+def _tactical_summary(event, summary):
+    """Use the resolved modifier, never recompute it from the final map."""
+    if not summary:
+        return _READY_FACTS.get(event.kind, "")
+    if event.kind in ("attack_hit", "attack_missed", "saving_throw"):
+        bonus = event.payload.get("cover_bonus")
+        if type(bonus) is int and bonus in (2, 5) and "掩护" not in summary:
+            return f"{summary.removesuffix('。')}（掩护 +{bonus}）。"
+    if "炉渣" not in summary and (
+        event.kind == "ember_damage" or event.kind == "damage" and event.payload.get("source") == "ember"
+    ):
+        return summary.removesuffix("。") + "（炽热炉渣）。"
+    return summary
 
 
 def narration_facts(result: Resolution):
@@ -138,7 +167,7 @@ def narration_facts(result: Resolution):
                 return traps.get(trap_id, {}).get("discovered") is True
         return True
 
-    for event, summary in _rest_summaries(filter(disclosed, result.events)):
+    for event, summary in _group_summaries(filter(disclosed, result.events)):
         # A check is public even on a miss. Never echo a hidden target,
         # discovery DC or count from a search, even in a diagnostic summary.
         if event.kind == "search_check":
@@ -159,6 +188,7 @@ def narration_facts(result: Resolution):
               and "推倒" in event.summary):
             # Keep explicit immunity/already-prone outcomes, never claim a new fall.
             continue
+        summary = _tactical_summary(event, summary)
         if not summary:
             continue
         if event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
