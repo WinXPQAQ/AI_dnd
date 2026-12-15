@@ -10,17 +10,45 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const features = dnd.features ?? [];
     const hasSecondWind = features.some((f) => f.id === 'second_wind' && f.uses > 0);
     const hasActionSurge = features.some((f) => f.id === 'action_surge' && f.uses > 0);
+    const hasChannelDivinity = features.some((f) => f.id === 'channel_divinity' && f.uses > 0);
     const weapons = dnd.actor.weapons ?? [];
-    const isCaster = Object.keys(dnd.spell_slots).length > 0 || (dnd.actor.cantrips?.length ?? 0) > 0;
-    const primaryMelee = weapons.find((w) => w.id === 'longsword') ?? weapons[0];
+    const cantrips = dnd.actor.cantrips ?? [];
+    const prepared = dnd.actor.prepared ?? [];
+    const hasSlot1 = Object.entries(dnd.spell_slots).some(
+      ([lvl, tier]) => Number(lvl) >= 1 && (tier?.current ?? 0) > 0,
+    );
+    const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
+    const isCleric =
+      cantrips.some((s) => s.includes('圣火')) ||
+      prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言'));
+    const primaryMelee = weapons.find((w) => w.id === 'longsword' || w.id === 'mace') ?? weapons[0];
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
-    const hasGrease = (dnd.actor.prepared ?? []).some((s) => s.includes('油腻')) && (dnd.spell_slots['1']?.current ?? 0) > 0;
+    const hasGrease = prepared.some((s) => s.includes('油腻')) && hasSlot1;
+    const hasGuidingBolt = prepared.some((s) => s.includes('曳光')) && hasSlot1;
+    const hasBless = prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
+    const hasHealingWord = prepared.some((s) => s.includes('治疗真言')) && hasSlot1;
+    const hasCureWounds = prepared.some((s) => s.includes('疗伤')) && hasSlot1;
 
     if (dnd.mode === 'turn_based') {
       const hostile = dnd.initiative_order.find((e) => e.faction === 'hostile' && (e.hp ?? 1) > 0);
       const chips: SuggestedAction[] = [];
       if (hostile) {
-        if (isCaster) {
+        if (isCleric) {
+          if (hasGuidingBolt) {
+            chips.push({ label: `曳光弹 → ${hostile.name}`, text: `用曳光弹攻击${hostile.name}`, kind: 'item' });
+          }
+          chips.push({ label: `圣火术 → ${hostile.name}`, text: `用圣火术攻击${hostile.name}`, kind: 'item' });
+          if (hasChannelDivinity && /骸骨|骷髅|不死/.test(hostile.name)) {
+            chips.push({ label: '驱散不死生物', text: `对${hostile.name}使用驱散不死生物`, kind: 'upgrade' });
+          }
+          if (primaryMelee) {
+            chips.push({
+              label: `${primaryMelee.name} → ${hostile.name}`,
+              text: `用${primaryMelee.name}攻击${hostile.name}`,
+              kind: 'combat_attack',
+            });
+          }
+        } else if (isWizard) {
           chips.push(
             { label: `魔法飞弹 → ${hostile.name}`, text: `用魔法飞弹攻击${hostile.name}`, kind: 'item' },
             { label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' },
@@ -44,6 +72,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         }
+      }
+      if (isCleric && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
+        chips.push({ label: '治疗真言自疗', text: '对自己施放治疗真言', kind: 'item' });
+      } else if (isCleric && hasBless && chips.length < 4) {
+        chips.push({ label: '祝福自身', text: '对自己施放祝福术', kind: 'upgrade' });
       }
       if (hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '回气自疗', text: '使用回气恢复生命值', kind: 'item' });
@@ -88,7 +121,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    if (isCaster) {
+    if (isWizard) {
       if (!hand) {
         chips.push({ label: '法师之手推开偏室木门', text: '用法师之手推开偏室旧木门', kind: 'item' });
       } else if (hand.holding) {
@@ -111,6 +144,38 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         });
       } else {
         chips.push({ label: '次级幻象造木箱', text: '用次级幻象在(4,4)制造一个木箱', kind: 'inspect' });
+      }
+    } else if (isCleric) {
+      if (world.npcs.length > 0) {
+        if (hasGuidingBolt) {
+          chips.push({
+            label: `曳光弹 → ${world.npcs[0].name}`,
+            text: `用曳光弹攻击${world.npcs[0].name}`,
+            kind: 'item',
+          });
+        } else {
+          chips.push({
+            label: `圣火术 → ${world.npcs[0].name}`,
+            text: `用圣火术攻击${world.npcs[0].name}`,
+            kind: 'item',
+          });
+        }
+      }
+      if (!alcoveOpen) {
+        chips.push({ label: '推开偏室旧木门', text: '推开偏室旧木门', kind: 'move' });
+      } else if (!hasKey) {
+        chips.push({ label: '前往守卫偏室', text: '前往守卫偏室', kind: 'move' });
+      } else if (objId === 'unlock_vault_door') {
+        chips.push({ label: '铜钥匙解锁祭坛石门', text: '用铜钥匙解锁祭坛石门', kind: 'item' });
+      }
+      if (dnd.actor.hp < dnd.actor.max_hp && (hasHealingWord || hasCureWounds)) {
+        chips.push({
+          label: hasHealingWord ? '治疗真言自疗' : '疗伤术自疗',
+          text: hasHealingWord ? '对自己施放治疗真言' : '对自己施放疗伤术',
+          kind: 'item',
+        });
+      } else if (hasBless) {
+        chips.push({ label: '祝福自身', text: '对自己施放祝福术', kind: 'upgrade' });
       }
     } else {
       if (world.npcs.length > 0 && primaryMelee) {

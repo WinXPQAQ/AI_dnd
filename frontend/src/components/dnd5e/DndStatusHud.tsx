@@ -22,7 +22,9 @@ import styles from './DndStatusHud.module.css';
 interface DndStatusHudProps {
   dnd: Dnd5eView;
   busy?: boolean;
+  hasOil?: boolean;
   onEndTurn?: () => void;
+  onPrefillCommand?: (text: string) => void;
 }
 
 function abilityMod(score: number): string {
@@ -43,7 +45,13 @@ function bandLabel(band?: string, ft?: number | null): string {
   return base;
 }
 
-export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps) {
+export function DndStatusHud({
+  dnd,
+  busy = false,
+  hasOil = false,
+  onEndTurn,
+  onPrefillCommand,
+}: DndStatusHudProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const {
@@ -302,7 +310,15 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
         </div>
       )}
 
-      {mapOpen && hasTacticalMap && tactical_map && <TacticalMiniMap map={tactical_map} />}
+      {mapOpen && hasTacticalMap && tactical_map && (
+        <TacticalMiniMap
+          map={tactical_map}
+          dnd={dnd}
+          busy={busy}
+          hasOil={hasOil}
+          onPrefillCommand={onPrefillCommand}
+        />
+      )}
 
       {sheetOpen && hasSheetDetails && (
         <div className={styles.sheetDrawer} data-testid="dnd-sheet-drawer">

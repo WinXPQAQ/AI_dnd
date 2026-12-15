@@ -210,6 +210,18 @@ function App() {
     void refreshArchives();
   };
 
+  const replaceDraftAction = (text: string) => {
+    setModal(null);
+    setDraft(text);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  };
+
   const prefillAction = (text: string) => {
     setModal(null);
     setDraft((current) => {
@@ -609,6 +621,8 @@ function App() {
             <DndStatusHud
               dnd={world.dnd5e}
               busy={busy || Boolean(world.dnd5e.pending)}
+              hasOil={world.inventory.some((item) => item.name.includes('灯油'))}
+              onPrefillCommand={replaceDraftAction}
               onEndTurn={() => {
                 void executeAction({
                   action_id: 'dnd5e_end_turn',

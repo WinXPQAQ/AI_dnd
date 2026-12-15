@@ -28,6 +28,35 @@
   stroke-width: 0.8;
 }
 
+.clickableTile {
+  cursor: pointer;
+}
+
+.clickableTile:hover .cellVisible {
+  fill: rgba(68, 82, 110, 0.86);
+  stroke: rgba(242, 206, 124, 0.55);
+}
+
+.clickableToken {
+  cursor: pointer;
+}
+
+.clickableToken:hover circle,
+.clickableToken:hover rect {
+  filter: brightness(1.16);
+}
+
+.cellSelected {
+  fill: rgba(242, 200, 114, 0.18);
+  stroke: #f5cd74;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.areaOverlay {
+  pointer-events: none;
+}
+
 .cellSeen {
   fill: rgba(24, 28, 38, 0.56);
   stroke: rgba(255, 255, 255, 0.08);
@@ -139,6 +168,75 @@
   fill: #f5b84c;
   stroke: #1b1710;
   stroke-width: 0.8;
+}
+
+.actionBar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(24, 29, 42, 0.92);
+  border: 1px solid rgba(235, 194, 108, 0.42);
+}
+
+.actionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.actionTitle {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #f4dfab;
+}
+
+.actionClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #b7ae9c;
+  cursor: pointer;
+}
+
+.actionClose:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff6dc;
+}
+
+.actionChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.actionChip {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(232, 196, 118, 0.45);
+  background: rgba(214, 178, 102, 0.16);
+  color: #fdf1d2;
+  font-size: 0.71rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.actionChip:hover:not(:disabled) {
+  background: rgba(235, 192, 96, 0.28);
+  border-color: rgba(248, 214, 128, 0.85);
+}
+
+.actionChip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .metaBar {

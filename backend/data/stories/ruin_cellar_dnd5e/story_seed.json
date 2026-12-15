@@ -735,6 +735,83 @@
           },
           "conditions": []
         }
+      },
+      "cleric": {
+        "id": "cleric",
+        "name": "陆明薇",
+        "class_name": "牧师",
+        "summary": "3 级牧师 · 圣光支援与不死克星（重甲持盾 AC 18 / 圣火术 / 曳光弹 / 祝福 / 治疗真言 / 驱散不死）",
+        "opening_scene": "暴雨敲打着修道院残破的穹顶，你顺着湿滑的石阶退入地下石窖，微弱的幽光在潮湿的石柱间晃动。\n\n你是陆明薇，一名 3 级牧师，身披链甲并挽着刻有圣徽的铁盾（AC 18，生命值 24/24），此刻站在地窖门厅（2,4）。你随身携带着钉头锤、匕首与一瓶随身灯油，准备了戏法「圣火术」与神术「曳光弹」「祝福术」「治疗真言」「疗伤术」（法术豁免 DC 13，1 环 4/4、2 环 2/2），并握有「引导神力」（驱散不死生物，剩余 2/2 次）。\n\n前方仅 5 英尺处（3,4），一只哥布林斥候甲握着生锈弯刀，正压低身子死死盯着你。北侧是一道生锈铁栅栏，隔着栅栏能看见铁栏后墙边装着一根铁质拉杆机关；东侧有一扇关着但未上锁的偏室旧木门，门缝里透出明亮的火光。\n\n你可以用自由中文行动——例如施放「曳光弹」打出高额光耀伤害并点亮下次攻击优势、以「圣火术」无视掩护灼烧敌人、用「祝福术」或「治疗真言」稳住战局、挥舞「钉头锤」近战重击，或在面对不死守卫时高举圣徽施展「驱散不死生物」。",
+        "actor": {
+          "id": "pc",
+          "name": "陆明薇",
+          "faction": "party",
+          "class_id": "cleric",
+          "class_name": "牧师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "cellar_hall",
+          "pos": [2, 4],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 14,
+            "dex": 10,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 12
+          },
+          "saving_throw_proficiencies": ["wis", "cha"],
+          "skill_proficiencies": ["insight", "medicine", "religion", "perception"],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {"1": 4, "2": 2},
+            "max_slots": {"1": 4, "2": 2},
+            "cantrips": ["sacred_flame"],
+            "prepared": ["bless", "cure_wounds", "healing_word", "guiding_bolt"],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "mace",
+              "name": "钉头锤",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [20, 60]
+            }
+          ],
+          "features": {
+            "channel_divinity": {
+              "name": "引导神力",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": []
+        }
       }
     }
   }

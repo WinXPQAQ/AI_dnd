@@ -1,8 +1,19 @@
-import type { DndTacticalMap } from '../../types/dnd5e';
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
   map: DndTacticalMap;
+  dnd?: Dnd5eView;
+  busy?: boolean;
+  hasOil?: boolean;
+  onPrefillCommand?: (text: string) => void;
+}
+
+interface TileChip {
+  label: string;
+  command: string;
 }
 
 const CELL_SIZE = 28;
@@ -24,7 +35,153 @@ function shortTokenText(label: string, kind: string): string {
   return label.slice(0, 1) || '物';
 }
 
-export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
+function chebyshevFt(a: [number, number], b: [number, number], cellFt: number): number {
+  return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) * cellFt;
+}
+
+function hasSlotAtLeast(dnd: Dnd5eView | undefined, minLevel: number): boolean {
+  if (!dnd) return false;
+  return Object.entries(dnd.spell_slots).some(
+    ([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0,
+  );
+}
+
+function buildTileActions(
+  pos: [number, number],
+  distFt: number,
+  tokensAtCell: DndTacticalToken[],
+  dnd: Dnd5eView | undefined,
+  hasOil: boolean,
+): { title: string; chips: TileChip[] } {
+  const [x, y] = pos;
+  const chips: TileChip[] = [];
+  const hostile = tokensAtCell.find((t) => t.kind === 'hostile');
+  const pc = tokensAtCell.find((t) => t.kind === 'pc');
+  const obj = tokensAtCell.find((t) => t.kind === 'object');
+
+  const cantrips = dnd?.actor.cantrips ?? [];
+  const prepared = dnd?.actor.prepared ?? [];
+  const weapons = dnd?.actor.weapons ?? [];
+  const features = dnd?.features ?? [];
+  const hasSlot1 = hasSlotAtLeast(dnd, 1);
+  const hasSlot2 = hasSlotAtLeast(dnd, 2);
+
+  if (hostile) {
+    const hpNote =
+      typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
+        ? ` · HP ${hostile.hp}/${hostile.max_hp}`
+        : '';
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}`;
+
+    if (prepared.some((s) => s.includes('曳光')) && hasSlot1 && distFt <= 120) {
+      chips.push({ label: '曳光弹', command: `用曳光弹攻击${hostile.label}` });
+    }
+    if (cantrips.some((s) => s.includes('圣火')) && distFt <= 60) {
+      chips.push({ label: '圣火术', command: `用圣火术攻击${hostile.label}` });
+    }
+    if (prepared.some((s) => s.includes('魔法飞弹')) && hasSlot1 && distFt <= 120) {
+      chips.push({ label: '魔法飞弹', command: `用魔法飞弹攻击${hostile.label}` });
+    }
+    if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
+      chips.push({ label: '火焰箭', command: `用火焰箭攻击${hostile.label}` });
+    }
+    if (prepared.some((s) => s.includes('油腻')) && hasSlot1 && distFt <= 60) {
+      chips.push({ label: '油腻术脚下', command: `在${hostile.label}脚下施放油腻术` });
+    }
+    const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
+    if (cd && distFt <= 30 && /骸骨|骷髅|不死/.test(hostile.label)) {
+      chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
+    }
+    const melee = weapons.find((w) => w.id === 'longsword' || w.id === 'mace') ?? weapons[0];
+    if (melee && distFt <= 5) {
+      chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
+    }
+    if (weapons.some((w) => w.id === 'longbow')) {
+      chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
+    }
+    return { title, chips: chips.slice(0, 4) };
+  }
+
+  if (pc) {
+    const title = `${pc.label} (${x},${y}) · 当前位置`;
+    const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
+    if (prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd?.concentration) {
+      chips.push({ label: '祝福自身', command: '对自己施放祝福术' });
+    }
+    if (injured && prepared.some((s) => s.includes('治疗真言')) && hasSlot1) {
+      chips.push({ label: '治疗真言', command: '对自己施放治疗真言' });
+    }
+    if (injured && prepared.some((s) => s.includes('疗伤')) && hasSlot1) {
+      chips.push({ label: '疗伤术', command: '对自己施放疗伤术' });
+    }
+    if (injured && features.some((f) => f.id === 'second_wind' && f.uses > 0)) {
+      chips.push({ label: '回气自疗', command: '使用回气恢复生命值' });
+    }
+    if (features.some((f) => f.id === 'action_surge' && f.uses > 0) && !dnd?.economy.extra_action) {
+      chips.push({ label: '动作如潮', command: '使用动作如潮' });
+    }
+    if (chips.length === 0) {
+      chips.push({ label: '环顾四周', command: '环顾四周' });
+    }
+    return { title, chips: chips.slice(0, 4) };
+  }
+
+  if (obj) {
+    const title = `${obj.label} (${x},${y}) · ${distFt}ft`;
+    const isLever = obj.id === 'portcullis_lever' || obj.label.includes('拉杆');
+    const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
+    if (isLever) {
+      if (hasMageHand && distFt <= 30) {
+        chips.push({ label: '法师之手拨动', command: `让法师之手拨动${obj.label}` });
+      }
+      if (distFt <= 5) {
+        chips.push({ label: '拨动机关', command: `拨动${obj.label}` });
+      } else {
+        chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+      }
+    } else {
+      if (distFt <= 5) {
+        chips.push({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
+      } else {
+        chips.push({
+          label: obj.id === 'sealed_scroll' ? '走到羊皮纸旁' : `移动到(${x},${y})`,
+          command: obj.id === 'sealed_scroll' ? '走到封印羊皮纸旁' : `移动到(${x},${y})`,
+        });
+        if (hasMageHand && distFt <= 30) {
+          chips.push({ label: '法师之手拾取', command: `让法师之手拿起${obj.label}` });
+        }
+      }
+    }
+    return { title, chips: chips.slice(0, 4) };
+  }
+
+  // Empty visible square
+  const title = `坐标 (${x},${y}) · 距 ${distFt}ft`;
+  chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+  if (prepared.some((s) => s.includes('油腻')) && hasSlot1 && distFt <= 60) {
+    chips.push({ label: '施放油腻术', command: `在(${x},${y})施放油腻术` });
+  }
+  if (prepared.some((s) => s.includes('迷踪步')) && hasSlot2 && distFt <= 30) {
+    chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
+  }
+  if (hasOil && distFt <= 5) {
+    chips.push({ label: '泼洒灯油', command: `把随身灯油泼在(${x},${y})` });
+  }
+  if (cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
+    chips.push({ label: '次级幻象', command: `用次级幻象在(${x},${y})制造一个木箱` });
+  }
+  return { title, chips: chips.slice(0, 4) };
+}
+
+export function TacticalMiniMap({
+  map,
+  dnd,
+  busy = false,
+  hasOil = false,
+  onPrefillCommand,
+}: TacticalMiniMapProps) {
+  const [selectedPos, setSelectedPos] = useState<[number, number] | null>(null);
+
   if (!map.cells || map.cells.length === 0) return null;
 
   let minX = Infinity;
@@ -49,10 +206,42 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
     ry: PAD + (maxY - y) * CELL_SIZE,
   });
 
-  const pcToken = map.tokens.find((t) => t.kind === 'pc');
+  const livingTokens = map.tokens.filter(
+    (tok) => tok.kind === 'pc' || typeof tok.hp !== 'number' || tok.hp > 0,
+  );
+  const pcToken = livingTokens.find((t) => t.kind === 'pc');
+  const interactive = Boolean(onPrefillCommand && !busy);
+
+  const visibleCellKeySet = new Set(
+    map.cells.filter((c) => c.visibility !== 'seen').map((c) => `${c.pos[0]},${c.pos[1]}`),
+  );
+  const activeSelected =
+    selectedPos && visibleCellKeySet.has(`${selectedPos[0]},${selectedPos[1]}`) ? selectedPos : null;
+
+  const handleSelectCell = (pos: [number, number]) => {
+    if (!interactive) return;
+    setSelectedPos((prev) => (prev && prev[0] === pos[0] && prev[1] === pos[1] ? null : pos));
+  };
+
+  const selectedInfo =
+    activeSelected && pcToken
+      ? buildTileActions(
+          activeSelected,
+          chebyshevFt(pcToken.pos, activeSelected, map.cell_ft || 5),
+          livingTokens.filter(
+            (t) => t.pos[0] === activeSelected[0] && t.pos[1] === activeSelected[1],
+          ),
+          dnd,
+          hasOil,
+        )
+      : null;
 
   return (
-    <div className={styles.wrap} data-testid="dnd-tactical-map" aria-label="2D 战术态势图（仅展示当前可见区域）">
+    <div
+      className={styles.wrap}
+      data-testid="dnd-tactical-map"
+      aria-label="2D 战术态势图（点击可见格快速填入指令）"
+    >
       <div className={styles.canvasBox}>
         <svg
           className={styles.svg}
@@ -65,8 +254,19 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
             const [x, y] = cell.pos;
             const { rx, ry } = toRect(x, y);
             const isSeen = cell.visibility === 'seen';
+            const isSelected = Boolean(
+              activeSelected && activeSelected[0] === x && activeSelected[1] === y,
+            );
+            const distLabel = pcToken
+              ? ` · ${chebyshevFt(pcToken.pos, [x, y], map.cell_ft || 5)}ft`
+              : '';
             return (
-              <g key={`c-${x}-${y}`}>
+              <g
+                key={`c-${x}-${y}`}
+                className={interactive && !isSeen ? styles.clickableTile : undefined}
+                data-testid={`dnd-map-cell-${x}-${y}`}
+                onClick={!isSeen ? () => handleSelectCell([x, y]) : undefined}
+              >
                 <rect
                   x={rx}
                   y={ry}
@@ -74,7 +274,7 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
                   height={CELL_SIZE}
                   className={isSeen ? styles.cellSeen : styles.cellVisible}
                 >
-                  <title>{`(${x},${y})${cell.difficult ? ' · 困难地形' : ''}`}</title>
+                  <title>{`(${x},${y})${distLabel}${cell.difficult ? ' · 困难地形' : ''}`}</title>
                 </rect>
                 {cell.difficult && (
                   <rect
@@ -84,6 +284,16 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
                     height={CELL_SIZE - 4}
                     rx={3}
                     className={styles.cellDifficult}
+                  />
+                )}
+                {isSelected && (
+                  <rect
+                    x={rx + 1.5}
+                    y={ry + 1.5}
+                    width={CELL_SIZE - 3}
+                    height={CELL_SIZE - 3}
+                    rx={3}
+                    className={styles.cellSelected}
                   />
                 )}
               </g>
@@ -114,7 +324,7 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
                   width={CELL_SIZE - 4}
                   height={CELL_SIZE - 4}
                   rx={4}
-                  className={cls}
+                  className={`${cls} ${styles.areaOverlay}`}
                 >
                   <title>
                     {areaName}
@@ -179,8 +389,7 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
           })}
 
           {/* Tokens: objects first, then summons, then living actors so PC/enemies sit cleanly on top */}
-          {[...map.tokens]
-            .filter((tok) => tok.kind === 'pc' || typeof tok.hp !== 'number' || tok.hp > 0)
+          {[...livingTokens]
             .sort((a, b) => {
               const rank = (k: string) => (k === 'object' ? 0 : k === 'summon' ? 1 : k === 'hostile' ? 2 : 3);
               return rank(a.kind) - rank(b.kind);
@@ -201,7 +410,12 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
 
               if (tok.kind === 'object') {
                 return (
-                  <g key={`t-${tok.id}`}>
+                  <g
+                    key={`t-${tok.id}`}
+                    className={interactive ? styles.clickableToken : undefined}
+                    data-testid={`dnd-map-token-${tok.id}`}
+                    onClick={() => handleSelectCell([x, y])}
+                  >
                     <rect
                       x={cx - 6}
                       y={cy - 6}
@@ -229,7 +443,12 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
                       : styles.tokAlly;
 
               return (
-                <g key={`t-${tok.id}`}>
+                <g
+                  key={`t-${tok.id}`}
+                  className={interactive ? styles.clickableToken : undefined}
+                  data-testid={`dnd-map-token-${tok.id}`}
+                  onClick={() => handleSelectCell([x, y])}
+                >
                   <circle cx={cx} cy={cy} r={9.5} className={circleClass}>
                     <title>{tooltip}</title>
                   </circle>
@@ -247,10 +466,42 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
         </svg>
       </div>
 
+      {selectedInfo && interactive && onPrefillCommand && (
+        <div className={styles.actionBar} data-testid="dnd-map-action-bar">
+          <div className={styles.actionHead}>
+            <span className={styles.actionTitle}>{selectedInfo.title}</span>
+            <button
+              type="button"
+              className={styles.actionClose}
+              aria-label="收起选格操作"
+              onClick={() => setSelectedPos(null)}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
+          <div className={styles.actionChips}>
+            {selectedInfo.chips.map((chip) => (
+              <button
+                key={chip.command}
+                type="button"
+                className={styles.actionChip}
+                data-testid="dnd-map-action-chip"
+                disabled={busy}
+                onClick={() => onPrefillCommand(chip.command)}
+                title={`填入输入框：${chip.command}`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className={styles.metaBar}>
         <span className={styles.coordNote}>
           {pcToken ? `坐标 (${pcToken.pos[0]},${pcToken.pos[1]}) · ` : ''}
           可见 {map.cells.length} 格 · 1格={map.cell_ft}ft · 上北下南
+          {interactive ? ' · 点击格子填入指令' : ''}
         </span>
         <span className={styles.legend}>
           <i className={styles.legPc} />我
