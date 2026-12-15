@@ -129,6 +129,8 @@ def _spell_args(turn, actor, intent, target, dest):
     args = {"spell_id": spell_id}
     if turn.rules.spells[spell_id].level and intent.slot_level is not None:
         args["slot_level"] = intent.slot_level
+    if spell_id == "grease":
+        args.setdefault("slot_level", 1)
     if intent.target.ground:
         origin = turn.actors[actor]["pos"]
         if "blinded" in turn.conditions(actor):
@@ -136,14 +138,14 @@ def _spell_args(turn, actor, intent, target, dest):
         if intent.target.ground == "actor" and target:
             point = turn.actors[target]["pos"]
         elif intent.target.ground == "point":
-            point = list(intent.point) if intent.point else origin
+            point = intent.point
         elif intent.target.ground == "patch":
             point = unique([e["pos"] for e in turn.effects.values() if e["kind"] == "oil" and e.get("pos")
                             and "ignited_by" not in e and turn.grid.can_see(origin, e["pos"])])
         else:
             return
-        if point:
-            yield {**args, "pos": point}
+        if point is not None:
+            yield {**args, "pos": list(point)}
     elif spell_id in ("fireball", "misty_step"):
         if dest is not None:
             yield {**args, "pos": dest}
@@ -219,6 +221,10 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     if action == "wait":
         yield command(action, seconds=intent.seconds)
+        return
+    if action == "use_feature":
+        if intent.feature_id in pc.get("features", {}):
+            yield command(action, feature_id=intent.feature_id)
         return
     if action == "combat_maneuver":
         yield command(action, maneuver=intent.verb)
@@ -450,6 +456,10 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     if not options:
         if state.get("pending"):
             reason = "pending_decision"
+        elif reason == "no_choice" and intent.action == "cast_spell" and intent.spell_id == "grease":
+            reason = "grease_anchor"
+        elif reason == "no_choice" and intent.action == "use_feature":
+            reason = "feature_unavailable"
         elif (reason in ("not_later_turn", "magic_unavailable", "resource_spent", "spell_unavailable")
               and state["mode"] == "exploration" and not state.get("encounter")
               and not state["actors"][state.get("player_id", "pc")]["resources"]["action"]):
@@ -476,6 +486,10 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "grease_anchor": "请为油腻术指定一个坐标，或点明要施放在哪个可见敌人的脚下。",
+    "invalid_grease_anchor": "这里不能作为油腻术的起点，请重新选格。",
+    "cannot_stand": "当前无法起身，请检查倒地状态和剩余移动力。",
+    "feature_unavailable": "当前无法使用这项职业特性。",
     "choose_slot": "请明确短休及要恢复的法术位，例如「短休时用奥术回想恢复一个二环位」。",
     "pending_decision": "先处理当前反应，再继续行动。",
     "stale_snapshot": "局面已经变化，请刷新后再试。",
@@ -507,9 +521,46 @@ _FEEDBACK = {
 }
 
 
-def _feedback(result):
+_SAVE_NAMES = {"STR": "力量", "DEX": "敏捷", "CON": "体质", "INT": "智力", "WIS": "感知", "CHA": "魅力"}
+
+
+def _story_facts(result):
+    """Render public summaries in order. Never infer a hit, a fall or a destination."""
+    # Legacy slices without encounter templates keep one verbatim line per event.
+    compact = bool(result.state.get("encounters"))
+    lines = []
+    previous = None
+    finished = False
+    for kind, actor, target, summary in adjudicator.narration_facts(result):
+        if kind == "adventure_completed":
+            # The ending card owns its long text. Keep the actual pickup event.
+            finished = True
+            continue
+        if not compact:
+            lines.append(summary)
+        elif kind == "moved" and previous == ("moved", actor, None):
+            # Keep the last square reached, stopping at each intervening event.
+            lines[-1] = summary
+        elif kind in ("attack_hit", "attack_missed") and previous == ("attack_roll", actor, target):
+            outcome = "命中" if kind == "attack_hit" else "未命中"
+            lines[-1] = lines[-1].removesuffix("。") + f"，{outcome}。"
+        elif kind == "feature_used" and previous == ("healed", actor, actor) and summary.endswith("使用了回气。"):
+            name = summary.removesuffix("使用了回气。")
+            lines[-1] = summary.removesuffix("。") + "，" + lines[-1].removeprefix(name)
+        elif (kind == "condition_applied" and previous == ("grease_save", actor, None)
+              and summary.endswith("滑倒了。")):
+            lines[-1] = lines[-1].removesuffix("。") + "，滑倒了。"
+        else:
+            if kind in ("saving_throw", "concentration_save", "grease_save"):
+                summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
+            lines.append(summary)
+        previous = kind, actor, target
+    return ["冒险结束了。"] if finished and not lines else lines
+
+
+def _feedback(result, *, structured=False):
     """Use only public facts for world claims. Feedback never interpolates model text."""
-    facts = adjudicator.public_facts(result)
+    facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
         return " ".join(facts)
     if result.status == "pending":
@@ -539,9 +590,15 @@ def _with_tail(message, tail):
     return f"{message} 后续子动作尚未执行（{tail}）。"
 
 
-def narrate(result, rules=DEFAULT_RULES):
-    """Add public milestone feedback and quote pending player text only as unexecuted."""
-    message = (_surroundings(result.state, rules) if result.reason == "read_only_look" else _feedback(result))
+def narrate(result, rules=DEFAULT_RULES, *, structured=False, registry=None):
+    """Structured clients render the objective, ending and unexecuted text separately.
+
+    Keep rendering deterministic even when the host supplies a model registry.
+    """
+    message = (_surroundings(result.state, rules) if result.reason == "read_only_look"
+               else _feedback(result, structured=structured))
+    if structured:
+        return message
     milestones = {"encounter_started", "encounter_ended", "adventure_completed",
                   "hand_pull", "object_pull", "object_unlock", "object_open", "hand_open"}
     if result.status == "committed" and any(e.public and e.kind in milestones for e in result.events):
