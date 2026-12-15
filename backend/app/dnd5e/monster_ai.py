@@ -8,15 +8,10 @@ from .types import Command
 
 def advance(turn):
     """Advance the same draft until a player decision or a manual actor's turn."""
-    encounter = turn.state.get("encounter")
-    if not encounter:
-        return
     # Each choice either spends a resource, traverses a cell, yields a player's
-    # window, or advances the initiative index. This is only a corruption guard.
-    budget = len(encounter["order"]) * (len(turn.grid.cells) + 12) + 1
+    # window, or advances the initiative index. The first window can precede initiative.
+    budget = len(turn.actors) * (len(turn.grid.cells) + 12) + 1
     for _ in range(budget):
-        if not turn.combat():
-            return
         if pending := turn.state["pending"]:
             actor = pending["responder_id"]
             if not _controlled(turn, actor):
@@ -27,6 +22,8 @@ def advance(turn):
             }))
             turn.settle_encounters()
             continue
+        if not turn.combat():
+            return
         actor = turn.current_actor()
         if not _controlled(turn, actor):
             return

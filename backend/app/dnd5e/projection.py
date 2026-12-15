@@ -24,6 +24,7 @@ _ROLL_LABELS = {
     "grease_save": "油腻术豁免", "turn_undead_save": "驱散不死豁免",
     "undead_fortitude_save": "不死韧性豁免",
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
+    "shove_save": "推撞豁免",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
 }
