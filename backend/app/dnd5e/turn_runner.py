@@ -12,6 +12,7 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
+    READY_CANTRIPS,
     SUPPORT_SPELLS,
     ParsedIntent,
     TargetRef,
@@ -82,6 +83,9 @@ def _terrain_cells(turn, actor, terrain):
     scene = projection.project_tactical_map(turn.state, actor, turn.grid)
     if terrain == "trap":
         return {position(t["pos"]) for t in scene["tokens"] if t["kind"] == "trap" and t["armed"]}
+    if terrain == "ember":
+        return {position(c["pos"]) for c in scene["cells"] if c.get("hazard") == "ember"
+                and not c["obscured"] and c["visibility"] == "visible"}
     if terrain == "shallow_water":
         # The live grid also marks Grease as difficult terrain.
         water = set(map(position, turn.state["grid"].get("difficult", ())))
@@ -282,6 +286,23 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     if action is None or action == "look":
         return
+    if action == "ready":
+        # A future trigger has no bound victim, coordinates, slot or bonus
+        # action. Reject a mixed intent rather than dropping its constraints.
+        if intent != ParsedIntent(text, intent.unexecuted_clause, "ready", trigger=intent.trigger,
+                                  spell_id=intent.spell_id, weapons=intent.weapons):
+            return
+        if intent.spell_id is not None:
+            if (not intent.weapons and intent.trigger == "hostile_visible"
+                    and intent.spell_id in READY_CANTRIPS and intent.spell_id in pc.get("spells", ())):
+                yield command(action, trigger=intent.trigger, spell_id=intent.spell_id)
+        elif len(intent.weapons) == 1 and intent.weapons[0] != "unarmed":
+            weapon = intent.weapons[0]
+            profile = turn.attack_profiles(actor).get(weapon, {})
+            if (intent.trigger == "hostile_enters_reach" and profile.get("reach_ft")
+                    or intent.trigger == "hostile_visible" and profile.get("range_ft")):
+                yield command(action, trigger=intent.trigger, weapon_id=weapon)
+        return
     if action == "short_rest":
         args = {}
         if intent.hit_dice is not None:
@@ -423,7 +444,7 @@ def _propose(turn, actor, intent: ParsedIntent):
         args = {"target": target, "mode": intent.verb}
         if intent.terrain:
             for cell in sorted(_terrain_cells(turn, actor, intent.terrain)):
-                if distance_ft(turn.actors[target]["pos"], cell) == 5:
+                if (intent.point is None or intent.point == cell) and distance_ft(turn.actors[target]["pos"], cell) == 5:
                     yield command(action, **args, to=list(cell))
         elif intent.point is not None:
             yield command(action, **args, to=list(intent.point))
@@ -454,12 +475,10 @@ def _propose(turn, actor, intent: ParsedIntent):
                 yield command("cast_spell", **args)
         return
     if action in ("throw", "pour"):
-        named = named_targets(text, object_rows(state))
-        obj_id = unique(named)
         held = [k for k, o in objects.items() if o.get("holder") == actor
                 and o.get("equipment_id") == "oil_flask" and not o.get("spent")]
-        item = obj_id if obj_id in held else unique(held)
-        if not item or (named and obj_id != item) or ("桌" in text and item == "oil_flask_pc"):
+        item = intent.item_id or unique(held)
+        if item not in held:
             return
         if action == "throw":
             if target:
@@ -509,7 +528,7 @@ def _surroundings(state, rules):
     zone = zones.get(zone_id) or {}
     zone_name = zone.get("name", zone_id)
     parts = [f"你现在位于{zone_name}（{origin[0]},{origin[1]}）。"]
-    if ambience := _IMMUTABLE_AMBIENCE.get(zone_id):
+    if ambience := zone.get("ambience") or _IMMUTABLE_AMBIENCE.get(zone_id):
         parts.append(ambience)
 
     # Visible alive creatures
@@ -544,8 +563,19 @@ def _surroundings(state, rules):
         parts.append("可见门扉：" + "、".join(doors) + "。")
     if items:
         parts.append("可见物件：" + "、".join(items) + "。")
-    if state.get("traps"):
+    if state.get("traps") or state["grid"].get("cover") or state["grid"].get("hazards"):
         scene = projection.project_tactical_map(state, actor, turn.grid, rules)
+        features = {}
+        for cell in scene["cells"]:
+            if cell["visibility"] != "visible" or cell["obscured"]:
+                continue
+            x, y = cell["pos"]
+            if cell.get("cover_bonus") in (2, 5):
+                features.setdefault(f"掩护 +{cell['cover_bonus']}", []).append(f"（{x},{y}）")
+            if cell.get("hazard") == "ember":
+                features.setdefault("炽热炉渣", []).append(f"（{x},{y}）")
+        for label, points in features.items():
+            parts.append(label + "、".join(points) + "。")
         for token in scene["tokens"]:
             if token["kind"] == "trap":
                 x, y = token["pos"]
@@ -600,6 +630,11 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    if intent.action == "ready":
+        if not scene.combat() or scene.current_actor() != actor:
+            return (), "ready_turn"
+        if not scene.actors[actor]["resources"]["action"]:
+            return (), "ready_action_spent"
     # A paused encounter is still live. Even beyond the local danger
     # radius, a visible hostile prevents offering the hour to the DM.
     if intent.action == "short_rest" and (state.get("encounter") is not None or any(
@@ -679,6 +714,8 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     if not options:
         if state.get("pending"):
             reason = "pending_decision"
+        elif reason == "no_choice" and "预备" in text:
+            reason = "invalid_ready"
         elif reason == "no_choice" and intent.verb == "drink":
             actor = state.get("player_id", "pc")
             held = any(_has_potion(actor, obj) for obj in state["objects"].values())
@@ -733,6 +770,9 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "invalid_ready": "请指定一项预备动作和触发条件。近战等敌人靠近，远程武器或伤害戏法等敌人现身。",
+    "ready_turn": "只有在战斗中轮到你时才能预备动作。",
+    "ready_action_spent": "预备需要本回合的主动作，无法用动作如潮的额外动作代替。",
     "adventure_finished": "这场冒险已经结束。",
     "free_hand_required": "擒抱需要腾出一只手。",
     "already_grappling": "你已擒住一个目标，想换目标请先松手。",
@@ -772,6 +812,7 @@ _FEEDBACK = {
     "cannot_stand": "当前无法起身，请检查倒地状态和剩余移动力。",
     "feature_unavailable": "当前无法使用这项职业特性。",
     "turn_undead_unavailable": "驱散需要可用的动作、引导神力，以及 30 英尺内可见的不死生物。",
+    "nonhumanoid_target": "定身术只能以类人生物为目标。",
     "invalid_beneficiary": "请指明施法对象，例如「自己」或一名可见同伴的姓名。",
     "choose_slot": "请明确短休及要恢复的法术位，例如「短休时用奥术回想恢复一个二环位」。",
     "pending_decision": "请先完成当前选择，再继续行动。",
@@ -854,7 +895,7 @@ def _story_facts(result):
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save"):
             summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|蛛网|陷阱)?豁免)",
                              lambda m: _SAVE_NAMES[m[1]], summary)
-        if kind == "damage":
+        if kind in ("damage", "ember_damage"):
             subject, sep, _ = summary.partition("受到")
             damaged_name = subject if sep else ""
         if not compact:
@@ -864,6 +905,9 @@ def _story_facts(result):
             lines[-1] = summary
         elif kind == "grapple_dragged" and previous == ("moved", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "移到 ")
+        elif kind == "ready_set" and previous == ("spell_cast", actor, None):
+            # The cast paid for a held cantrip. No attack has resolved yet.
+            lines[-1] = summary.removesuffix("。") + "，开始专注。"
         elif (kind == "summon_created" and previous == ("spell_cast", actor, None)
               and lines[-1].endswith("施放了灵体武器。") and summary.endswith("召唤了灵体武器。")):
             # The creation summary already carries the caster, spell and actual square.
@@ -875,6 +919,8 @@ def _story_facts(result):
             # The roll can reveal the attacker before its outcome is committed.
             index = -1 if previous[0] == "attack_roll" else -2
             outcome = "命中" if kind == "attack_hit" else "未命中"
+            if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
+                outcome += f"（掩护 +{cover[1]}）"
             lines[index] = lines[index].removesuffix("。") + f"，{outcome}。"
         elif kind == "hidden_started" and previous == ("hide_check", actor, target):
             lines[-1] = _join_fact(lines[-1], summary, "的隐匿检定")
@@ -902,12 +948,14 @@ def _story_facts(result):
               and summary.startswith(lines[-1].removesuffix("挣脱了擒抱。") + "脱离了")):
             lines[-1] = summary.replace("脱离了", "挣脱了", 1)
         elif (previous and previous[0] == "shove_pushed"
-              and (kind == "damage" and previous[2] == target or kind == "grease_save" and previous[2] == actor)):
+              and (kind in ("damage", "ember_damage") and previous[2] == target
+                   or kind == "grease_save" and previous[2] == actor)):
             # The owner of burning oil need not be the one who shoved the creature.
-            if kind == "damage" and damaged_name and lines[-1].startswith(damaged_name + "的"):
+            if damaged_name and lines[-1].startswith(damaged_name + "的") and kind in ("damage", "ember_damage"):
                 summary = summary.removeprefix(damaged_name)
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary
-        elif kind == "damage" and previous == ("attack_hit", actor, target):
+        elif (kind == "damage" and previous == ("attack_hit", actor, target)
+              and earlier != ("hidden_ended", actor, None)):
             # A resumed hit can have no attack_roll. Keep each final damage
             # packet next to its own hit, including repeated targets.
             hit = lines[-1].removesuffix("。")
@@ -955,6 +1003,9 @@ def _feedback(result, *, structured=False):
     if facts:
         return " ".join(facts)
     if result.status == "pending":
+        if (result.pending and result.pending.kind == "reaction"
+                and {o.option_id for o in result.pending.options} == {"use_ready", "pass_ready"}):
+            return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
         if result.pending and result.pending.kind == "decision":
             if any(option.command_kind == "short_rest_hit_die" for option in result.pending.options):
                 return "短休中，你可以花一枚生命骰恢复体力，也可以结束短休。"
