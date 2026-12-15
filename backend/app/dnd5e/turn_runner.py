@@ -146,24 +146,47 @@ def _normalize_enemy_refs(text):
     return compact
 
 
+def _spell_creature_clause(clause, spell):
+    # After binding names and locations, require the creature to occupy the
+    # direct target slot. Equipment and environmental nouns have no implicit owner target.
+    noun = "(?:" + "|".join(map(re.escape, sorted(_GENERIC_ENEMIES))) + ")"
+    target = rf"(?:在)?(?:最近|眼前|面前|身边|旁边)?的?(?:[那这一][只个名])?{noun}"
+    if spell == "火焰箭":
+        target += r"(?:脚下的?(?:灯油|油迹|油渍|油洼|油面)|身上的?灯油)?"
+    cast = rf"(?:使用|用|施放|释放|施展)?(?:升环)?(?:{_N}环)?{re.escape(spell)}"
+    aim = r"(?:攻击|打击|打向|打|射向|瞄准|点燃|对着|朝着|向|对|朝|往)?"
+    lead = r"(?:(?:我|现在|先|再|继续|想|要|请|帮我|直接|立刻|马上|尝试|试试))*"
+    return bool(re.fullmatch(rf"{lead}(?:{cast}{aim}{target}|{aim}{target}{cast})", clause))
+
+
 def _bare_enemy_reference(compact, rules, actor_weapons=()):
     """Verify the entire clause decomposes cleanly into known action/spell/weapon words
-    plus exactly one enemy reference (either an unadorned generic noun or one bound alias
-    collapsed into a single noun). Any unparsed qualifier, exclusion phrase, bracket,
-    unknown ID or second target noun is rejected."""
+    plus exactly one enemy reference in a valid target role (either direct creature target
+    or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
+    like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
+    cleaned = compact.rstrip("。！!，,")
+    for spell in rules.spells.values():
+        if spell.zh in cleaned:
+            return _spell_creature_clause(cleaned, spell.zh)
     tokens = set(_BARE_ENEMY_FILLERS)
-    tokens.update(spell.zh for spell in rules.spells.values())
     for base in actor_weapons:
         if pattern := _WEAPONS.get(base):
             tokens.update(pattern.split("|"))
     vocab = sorted(tokens | _GENERIC_ENEMIES, key=len, reverse=True)
-    rest = compact.rstrip("。！!，,")
+    rest = cleaned
     refs = 0
     while rest:
         tok = next((w for w in vocab if w and rest.startswith(w)), None)
         if tok is None:
             return False
         if tok in _GENERIC_ENEMIES:
+            tail = rest[len(tok):]
+            if re.search("攻击|挥击|打击|刺向|砍|射击|捅|敲打|投掷|扔|掷|砸", cleaned) and tail:
+                if not re.fullmatch(r"(?:身上|(?:发起)?(?:攻击|打击|挥击|射击))", tail):
+                    return False
+            elif re.search("泼|倒|洒", cleaned) and tail:
+                if not re.fullmatch(r"(?:的)?(?:脚下|脚边|身边|位置|所在|处)", tail):
+                    return False
             refs += 1
         rest = rest[len(tok):]
     return refs == 1
@@ -342,14 +365,27 @@ def _spell_args(turn, actor, text, spell_id, targets, dest):
             args["slot_level"] = _number(match[1])
     if spell_id == "fire_bolt" and _OIL.search(text) and not re.search("身上|沾[上着了满]*灯油", text):
         # A creature standing on a patch identifies the cell, not an attack target.
-        point = _point(text, turn.actors[actor]["pos"])
-        if not point and targets:
+        if targets:
             if len(targets) != 1 or "脚下" not in text:
                 return
             point = turn.actors[targets[0]]["pos"]
-        if not point and "blinded" not in turn.conditions(actor):
-            point = _unique([e["pos"] for e in turn.effects.values() if e["kind"] == "oil" and e.get("pos")
-                             and "ignited_by" not in e and turn.grid.can_see(turn.actors[actor]["pos"], e["pos"])])
+        else:
+            # A failed creature/zone reference is NOT an unspecified patch.
+            # Only infer a sole visible oil patch from a complete, actor-free ground-oil request.
+            compact = re.sub(r"\s+", "", text).rstrip("。！!，,")
+            loc = rf"(?:\({_POINT.pattern}\)|{_POINT.pattern}|我(?:的)?脚[下边]|原地)"
+            match = re.fullmatch(
+                rf"(?:我|现在|先|再|请)?(?:用|使用|施放|释放|施展)?火焰箭(?:点燃|引燃|攻击|打向|射向|打)?"
+                rf"(?:(?P<loc>{loc})的?)?(?:地面?上(?:的)?)?(?:{_OIL.pattern})",
+                compact,
+            )
+            if not match or "blinded" in turn.conditions(actor):
+                return
+            if match["loc"]:
+                point = _point(match["loc"], turn.actors[actor]["pos"])
+            else:
+                point = _unique([e["pos"] for e in turn.effects.values() if e["kind"] == "oil" and e.get("pos")
+                                 and "ignited_by" not in e and turn.grid.can_see(turn.actors[actor]["pos"], e["pos"])])
         if point:
             yield {**args, "pos": point}
     elif spell_id in ("fireball", "misty_step"):
@@ -492,13 +528,21 @@ def _propose(turn, actor, text):
                 if target:
                     yield command("use_oil", action="throw", item_id=item, target=target)
             else:
-                point = _point(text, origin)
-                if not point and re.search("哥布林|对方|敌人|守卫", text):
-                    if not target:
-                        return
+                if target:
                     point = turn.actors[target]["pos"]
-                if point or re.search("地[面板上]|脚下|脚边|原地|倒出|倒下|泼出", text):
-                    yield command("use_oil", action="pour", item_id=item, pos=point or origin)
+                else:
+                    # Only a complete actor-free local/coordinate pour phrase may bypass actor binding.
+                    compact = re.sub(r"\s+", "", text).rstrip("。！!，,")
+                    loc = rf"(?:\({_POINT.pattern}\)|{_POINT.pattern}|(?:我(?:的)?)?脚[下边]|原地|地面|地上|地板)"
+                    match = re.fullmatch(
+                        rf"(?:我|现在|先|再|请|把|将|用)*(?:我的|随身)?(?:灯油瓶?|油瓶)"
+                        rf"(?:泼洒|泼|倒|洒)(?:在|到|向)?(?P<loc>{loc})",
+                        compact,
+                    )
+                    if not match:
+                        return
+                    point = _point(match["loc"], origin) or origin
+                yield command("use_oil", action="pour", item_id=item, pos=point)
         return
     if verb == "take" and re.search("灯油|油瓶", text):
         obj_id = _unique([k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
