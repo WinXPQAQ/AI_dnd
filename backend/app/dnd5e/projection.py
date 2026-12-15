@@ -7,9 +7,11 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
-    actor_visible, armor_class, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, fog_cloud_anchor_ok,
-    frenzy_available, grease_footprint, hide_geometry, hit_dice_view, is_active, mundane_action_refusal,
-    lay_on_hands_points, proficiency_bonus, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
+    actor_visible, armor_class, conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
+    exhaustion_level, fog_cloud_anchor_ok,
+    frenzy_available, grease_footprint, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
+    hunters_mark_target_refusal, is_active, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
+    proficiency_bonus, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
     reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
     spiritual_reaches, spiritual_weapon_refusal, steady_aim_refusal, tactical_grid, trap_disarm_refusal, web_footprint,
     web_ignitable,
@@ -31,6 +33,8 @@ _ROLL_LABELS = {
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
     "search_check": "察觉搜查", "disarm_trap": "解除陷阱", "trap_save": "陷阱豁免",
     "web_save": "蛛网豁免", "web_escape": "挣脱蛛网", "ember_damage": "炉渣灼伤",
+    "entangle_save": "纠缠豁免", "escape_entangle": "挣脱纠缠",
+    "hunters_mark_damage": "猎人印记伤害", "colossus_slayer": "巨像杀手伤害",
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
@@ -193,7 +197,7 @@ def _public_walk_costs(state, player_id, grid, origin, visible, fog_front):
     # Fog tiles can be entered but cannot reveal a route or a hidden Grease area behind the fog face.
     public_grid = TacticalGrid(state["grid"], objects=state["objects"])
     public_grid.difficult.update(grid.difficult.intersection(visible))
-    allowance = state["actors"][player_id]["resources"]["movement_ft"] if state["mode"] == "turn_based" else None
+    allowance = max(0, state["actors"][player_id]["resources"]["movement_ft"]) if state["mode"] == "turn_based" else None
     costs, _ = public_grid.walk_costs(origin, occupied=occupied, allowed=visible | fog_front,
                                       terminal=fog_front, max_cost=allowance, extra_ft=crawl_cost(state, player_id))
     costs.pop(origin, None)
@@ -285,7 +289,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
     spirit_moves, spirit_targets = _spirit_options(state, player_id, grid, visible) if ready else (set(), set())
     area_spells = ((spell_id, footprint) for spell_id, footprint in
-                   (("grease", grease_footprint), ("web", web_footprint)))
+                   (("grease", grease_footprint), ("web", web_footprint), ("entangle", web_footprint)))
     prepared_areas = [(spell_id, footprint, spell.range_ft) for spell_id, footprint in area_spells
                       if (spell := rules.spells.get(spell_id)) and spell.executable and ready and origin is not None
                       and any(spell_available(state, player_id, spell_id, spell, slot)
@@ -302,14 +306,14 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         row = {"pos": list(cell), "visibility": "visible",
                "difficult": cell in (grid.difficult if cell in visible else static_difficult),
                "obscured": cell in fog_front, "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
-               "grease_ok": False, "web_ok": False, "web_ignitable": False}
+               "grease_ok": False, "web_ok": False, "entangle_ok": False, "web_ignitable": False}
         if cell in visible:
             if cell in grid.cover:
                 row["cover_bonus"] = grid.cover[cell]
             if cell in grid.hazards:
                 row["hazard"] = grid.hazards[cell]
         for spell_id, footprint, reach in prepared_areas:
-            if spell_id != "web" or cell in visible:
+            if spell_id == "grease" or cell in visible:
                 row[f"{spell_id}_ok"] = _area_anchor_ok(footprint, grid, origin, cell, reach)
         if can_fire_bolt and cell in visible:
             row["web_ignitable"] = web_ignitable(state, grid, player_id, cell, fire_bolt.range_ft)
@@ -319,7 +323,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
                       "reachable": False, "grease_ok": False, "spirit_move_ok": False,
-                      "web_ok": False, "web_ignitable": False})
+                      "web_ok": False, "entangle_ok": False, "web_ignitable": False})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
 
     def in_view(row):
@@ -374,7 +378,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                     area["remaining_sec"] = max(0, fire["expires_at_sec"] - state["clock_sec"])
                 areas.append(area)
             continue
-        if row["kind"] not in ("grease", "oil"):
+        if row["kind"] not in ("grease", "oil", "entangle"):
             continue
         remaining = row["expires_at_sec"] - state["clock_sec"] if "expires_at_sec" in row else None
         # Tactical burning oil persists until the owner's final turn ends, even if the round clock hits zero.
@@ -506,10 +510,19 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     rage = rage_state(state, player_id)
     features = actor.get("features", {})
     pools = {name: {"current": features[name]["uses"], "max": features[name]["max_uses"]}
-             for name in ("rage", "lay_on_hands", "paladins_smite") if name in features}
+             for name in ("rage", "lay_on_hands", "paladins_smite", "favored_enemy") if name in features}
     sacred = state["effects"].get(effect_key(state, player_id, "sacred_weapon", owner=True))
     bonus_ready = ready and is_active(state, player_id) and resources["bonus"]
     restoration = rules.spells.get("lesser_restoration")
+    mark = hunters_mark(state, player_id)
+    marked = mark["targets"][0] if mark else None
+    marked_row = state["actors"].get(marked)
+    mark_spell = rules.spells.get("hunters_mark")
+    stride = longstrider_effect(state, player_id)
+    can_move_mark = (ready and mark_spell is not None and mark_spell.executable
+                     and hunters_mark_move_refusal(state, player_id, mark) is None
+                     and any(hunters_mark_target_refusal(state, grid, player_id, other, mark_spell) is None
+                             for other in state["actors"]))
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -535,6 +548,13 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "can_reckless": ready and reckless_refusal(state, player_id) is None,
         "frenzy_available": not (state.get("ending") or state.get("pending")) and frenzy_available(state, player_id),
         "lay_on_hands_pool": pools.get("lay_on_hands"), "free_smite_uses": pools.get("paladins_smite"),
+        "favored_enemy_uses": pools.get("favored_enemy"),
+        "hunters_mark_target": ({"id": marked, "name": marked_row.get("name", marked)}
+                                if marked_row and encounters.in_play(marked_row) and "dead" not in conditions_for(state, marked)
+                                and actor_visible(state, grid, player_id, marked) else None),
+        "can_move_hunters_mark": can_move_mark,
+        "longstrider": ({"speed_bonus_ft": stride["speed_bonus_ft"], "remaining_sec": stride["expires_at_sec"] - clock}
+                        if stride else None),
         "sacred_weapon_active": ({"weapon_id": sacred["weapon_id"], "weapon_name": sacred["weapon_name"],
                                   "attack_bonus": sacred["attack_bonus"], "remaining_sec": sacred["expires_at_sec"] - clock}
                                  if sacred else None),
@@ -554,6 +574,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "can_short_rest": ready and rest_refusal(state, grid, player_id) is None,
         "can_escape_web": (ready and effect_key(state, player_id, "web") is not None
                            and mundane_action_refusal(state, player_id) is None),
+        "can_escape_entangle": ready and entangle_escape_refusal(state, player_id) is None,
         "features": [{"id": name, **{key: row[key] for key in ("name", "uses", "max_uses")}}
                      for name, row in actor.get("features", {}).items()
                      if isinstance(row, dict) and {"name", "uses", "max_uses"} <= row.keys()],
@@ -561,7 +582,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             "action": available and resources["action"], "bonus_action": available and resources["bonus"],
             "extra_action": available and resources.get("extra_action", False),
             "reaction": available and resources["reaction"],
-            "movement_remaining_ft": resources["movement_ft"] if speed > 0 else 0, "movement_max_ft": speed,
+            "movement_remaining_ft": max(0, resources["movement_ft"]) if speed > 0 else 0, "movement_max_ft": speed,
             "leveled_slot_used_this_turn": actor.get("slot_turn") == state["turn_id"],
         },
         "spell_slots": {
@@ -596,6 +617,8 @@ def project_rolls(events, player_id=None):
                     record["frenzy"] = True
                 if event.kind == "divine_smite":
                     record["divine_smite"] = True
+                if event.kind in ("hunters_mark_damage", "colossus_slayer"):
+                    record["hunters_mark" if event.kind == "hunters_mark_damage" else event.kind] = True
                 if cover := event.payload.get("cover_bonus"):
                     record["cover_bonus"] = cover
                 if event.kind == "attack_hit":
