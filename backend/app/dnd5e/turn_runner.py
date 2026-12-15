@@ -106,8 +106,23 @@ def _unique(keys):
     return keys[0] if len(keys) == 1 else None
 
 
+_GENERIC_ENEMIES = frozenset({"敌人", "哥布林", "怪物", "守卫", "对方", "它", "他", "目标"})
+_BARE_ENEMY_FILLERS = frozenset((
+    "我 现在 先 再 继续 想 要 请 帮我 直接 立刻 马上 尝试 试试 "
+    "用 使用 施放 施展 释放 把 将 向 对 对着 朝 朝着 往 挥 挥击 挥杖 "
+    "攻击 打 打向 打击 砍 砍向 刺 刺向 捅 射击 射向 敲打 扔 扔向 砸 砸向 投掷 抛 瞄准 "
+    "靠近 走近 前往 走到 走向 移动到 泼 泼洒 泼在 泼向 倒 倒在 洒 点燃 "
+    "一环 二环 三环 1环 2环 3环 升环 "
+    "随身 我的 灯油瓶 灯油 油瓶 脚下 脚边 身上 附近 旁边 身边 面前 跟前 最近 眼前 "
+    "的 那只 那个 那名 这只 这个 这名 一只 一名 橡木短棍 飞刀 武器 法术之手"
+).split())
+
+
 def _normalize_enemy_refs(text):
+    # Strip spaces and normalize bracketed/numbered enemy qualifiers before binding.
+    # Leave coordinate tuples like (3,4) intact by not touching comma-separated pairs.
     compact = re.sub(r"\s+", "", text)
+    compact = re.sub(r"[（(]([甲乙丙丁戊己庚辛壬癸])[）)]", r"\1", compact)
     num_pat = r"([一二两三四五六七八九十0-9]+)"
 
     def to_cn(raw):
@@ -119,23 +134,54 @@ def _normalize_enemy_refs(text):
 
     compact = re.sub(
         rf"第{num_pat}[只个名位]?(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵)第{num_pat}[只个名位]?|"
-        rf"{num_pat}号(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵){num_pat}号",
+        rf"{num_pat}号(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵){num_pat}号|"
+        rf"(?:哥布林|斥候|哨兵){num_pat}(?![,，0-9])",
         numbered,
         compact,
     )
     return compact
 
 
+def _bare_enemy_reference(compact, rules, actor_weapons=()):
+    """Allow auto-selecting a sole visible enemy ONLY when the clause decomposes
+    completely into known action/spell/weapon words plus one unadorned generic enemy noun.
+    Any unknown qualifier, digit, bracket, coordinate or descriptive attribute is rejected."""
+    tokens = set(_BARE_ENEMY_FILLERS)
+    tokens.update(spell.zh for spell in rules.spells.values())
+    for base in actor_weapons:
+        if pattern := _WEAPONS.get(base):
+            tokens.update(pattern.split("|"))
+    vocab = sorted(tokens | _GENERIC_ENEMIES, key=len, reverse=True)
+    rest = compact.rstrip("。！!，,")
+    refs = 0
+    while rest:
+        tok = next((w for w in vocab if w and rest.startswith(w)), None)
+        if tok is None:
+            return False
+        if tok in _GENERIC_ENEMIES:
+            refs += 1
+        rest = rest[len(tok):]
+    return refs == 1
+
+
 def _visible_opponents(turn, actor, text):
-    # Normalize spaced labels and numbered/ordered references before resolving identity.
-    # "Scout A" / "Goblin 2" must never degrade into "whichever goblin is still visible".
-    compact = _normalize_enemy_refs(text)
+    # Resolve explicit identity, coordinate and zone constraints across ALL enemies (including dead/hidden)
+    # and take their intersection. Never degrade an invalid or unrecognized qualifier into a generic match.
     enemies = {k: row for k, row in turn.actors.items() if k != actor
                and row.get("team") != turn.actors[actor].get("team")}
     visible = [k for k, row in enemies.items() if "dead" not in turn.conditions(k)
                and row.get("pos") and turn.visible(k)
                and "blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(k)
                and turn.grid.can_see(turn.actors[actor]["pos"], row["pos"])]
+    actor_weapons = {k.split(":")[0] for k in turn.attack_profiles(actor)}
+
+    coords = [[int(a), int(b)] for a, b in _POINT.findall(text)]
+    if len(coords) > 1:
+        return []
+    no_coords = _POINT.sub("", text)
+    no_coords = re.sub(r"[（(\[]\s*[）)\]]", "", no_coords)
+    compact = _normalize_enemy_refs(no_coords)
+
     # Reject any qualified/numbered enemy label that does not bind to a known enemy.
     qualified = re.findall(
         r"(?:哥布林)?(?:斥候|哨兵)[甲乙丙丁戊己庚辛壬癸]|哥布林[甲乙丙丁戊己庚辛壬癸]|[一二两三四五六七八九十0-9]+号哥布林",
@@ -144,15 +190,35 @@ def _visible_opponents(turn, actor, text):
     if any(not any(label == row.get("name") or label in _NAMES.get(k, ()) for k, row in enemies.items())
            for label in qualified):
         return []
+
     named = _named_targets(compact, enemies)
-    if named:
-        return [k for k in named if k in visible] if set(named) <= set(visible) else []
-    if re.search("另一个|其他|所有|全部|第.个|第.只|两个|三只|远处|偏室里|另一只", compact):
-        return []
+    # Check if an explicit zone qualifier (e.g. "偏室里的哥布林甲") conflicts with the target's zone.
+    zones = turn.state.get("zones") or {}
+    zone_hits = [
+        zid for zid, zrow in zones.items()
+        if any(label and label in compact for label in (zrow.get("name"), *_ZONE_ALIASES.get(zid, ())))
+    ]
+    if named or coords:
+        candidates = set(enemies)
+        if named:
+            candidates &= set(named)
+        if coords:
+            pt = coords[0]
+            candidates &= {k for k, row in enemies.items() if row.get("pos") == pt}
+            if not named and not _bare_enemy_reference(compact, turn.rules, actor_weapons):
+                return []
+        if zone_hits:
+            if len(zone_hits) > 1:
+                return []
+            candidates &= {k for k, row in enemies.items() if row.get("zone") == zone_hits[0]}
+        if not candidates or not (candidates <= set(visible)):
+            return []
+        return [k for k in enemies if k in candidates]
+
     if re.search("最近|面前|旁边|身边", compact) and visible:
         distances = {k: distance_ft(turn.actors[actor]["pos"], enemies[k]["pos"]) for k in visible}
         visible = [k for k in visible if distances[k] == min(distances.values())]
-    return visible if len(visible) == 1 and re.search("敌人|哥布林|怪物|守卫|对方|它|他|目标", compact) else []
+    return visible if len(visible) == 1 and _bare_enemy_reference(compact, turn.rules, actor_weapons) else []
 
 
 def _object_id(text, objects):
