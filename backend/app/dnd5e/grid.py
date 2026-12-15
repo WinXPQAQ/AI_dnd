@@ -53,12 +53,12 @@ class TacticalGrid:
     def _open(self, a, b):
         return a in self.cells and b in self.cells and _edge(a, b) not in self.walls
 
-    def _cross(self, a, b):
+    def _cross(self, a, b, blocked=()):
         if a[0] == b[0] or a[1] == b[1]:
             return self._open(a, b)
         # At a corner, require at least one unobstructed side of the diagonal.
         sides = ((a[0], b[1]), (b[0], a[1]))
-        return any(self._open(a, side) and self._open(side, b) for side in sides)
+        return any(side not in blocked and self._open(a, side) and self._open(side, b) for side in sides)
 
     def step_cost_ft(self, origin, target):
         a, b = position(origin), position(target)
@@ -70,10 +70,11 @@ class TacticalGrid:
             return None
         return CELL_FEET * (2 if b in self.difficult and not self.tiny else 1)
 
-    def _ray(self, origin, target):
+    def _ray(self, origin, target, *, sight=False):
         origin, target = position(origin), position(target)
         if origin not in self.cells or target not in self.cells:
             return None
+        blocked = self.total_cover | self.obscured | self.sight_blocked if sight else self.total_cover
         p = origin
         cells = [p]
         dx, dy = target[0] - p[0], target[1] - p[1]
@@ -85,7 +86,7 @@ class TacticalGrid:
                      for i in range(2)]
             first = min(times)
             nxt = tuple(p[i] + steps[i] if times[i] == first else p[i] for i in range(2))
-            if not self._cross(p, nxt):
+            if not self._cross(p, nxt, blocked):
                 return None
             for i in range(2):
                 crossed[i] += times[i] == first
@@ -102,7 +103,7 @@ class TacticalGrid:
         return cells is not None and not self.total_cover.intersection(cells[:-1])
 
     def can_see(self, origin, target) -> bool:
-        cells = self._ray(origin, target)
+        cells = self._ray(origin, target, sight=True)
         return cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)
 
     def cover_bonus(self, origin, target):

@@ -106,33 +106,53 @@ def _unique(keys):
     return keys[0] if len(keys) == 1 else None
 
 
+def _normalize_enemy_refs(text):
+    compact = re.sub(r"\s+", "", text)
+    num_pat = r"([一二两三四五六七八九十0-9]+)"
+
+    def to_cn(raw):
+        return {"1": "一", "2": "二", "两": "二", "3": "三", "4": "四", "5": "五"}.get(raw, raw)
+
+    def numbered(match):
+        raw = next(g for g in match.groups() if g)
+        return to_cn(raw) + "号哥布林"
+
+    compact = re.sub(
+        rf"第{num_pat}[只个名位]?(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵)第{num_pat}[只个名位]?|"
+        rf"{num_pat}号(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵){num_pat}号",
+        numbered,
+        compact,
+    )
+    return compact
+
+
 def _visible_opponents(turn, actor, text):
-    # Resolve an explicit identity before filtering out unavailable actors.
-    # "Scout A" must never degrade into "whichever goblin is still visible".
+    # Normalize spaced labels and numbered/ordered references before resolving identity.
+    # "Scout A" / "Goblin 2" must never degrade into "whichever goblin is still visible".
+    compact = _normalize_enemy_refs(text)
     enemies = {k: row for k, row in turn.actors.items() if k != actor
                and row.get("team") != turn.actors[actor].get("team")}
     visible = [k for k, row in enemies.items() if "dead" not in turn.conditions(k)
                and row.get("pos") and turn.visible(k)
                and "blinded" not in turn.conditions(actor) and "invisible" not in turn.conditions(k)
                and turn.grid.can_see(turn.actors[actor]["pos"], row["pos"])]
-    # The cellar also accepts bare roles as aliases. An unbound qualifier
-    # must not be swallowed by a shorter match (e.g. 斥候丙 vs 斥候).
+    # Reject any qualified/numbered enemy label that does not bind to a known enemy.
     qualified = re.findall(
         r"(?:哥布林)?(?:斥候|哨兵)[甲乙丙丁戊己庚辛壬癸]|哥布林[甲乙丙丁戊己庚辛壬癸]|[一二两三四五六七八九十0-9]+号哥布林",
-        text,
+        compact,
     )
     if any(not any(label == row.get("name") or label in _NAMES.get(k, ()) for k, row in enemies.items())
            for label in qualified):
         return []
-    named = _named_targets(text, enemies)
+    named = _named_targets(compact, enemies)
     if named:
         return [k for k in named if k in visible] if set(named) <= set(visible) else []
-    if re.search("另一个|其他|所有|全部|第.个|两个|三只|远处|偏室里|另一只", text):
+    if re.search("另一个|其他|所有|全部|第.个|第.只|两个|三只|远处|偏室里|另一只", compact):
         return []
-    if re.search("最近|面前|旁边|身边", text) and visible:
+    if re.search("最近|面前|旁边|身边", compact) and visible:
         distances = {k: distance_ft(turn.actors[actor]["pos"], enemies[k]["pos"]) for k in visible}
         visible = [k for k in visible if distances[k] == min(distances.values())]
-    return visible if len(visible) == 1 and re.search("敌人|哥布林|怪物|守卫|对方|它|他|目标", text) else []
+    return visible if len(visible) == 1 and re.search("敌人|哥布林|怪物|守卫|对方|它|他|目标", compact) else []
 
 
 def _object_id(text, objects):
@@ -162,7 +182,7 @@ def _in_zone(cell, zone):
 
 
 def _zone_destination(turn, actor, text):
-    if re.search("门|拉杆|机关|药箱|钥匙|灯油|石匣|石板|哥布林", text):
+    if re.search("门(?!厅)|拉杆|机关|药箱|钥匙|灯油|石匣|石板|哥布林", text):
         return None
     zones = turn.state.get("zones") or {}
     matched = [
@@ -330,6 +350,17 @@ def _propose(turn, actor, text):
 
     # Never grant a downstream action on a condition or an uncommitted first step.
     text = re.split(r"[。；;！!]|然后|接着|之后再|随后|接下来|再(?=用|拿|攻击|取|开|拉|走|放|施)", text, maxsplit=1)[0].strip()
+    # Route an exact zone-navigation command before actor/object alias matching
+    # so "前往守卫偏室" cannot be hijacked by "守卫" -> goblin_2.
+    if match := re.fullmatch(r"(?:我|现在|先|想|要)?(?:前往|走到|走向|走进|进入|回到|返回|去)(.+)", text):
+        label = match.group(1).strip()
+        if any(
+            label in (z.get("name"), k, *_ZONE_ALIASES.get(k, ()))
+            for k, z in (state.get("zones") or {}).items()
+        ):
+            if dest := _zone_destination(turn, actor, label):
+                yield command("move", to=dest)
+            return
     if re.fullmatch(r"(?:我|请|现在)*(?:结束|跳过|完成)(?:我的|本|这|当前)?(?:个)?回合|过回合", text):
         yield command("end_turn")
         return
@@ -441,6 +472,15 @@ _ACTION_MIX = re.compile(
 )
 
 
+_IMMUTABLE_AMBIENCE = {
+    "entry_stairs": "潮湿的石阶通向地下。",
+    "cellar_hall": "残破石柱支起低矮拱顶，北侧是一道生锈铁栅栏。",
+    "guard_alcove": "偏室内倾倒着木箱，墙边摆着一张矮桌。",
+    "lever_cage": "生锈铁栅栏隔出一间窄室，北墙连着石门滑轮。",
+    "altar_vault": "石室中央立着一座尘封的旧祭坛。",
+}
+
+
 def describe_surroundings(state, text, rules=DEFAULT_RULES):
     """Zero-cost read-only orientation based strictly on visible grid projection."""
     if state.get("pending") or not isinstance(text, str):
@@ -457,8 +497,8 @@ def describe_surroundings(state, text, rules=DEFAULT_RULES):
     zone = zones.get(zone_id) or {}
     zone_name = zone.get("name", zone_id)
     parts = [f"你现在位于{zone_name}（{origin[0]},{origin[1]}）。"]
-    if scene := zone.get("scene"):
-        parts.append(scene)
+    if ambience := _IMMUTABLE_AMBIENCE.get(zone_id):
+        parts.append(ambience)
 
     # Visible alive creatures
     creatures = []
