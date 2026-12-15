@@ -83,10 +83,22 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
 
 def narration_facts(result: Resolution):
     """Expose only committed summaries and the keys needed to group adjacent events."""
-    if result.status == "committed":
-        for event in result.events:
-            if event.public is True and event.summary:
-                yield event.kind, event.actor_id, event.target_id, event.summary
+    if result.status != "committed":
+        return
+    survived = set()
+    for event in result.events:
+        if event.public is not True:
+            continue
+        # Fortitude changes the result of this damage packet only. A later
+        # hit in the same command can still drop the same creature.
+        if event.kind == "damage":
+            survived.discard(event.target_id)
+        elif event.kind == "undead_fortitude_save" and event.payload.get("survived") is True:
+            survived.add(event.actor_id)
+        elif event.kind in ("downed", "died") and event.actor_id in survived:
+            continue
+        if event.summary:
+            yield event.kind, event.actor_id, event.target_id, event.summary
 
 
 def public_facts(result: Resolution) -> tuple[str, ...]:

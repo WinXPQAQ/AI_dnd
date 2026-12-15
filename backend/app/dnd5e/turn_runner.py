@@ -12,13 +12,14 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
+    HAND_DROP,
     SUPPORT_SPELLS,
     ParsedIntent,
     TargetRef,
     illusion_args,
     is_look,
     named_targets,
-    object_id,
+    object_rows,
     parse_intent,
     split_clauses,
     unique,
@@ -109,7 +110,7 @@ def _destination(turn, actor, intent, objects, target):
         return _zone_destination(turn, actor, intent.destination_zone)
     text = intent.clause
     dest = origin if obj.get("holder") == actor else obj["pos"]
-    if not re.search("旁|身边|门前|门口|附近|靠近|走近|面前|跟前|(?:走到|走向|移动到|前往).{0,8}门", text):
+    if obj.get("kind") != "door" and not re.search("旁|身边|门前|门口|附近|靠近|走近|面前|跟前", text):
         return dest
     occupied = turn.occupied(actor)
     nearby = []
@@ -178,7 +179,7 @@ def _hand_choices(state, actor, intent, objects, obj_id, dest):
     casting = not hand or bool(re.search("重新(?:施|召)|重施|再施|施放|施展|释放|召唤", text))
     if re.search("攻击|打击|打人|伤害|激活|启动魔法|偷|解锁|开锁|搜身|佩戴|掏|扒窃|抢", text):
         return
-    if re.search("放下|放在|放到|丢下|松开|放回|送回", text):
+    if HAND_DROP.search(text):
         held = unique([key for key, row in state["objects"].items() if row.get("holder") == hand_id])
         named = named_targets(text, state["objects"])
         if not held or not hand or casting or (named and named != [held]):
@@ -198,6 +199,41 @@ def _hand_choices(state, actor, intent, objects, obj_id, dest):
     else:
         return
     yield from mage_hand.choices(state, actor, casting=casting, visible_ids=objects, permitted=[interaction])
+
+
+def _interaction_target(turn, actor, intent, objects):
+    """Scope the parsed identity to visible objects before any preview or DM call."""
+    if not intent.target.direct:
+        return None
+    verb = intent.verb
+    doors = {edge["id"]: edge for edge in turn.state["grid"].get("edges", ()) if edge["kind"] == "door"}
+    if intent.item_id == "thieves_tools":
+        tool = objects.get(intent.item_id, {})
+        if tool.get("holder") != actor or tool.get("spent"):
+            return None
+        origin = turn.actors[actor]["pos"]
+        legal = [k for k, door in doors.items() if k in objects and door.get("locked") is True
+                 and type(door.get("lockpick_dc")) is int and door["lockpick_dc"] > 0
+                 and distance_ft(origin, objects[k]["pos"]) <= 5
+                 and turn.grid.has_clear_path_to_surface(origin, objects[k]["pos"])]
+        key = unique(intent.target.names or legal)
+        return key if key in legal else None
+
+    key = unique(intent.target.names)
+    if not intent.target.names:
+        if verb == "open":
+            key = unique([k for k in doors if k in objects and doors[k].get("closed") and not doors[k].get("locked")])
+        elif verb == "take":
+            key = unique([k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
+                          and obj.get("holder") != actor])
+    if key not in objects:
+        return None
+    obj = objects[key]
+    if verb == "pull":
+        door = doors.get(obj.get("controls"))
+        if not door or key not in door.get("unlock_by", ()):
+            return None
+    return key
 
 
 def _propose(turn, actor, intent: ParsedIntent):
@@ -269,19 +305,41 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(action, action=intent.verb, effect_id=key)
         return
     objects = dict(_visible_objects(turn, actor))
-    if action == "interact_object" and intent.item_id == "thieves_tools":
-        # Only a bare request may infer a door. A named door can never be
-        # replaced by a different visible lock, or the tool by a carried key.
-        door = unique(intent.target.names or [
-            key for key, obj in objects.items() if obj.get("kind") == "door" and obj.get("locked")
-            and distance_ft(origin, obj["pos"]) <= 5 and turn.grid.has_clear_path_to_surface(origin, obj["pos"])
-        ])
-        if door == "vault_door" and door in objects and objects.get(intent.item_id, {}).get("holder") == actor:
-            yield command(action, action="unlock", target=door, item_id=intent.item_id)
+    if action == "interact_object" or (action == "mage_hand" and intent.verb):
+        obj_id = _interaction_target(turn, actor, intent, objects)
+        if not obj_id:
+            return
+        if action == "mage_hand":
+            yield from _hand_choices(state, actor, intent, objects, obj_id, None)
+        else:
+            args = {"action": intent.verb, "target": obj_id}
+            if intent.item_id == "thieves_tools":
+                args["item_id"] = intent.item_id
+            elif intent.verb == "unlock":
+                # Keep the original command shape for a single key. With
+                # multiple keys never let the kernel infer a different one.
+                keys = [k for k in objects[obj_id].get("unlock_by", ())
+                        if state["objects"].get(k, {}).get("holder") == actor
+                        and state["objects"][k].get("unlocks") == obj_id]
+                available = [k for k in keys if k in objects and not objects[k].get("spent")]
+                selected = intent.item_id or unique(available)
+                if selected not in available:
+                    return
+                if len(keys) > 1:
+                    args["item_id"] = selected
+            yield command(action, **args)
         return
-    obj_id = object_id(text, objects)
+
     target = _opponent(turn, actor, intent.target)
     if action in ("move", "cast_spell", "mage_hand"):
+        obj_id = intent.destination_object
+        if intent.spell_id == "fireball":
+            named = named_targets(text, object_rows(state))
+            obj_id = unique(named)
+            if len(named) > 1 or (intent.point and (named or intent.target.names or intent.target.zones)):
+                return
+        if obj_id and (obj_id not in objects or objects[obj_id].get("holder") == actor):
+            return
         dest = _destination(turn, actor, intent, objects, obj_id or target)
         if action == "move":
             if dest and position(dest) != position(origin):
@@ -297,10 +355,12 @@ def _propose(turn, actor, intent: ParsedIntent):
                 yield command("cast_spell", **args)
         return
     if action in ("throw", "pour"):
+        named = named_targets(text, object_rows(state))
+        obj_id = unique(named)
         held = [k for k, o in objects.items() if o.get("holder") == actor
                 and o.get("equipment_id") == "oil_flask" and not o.get("spent")]
         item = obj_id if obj_id in held else unique(held)
-        if not item or (obj_id and obj_id != item) or ("桌" in text and item == "oil_flask_pc"):
+        if not item or (named and obj_id != item) or ("桌" in text and item == "oil_flask_pc"):
             return
         if action == "throw":
             if target:
@@ -309,21 +369,6 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command("use_oil", action=action, item_id=item, pos=turn.actors[target]["pos"])
         elif intent.target.ground == "point":
             yield command("use_oil", action=action, item_id=item, pos=list(intent.point or origin))
-        return
-    if action == "interact_object":
-        if intent.verb == "take":
-            named = named_targets(text, state["objects"])
-            if named:
-                obj_id = unique(named)
-                if obj_id not in objects:
-                    return
-            elif re.search("灯油|油瓶", text):
-                obj_id = unique([k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"
-                                 and obj.get("holder") != actor])
-        if intent.verb == "unlock":
-            obj_id = object_id(text, {key: row for key, row in objects.items() if row.get("kind") == "door"})
-        if obj_id:
-            yield command(action, action=intent.verb, target=obj_id)
         return
     if action == "attack" and target:
         for key in turn.attack_profiles(actor):
@@ -599,17 +644,24 @@ def _join_fact(first, second, separator):
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     # Legacy slices without encounter templates keep one verbatim line per event.
-    compact = bool(result.state.get("encounters"))
+    compact = bool(result.state.get("encounters")) or any(
+        event.public is True and event.kind == "undead_fortitude_save" for event in result.events
+    )
     lines = []
     earlier = previous = None
     finished = False
+    damaged_name = ""
     for kind, actor, target, summary in adjudicator.narration_facts(result):
         if kind == "adventure_completed":
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
             continue
-        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "turn_undead_save"):
+        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "turn_undead_save",
+                                "undead_fortitude_save"):
             summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
+        if kind == "damage":
+            subject, sep, _ = summary.partition("受到")
+            damaged_name = subject if sep else ""
         if not compact:
             lines.append(summary)
         elif kind == "moved" and previous == ("moved", actor, None):
@@ -630,6 +682,16 @@ def _story_facts(result):
         elif kind == "damage" and previous == ("sneak_attack", actor, target):
             # The kernel has already included the extra dice in this damage event.
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary.replace("受到 ", "共受到 ", 1)
+        elif kind == "undead_fortitude_save" and previous and previous[0] == "damage" and previous[2] == actor:
+            # The damage target becomes the saving actor. Keep the public save
+            # outcome even if the hit has already been grouped with Sneak Attack.
+            if damaged_name and summary.startswith(damaged_name):
+                summary = summary.removeprefix(damaged_name).removeprefix("的")
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
+        elif (kind in ("died", "downed") and previous and previous[:2] == ("undead_fortitude_save", actor)):
+            if earlier and earlier[0] == "damage" and earlier[2] == actor:
+                summary = summary.removeprefix(damaged_name)
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif kind == "feature_used" and previous == ("healed", actor, actor) and summary.endswith("使用了回气。"):
             name = summary.removesuffix("使用了回气。")
             lines[-1] = summary.removesuffix("。") + "，" + lines[-1].removeprefix(name)
@@ -671,9 +733,13 @@ def _objective(state, rules, *, progress_only=False):
     goal = projection.project_view(state, rules=rules).get("objective")
     if not goal or not goal.get("label"):
         return ""
-    if progress_only and goal["id"] == "clear_or_bypass_scouts":
+    stage = goal.get("kind")
+    if progress_only and (stage == "initial" or not stage and goal.get("id") == "clear_or_bypass_scouts"):
         return ""
-    if goal["id"] == "open_vault_door":
+    # Legacy projections have no kind. Preserve the old prompt only when
+    # no module-specific objective was authored.
+    if (stage in (None, "open_door") and not (state.get("meta") or {}).get("objective_spec")
+            and goal["label"].startswith("祭坛石门已解锁")):
         return "石门已解锁，还需推开它。"
     return goal["label"].rstrip("。") + "。"
 
