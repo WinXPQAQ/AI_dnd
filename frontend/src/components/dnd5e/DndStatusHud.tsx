@@ -286,8 +286,36 @@ export function DndStatusHud({
         ready_action ||
         dnd.raging ||
         dnd.reckless_active ||
-        dnd.frenzy_available) && (
+        dnd.frenzy_available ||
+        dnd.sacred_weapon_active ||
+        dnd.shield_of_faith) && (
         <div className={styles.effectsRow}>
+          {dnd.sacred_weapon_active && (
+            <span
+              className={styles.radiantBadge}
+              data-testid="dnd-sacred-weapon-badge"
+              title="奉献誓言·圣化武器：命中额外加魅力调整值，可造成光耀伤害（不占专注）"
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              圣化武器：
+              {dnd.sacred_weapon_active.weapon_name ||
+                ({ longsword: '长剑', javelin: '标枪' }[dnd.sacred_weapon_active.weapon_id] ??
+                  dnd.sacred_weapon_active.weapon_id)}
+              {typeof dnd.sacred_weapon_active.attack_bonus === 'number'
+                ? ` (+${dnd.sacred_weapon_active.attack_bonus})`
+                : ''}
+            </span>
+          )}
+          {dnd.shield_of_faith && (
+            <span
+              className={styles.radiantBadge}
+              data-testid="dnd-sof-badge"
+              title="虔诚护盾：护甲等级 AC +2（专注）"
+            >
+              <Shield size={11} aria-hidden="true" />
+              虔诚护盾 +2 AC
+            </span>
+          )}
           {dnd.raging && (
             <span
               className={styles.rageBadge}

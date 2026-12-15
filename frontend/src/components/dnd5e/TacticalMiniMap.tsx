@@ -46,6 +46,7 @@ function shortTokenText(label: string, kind: string): string {
   if (label.includes('药水')) return '药';
   if (label.includes('手斧') || label.includes('巨斧')) return '斧';
   if (label.includes('匕首')) return '匕';
+  if (label.includes('标枪')) return '枪';
   return label.slice(0, 1) || '物';
 }
 
@@ -162,7 +163,7 @@ function buildTileActions(
         chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
       }
       const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
-      if (cd && distFt <= 30 && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.label)) {
+      if (cd && dnd?.actor.class_name !== '圣武士' && distFt <= 30 && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.label)) {
         chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
       }
     }
@@ -182,11 +183,14 @@ function buildTileActions(
       const melee =
         weapons.find(
           (w) =>
-            ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe'].includes(w.id) &&
+            ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
             isAvailableWeapon(w),
         ) ?? weapons.find(isAvailableWeapon);
       if (melee && distFt <= 5) {
         chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
+        if (dnd?.can_sacred_weapon && ['longsword', 'javelin', 'mace'].includes(melee.id)) {
+          chips.push({ label: `圣化${melee.name}`, command: `圣化${melee.name}攻击${hostile.label}` });
+        }
         if (dnd?.can_reckless && ['greataxe', 'handaxe', 'longsword', 'mace'].includes(melee.id)) {
           const recklessCmd =
             melee.id === 'greataxe'
@@ -286,6 +290,27 @@ function buildTileActions(
     }
     if (dnd?.can_end_rage) {
       chips.push({ label: '结束狂暴', command: '结束狂暴' });
+    }
+    if (dnd?.can_lay_on_hands_cure) {
+      chips.push({ label: '圣手解毒', command: '用圣手治疗解毒' });
+    }
+    if (dnd?.can_lay_on_hands_heal) {
+      chips.push({ label: '圣手治疗', command: '圣手治疗' });
+    }
+    if (dnd?.can_end_sacred_weapon) {
+      chips.push({ label: '结束圣化武器', command: '结束圣化武器' });
+    }
+    if (
+      canBonusAct &&
+      prepared.some((s) => s.includes('虔诚护盾')) &&
+      slot1 !== null &&
+      !dnd?.concentration &&
+      !dnd?.shield_of_faith
+    ) {
+      chips.push({ label: `${p1}虔诚护盾`, command: `对自己施放${p1}虔诚护盾` });
+    }
+    if (dnd?.can_lesser_restoration && slot2 !== null) {
+      chips.push({ label: `${p2}次级复原术`, command: `对自己施放${p2}次级复原术` });
     }
     if (dnd?.can_ready && inCombat) {
       if (cantrips.some((s) => s.includes('火焰箭'))) {

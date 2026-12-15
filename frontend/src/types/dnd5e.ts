@@ -13,6 +13,8 @@ export interface DndRollRecord {
   thrown?: boolean;
   danger_sense?: boolean;
   frenzy?: boolean;
+  divine_smite?: boolean;
+  sacred_weapon?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -226,6 +228,20 @@ export interface Dnd5eView {
   can_reckless?: boolean;
   frenzy_available?: boolean;
   rage_uses?: { current: number; max: number } | null;
+  lay_on_hands_pool?: { current: number; max: number } | null;
+  free_smite_uses?: { current: number; max: number } | null;
+  sacred_weapon_active?: {
+    weapon_id: string;
+    weapon_name?: string;
+    attack_bonus?: number;
+    remaining_sec?: number;
+  } | null;
+  shield_of_faith?: boolean;
+  can_lay_on_hands_heal?: boolean;
+  can_lay_on_hands_cure?: boolean;
+  can_sacred_weapon?: boolean;
+  can_end_sacred_weapon?: boolean;
+  can_lesser_restoration?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

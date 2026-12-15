@@ -299,13 +299,21 @@
 .summonBadge,
 .condBadge,
 .rageBadge,
-.recklessBadge {
+.recklessBadge,
+.radiantBadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 0.72rem;
+}
+
+.radiantBadge {
+  background: rgba(235, 198, 92, 0.24);
+  border: 1px solid rgba(250, 222, 132, 0.68);
+  color: #fff3c4;
+  font-weight: 600;
 }
 
 .rageBadge {

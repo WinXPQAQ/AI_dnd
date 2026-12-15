@@ -23,7 +23,11 @@ export function PendingReactionBanner({
       <div className={styles.head}>
         <span className={styles.badge}>
           <ShieldAlert size={14} aria-hidden="true" />
-          {pending.kind === 'reaction' ? '反应窗口 · REACTION' : '待决选择'}
+          {pending.kind === 'reaction'
+            ? '反应窗口 · REACTION'
+            : pending.options.some((o) => o.command_kind === 'divine_smite')
+              ? '至圣斩决策 · DIVINE SMITE'
+              : '待决选择'}
         </span>
         <span className={styles.hint}>请先结清本窗口再继续其他行动</span>
       </div>

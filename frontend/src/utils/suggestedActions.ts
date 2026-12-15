@@ -199,10 +199,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasSlot2 = slot2Level !== null;
     const p1 = slot1Level && slot1Level > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Level] ?? `${slot1Level}环`) : '';
     const p2 = slot2Level && slot2Level > 2 ? ({ 3: '三环', 4: '四环', 5: '五环' }[slot2Level] ?? `${slot2Level}环`) : '';
+    const isPaladin = dnd.actor.class_name === '圣武士';
     const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
-      cantrips.some((s) => s.includes('圣火')) ||
-      prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言'));
+      !isPaladin &&
+      (cantrips.some((s) => s.includes('圣火')) ||
+        prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
     const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
     const hasHealingPotion = world.inventory.some(
@@ -212,7 +214,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const primaryMelee =
       weapons.find(
         (w) =>
-          ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe'].includes(w.id) &&
+          ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
           isAvailableWeapon(w),
       ) ?? weapons.find(isAvailableWeapon);
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
@@ -220,6 +222,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const thrownHandaxe = weapons.find(
       (w) => w.id === 'handaxe' && typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
     );
+    const thrownJavelin = weapons.find(
+      (w) => w.id === 'javelin' && typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
+    );
+    const hasShieldOfFaith =
+      canBonusAct &&
+      prepared.some((s) => s.includes('虔诚护盾')) &&
+      hasSlot1 &&
+      !dnd.concentration &&
+      !dnd.shield_of_faith;
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
     const spiritualWeapon = dnd.summons.find(
@@ -268,6 +279,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: '开启狂暴', text: '开启狂暴', kind: 'upgrade' });
       } else if (dnd.can_extend_rage && dnd.rage_maintained === false) {
         chips.push({ label: '维持狂暴', text: '维持狂暴', kind: 'upgrade' });
+      }
+      if (dnd.can_lay_on_hands_cure) {
+        chips.push({ label: '圣手解毒', text: '用圣手治疗解毒', kind: 'item' });
+      }
+      if (dnd.can_lesser_restoration && hasSlot2) {
+        chips.push({ label: `${p2}次级复原术`, text: `对自己施放${p2}次级复原术`, kind: 'item' });
       }
       if (dnd.can_escape_web) {
         chips.push({ label: '挣脱蛛网', text: '挣脱蛛网', kind: 'upgrade' });
@@ -347,6 +364,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
                 : Infinity;
           const isTargetProne = Boolean(hostileTok?.prone || hostile.conditions?.includes('prone'));
           if (primaryMelee && inMelee) {
+            if (dnd.can_sacred_weapon && ['longsword', 'javelin', 'mace'].includes(primaryMelee.id)) {
+              chips.push({
+                label: `圣化${primaryMelee.name} → ${hostile.name}`,
+                text: `圣化${primaryMelee.name}攻击${hostile.name}`,
+                kind: 'combat_attack',
+              });
+            }
             if (dnd.can_reckless && (primaryMelee.id === 'greataxe' || primaryMelee.id === 'handaxe')) {
               chips.push({
                 label: `鲁莽${primaryMelee.name} → ${hostile.name}`,
@@ -399,6 +423,16 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               text: `投掷手斧攻击${hostile.name}`,
               kind: 'combat_attack',
             });
+          } else if (
+            thrownJavelin &&
+            hostileDist <= (thrownJavelin.thrown_long_range_ft ?? 120) &&
+            (!inMelee || chips.length < 2)
+          ) {
+            chips.push({
+              label: `投掷标枪 → ${hostile.name}`,
+              text: `投掷标枪攻击${hostile.name}`,
+              kind: 'combat_attack',
+            });
           }
         }
       }
@@ -426,6 +460,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (grapplingTargetId && chips.length < 4) {
         chips.push({ label: '松开擒抱', text: '松开擒抱', kind: 'inspect' });
+      }
+      if (dnd.can_lay_on_hands_heal) {
+        chips.push({ label: '圣手治疗', text: '圣手治疗', kind: 'item' });
+      }
+      if (hasShieldOfFaith && chips.length < 4) {
+        chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
       }
       if (canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
@@ -628,12 +668,17 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           suggestApproach(lockedDoor.pos, lockedDoorName);
         }
       }
+      if (dnd.can_lesser_restoration && hasSlot2) {
+        chips.push({ label: `${p2}次级复原术`, text: `对自己施放${p2}次级复原术`, kind: 'item' });
+      }
       if (dnd.actor.hp < dnd.actor.max_hp && (hasHealingWord || hasCureWounds)) {
         chips.push({
           label: hasHealingWord ? `${p1}治疗真言自疗` : `${p1}疗伤术自疗`,
           text: hasHealingWord ? `对自己施放${p1}治疗真言` : `对自己施放${p1}疗伤术`,
           kind: 'item',
         });
+      } else if (hasShieldOfFaith) {
+        chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
       } else if (hasBless) {
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
@@ -711,6 +756,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             text: `投掷手斧攻击${firstVisibleHostile.label}`,
             kind: 'combat_attack',
           });
+        } else if (thrownJavelin && dFt <= (thrownJavelin.thrown_long_range_ft ?? 120)) {
+          chips.push({
+            label: `投掷标枪${firstVisibleHostile.label}`,
+            text: `投掷标枪攻击${firstVisibleHostile.label}`,
+            kind: 'combat_attack',
+          });
         }
       }
       if (sideClosedDoor && !sideConn && !hasKey) {
@@ -734,6 +785,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (canBonusAct && hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '回气自疗', text: '使用回气恢复生命值', kind: 'item' });
+      }
+      if (dnd.can_lay_on_hands_cure) {
+        chips.push({ label: '圣手解毒', text: '用圣手治疗解毒', kind: 'item' });
+      }
+      if (dnd.can_lay_on_hands_heal) {
+        chips.push({ label: '圣手治疗', text: '圣手治疗', kind: 'item' });
+      }
+      if (hasShieldOfFaith) {
+        chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
       }
     }
 
@@ -764,7 +824,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       });
     }
     const visibleDroppedWeapon = mapTokens.find(
-      (t) => t.kind === 'object' && /手斧|匕首/.test(t.label) && distFtTo(t.pos) <= 5,
+      (t) => t.kind === 'object' && /手斧|匕首|标枪/.test(t.label) && distFtTo(t.pos) <= 5,
     );
     if (visibleDroppedWeapon) {
       chips.push({

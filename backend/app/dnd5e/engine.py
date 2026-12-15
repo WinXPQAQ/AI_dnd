@@ -478,14 +478,17 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
-    """Exact full-string match for pending reaction options (safe even with colons in IDs)."""
+    """Exact full-string match for pending reaction/decision options (strict prefix for M13 divine_smite)."""
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
         return None
     pid = str(pending.get("pending_id", ""))
     for opt in pending.get("options", ()):
         oid = str(opt.get("option_id", ""))
-        if action_id == f"dnd5e_pending:{pid}:{oid}" or action_id == oid:
+        cmd_kind = str(opt.get("command_kind", ""))
+        if action_id == f"dnd5e_pending:{pid}:{oid}":
+            return pid, oid, str(opt.get("label") or oid)
+        if cmd_kind != "divine_smite" and action_id == oid:
             return pid, oid, str(opt.get("label") or oid)
     return None
 
@@ -645,8 +648,9 @@ class Dnd5eEngine:
                     .get("spellcasting", {})
                     .get("prepared", ())
                 )
-                if "spiritual_weapon" in seed_prepared and "spiritual_weapon" not in (pc.get("spells") or ()):
-                    pc.setdefault("spells", []).append("spiritual_weapon")
+                for sid_spell in ("spiritual_weapon", "shield_of_faith", "lesser_restoration"):
+                    if sid_spell in seed_prepared and sid_spell not in (pc.get("spells") or ()):
+                        pc.setdefault("spells", []).append(sid_spell)
             elif class_id == "rogue" or class_name == "游荡者":
                 seed_traits = (
                     (((self.dnd_seed.get("character_presets") or {}).get("rogue") or {}).get("actor") or {})

@@ -97,6 +97,13 @@
   color: #a8ebe0;
 }
 
+.radiantPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(242, 204, 102, 0.26);
+  color: #fff0b3;
+}
+
 .target {
   color: #d9b66b;
 }

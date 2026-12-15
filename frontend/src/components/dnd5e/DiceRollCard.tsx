@@ -79,6 +79,16 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     狂乱
                   </span>
                 )}
+                {roll.divine_smite && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-smite">
+                    至圣斩
+                  </span>
+                )}
+                {roll.sacred_weapon && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-sacred-weapon">
+                    圣化武器
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知
