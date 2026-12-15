@@ -20,10 +20,12 @@ _OFFSET = re.compile(rf"(?:向|往|朝)?([东西南北左右上下])(?:方|边)?
 _DIRECTIONS = {"东": (1, 0), "右": (1, 0), "西": (-1, 0), "左": (-1, 0),
                "北": (0, 1), "上": (0, 1), "南": (0, -1), "下": (0, -1)}
 _NAMES = {
-    "guard_door": ("偏室门", "旧木门", "木门", "偏室的门"),
+    "guard_door": ("偏室木门", "偏室的旧木门", "偏室门", "旧木门", "木门", "偏室的门",
+                   "东侧的偏室门", "东侧偏室门"),
     "vault_door": ("祭坛门", "石门", "密室门", "祭坛的门", "祭坛的石门"),
-    "portcullis_lever": ("拉杆", "拨杆", "机关", "扳手"),
-    "bronze_key": ("铜钥匙", "钥匙"), "heavy_chest": ("石匣", "石箱"),
+    "portcullis_lever": ("铁栏后的拉杆机关", "铁栏拉杆", "铁栏后的拨杆", "铁栏后的拉杆",
+                         "拉杆机关", "拉杆", "拨杆", "机关", "扳手"),
+    "bronze_key": ("铜钥匙", "钥匙", "桌角的钥匙", "桌上的钥匙", "桌边的铜钥匙"), "heavy_chest": ("石匣", "石箱"),
     "unknown_weight_slab": ("石板",), "goblin_pouch": ("皮袋", "腰包"),
     "oil_flask_pc": ("随身灯油", "我的灯油"), "oil_flask_table": ("桌上灯油", "桌上的灯油", "桌上的那瓶灯油", "桌边灯油"),
     "goblin_1": ("斥候甲", "哥布林甲", "斥候", "一号哥布林"),
@@ -52,9 +54,9 @@ _MANEUVER = re.compile(
 )
 _ACTIONS = {
     "unlock": "解锁|开锁|打开.{0,5}门锁",
-    "open": "打开|推开|推门|开门|开启|拉开|开.{0,5}门",
-    "pull": r"拉动|拨动|扳动|扳下|拉下|拨开|拉(?!杆).{0,6}(?:机关|拉杆)|扳(?!手)|拨(?!杆)",
-    "take": "拿|取|捡|拾|抓|勾|提起|拎起|带回|够到|捞",
+    "open": "打开|推开|开启|拉开|开(?=.{0,8}门)|推(?=门)",
+    "pull": r"拉动|拨动|扳动|扳下|拉下|拨开|拉(?!杆|开)|扳(?!手)|拨(?!杆)",
+    "take": "拿起?|取走?|捡起?|拾起|拾取?|抓起?|勾起?|提起|拎起|带回|够到|捞起?",
 }
 _MODES = {"enter_turn_based": "进入|切到|切换到|开启|开始|打开",
           "exit_turn_based": "退出|关闭|结束|离开|取消"}
@@ -65,6 +67,10 @@ _DENY = re.compile(
     r'|介绍|规则|说明|能做什么|打算|观察|描述|[「“"]|放弃(?!专注)|躲开.{0,8}攻击|(?:哥布林|敌人).{0,6}攻击我'
 )
 _HAND_REFERENCE = re.compile("控制(?:它|手|那只手)|操控(?:它|手|那只手)|让它|让手|指挥它|那只手|魔法手|操纵它")
+_HAND_LEAD = (rf"(?:(?:使用|用|让|操控|控制|施放|施展|释放|召唤|指挥|重新)*(?:法[术师]之手|mage_hand|magehand)"
+              rf"|{_HAND_REFERENCE.pattern})(?:来|去|帮我)?")
+HAND_DROP = re.compile("放下|放在|放到|丢下|松开|放回|送回")
+_ILLUSION_DOOR = re.compile(r"(?:在|到)([^,，。()]{1,24}?门)(?:口|边|前|旁|外|后)")
 _OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的油")
 CONTROLS = {"dnd5e_end_turn": "end_turn"}
 
@@ -73,8 +79,50 @@ def _number(s):
     return int(s) if s.isdecimal() else _NUMBERS[s]
 
 
-def matches(text, key, row):
-    return any(label and label in text for label in (row.get("name"), key, *_NAMES.get(key, ())))
+def _label_index(rows):
+    """Literal spellings, including unavailable identities. Preserve ties at the best rank."""
+    index = {}
+    for key, row in rows.items():
+        aliases = row.get("aliases")
+        legacy = () if aliases else _NAMES.get(key, _ZONE_ALIASES.get(key, ()))
+        for rank, labels in enumerate(((row.get("name"), key), aliases, legacy)):
+            if not isinstance(labels, (list, tuple)):
+                continue
+            for raw in labels:
+                if not isinstance(raw, str) or not raw.strip():
+                    continue
+                label = re.sub(r"\s+", "", normalize("NFKC", raw))
+                if label not in index or index[label][0] > rank:
+                    index[label] = (rank, [])
+                best, keys = index[label]
+                if rank == best and key not in keys:
+                    keys.append(key)
+    return {label: keys for label, (_, keys) in index.items()}
+
+
+def _mentions(text, rows):
+    """Consume longer spans first (铁木门 contains 木门), never discard distinct mentions."""
+    index = _label_index(rows)
+    hits = {}
+    for label in sorted(index, key=len, reverse=True):
+        if label in text:
+            for key in index[label]:
+                hits.setdefault(key, label)
+            text = text.replace(label, " ")
+    return hits
+
+
+def _actor_rows(state):
+    # Templates reserve their names but never authorize an action. A live actor
+    # supersedes its own template, including metadata restored from an old save.
+    rows = {key: row for encounter in state.get("encounters", {}).values()
+            for key, row in encounter.get("spawn_actors", {}).items()}
+    rows.update(state["actors"])
+    return rows
+
+
+def object_rows(state):
+    return {**state["objects"], **{e["id"]: e for e in state["grid"].get("edges", ())}}
 
 
 def _relative_point(text, origin):
@@ -93,7 +141,7 @@ def _relative_point(text, origin):
 
 
 def named_targets(text, rows):
-    return [key for key, row in rows.items() if matches(text, key, row)]
+    return list(_mentions(re.sub(r"\s+", "", text), rows))
 
 
 def unique(keys):
@@ -212,15 +260,6 @@ def _direct_reference(compact, spell, actor_weapons, action):
     return refs == 1
 
 
-def object_id(text, objects):
-    named = named_targets(text, objects)
-    if not named and re.search("开门|推门|门口|门前|到门边|没上锁的门|未上锁的门", text) and not re.search("石门|木门|祭坛|偏室", text):
-        named = [k for k, obj in objects.items() if obj.get("kind") == "door"]
-    if not named and "灯油" in text and not re.search("桌|守卫|别人", text):
-        named = [k for k, obj in objects.items() if obj.get("equipment_id") == "oil_flask"]
-    return unique(named)
-
-
 _ZONE_ALIASES = {
     "entry_stairs": ("石阶", "台阶"),
     "cellar_hall": ("门厅", "大厅"),
@@ -315,6 +354,7 @@ class ParsedIntent:
     verb: str | None = None
     point: tuple[int, int] | None = None
     destination_zone: str | None = None
+    destination_object: str | None = None
     seconds: int | None = None
     recover_slots: tuple[int, ...] = ()
     weapons: tuple[str, ...] = ()
@@ -333,24 +373,54 @@ def _lockpick_ref(compact, state):
                     rf"{_ACTION_LEAD}(?:对|给|为)(.+?)(?:{pick}锁|{tools}解锁)"):
         if match := re.fullmatch(pattern, compact):
             label = match[1]
-            doors = [e["id"] for e in state["grid"].get("edges", ()) if e["kind"] == "door"
-                     and label in (e["id"], e.get("name"), *_NAMES.get(e["id"], ()))]
-            if len(doors) == 1:
-                return TargetRef(names=tuple(doors), direct=True)
+            rows = object_rows(state)
+            door = unique(_label_index(rows).get(label, ()))
+            if door and rows[door].get("kind") == "door":
+                return TargetRef(names=(door,), direct=True)
     return TargetRef()
+
+
+def _interaction_ref(compact, state, verb):
+    """Bind the entire object slot, including an optional key. Unknown modifiers
+    must not turn an unavailable door or item into a shorter, familiar alias.
+    """
+    index = _label_index(object_rows(state))
+    if verb == "unlock":
+        match = re.fullmatch(
+            rf"{_ACTION_LEAD}(?:(?:使用|用|拿)(.+?))?(?:解锁|打开|开锁|开)(.+?)(?:的?锁|的门锁)?", compact,
+        )
+        if match:
+            key, door = match.groups()
+            item = unique(index.get(key, ()))
+            if door in index and (not key or item):
+                return TargetRef(names=tuple(index[door]), direct=True), item
+        return TargetRef(), None
+
+    lead = rf"{_ACTION_LEAD}(?:{_HAND_LEAD})?"
+    op = rf"(?:{_ACTIONS[verb]})"
+    for pattern in (rf"{lead}{op}(?:一下)?(.+?)(?:一下|起来|回来)?",
+                    rf"{lead}(?:把|将)(.+?){op}(?:一下|起来|回来)?"):
+        if match := re.fullmatch(pattern, compact, re.IGNORECASE):
+            label = match[1]
+            if label in index:
+                return TargetRef(names=tuple(index[label]), direct=True), None
+            if ((verb == "open" and label in ("门", "未上锁的门", "没上锁的门"))
+                    or (verb == "take" and label in ("灯油", "油瓶"))):
+                return TargetRef(direct=True), None
+    return TargetRef(), None
 
 
 def _actor_list(labels, state):
     """Bind every complete name before visibility filtering. Never drop a bad list member."""
     actor = state.get("player_id", "pc")
+    index = _label_index(_actor_rows(state))
     names = []
-    for label in re.split(r"、|,|和|与|以及|及", labels):
+    for label in ([labels] if labels in index else re.split(r"、|,|和|与|以及|及", labels)):
         if label in ("我", "自己", "我自己", "自身", "本人"):
             key = actor
         else:
-            key = unique([k for k, row in state["actors"].items()
-                          if label and label in (k, row.get("name"), *_NAMES.get(k, ()))])
-        if key is None or key in names:
+            key = unique(index.get(label, ()))
+        if key not in state["actors"] or key in names:
             return TargetRef()
         names.append(key)
     return TargetRef(names=tuple(names), direct=True)
@@ -421,33 +491,22 @@ def _ground_reference(text, action, spell_id):
 def _target(text, state, action, spell_id, rules):
     actor = state.get("player_id", "pc")
     pc = state["actors"][actor]
-    enemies = {key: row for key, row in state["actors"].items()
+    enemies = {key: row for key, row in _actor_rows(state).items()
                if key != actor and row.get("team") != pc.get("team")}
     coords = tuple((int(x), int(y)) for x, y in _POINT.findall(text))
     compact = _normalize_enemy_refs(re.sub(r"[（(\[]\s*[）)\]]", "", _POINT.sub("", text)))
-    # A zone name may contain a shorter actor alias, e.g. 守卫偏室 vs 守卫.
+    # Match locations and actors together. A zone qualifier may be part of a
+    # name (密室僵尸), or the zone name itself may contain an actor alias (守卫偏室).
     zones = state.get("zones") or {}
-    identity = compact
-    for zone in zones.values():
-        if zone.get("name"):
-            identity = identity.replace(zone["name"], " ")
-    names = tuple(named_targets(identity, enemies))
-    # In the multi-encounter cellar 守卫 names the guardian. Before it spawns,
-    # the old generic M2 noun must not silently select the only visible scout.
-    if state.get("encounters") and "守卫" in identity and not names:
-        return TargetRef(coords=coords)
-    # Fold the complete name first. A name like 祭坛守护者 does not by itself
-    # constrain its bearer to the 祭坛 zone.
+    mentions = _mentions(compact, {**enemies, **zones})
+    names = tuple(k for k in mentions if k in enemies)
+    hits = tuple(k for k in mentions if k in zones)
     if len(names) == 1:
-        key = names[0]
-        aliases = (key, enemies[key].get("name"), *_NAMES.get(key, ()))
-        label = max((a for a in aliases if a and a in identity), key=len)
-        compact = compact.replace(label, "敌人", 1)
-    labels = {key: max((a for a in (row.get("name"), *_ZONE_ALIASES.get(key, ())) if a and a in compact),
-                       key=len, default="") for key, row in zones.items()}
-    hits = tuple(k for k, label in labels.items() if label)
+        compact = compact.replace(mentions[names[0]], "敌人", 1)
     if len(hits) == 1:
-        compact = re.sub(re.escape(labels[hits[0]]) + r"[里内中]?", "", compact, count=1)
+        compact = re.sub(re.escape(mentions[hits[0]]) + r"[里内中]?", "", compact, count=1)
+    if state.get("encounters") and "守卫" in compact and not names:
+        return TargetRef(coords=coords)
     weapons = set(pc.get("weapons", () if pc.get("attacks") else ("unarmed",)))
     weapons.update(entry["id"].split(":")[0] for entry in pc.get("attacks", ()))
     return TargetRef(
@@ -458,12 +517,39 @@ def _target(text, state, action, spell_id, rules):
     )
 
 
-def _zone_name(text, zones):
-    if re.search("门(?!厅)|拉杆|机关|药箱|钥匙|灯油|石匣|石板|哥布林", text):
+def _landmark(label, state):
+    """Bind one complete destination. Never reinterpret a hidden 值房钥匙
+    as its containing zone 值房 or a 钟绳隔间 as the object 钟绳.
+    """
+    zones = state.get("zones") or {}
+    objects = object_rows(state)
+    index = _label_index({**zones, **objects, **_actor_rows(state)})
+    if label not in index:
+        label = re.sub(r"的?(?:旁边?|身旁|身边|面前|跟前|附近|前|边|口|里|内)$", "", label)
+    if label not in index:
         return None
-    return unique([key for key, row in zones.items() if any(
-        label and label in text for label in (row.get("name"), key, *_ZONE_ALIASES.get(key, ()))
-    )])
+    key = unique(index[label])
+    if not key:
+        return {}
+    if key in zones:
+        return {"destination_zone": key}
+    if key in objects:
+        return {"destination_object": key}
+    return {"target": TargetRef(names=(key,), direct=True)}
+
+
+def _position_args(compact, state, point):
+    """A positional spell has exactly one anchor. A coordinate cannot override
+    an unknown, ambiguous or concealed name in the same argument.
+    """
+    if point is not None:
+        coord = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
+        if re.fullmatch(coord, compact) or _OFFSET.fullmatch(compact) or compact in (
+            "自己脚下", "我脚下", "我的脚下", "原地", "我身边", "我这里"
+        ):
+            return {"point": point}
+        return {}
+    return _landmark(compact, state) or {}
 
 
 def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
@@ -529,11 +615,10 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if re.search("研究|调查|触碰|摸|碰触|检查", text) and re.search("幻[象像影]|影像|声音", text):
         return intent("interact_illusion", verb="touch" if re.search("触|摸", text) else "study")
 
-    zones = state.get("zones") or {}
-    if match := re.fullmatch(r"(?:我|现在|先|想|要)?(?:前往|走到|走向|走进|进入|回到|返回|去)(.+)", text):
-        label = match[1].strip()
-        if any(label in (row.get("name"), k, *_ZONE_ALIASES.get(k, ())) for k, row in zones.items()):
-            return intent("move", destination_zone=_zone_name(label, zones))
+    if match := re.fullmatch(rf"{_ACTION_LEAD}(?:前往|走到|走向|走进|进入|回到|返回|去|移动到|靠近|走近)(.+)", compact):
+        location = _landmark(match[1], state)
+        if location is not None:
+            return intent("move", **location) if location else intent()
 
     spells = _spell_ids(text, rules)
     if len(spells) > 1:
@@ -558,6 +643,12 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
             if re.search("移动|走到|走向|走进|进入|靠近|前往|退到|往|[向朝][东西南北左右]|挪到|退后|去", text):
                 action = "move"
 
+    if action == "interact_object" or (action == "mage_hand" and verb):
+        if verb == "open" and re.search(r"(?:使用|用|拿).+?开(?:启)?.+?门", compact) and action != "mage_hand":
+            verb = "unlock"
+        ref, item_id = _interaction_ref(compact, state, verb)
+        return intent(action, verb=verb, target=ref, item_id=item_id, spell_id=spell_id)
+
     weapons = tuple(k for k, pat in _WEAPONS.items() if re.search(pat, compact))
     if len(weapons) > 1 and set(weapons) != {"longbow", "shortbow"}:
         return intent()
@@ -578,8 +669,35 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     exclusions = tuple(_EXCLUSION.findall(text))
     if len(ref.coords) > 1 or exclusions or (spell_id == "sacred_flame" and slot):
         action = None
+    if action == "move":
+        if named_targets(compact, object_rows(state)) or (point and (ref.names or ref.zones)):
+            return intent()
+        if ref.coords:
+            label = re.sub(rf"^{_ACTION_LEAD}(?:移动到?|前往|走到|走向|走进|进入|退到|挪到|去|往)", "", compact)
+            if not _position_args(label, state, point):
+                return intent()
+    # A sound or image can itself name an item (e.g. a bell). Only a
+    # location phrase binds an existing door, never the imagined subject.
+    if action and spell_id == "minor_illusion" and (anchor := _ILLUSION_DOOR.search(compact)):
+        parts = _landmark(anchor[1], state) or {}
+        if point or not parts.get("destination_object"):
+            return intent()
+        return intent(action, spell_id=spell_id, **parts)
+    if action and (spell_id == "misty_step" or action == "mage_hand" and not HAND_DROP.search(compact)):
+        cast = (rf"(?:使用|用|施放|施展|释放)?(?:升环)?(?:{_N}环)?(?:迷踪步|misty_step|mistystep)"
+                if spell_id == "misty_step" else _HAND_LEAD)
+        match = re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:传送到?|移动到?|移到|靠近|伸到|飘到|悬停在?|前往|到|至|在)?(.*)",
+                             compact, re.IGNORECASE)
+        if not match:
+            return intent()
+        if match[1]:
+            parts = _position_args(match[1], state, point)
+            if not parts:
+                return intent()
+            return intent(action, spell_id=spell_id, slot_level=_number(slot[1]) if slot else None, **parts)
     return intent(action, target=ref, spell_id=spell_id, slot_level=_number(slot[1]) if slot else None,
-                  exclusions=exclusions, verb=verb, point=point, destination_zone=_zone_name(text, zones),
+                  exclusions=exclusions, verb=verb, point=point,
+                  destination_zone=unique(ref.zones) if action != "move" else None,
                   weapons=weapons,
                   throwing=bool(re.search("投掷|飞刀|扔|抛", text)))
 
@@ -594,7 +712,8 @@ def illusion_args(intent, origin, dest):
         if intent.point is None:
             return
         text = _OFFSET.sub("", text)
-    text = re.sub(r"(?:在|到)(?:偏室|旧|木|石|祭坛|那扇)*门(?:口|边|前|旁|外|后)", "", text)
+    if intent.destination_object:
+        text = _ILLUSION_DOOR.sub("", re.sub(r"\s+", "", text), count=1)
     sounds = list(minor_illusion.SUBJECTS["sound"].finditer(text))
     images = [m for m in minor_illusion.SUBJECTS["image"].finditer(text)
               if not any(s.start() <= m.start() < s.end() for s in sounds)]
