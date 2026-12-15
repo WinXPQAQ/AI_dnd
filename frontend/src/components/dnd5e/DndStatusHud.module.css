@@ -327,6 +327,8 @@
 .radiantBadge,
 .rangerBadge,
 .warlockBadge,
+.monkBadge,
+.deathSaveBadge,
 .stableBadge {
   display: inline-flex;
   align-items: center;
@@ -355,6 +357,20 @@
   border: 1px solid rgba(196, 138, 250, 0.62);
   color: #ecd4ff;
   font-weight: 600;
+}
+
+.monkBadge {
+  background: rgba(38, 178, 170, 0.24);
+  border: 1px solid rgba(98, 224, 214, 0.6);
+  color: #b8f7f0;
+  font-weight: 600;
+}
+
+.deathSaveBadge {
+  background: rgba(218, 66, 66, 0.28);
+  border: 1px solid rgba(246, 118, 118, 0.68);
+  color: #ffd4d0;
+  font-weight: 700;
 }
 
 .stableBadge {

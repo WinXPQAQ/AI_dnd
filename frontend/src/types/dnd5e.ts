@@ -20,6 +20,11 @@ export interface DndRollRecord {
   eldritch_blast?: boolean;
   hex?: boolean;
   hellish_rebuke?: boolean;
+  martial_arts?: boolean;
+  flurry_of_blows?: boolean;
+  open_hand?: boolean;
+  deflect_attacks?: boolean;
+  deflect_redirect?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -260,6 +265,16 @@ export interface Dnd5eView {
   stable?: boolean;
   can_recover_stable?: boolean;
   can_roll_death_save?: boolean;
+  death_save_tally?: { successes: number; failures: number } | null;
+  focus_points?: { current: number; max: number } | null;
+  martial_arts_die?: number | null;
+  monk_focus_dc?: number | null;
+  can_martial_arts_bonus?: boolean;
+  can_flurry_of_blows?: boolean;
+  can_patient_defense?: boolean;
+  can_patient_defense_focus?: boolean;
+  can_step_of_the_wind?: boolean;
+  can_step_of_the_wind_focus?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

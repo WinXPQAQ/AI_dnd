@@ -114,6 +114,31 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     炼狱叱喝
                   </span>
                 )}
+                {roll.martial_arts && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-martial-arts">
+                    武艺
+                  </span>
+                )}
+                {roll.flurry_of_blows && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-flurry-of-blows">
+                    疾风连击
+                  </span>
+                )}
+                {roll.open_hand && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-open-hand">
+                    散打技法
+                  </span>
+                )}
+                {roll.deflect_attacks && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-deflect-attacks">
+                    拨挡攻击
+                  </span>
+                )}
+                {roll.deflect_redirect && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-deflect-redirect">
+                    反制偏转
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

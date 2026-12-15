@@ -91,7 +91,9 @@ export function DndStatusHud({
   const withdrew = dnd.encounter_outcome === 'retreated';
   const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
   const hasTacticalMap = Boolean(tactical_map && tactical_map.cells && tactical_map.cells.length > 0);
-  const visibleFeatures = Array.isArray(features) ? features : [];
+  const visibleFeatures = Array.isArray(features)
+    ? features.filter((feat) => !(dnd.focus_points && feat.id === 'monks_focus'))
+    : [];
 
   return (
     <section
@@ -313,8 +315,20 @@ export function DndStatusHud({
         dnd.pact_magic ||
         dnd.hex_target ||
         dnd.can_move_hex ||
+        dnd.focus_points ||
+        dnd.death_save_tally ||
         dnd.stable) && (
         <div className={styles.effectsRow}>
+          {dnd.death_save_tally && actor.hp <= 0 && !dnd.stable && (
+            <span
+              className={styles.deathSaveBadge}
+              data-testid="dnd-death-save-tally"
+              title={`SRD 5.2.1 死亡豁免进度：成功 ${dnd.death_save_tally.successes}/3（满 3 次稳定），失败 ${dnd.death_save_tally.failures}/3（满 3 次阵亡）`}
+            >
+              <Heart size={11} aria-hidden="true" />
+              死亡豁免 ✓{dnd.death_save_tally.successes}/3 · ✗{dnd.death_save_tally.failures}/3
+            </span>
+          )}
           {dnd.stable && actor.hp <= 0 && (
             <span
               className={styles.stableBadge}
@@ -323,6 +337,18 @@ export function DndStatusHud({
             >
               <Heart size={11} aria-hidden="true" />
               昏迷·已稳定{dnd.can_recover_stable ? '（可等待苏醒）' : ''}
+            </span>
+          )}
+          {dnd.focus_points && (
+            <span
+              className={styles.monkBadge}
+              data-testid="dnd-focus-points-badge"
+              title={`武僧专注点：${dnd.focus_points.current}/${dnd.focus_points.max}（短休与长休全部恢复${
+                dnd.monk_focus_dc ? ` · 专注豁免 DC ${dnd.monk_focus_dc}` : ''
+              }${dnd.martial_arts_die ? ` · 武艺骰 1d${dnd.martial_arts_die}` : ''}）`}
+            >
+              <Hand size={11} aria-hidden="true" />
+              专注点 {dnd.focus_points.current}/{dnd.focus_points.max}
             </span>
           )}
           {dnd.pact_magic && (

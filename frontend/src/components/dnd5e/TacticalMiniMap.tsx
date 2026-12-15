@@ -237,14 +237,22 @@ function buildTileActions(
       }
     }
     if (canWeaponAct) {
+      const isMonk = dnd?.actor.class_name === '武僧';
       const melee =
+        (isMonk
+          ? weapons.find((w) => ['quarterstaff', 'shortsword'].includes(w.id) && isAvailableWeapon(w))
+          : undefined) ??
         weapons.find(
           (w) =>
             ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
             isAvailableWeapon(w),
-        ) ?? weapons.find(isAvailableWeapon);
+        ) ??
+        weapons.find(isAvailableWeapon);
       if (melee && distFt <= 5) {
         chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
+        if (isMonk) {
+          chips.push({ label: '徒手攻击', command: `徒手攻击${hostile.label}` });
+        }
         if (dnd?.can_sacred_weapon && ['longsword', 'javelin', 'mace'].includes(melee.id)) {
           chips.push({ label: `圣化${melee.name}`, command: `圣化${melee.name}攻击${hostile.label}` });
         }
@@ -285,6 +293,19 @@ function buildTileActions(
           } else {
             chips.push({ label: `投掷${tw.name}`, command: `投掷${tw.name}攻击${hostile.label}` });
           }
+        }
+      }
+    }
+    if (inCombat && distFt <= 5) {
+      if (dnd?.can_martial_arts_bonus) {
+        chips.push({ label: '附赠徒手打击', command: `附赠徒手打击${hostile.label}` });
+      }
+      if (dnd?.can_flurry_of_blows) {
+        chips.push({ label: '疾风连击', command: `对${hostile.label}发动疾风连击` });
+        if (dnd.actor.class_name === '武僧') {
+          chips.push({ label: '连击·击倒', command: `疾风连击${hostile.label}并击倒` });
+          chips.push({ label: '连击·推击15ft', command: `疾风连击${hostile.label}并推击` });
+          chips.push({ label: '连击·扰乱', command: `疾风连击${hostile.label}并扰乱` });
         }
       }
     }
@@ -350,6 +371,20 @@ function buildTileActions(
     }
     if (dnd?.can_end_rage) {
       chips.push({ label: '结束狂暴', command: '结束狂暴' });
+    }
+    if (inCombat) {
+      if (dnd?.can_patient_defense) {
+        chips.push({ label: '坚毅防御(撤离)', command: '坚毅防御撤离' });
+      }
+      if (dnd?.can_patient_defense_focus) {
+        chips.push({ label: '坚毅防御(撤离+闪避)', command: '坚毅防御，消耗1点专注撤离并闪避' });
+      }
+      if (dnd?.can_step_of_the_wind) {
+        chips.push({ label: '疾步如风(疾走)', command: '疾步如风疾走' });
+      }
+      if (dnd?.can_step_of_the_wind_focus) {
+        chips.push({ label: '疾步如风(疾走+撤离)', command: '疾步如风，消耗1点专注疾走并撤离' });
+      }
     }
     if (dnd?.can_lay_on_hands_cure) {
       chips.push({ label: '圣手解毒', command: '用圣手治疗解毒' });

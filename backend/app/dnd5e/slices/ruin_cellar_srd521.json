@@ -1497,6 +1497,93 @@
         "features": {},
         "conditions": []
       }
+    },
+    "monk": {
+      "id": "monk",
+      "name": "沈青锋",
+      "class_name": "武僧",
+      "summary": "3 级武僧 · 散打宗高速机动与拨挡反制（无甲防御 AC 16 / 移速 40ft / HP 24 / 专注点 3/3 短休全回 / 武艺附赠徒手 1d6+3 / 疾风连击附带扰乱·推击15ft·击倒 / 坚毅防御 / 疾步如风 / 拨挡攻击减伤 1d10+6 与零伤反制）",
+      "actor": {
+        "id": "pc",
+        "name": "沈青锋",
+        "faction": "party",
+        "class_id": "monk",
+        "class_name": "武僧",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "cellar_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 16,
+        "armor_category": "none",
+        "shield": false,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "dex"
+        ],
+        "skill_proficiencies": [
+          "acrobatics",
+          "insight",
+          "perception",
+          "stealth"
+        ],
+        "traits": [
+          "unarmored_defense",
+          "unarmored_movement",
+          "martial_arts",
+          "monks_focus",
+          "deflect_attacks",
+          "open_hand_technique"
+        ],
+        "weapons": [
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          }
+        ],
+        "features": {
+          "monks_focus": {
+            "name": "武僧专注点",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "short_rest"
+          }
+        },
+        "conditions": []
+      }
     }
   }
 }

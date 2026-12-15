@@ -486,17 +486,36 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _sanitize_public_pending(pending: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Strip private continuation/rolls from non-detail trace pending snapshots."""
+    if not isinstance(pending, dict) or pending.get("responder_id") != "pc":
+        return None
+    return {
+        "pending_id": pending.get("pending_id"),
+        "kind": pending.get("kind"),
+        "responder_id": pending.get("responder_id"),
+        "prompt": pending.get("prompt"),
+        "options": [
+            {key: opt.get(key) for key in ("option_id", "label", "command_kind")}
+            for opt in (pending.get("options") or ())
+            if isinstance(opt, dict)
+        ],
+    }
+
+
 def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
-    """Exact full-string match for pending reaction/decision options (strict prefix for divine_smite & hellish_rebuke)."""
+    """Exact full-string match for pending reaction/decision options (strict prefix for smite/rebuke/deflect)."""
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
         return None
     pid = str(pending.get("pending_id", ""))
     options = pending.get("options", ())
     strict_window = any(
-        str(opt.get("command_kind", "")) in ("divine_smite", "hellish_rebuke")
-        or str(opt.get("option_id", "")) == "pass_rebuke"
-        or str(opt.get("option_id", "")).startswith("hellish_rebuke")
+        str(opt.get("command_kind", "")) in (
+            "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
+        )
+        or str(opt.get("option_id", "")) in ("pass_rebuke", "pass_deflect", "pass_redirect")
+        or str(opt.get("option_id", "")).startswith(("hellish_rebuke", "deflect_attacks", "deflect_redirect"))
         for opt in options
     )
     for opt in options:
@@ -846,6 +865,8 @@ class Dnd5eEngine:
             trace = deepcopy(record["trace"])
             if not include_details:
                 trace["events"] = [ev for ev in trace.get("events", ()) if ev.get("public", True)]
+                if "pending" in trace:
+                    trace["pending"] = _sanitize_public_pending(trace.get("pending"))
             out.append(trace)
         return out
 
@@ -867,6 +888,8 @@ class Dnd5eEngine:
         trace = deepcopy(record.get("trace") or {})
         if not include_details:
             trace["events"] = [ev for ev in trace.get("events", ()) if ev.get("public", True)]
+            if "pending" in trace:
+                trace["pending"] = _sanitize_public_pending(trace.get("pending"))
         return {"turn": turn, "dry_run": True, "trace": trace}
 
     def _rolls_from_events(self, events) -> list[dict[str, Any]]:

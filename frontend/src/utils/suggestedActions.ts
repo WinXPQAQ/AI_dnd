@@ -273,11 +273,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const isPaladin = dnd.actor.class_name === '圣武士';
     const isRanger = dnd.actor.class_name === '游侠';
     const isWarlock = dnd.actor.class_name === '邪术师';
+    const isMonk = dnd.actor.class_name === '武僧';
     const isWizard = !isWarlock && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       !isPaladin &&
       !isRanger &&
       !isWarlock &&
+      !isMonk &&
       (cantrips.some((s) => s.includes('圣火')) ||
         prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
@@ -287,11 +289,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     );
     const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
     const primaryMelee =
+      (isMonk
+        ? weapons.find((w) => ['quarterstaff', 'shortsword'].includes(w.id) && isAvailableWeapon(w))
+        : undefined) ??
       weapons.find(
         (w) =>
           ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
           isAvailableWeapon(w),
-      ) ?? weapons.find(isAvailableWeapon);
+      ) ??
+      weapons.find(isAvailableWeapon);
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
     const hasShortbow = weapons.some((w) => w.id === 'shortbow');
     const thrownHandaxe = weapons.find(
@@ -577,6 +583,22 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         }
+        if (isMonk && hostileRangeFt <= 5) {
+          if (dnd.can_flurry_of_blows) {
+            chips.push({
+              label: `疾风连击 → ${hostile.name}`,
+              text: `对${hostile.name}发动疾风连击`,
+              kind: 'combat_attack',
+            });
+          }
+          if (dnd.can_martial_arts_bonus) {
+            chips.push({
+              label: `附赠徒手 → ${hostile.name}`,
+              text: `附赠徒手打击${hostile.name}`,
+              kind: 'combat_attack',
+            });
+          }
+        }
         if (isRanger && canMagicAct && hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.entangle_ok && chips.length < 3) {
           const [ex, ey] = hostileTok.pos;
           chips.push({
@@ -601,6 +623,26 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             text: `预备${primaryMelee.name}攻击，有敌人靠近就挥砍`,
             kind: 'combat_attack',
           });
+        }
+      }
+      if (isMonk) {
+        if (dnd.can_patient_defense_focus && chips.length < 4) {
+          chips.push({
+            label: '坚毅防御（撤离+闪避）',
+            text: '坚毅防御，消耗1点专注撤离并闪避',
+            kind: 'upgrade',
+          });
+        } else if (dnd.can_patient_defense && chips.length < 4) {
+          chips.push({ label: '坚毅防御（撤离）', text: '坚毅防御撤离', kind: 'upgrade' });
+        }
+        if (dnd.can_step_of_the_wind_focus && chips.length < 4) {
+          chips.push({
+            label: '疾步如风（疾走+撤离）',
+            text: '疾步如风，消耗1点专注疾走并撤离',
+            kind: 'move',
+          });
+        } else if (dnd.can_step_of_the_wind && chips.length < 4) {
+          chips.push({ label: '疾步如风（疾走）', text: '疾步如风疾走', kind: 'move' });
         }
       }
       if (isRogue && canBonusAct) {
@@ -1092,12 +1134,14 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const shortRestBenefit =
       (dnd.actor.hp < dnd.actor.max_hp && (dnd.hit_dice?.current ?? 0) > 0) ||
       Boolean(dnd.pact_magic && dnd.pact_magic.current < dnd.pact_magic.max) ||
+      Boolean(dnd.focus_points && dnd.focus_points.current < dnd.focus_points.max) ||
       (dnd.features ?? []).some(
         (f) =>
           (f.id === 'action_surge' ||
             f.id === 'second_wind' ||
             f.id === 'channel_divinity' ||
-            f.id === 'rage') &&
+            f.id === 'rage' ||
+            f.id === 'monks_focus') &&
           f.uses < f.max_uses,
       );
     if (dnd.can_short_rest && shortRestBenefit) {

@@ -118,6 +118,13 @@
   color: #e4c6ff;
 }
 
+.monkPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(38, 178, 170, 0.26);
+  color: #b4f5ee;
+}
+
 .target {
   color: #d9b66b;
 }

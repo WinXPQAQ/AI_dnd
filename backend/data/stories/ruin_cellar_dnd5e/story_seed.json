@@ -1524,6 +1524,94 @@
           "features": {},
           "conditions": []
         }
+      },
+      "monk": {
+        "id": "monk",
+        "name": "沈青锋",
+        "class_name": "武僧",
+        "summary": "3 级武僧 · 散打宗高速机动与拨挡反制（无甲防御 AC 16 / 移速 40ft / HP 24 / 专注点 3/3 短休全回 / 武艺附赠徒手 1d6+3 / 疾风连击附带扰乱·推击15ft·击倒 / 坚毅防御 / 疾步如风 / 拨挡攻击减伤 1d10+6 与零伤反制）",
+        "actor": {
+          "id": "pc",
+          "name": "沈青锋",
+          "faction": "party",
+          "class_id": "monk",
+          "class_name": "武僧",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "cellar_hall",
+          "pos": [
+            2,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 16,
+          "armor_category": "none",
+          "shield": false,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "dex"
+          ],
+          "skill_proficiencies": [
+            "acrobatics",
+            "insight",
+            "perception",
+            "stealth"
+          ],
+          "traits": [
+            "unarmored_defense",
+            "unarmored_movement",
+            "martial_arts",
+            "monks_focus",
+            "deflect_attacks",
+            "open_hand_technique"
+          ],
+          "weapons": [
+            {
+              "id": "quarterstaff",
+              "name": "木棍",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            }
+          ],
+          "features": {
+            "monks_focus": {
+              "name": "武僧专注点",
+              "uses": 3,
+              "max_uses": 3,
+              "recharge": "short_rest"
+            }
+          },
+          "conditions": []
+        },
+        "opening_scene": "暴雨敲打着修道院残破的穹顶，你顺着湿滑的石阶退入地下石窖，微弱的幽光在潮湿的石柱间晃动。\n\n你是沈青锋，一名 3 级散打宗武僧，身着素袍无甲无盾（无甲防御 AC 16，移速 40ft，生命值 24/24），此刻站在地窖门厅（2,4）。你拥有 3 点可随短休全额恢复的专注点（专注豁免 DC 13，武艺骰 1d6），精通「武艺」（附赠免费徒手打击 1d6+3 钝击）、「疾风连击」（1 点专注两次徒手打击并附带散打宗「扰乱」「推击 15ft」「击倒」技法）、「坚毅防御」（免费撤离 / 1 点专注撤离并闪避）、「疾步如风」（免费疾走 / 1 点专注疾走并撤离）与「拨挡攻击」（反应减免 1d10+6 物理伤害，减至零可花 1 点专注反制偏转 2d6+3）。随身携带着木棍、短剑与一瓶随身灯油。\n\n前方仅 5 英尺处（3,4），一只哥布林斥候甲握着生锈弯刀，正压低身子死死盯着你。北侧是一道生锈铁栅栏，隔着栅栏能看见铁栏后墙边装着一根铁质拉杆机关；东侧有一扇关着但未上锁的偏室旧木门，门缝里透出明亮的火光。\n\n你可以用自由中文行动——例如用「木棍」或「徒手攻击」起手交锋，在战斗回合中凭「附赠徒手打击」或「疾风连击」施展击倒与推击 15 英尺压制地形，受击时以「拨挡攻击」化劲反制，清场后「短休」即可回满全部专注点。"
       }
     }
   }
