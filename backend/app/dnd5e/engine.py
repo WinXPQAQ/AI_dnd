@@ -531,8 +531,10 @@ class Dnd5eEngine:
 
     def _sync_seed_metadata(self) -> None:
         """Backfill static walls & M3/M6/M7/M8/M9 seed metadata safely."""
-        had_encounters = bool(self.state.get("encounters"))
-        had_victory = bool(self.state.get("victory"))
+        # The first legacy load supplies encounters/victory below. Preserve the
+        # original eligibility across saves, outside the authoritative state.
+        if not self.state.get("encounters") or not self.state.get("victory"):
+            self._legacy_adventure = True
         self._sync_static_map_walls()
         seed_edges = {
             edge.get("id"): edge
@@ -574,7 +576,7 @@ class Dnd5eEngine:
             pc["features"] = deepcopy(seed_pc_features)
 
         # M7->M8/M9 safe idempotent backfill for unfinished official saves (preserves M2 legacy migration).
-        if not (had_encounters and had_victory and has_door) or self.state.get("ending"):
+        if self._legacy_adventure or not has_door or self.state.get("ending"):
             return
         victory = self.state.get("victory")
         victory_id = victory.get("id") if isinstance(victory, dict) else None
@@ -638,9 +640,11 @@ class Dnd5eEngine:
         return seed, opening
 
     def _load_or_init(self) -> None:
+        self._legacy_adventure = False
         if self.snapshot_path.exists():
             saved = json.loads(self.snapshot_path.read_text(encoding="utf-8"))
             self.turn_counter = int(saved.get("turn", 0))
+            self._legacy_adventure = saved.get("legacy_adventure") is True
             self.state = saved["state"]
             self._sync_seed_metadata()
             self.entries = list(saved.get("entries", []))
@@ -666,6 +670,8 @@ class Dnd5eEngine:
             "turn_records": self.turn_records,
             "request_cache": self.request_cache,
         }
+        if self._legacy_adventure:
+            payload["legacy_adventure"] = True
         tmp = self.session_dir / ".adventure.json.tmp"
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.snapshot_path)

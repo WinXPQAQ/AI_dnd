@@ -124,6 +124,7 @@ export interface DndTacticalCell {
   obscured?: boolean;
   reachable?: boolean;
   grease_ok?: boolean;
+  spirit_move_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -145,6 +146,7 @@ export interface DndTacticalToken {
   prone?: boolean;
   grappled?: boolean;
   hand_liftable?: boolean;
+  spirit_attack_ok?: boolean;
 }
 
 export interface DndTacticalArea {

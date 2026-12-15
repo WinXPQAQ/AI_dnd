@@ -8,7 +8,10 @@ export function tracksTurnEconomy(dnd: Dnd5eView | undefined): boolean {
 }
 
 export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number): number | null {
-  if (!dnd || (tracksTurnEconomy(dnd) && dnd.economy.leveled_slot_used_this_turn)) return null;
+  if (!dnd) return null;
+  // Exploration auto-waits only after the main action has been spent.
+  const canAutoWait = !tracksTurnEconomy(dnd) && !dnd.economy.action;
+  if (dnd.economy.leveled_slot_used_this_turn && !canAutoWait) return null;
   const levels = Object.entries(dnd.spell_slots)
     .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
     .map(([lvl]) => Number(lvl))
@@ -259,7 +262,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
                       Math.abs(spiritualWeapon.pos[1] - hostileTok.pos[1]),
                     ) * cellFt
                   : 0;
-              if (swDist <= 25) {
+              if (hostileTok?.spirit_attack_ok ?? (swDist <= 25)) {
                 chips.push({ label: `灵体武器 → ${hostile.name}`, text: `让灵体武器攻击${hostile.name}`, kind: 'item' });
               }
             } else if (hasSpiritualWeaponSpell && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 60)) {
@@ -404,12 +407,17 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
 
     const chips: SuggestedAction[] = [];
 
+    const suggestApproach = (pos: [number, number], name: string) => {
+      if (cellAt(pos)?.reachable === false) return;
+      const [x, y] = pos;
+      chips.push({ label: `靠近${name}(${x},${y})`, text: `移动到(${x},${y})`, kind: 'move' });
+    };
+
     if (objKind === 'open_door') {
       if (nearMainDoor) {
         chips.push({ label: `推开${mainDoorName}`, text: `推开${mainDoorName}`, kind: 'move' });
       } else if (mainClosedDoor) {
-        const [dx, dy] = mainClosedDoor.pos;
-        chips.push({ label: `靠近${mainDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+        suggestApproach(mainClosedDoor.pos, mainDoorName);
       }
     } else if (objKind === 'claim_relic') {
       if (world.location.id === sanctumZoneId) {
@@ -508,8 +516,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         if (nearSideDoor) {
           chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
         } else {
-          const [dx, dy] = sideClosedDoor.pos;
-          chips.push({ label: `靠近${sideDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+          suggestApproach(sideClosedDoor.pos, sideDoorName);
         }
       } else if (sideConn && !hasKey) {
         chips.push({ label: `前往${sideConn.name}`, text: `前往${sideConn.name}`, kind: 'move' });
@@ -521,8 +528,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         } else {
-          const [dx, dy] = lockedDoor.pos;
-          chips.push({ label: `靠近${lockedDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+          suggestApproach(lockedDoor.pos, lockedDoorName);
         }
       }
       if (dnd.actor.hp < dnd.actor.max_hp && (hasHealingWord || hasCureWounds)) {
@@ -553,7 +559,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       const visibleFogCell = mapCells.find(
         (c) =>
-          c.obscured &&
+          c.obscured && c.reachable !== false &&
           (!pcTok || c.pos[0] !== pcTok.pos[0] || c.pos[1] !== pcTok.pos[1]),
       );
       if (canHideNow && canWeaponAct) {
@@ -565,7 +571,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         world.location.id === 'cellar_hall' &&
         visibleHostiles.length > 0 &&
         !(pcTok && pcTok.pos[0] === 1 && pcTok.pos[1] === 3) &&
-        mapCells.some((c) => c.pos[0] === 1 && c.pos[1] === 3 && c.visibility !== 'seen')
+        mapCells.some((c) => c.pos[0] === 1 && c.pos[1] === 3 && c.visibility !== 'seen' && c.reachable !== false)
       ) {
         chips.push({ label: '躲至石柱后(1,3)', text: '移动到(1,3)', kind: 'move' });
       }
@@ -582,7 +588,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           !(pcTok.pos[0] === 5 && pcTok.pos[1] === 6) &&
           mapCells.some((c) => c.pos[0] === 5 && c.pos[1] === 6)
         ) {
-          chips.push({ label: `靠近${lockedDoorName}(5,6)`, text: '移动到(5,6)', kind: 'move' });
+          suggestApproach([5, 6], lockedDoorName);
         }
       } else if (sideClosedDoor && nearSideDoor) {
         chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
@@ -608,8 +614,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         if (nearSideDoor) {
           chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
         } else {
-          const [dx, dy] = sideClosedDoor.pos;
-          chips.push({ label: `靠近${sideDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+          suggestApproach(sideClosedDoor.pos, sideDoorName);
         }
       } else if (sideConn && !hasKey) {
         chips.push({ label: `前往${sideConn.name}`, text: `前往${sideConn.name}`, kind: 'move' });
@@ -621,8 +626,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         } else {
-          const [dx, dy] = lockedDoor.pos;
-          chips.push({ label: `靠近${lockedDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
+          suggestApproach(lockedDoor.pos, lockedDoorName);
         }
       }
       if (canBonusAct && hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {

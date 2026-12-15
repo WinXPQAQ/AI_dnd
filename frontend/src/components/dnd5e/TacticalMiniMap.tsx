@@ -143,7 +143,8 @@ function buildTileActions(
     if (canBonusAct) {
       if (spiritualWeapon) {
         const swReachable =
-          !spiritualWeapon.pos || chebyshevFt(spiritualWeapon.pos, hostile.pos, cellFt) <= 25;
+          hostile.spirit_attack_ok ??
+          (!spiritualWeapon.pos || chebyshevFt(spiritualWeapon.pos, hostile.pos, cellFt) <= 25);
         if (swReachable) {
           chips.push({ label: '灵体武器攻击', command: `让灵体武器攻击${hostile.label}` });
         }
@@ -334,9 +335,8 @@ function buildTileActions(
     if (!spiritualWeapon && prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
       chips.push({ label: `${p2}召唤灵体武器`, command: `在(${x},${y})施放${p2}灵体武器` });
     } else if (
-      spiritualWeapon &&
-      spiritualWeapon.pos &&
-      chebyshevFt(spiritualWeapon.pos, [x, y], cellFt) <= 20 &&
+      spiritualWeapon?.pos &&
+      (cellInfo?.spirit_move_ok ?? (chebyshevFt(spiritualWeapon.pos, [x, y], cellFt) <= 20)) &&
       (spiritualWeapon.pos[0] !== x || spiritualWeapon.pos[1] !== y)
     ) {
       chips.push({ label: '移动灵体武器', command: `让灵体武器移动到(${x},${y})` });
