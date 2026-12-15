@@ -102,7 +102,8 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
     return resolve(state, command, rules, rng)
 
 
-_HIT_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记", "hex_damage": "脆弱诅咒"}
+ABILITY_NAMES = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+_HIT_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记", "hex_damage": "脆弱诅咒（黯蚀）"}
 _EXTRA_PACKETS = {"hunters_mark_damage": "force", "hex_damage": "necrotic"}
 
 
@@ -157,6 +158,8 @@ def _group_summaries(events):
             return event.kind, event.actor_id, event.target_id
         if event.kind == "web_ignited" and event.summary:
             return event.kind, event.summary
+        if event.kind == "repelling_blast" and event.payload.get("distance_ft") == 5 and event.summary:
+            return event.kind, event.actor_id, event.target_id, event.summary
         if (event.kind in ("divine_smite", "damage") or event.kind in _HIT_RIDERS) and event.summary:
             return "hit", event.actor_id, event.target_id
         return None
@@ -168,6 +171,16 @@ def _group_summaries(events):
         elif key[0] == "web_ignited":
             fires = list(group)
             yield fires[0], fires[0].summary if len(fires) == 1 else f"{len(fires)} 格蛛网燃烧起来了。"
+        elif key[0] == "repelling_blast":
+            # Only two consecutive, publicly linked steps establish a 10 ft push.
+            steps = list(group)
+            join = steps[0].payload.get("to_pos")
+            if (len(steps) == 2 and join is not None and steps[1].payload.get("from_pos") == join
+                    and " 5 英尺" in steps[0].summary):
+                yield steps[0], steps[0].summary.replace(" 5 英尺", " 10 英尺")
+            else:
+                for step in steps:
+                    yield step, step.summary
         elif key[0] == "hit":
             parts = list(group)
             if folded := _fold_hit(parts):
@@ -213,6 +226,20 @@ def _tactical_summary(event, summary):
     elif ((event.kind == "saving_throw" or event.kind.endswith("_save"))
           and event.payload.get("danger_sense") is True and "危险感知" not in summary):
         labels.append("危险感知")
+    if event.kind in ("hex_applied", "hex_moved"):
+        ability = ABILITY_NAMES.get(str(event.payload.get("ability")))
+        if ability and "检定" not in summary:
+            labels.append(f"{ability}检定具有劣势")
+    if event.kind == "dark_ones_blessing" and "黑暗赐福" not in summary:
+        summary = summary.replace("获得了", "因黑暗赐福获得了", 1)
+    if event.kind == "stable_recovered" and "苏醒" not in summary:
+        summary = summary.replace("恢复了", "苏醒，恢复了", 1)
+        seconds = event.payload.get("seconds")
+        if type(seconds) is int and seconds > 0:
+            hours, rest = divmod(seconds, 3600)
+            minutes, seconds = divmod(rest, 60)
+            elapsed = " ".join(f"{n} {unit}" for n, unit in ((hours, "小时"), (minutes, "分钟"), (seconds, "秒")) if n)
+            summary = f"{elapsed}后，{summary}"
     if event.kind in ("attack_hit", "attack_missed", "saving_throw", "hellish_rebuke_save"):
         bonus = event.payload.get("cover_bonus")
         if type(bonus) is int and bonus in (2, 5) and "掩护" not in summary:
@@ -273,6 +300,11 @@ def narration_facts(result: Resolution):
         summary = _tactical_summary(event, summary)
         if not summary:
             continue
+        if (event.kind == "attack_hit" and event.payload.get("spell_id") == "eldritch_blast"
+                and event.actor_id == result.state.get("player_id", "pc")
+                and "agonizing_blast" in result.state.get("actors", {}).get(event.actor_id, {}).get("traits", ())
+                and "苦痛魔爆" not in summary):
+            summary = summary.removesuffix("。") + "（苦痛魔爆）。"
         if event.kind == "healed" and self_healer is not None and self_healer == event.actor_id == event.target_id:
             # Use the capped gain, not a die total or the points spent.
             amount = event.payload.get("amount")

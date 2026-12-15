@@ -1129,9 +1129,6 @@ _FEEDBACK = {
 }
 
 
-_SAVE_NAMES = {"STR": "力量", "DEX": "敏捷", "CON": "体质", "INT": "智力", "WIS": "感知", "CHA": "魅力"}
-
-
 def _join_fact(first, second, separator):
     """Omit a repeated subject only when it is present in both public summaries."""
     subject, found, _ = first.partition(separator)
@@ -1189,7 +1186,7 @@ def _story_facts(result):
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save",
                                 "hellish_rebuke_save"):
             summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|蛛网|陷阱|纠缠(?:术)?)?豁免)",
-                             lambda m: _SAVE_NAMES[m[1]], summary)
+                             lambda m: adjudicator.ABILITY_NAMES[m[1].lower()], summary)
         if kind in ("damage", "ember_damage"):
             subject, sep, _ = summary.partition("受到")
             damaged_name = subject.removesuffix("共") if sep else ""
@@ -1219,7 +1216,7 @@ def _story_facts(result):
             outcome = "命中" if kind == "attack_hit" else "未命中"
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
-            labels = [tag for tag in ("鲁莽", "投掷", "圣化") if tag in summary and tag not in lines[index]]
+            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆") if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
             if labels:
