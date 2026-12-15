@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from . import encounter as encounters
 from .compendium import DEFAULT_RULES
-from .grid import distance_ft, position
+from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
-    ABILITIES, ability_modifier, actor_visible, conditions_for, effective_speed,
-    exhaustion_level, hide_geometry, proficiency_bonus, tactical_grid,
+    ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
+    actor_visible, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, grease_footprint,
+    hide_geometry, is_active, proficiency_bonus, spell_available, spiritual_reaches, spiritual_weapon_refusal,
+    steady_aim_refusal, tactical_grid,
 )
 
 _CONDITIONS_ZH = {
@@ -24,7 +26,7 @@ _ROLL_LABELS = {
     "grease_save": "油腻术豁免", "turn_undead_save": "驱散不死豁免",
     "undead_fortitude_save": "不死韧性豁免",
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
-    "shove_save": "推撞豁免",
+    "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
 }
@@ -177,8 +179,96 @@ def _visible_barriers(state, grid, origin, visible):
     return barriers
 
 
-def project_tactical_map(state, player_id, grid):
-    """Use line of sight, not pathfinding or whole-zone membership, for each tile."""
+def _public_walk_costs(state, player_id, grid, origin, visible, fog_front):
+    if (origin is None or state.get("pending") or state.get("ending") or not is_active(state, player_id)
+            or effective_speed(state, player_id) <= 0):
+        return {}
+    occupied = {position(row["pos"]) for key, row in state["actors"].items()
+                if key != player_id and row.get("pos") is not None and encounters.in_play(row)
+                and actor_visible(state, grid, player_id, key)}
+    # Fog tiles can be entered but cannot reveal a route or a hidden Grease area behind the fog face.
+    public_grid = TacticalGrid(state["grid"], objects=state["objects"])
+    public_grid.difficult.update(grid.difficult.intersection(visible))
+    allowance = state["actors"][player_id]["resources"]["movement_ft"] if state["mode"] == "turn_based" else None
+    costs, _ = public_grid.walk_costs(origin, occupied=occupied, allowed=visible | fog_front,
+                                      terminal=fog_front, max_cost=allowance, extra_ft=crawl_cost(state, player_id))
+    costs.pop(origin, None)
+    return costs
+
+
+def _grease_anchor_ok(grid, origin, anchor, range_ft):
+    try:
+        grease_footprint(grid, origin, anchor, range_ft)
+    except IllegalCommand:
+        return False
+    return True
+
+
+def _hand_liftable(state, player_id, target, rules):
+    from .adjudicator import Refused
+
+    module = _optional_rules("mage_hand")
+    spell = rules.spells.get("mage_hand")
+    actor = state["actors"][player_id]
+    service = _HandServices(rules)
+    if (module is None or spell is None or "mage_hand" not in actor.get("spells", ()) or not actor.get("zone")
+            or not service.magic_action_available(state, player_id)):
+        return False
+    hand_id = f"mage_hand:{player_id}"
+    hand = state["summons"].get(hand_id)
+    try:
+        held = module._held(state, hand_id)
+        if held:
+            return False
+        dest, obj = module._destination(state, {"action": "lift", "target": target}, held)
+        check = obj.get("hand_check")
+        check_ids = check.values() if isinstance(check, dict) else (check,)
+        if check is not None and not any(
+            isinstance(check_id, str) and (row := state.get("checks", {}).get(check_id))
+            and row.get("actor_id") == player_id and row.get("kind") == "ability_check" and not row.get("cost")
+            for check_id in check_ids
+        ):
+            return False
+        if distance_ft(actor["pos"], dest) > module.RANGE_FT:
+            return False
+        if hand is None:
+            return (spell_available(state, player_id, "mage_hand", spell, 0)
+                    and service.clear_path(state, actor["pos"], dest))
+        if (hand["owner"] != player_id or hand["kind"] != "mage_hand" or hand["id"] != hand_id
+                or state["turn_id"] <= hand["created_turn"] or state["clock_sec"] >= hand["expires_at_sec"]
+                or distance_ft(actor["pos"], hand["pos"]) > module.RANGE_FT):
+            return False
+        cost = service.route_ft(state, hand["pos"], dest, actor["pos"], module.RANGE_FT)
+        return cost is not None and cost <= module.RANGE_FT
+    except (Refused, ValueError, TypeError, KeyError):
+        return False
+
+
+def _spirit_options(state, player_id, grid, visible):
+    summon = state["summons"].get(f"spiritual_weapon:{player_id}")
+    if spiritual_weapon_refusal(state, player_id, summon) is not None:
+        return set(), set()
+    start = position(summon["pos"])
+    if start not in visible:
+        return set(), set()
+    actors = state["actors"]
+    public_positions = {key: position(row["pos"]) for key, row in actors.items()
+                        if row.get("pos") is not None and not row.get("dead")
+                        and actor_visible(state, grid, player_id, key)}
+    occupied = set(public_positions.values())
+    costs, _ = grid.walk_costs(start, occupied=occupied, allowed=visible,
+                               max_cost=SPIRITUAL_WEAPON_MOVE_FT, flying=True)
+    moves = set(costs) - {start}
+    charmed_by = actors[player_id].get("charmed_by", ())
+    targets = {key for key, dest in public_positions.items()
+               if key != player_id and key not in charmed_by and encounters.in_play(actors[key])
+               and "dead" not in conditions_for(state, key)
+               and any(spiritual_reaches(grid, cell, dest) for cell in costs)}
+    return moves, targets
+
+
+def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
+    """Project visible tiles and public command eligibility without changing the state."""
     player = state["actors"][player_id]
     origin = position(player["pos"]) if player.get("pos") is not None else None
     sighted = origin is not None and "blinded" not in conditions_for(state, player_id)
@@ -188,11 +278,21 @@ def project_tactical_map(state, player_id, grid):
         fog_front.add(origin)
     rendered = visible | fog_front
     static_difficult = set(map(position, state["grid"].get("difficult", ())))
+    walking = _public_walk_costs(state, player_id, grid, origin, visible, fog_front)
+    ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
+    spirit_moves, spirit_targets = _spirit_options(state, player_id, grid, visible) if ready else (set(), set())
+    grease = rules.spells.get("grease")
+    grease_ready = bool(ready and origin is not None and grease and grease.executable and any(
+        spell_available(state, player_id, "grease", grease, slot) for slot in range(grease.level, 10)
+    ))
     cells = [{"pos": list(cell), "visibility": "visible",
               "difficult": cell in (grid.difficult if cell in visible else static_difficult),
-              "obscured": cell in fog_front} for cell in sorted(rendered)]
+              "obscured": cell in fog_front, "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
+              "grease_ok": grease_ready and _grease_anchor_ok(grid, origin, cell, grease.range_ft)}
+             for cell in sorted(rendered)]
     if origin is not None and origin not in rendered:
-        cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False})
+        cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
+                      "reachable": False, "grease_ok": False, "spirit_move_ok": False})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
 
     def in_view(row):
@@ -201,13 +301,15 @@ def project_tactical_map(state, player_id, grid):
     tokens = [
         {"id": key, "pos": list(row["pos"]), "kind": "pc" if key == player_id else
          "hostile" if row.get("team") == "hostile" else "ally", "label": row.get("name", key),
-         "hp": row["hp"], "max_hp": row["max_hp"], "prone": "prone" in conditions_for(state, key)}
+         "hp": row["hp"], "max_hp": row["max_hp"], "prone": "prone" in conditions_for(state, key),
+         "grappled": "grappled" in conditions_for(state, key), "spirit_attack_ok": key in spirit_targets}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
         or (in_view(row) and actor_visible(state, grid, player_id, key))
     ]
     tokens.extend(
-        {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key)}
+        {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key),
+         "hand_liftable": ready and _hand_liftable(state, player_id, key, rules)}
         for key, row in sorted(state["objects"].items())
         if in_view(row) and not row.get("hidden") and not row.get("spent") and not row.get("worn_by")
         and row.get("holder") in (None, row.get("zone"))
@@ -298,6 +400,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         held = next((obj.get("name", key) for key, obj in state["objects"].items() if obj.get("holder") == summon_id), None)
         summons.append({
             "id": summon_id, "name": summon.get("name") or ("法师之手" if summon["kind"] == "mage_hand" else "召唤物"),
+            "kind": summon["kind"], "pos": list(summon["pos"]),
             **({"zone_name": zone["name"]} if "name" in zone else {}),
             **_distance(actor.get("pos"), summon.get("pos")),
             "remaining_rounds": (max(0, summon["expires_at_sec"] - clock) + 5) // 6,
@@ -337,6 +440,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     has_encounter = status is not None or local is not None or (not state.get("encounters") and not completed)
     can_hide = (ready and not hidden and (current is None or current["order"][current["index"]] == player_id)
                 and has_encounter and hide_geometry(state, grid, player_id))
+    grapple = effect_key(state, player_id, "grapple", owner=True)
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -344,10 +448,13 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "encounter_status": status or ("ended" if completed else None),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
-        "tactical_map": project_tactical_map(state, player_id, grid),
+        "tactical_map": project_tactical_map(state, player_id, grid, rules),
+        "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
+        "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
         "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
         "features": [{"id": name, **{key: row[key] for key in ("name", "uses", "max_uses")}}
-                     for name, row in actor.get("features", {}).items()],
+                     for name, row in actor.get("features", {}).items()
+                     if isinstance(row, dict) and {"name", "uses", "max_uses"} <= row.keys()],
         "economy": {
             "action": available and resources["action"], "bonus_action": available and resources["bonus"],
             "extra_action": available and resources.get("extra_action", False),

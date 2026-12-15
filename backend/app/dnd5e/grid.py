@@ -136,32 +136,48 @@ class TacticalGrid:
             return None  # total cover
         return max((self.cover.get(p, 0) for p in cells[1:]), default=0)
 
-    def path(self, origin, target, *, occupied=(), radius_center=None, radius_ft=None):
+    def path(self, origin, target, *, occupied=(), radius_center=None, radius_ft=None,
+             extra_ft=0, first_blocked=None):
         origin, target = position(origin), position(target)
-        occupied = {position(p) for p in occupied}
-        if origin not in self.cells or target not in self.cells or target in occupied:
+        best, previous = self.walk_costs(
+            origin, target=target, occupied=occupied, radius_center=radius_center,
+            radius_ft=radius_ft, extra_ft=extra_ft, first_blocked=first_blocked,
+        )
+        if target not in best:
             return None
+        result = []
+        while target != origin:
+            result.append(target)
+            target = previous[target]
+        return list(reversed(result))
+
+    def walk_costs(self, origin, *, target=None, occupied=(), radius_center=None, radius_ft=None,
+                   extra_ft=0, first_blocked=None, allowed=None, terminal=(),
+                   max_cost=None, flying=False):
+        occupied = {position(p) for p in occupied}
+        if origin not in self.cells or target in occupied:
+            return {}, {}
         best = {origin: 0}
         previous = {}
         queue = [(0, origin)]
         while queue:
             cost, cell = heappop(queue)
             if cell == target:
-                result = []
-                while cell != origin:
-                    result.append(cell)
-                    cell = previous[cell]
-                return list(reversed(result))
-            if cost != best[cell]:
+                break
+            if cost != best[cell] or cell in terminal and cell != origin:
                 continue
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     nxt = cell[0] + dx, cell[1] + dy
                     step = self.step_cost_ft(cell, nxt)
-                    if (step is not None and nxt not in occupied
-                            and (radius_center is None or distance_ft(radius_center, nxt) <= radius_ft)
-                            and (nxt not in best or cost + step < best[nxt])):
-                        best[nxt] = cost + step
+                    if (step is None or nxt in occupied or cell == origin and nxt == first_blocked
+                            or allowed is not None and nxt not in allowed
+                            or radius_center is not None and distance_ft(radius_center, nxt) > radius_ft):
+                        continue
+                    next_cost = cost + (5 if flying else step) + extra_ft
+                    if ((max_cost is None or next_cost <= max_cost)
+                            and (nxt not in best or next_cost < best[nxt])):
+                        best[nxt] = next_cost
                         previous[nxt] = cell
-                        heappush(queue, (cost + step, nxt))
-        return None
+                        heappush(queue, (next_cost, nxt))
+        return best, previous

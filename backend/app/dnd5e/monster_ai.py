@@ -60,7 +60,7 @@ def _reaction(pending):
 
 
 def next_command(turn, actor):
-    from .kernel import _NO_ACTION, actor_visible
+    from .kernel import _NO_ACTION, actor_visible, effect_key
 
     state = turn.state
     player = state.get("player_id")
@@ -69,6 +69,20 @@ def next_command(turn, actor):
     end = Command("end_turn", actor)
     turning = next((effect for effect in reversed(turn.effects.values())
                     if effect["kind"] == "turn_undead" and actor in effect["targets"]), None)
+    if key := effect_key(state, actor, "grapple"):
+        if turn.conditions(actor) & _NO_ACTION or not row["resources"]["action"]:
+            return end
+        grappler = turn.effects[key]["owner"]
+        dest = turn.actors[grappler]["pos"]
+        origin = row["pos"]
+        patch = turn.oil_at(origin)
+        if (turning is None and "prone" not in turn.conditions(actor) and not (patch and "ignited_by" in patch)
+                and _can_target(turn, actor, grappler) and actor_visible(state, turn.grid, actor, grappler)
+                and turn.grid.has_clear_path(origin, dest)):
+            for weapon, profile in turn.attack_profiles(actor).items():
+                if distance_ft(origin, dest) <= profile.get("reach_ft", 0):
+                    return Command("attack", actor, {"target": grappler, "weapon_id": weapon})
+        return Command("escape_grapple", actor)
     if turning is not None:
         return _flee(turn, actor, turning["owner"]) or end
     if (not target or not row.get("pos") or target["hp"] <= 0
