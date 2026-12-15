@@ -64,6 +64,11 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 {roll.label && <span className={styles.label}>{roll.label}</span>}
                 <span className={styles.formula}>{roll.formula}</span>
                 {modeTag && <span className={styles.modePill}>{modeTag}</span>}
+                {typeof roll.cover_bonus === 'number' && roll.cover_bonus > 0 && (
+                  <span className={styles.coverPill} data-testid="dnd-roll-cover-bonus">
+                    掩护 +{roll.cover_bonus}
+                  </span>
+                )}
                 {targetLabel && <span className={styles.target}>{targetLabel}</span>}
               </div>
               <div className={styles.diceRow}>

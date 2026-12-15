@@ -8,6 +8,7 @@ export interface DndRollRecord {
   mode?: 'normal' | 'advantage' | 'disadvantage' | string;
   target_dc?: number | null;
   target_ac?: number | null;
+  cover_bonus?: number | null;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -123,6 +124,13 @@ export interface DndHitDice {
   die: number;
 }
 
+export interface DndReadyAction {
+  trigger: string;
+  label: string;
+  weapon_id?: string;
+  spell_id?: string;
+}
+
 export interface DndTacticalCell {
   pos: [number, number];
   visibility: 'visible' | 'seen' | string;
@@ -133,6 +141,8 @@ export interface DndTacticalCell {
   spirit_move_ok?: boolean;
   web_ok?: boolean;
   web_ignitable?: boolean;
+  cover_bonus?: number;
+  hazard?: 'ember' | string;
 }
 
 export interface DndTacticalBarrier {
@@ -192,6 +202,8 @@ export interface Dnd5eView {
   can_steady_aim?: boolean;
   can_short_rest?: boolean;
   can_escape_web?: boolean;
+  can_ready?: boolean;
+  ready_action?: DndReadyAction | null;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

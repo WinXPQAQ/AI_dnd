@@ -72,6 +72,7 @@ export function DndStatusHud({
     features,
     tactical_map,
     hit_dice,
+    ready_action,
   } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   const isTurnBased = dnd.mode === 'turn_based';
@@ -276,8 +277,18 @@ export function DndStatusHud({
         </div>
       )}
 
-      {(concentration || summons.length > 0 || conditions.length > 0 || visibleFeatures.length > 0 || hit_dice) && (
+      {(concentration || summons.length > 0 || conditions.length > 0 || visibleFeatures.length > 0 || hit_dice || ready_action) && (
         <div className={styles.effectsRow}>
+          {ready_action && (
+            <span
+              className={styles.concBadge}
+              data-testid="dnd-ready-badge"
+              title={`预备动作（反应触发）：${ready_action.label}`}
+            >
+              <Swords size={11} aria-hidden="true" />
+              {ready_action.label}
+            </span>
+          )}
           {hit_dice && (
             <span
               className={styles.featureBadge}

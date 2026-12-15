@@ -1,0 +1,1196 @@
+{
+  "engine": "dnd5e",
+  "ruleset_id": "srd-5.2.1",
+  "compendium_revision": "srd-5.2.1-m1",
+  "variant_id": "pure",
+  "meta": {
+    "slice_id": "ember_forge_srd521",
+    "title": "灰炉地库 · SRD 5.2.1 冒险模组",
+    "summary": "余烬未熄的矮人锻造地库内，矮人锻砧与石矮墙构成半身掩护，炽热炉渣格与隐藏绊索锤交错，大地精战士与构装体活体铠甲把守着炉心秘库中的余烬符印。",
+    "level_range": [
+      1,
+      3
+    ],
+    "theme": "ember_road",
+    "objective_spec": {
+      "victory_label": "已取得余烬符印，灰炉地库通关",
+      "door_id": "forge_vault_door",
+      "sanctum_zone": "forge_sanctum",
+      "first_encounter_id": "forge_vanguard",
+      "second_encounter_id": "forge_construct",
+      "guardian_ids": [
+        "forge_armor"
+      ],
+      "relic_id": "ember_sigil",
+      "stages": {
+        "defeat_guardian": {
+          "id": "defeat_forge_construct",
+          "label": "击败炉心秘库的灰炉活体铠甲"
+        },
+        "claim_relic": {
+          "id": "claim_ember_sigil",
+          "label": "进入炉心秘库取走余烬符印"
+        },
+        "open_door": {
+          "id": "open_forge_vault_door",
+          "label": "炉心重铁门已解锁，推开重铁门进入炉心秘库"
+        },
+        "unlock_door": {
+          "id": "unlock_forge_vault_door",
+          "label": "锻厅已清场，拉动风箱拉杆或用锻炉黄铜钥匙解锁炉心重铁门"
+        },
+        "unlock_door_thieves": {
+          "id": "unlock_forge_vault_door",
+          "label": "锻厅已清场，拉动风箱拉杆、用锻炉黄铜钥匙或盗贼工具撬开炉心重铁门"
+        },
+        "initial": {
+          "id": "clear_forge_vanguard",
+          "label": "应对余烬锻厅的大地精守卫，设法开启北侧炉心重铁门"
+        }
+      }
+    }
+  },
+  "clock_sec": 0,
+  "auto_monsters": true,
+  "mode": "exploration",
+  "zones": {
+    "forge_entry": {
+      "name": "冷炉石廊",
+      "aliases": [
+        "石廊",
+        "冷炉廊道",
+        "入口石廊"
+      ],
+      "scene": "厚重的玄武岩拱廊向下延伸，空气中飘散着炭灰与铁锈的温热气息。",
+      "ambience": "玄武岩拱壁干燥低沉，远处传来风箱金属的微弱热胀声。",
+      "light": "dim",
+      "bounds": [
+        [
+          0,
+          0
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "connections": [
+        "forge_hall"
+      ]
+    },
+    "forge_hall": {
+      "name": "余烬锻厅",
+      "aliases": [
+        "锻厅",
+        "主锻厅",
+        "大厅"
+      ],
+      "scene": "残破的矮人锻造大厅余热未散，两座矮人锻砧与石矮墙提供半身掩护，东侧地面散落着仍在暗红发烫的炽热炉渣。北侧是风箱铁栅栏与上锁的炉心重铁门，东侧有一扇关着的偏室铁木门。",
+      "ambience": "锻砧沉重坚硬，暗红炉渣微微炙烤着鞋底，热气在穹顶下缓慢升腾。",
+      "light": "dim",
+      "bounds": [
+        [
+          0,
+          3
+        ],
+        [
+          6,
+          7
+        ]
+      ],
+      "connections": [
+        "forge_entry",
+        "tool_annex",
+        "forge_sanctum"
+      ]
+    },
+    "bellows_cage": {
+      "name": "风箱铁栅间",
+      "aliases": [
+        "铁栅间",
+        "风箱隔间",
+        "机关间"
+      ],
+      "scene": "粗重铁栅栏后架着一台旧式矮人鼓风箱，墙边垂着一根连动北门锁闩的风箱铁链拉杆。",
+      "ambience": "铁栅缝隙间吹出温热的风道气流。",
+      "light": "dim",
+      "bounds": [
+        [
+          1,
+          8
+        ],
+        [
+          4,
+          9
+        ]
+      ],
+      "connections": []
+    },
+    "tool_annex": {
+      "name": "锻工偏室",
+      "aliases": [
+        "偏室",
+        "工匠偏室",
+        "工具房"
+      ],
+      "scene": "工具架旁摆着一张焦黑木案，案上放着一枚锻炉黄铜钥匙、一只偏室灯油壶与一瓶赤红治疗药水。",
+      "ambience": "壁炉余光摇曳，铁钳与锤头整齐挂在墙上。",
+      "light": "dim",
+      "bounds": [
+        [
+          7,
+          3
+        ],
+        [
+          10,
+          7
+        ]
+      ],
+      "connections": [
+        "forge_hall"
+      ]
+    },
+    "forge_sanctum": {
+      "name": "炉心秘库",
+      "aliases": [
+        "秘库",
+        "炉心密室",
+        "密室"
+      ],
+      "scene": "熄灭大半的矮人主熔炉矗立在密室中央，一片滚烫炉渣横在石台前，石台上安放着散发微光的余烬符印。",
+      "ambience": "熔炉石壁残留着灼热余温，沉重的金属回声在密室内回荡。",
+      "light": "dim",
+      "bounds": [
+        [
+          5,
+          8
+        ],
+        [
+          9,
+          10
+        ]
+      ],
+      "connections": [
+        "forge_hall"
+      ]
+    }
+  },
+  "grid": {
+    "cell_ft": 5,
+    "walls": [
+      [
+        [
+          7,
+          7
+        ],
+        [
+          7,
+          8
+        ]
+      ],
+      [
+        [
+          8,
+          7
+        ],
+        [
+          8,
+          8
+        ]
+      ],
+      [
+        [
+          9,
+          7
+        ],
+        [
+          9,
+          8
+        ]
+      ],
+      [
+        [
+          4,
+          8
+        ],
+        [
+          5,
+          8
+        ]
+      ],
+      [
+        [
+          4,
+          9
+        ],
+        [
+          5,
+          9
+        ]
+      ]
+    ],
+    "blocked_cells": [
+      [
+        6,
+        3
+      ],
+      [
+        6,
+        4
+      ],
+      [
+        6,
+        6
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        0,
+        7
+      ]
+    ],
+    "difficult": [],
+    "obscured": [],
+    "edges": [
+      {
+        "id": "forge_grate",
+        "kind": "grate",
+        "name": "风箱铁栅栏",
+        "aliases": [
+          "铁栅栏",
+          "风箱栅栏",
+          "栅栏"
+        ],
+        "between_zones": [
+          "forge_hall",
+          "bellows_cage"
+        ],
+        "cells": [
+          [
+            1,
+            7
+          ],
+          [
+            2,
+            7
+          ],
+          [
+            3,
+            7
+          ],
+          [
+            4,
+            7
+          ]
+        ],
+        "blocks_movement": true,
+        "blocks_sight": false,
+        "total_cover": false,
+        "allows_tiny_hand": true
+      },
+      {
+        "id": "annex_door",
+        "kind": "door",
+        "name": "偏室铁木门",
+        "aliases": [
+          "偏室木门",
+          "偏室门",
+          "东侧铁木门",
+          "铁木门",
+          "木门"
+        ],
+        "between_zones": [
+          "forge_hall",
+          "tool_annex"
+        ],
+        "cells": [
+          [
+            6,
+            5
+          ]
+        ],
+        "closed": true,
+        "locked": false,
+        "blocks_movement_when_closed": true,
+        "blocks_sight_when_closed": true,
+        "total_cover_when_closed": true
+      },
+      {
+        "id": "forge_vault_door",
+        "kind": "door",
+        "name": "炉心重铁门",
+        "aliases": [
+          "重铁门",
+          "秘库铁门",
+          "密室铁门",
+          "北侧铁门",
+          "铁门",
+          "炉心门"
+        ],
+        "between_zones": [
+          "forge_hall",
+          "forge_sanctum"
+        ],
+        "cells": [
+          [
+            5,
+            7
+          ]
+        ],
+        "closed": true,
+        "locked": true,
+        "lockpick_dc": 15,
+        "unlock_by": [
+          "forge_key",
+          "bellows_lever"
+        ],
+        "blocks_movement_when_closed": true,
+        "blocks_sight_when_closed": true,
+        "total_cover_when_closed": true
+      }
+    ],
+    "cover": [
+      {
+        "pos": [
+          3,
+          3
+        ],
+        "bonus": 2
+      },
+      {
+        "pos": [
+          3,
+          5
+        ],
+        "bonus": 2
+      }
+    ],
+    "hazards": [
+      {
+        "pos": [
+          4,
+          5
+        ],
+        "kind": "ember"
+      },
+      {
+        "pos": [
+          4,
+          6
+        ],
+        "kind": "ember"
+      },
+      {
+        "pos": [
+          6,
+          9
+        ],
+        "kind": "ember"
+      }
+    ]
+  },
+  "actors": {
+    "pc": {
+      "id": "pc",
+      "name": "林岚",
+      "faction": "party",
+      "class_name": "法师",
+      "hit_die": 6,
+      "level": 3,
+      "zone": "forge_hall",
+      "pos": [
+        2,
+        4
+      ],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 12,
+      "hp": 20,
+      "max_hp": 20,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "abilities": {
+        "str": 8,
+        "dex": 14,
+        "con": 14,
+        "int": 16,
+        "wis": 12,
+        "cha": 10
+      },
+      "saving_throw_proficiencies": [
+        "int",
+        "wis"
+      ],
+      "skill_proficiencies": [
+        "arcana",
+        "investigation",
+        "perception",
+        "stealth"
+      ],
+      "spellcasting": {
+        "ability": "int",
+        "save_dc": 13,
+        "attack_bonus": 5,
+        "slots": {
+          "1": 4,
+          "2": 2
+        },
+        "max_slots": {
+          "1": 4,
+          "2": 2
+        },
+        "cantrips": [
+          "fire_bolt",
+          "mage_hand",
+          "minor_illusion"
+        ],
+        "prepared": [
+          "shield",
+          "magic_missile",
+          "grease",
+          "hold_person",
+          "misty_step",
+          "scorching_ray",
+          "web"
+        ],
+        "concentration": null
+      },
+      "weapons": [
+        {
+          "id": "quarterstaff",
+          "name": "橡木短棍",
+          "attack_bonus": 1,
+          "damage_dice": "1d6",
+          "damage_mod": -1,
+          "damage_type": "bludgeoning",
+          "reach_ft": 5,
+          "range_ft": null
+        },
+        {
+          "id": "dagger",
+          "name": "匕首",
+          "attack_bonus": 4,
+          "damage_dice": "1d4",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "reach_ft": 5,
+          "range_ft": [
+            20,
+            60
+          ]
+        }
+      ],
+      "features": {
+        "arcane_recovery": {
+          "name": "奥术回想",
+          "uses": 1,
+          "max_uses": 1,
+          "recharge": "long_rest",
+          "max_slot_level_sum": 2
+        }
+      },
+      "conditions": []
+    },
+    "forge_hobgoblin": {
+      "id": "forge_hobgoblin",
+      "ai": "hobgoblin",
+      "name": "大地精战士",
+      "aliases": [
+        "大地精",
+        "锻厅大地精",
+        "精类战士",
+        "战士",
+        "守卫"
+      ],
+      "faction": "hostile",
+      "creature_type": "fey",
+      "cr": "1/2",
+      "zone": "forge_hall",
+      "pos": [
+        4,
+        4
+      ],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 18,
+      "hp": 11,
+      "max_hp": 11,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "initiative_bonus": 3,
+      "darkvision_ft": 60,
+      "abilities": {
+        "str": 13,
+        "dex": 12,
+        "con": 12,
+        "int": 10,
+        "wis": 10,
+        "cha": 9
+      },
+      "traits": [
+        "pack_tactics"
+      ],
+      "weapons": [
+        {
+          "id": "longsword",
+          "name": "长剑",
+          "attack_bonus": 3,
+          "damage_dice": "2d10",
+          "damage_mod": 1,
+          "damage_type": "slashing",
+          "reach_ft": 5
+        },
+        {
+          "id": "longbow",
+          "name": "毒箭长弓",
+          "attack_bonus": 3,
+          "damage_dice": "1d8",
+          "damage_mod": 1,
+          "damage_type": "piercing",
+          "extra_damage_dice": "3d4",
+          "extra_damage_type": "poison",
+          "range_ft": [
+            150,
+            600
+          ]
+        }
+      ],
+      "conditions": []
+    },
+    "bellows_goblin": {
+      "id": "bellows_goblin",
+      "ai": "goblin",
+      "name": "地精炉工",
+      "aliases": [
+        "炉工",
+        "地精",
+        "偏室地精",
+        "哥布林"
+      ],
+      "faction": "hostile",
+      "creature_type": "fey",
+      "cr": "1/4",
+      "zone": "tool_annex",
+      "pos": [
+        8,
+        5
+      ],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 15,
+      "hp": 10,
+      "max_hp": 10,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "initiative_bonus": 2,
+      "abilities": {
+        "str": 8,
+        "dex": 15,
+        "con": 10,
+        "int": 10,
+        "wis": 8,
+        "cha": 8
+      },
+      "traits": [
+        "nimble_escape"
+      ],
+      "weapons": [
+        {
+          "id": "scimitar",
+          "name": "弯刀",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "slashing",
+          "reach_ft": 5
+        },
+        {
+          "id": "shortbow",
+          "name": "短弓",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "range_ft": [
+            80,
+            320
+          ]
+        }
+      ],
+      "conditions": []
+    }
+  },
+  "objects": {
+    "forge_key": {
+      "id": "forge_key",
+      "name": "锻炉黄铜钥匙",
+      "aliases": [
+        "黄铜钥匙",
+        "锻炉钥匙",
+        "偏室钥匙",
+        "铜钥匙",
+        "钥匙"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        7,
+        5
+      ],
+      "weight_lb": 0.5,
+      "magical": false,
+      "worn_by": null,
+      "unlocks": "forge_vault_door"
+    },
+    "annex_oil": {
+      "id": "annex_oil",
+      "equipment_id": "oil_flask",
+      "name": "偏室灯油壶",
+      "aliases": [
+        "灯油壶",
+        "油壶",
+        "偏室灯油",
+        "灯油"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        7,
+        4
+      ],
+      "weight_lb": 1.0,
+      "magical": false,
+      "flammable": true,
+      "worn_by": null
+    },
+    "healing_potion": {
+      "id": "healing_potion",
+      "equipment_id": "potion_of_healing",
+      "name": "治疗药水",
+      "aliases": [
+        "治疗药水",
+        "红药水",
+        "药水",
+        "生命药水"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        8,
+        4
+      ],
+      "weight_lb": 0.5,
+      "magical": true,
+      "worn_by": null
+    },
+    "oil_flask_pc": {
+      "id": "oil_flask_pc",
+      "equipment_id": "oil_flask",
+      "name": "随身灯油瓶",
+      "aliases": [
+        "随身灯油",
+        "油瓶"
+      ],
+      "holder": "pc",
+      "zone": "forge_hall",
+      "pos": [
+        2,
+        4
+      ],
+      "weight_lb": 1.0,
+      "magical": false,
+      "flammable": true,
+      "worn_by": "pc"
+    },
+    "bellows_lever": {
+      "id": "bellows_lever",
+      "name": "风箱铁链拉杆",
+      "aliases": [
+        "风箱拉杆",
+        "铁链拉杆",
+        "拉杆",
+        "机关"
+      ],
+      "holder": "bellows_cage",
+      "zone": "bellows_cage",
+      "pos": [
+        2,
+        8
+      ],
+      "kind": "mechanism",
+      "weight_lb": 4.0,
+      "magical": false,
+      "toggled": false,
+      "controls": "forge_vault_door"
+    },
+    "ember_sigil": {
+      "id": "ember_sigil",
+      "name": "余烬符印",
+      "aliases": [
+        "符印",
+        "矮人符印",
+        "炉心符印",
+        "圣物"
+      ],
+      "holder": "forge_sanctum",
+      "zone": "forge_sanctum",
+      "pos": [
+        7,
+        9
+      ],
+      "weight_lb": 1.0,
+      "magical": true,
+      "worn_by": null
+    }
+  },
+  "encounters": {
+    "forge_vanguard": {
+      "id": "forge_vanguard",
+      "label": "余烬锻厅遭遇战",
+      "default": true,
+      "trigger_zones": [
+        "forge_hall",
+        "tool_annex"
+      ],
+      "roster": [
+        "pc",
+        "forge_hobgoblin",
+        "bellows_goblin"
+      ]
+    },
+    "forge_construct": {
+      "id": "forge_construct",
+      "label": "炉心活体铠甲遭遇战",
+      "trigger_on_enter_zone": "forge_sanctum",
+      "roster": [
+        "pc",
+        "forge_armor"
+      ],
+      "spawn_actors": {
+        "forge_armor": {
+          "id": "forge_armor",
+          "ai": "animated_armor",
+          "name": "灰炉活体铠甲",
+          "aliases": [
+            "活体铠甲",
+            "构装铠甲",
+            "铠甲守卫",
+            "铠甲",
+            "构装体"
+          ],
+          "faction": "hostile",
+          "creature_type": "construct",
+          "cr": "1",
+          "zone": "forge_sanctum",
+          "pos": [
+            8,
+            9
+          ],
+          "speed_ft": 25,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 33,
+          "max_hp": 33,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "initiative_bonus": 2,
+          "blindsight_ft": 60,
+          "abilities": {
+            "str": 14,
+            "dex": 11,
+            "con": 13,
+            "int": 1,
+            "wis": 3,
+            "cha": 1
+          },
+          "immunities": [
+            "poison",
+            "psychic"
+          ],
+          "condition_immunities": [
+            "charmed",
+            "deafened",
+            "exhaustion",
+            "frightened",
+            "paralyzed",
+            "petrified",
+            "poisoned"
+          ],
+          "multiattack": 2,
+          "weapons": [
+            {
+              "id": "slam",
+              "name": "重甲猛击",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5
+            }
+          ],
+          "conditions": []
+        }
+      }
+    }
+  },
+  "traps": {
+    "forge_tripwire": {
+      "id": "forge_tripwire",
+      "name": "焦铁绊索锤",
+      "aliases": [
+        "绊索锤",
+        "落锤陷阱",
+        "绊索陷阱",
+        "陷阱"
+      ],
+      "zone": "forge_hall",
+      "pos": [
+        2,
+        6
+      ],
+      "armed": true,
+      "discovered": false,
+      "discover_dc": 12,
+      "disarm_dc": 12,
+      "save_dc": 13,
+      "damage": "1d6",
+      "damage_type": "bludgeoning"
+    }
+  },
+  "victory": {
+    "id": "forge_relic_secured",
+    "relic_object_id": "ember_sigil",
+    "require_encounter_cleared": "forge_construct",
+    "title": "炉心余烬归位",
+    "text": "灰炉活体铠甲的护板哗然散落在地，温热的余烬符印已在你掌中，尘封的矮人锻造地库终于恢复宁静。",
+    "scene": "锻炉炭火缓缓暗下，重铁门后的热浪随之平息。余烬符印在你手中泛着沉稳的暗金微光，你可以从容离开灰炉地库。"
+  },
+  "character_presets": {
+    "wizard": {
+      "id": "wizard",
+      "name": "林岚",
+      "class_name": "法师",
+      "summary": "3 级法师 · 控场与爆发兼备（灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）",
+      "opening_scene": "灼热的炭火气息从玄武岩拱廊深处涌出，残破的矮人锻造大厅余烬未熄，两座矮人锻砧与石矮墙（3,3）（3,5）矗立在厅中可作半身掩护，东侧地面（4,5）（4,6）还散落着暗红发烫的炽热炉渣。\n\n你是林岚，一名 3 级法师，此刻站在余烬锻厅（2,4）。你随身携带着橡木短棍、匕首与一瓶随身灯油，法术书里备妥了戏法（火焰箭、法师之手、次级幻象）与法术（护盾术、魔法飞弹、油腻术、定身术、迷踪步、灼热射线、蛛网术）。\n\n前方 10 英尺处（4,4），一名披挂重甲的精类大地精战士正横剑戒备；北侧是风箱铁栅栏，隔栏可见风箱铁链拉杆（2,8）与上锁的炉心重铁门；东侧则是一扇关着的偏室铁木门。\n\n你可以用自由中文行动——例如借助锻砧半身掩护施放「魔法飞弹」「灼热射线」或「蛛网术」（铺在炽热炉渣格上会当场点燃单格！），在回合制中「预备火焰箭，有敌人现身就射击」，或用「法师之手」隔栏拉动风箱拉杆解锁炉心重铁门。"
+    },
+    "fighter": {
+      "id": "fighter",
+      "name": "沈岳",
+      "class_name": "战士",
+      "summary": "3 级战士 · 高甲前排与爆发斩杀（重甲 AC 16 / HP 28 / 长剑长弓 / 回气×2 / 动作如潮）",
+      "actor": {
+        "id": "pc",
+        "name": "沈岳",
+        "faction": "party",
+        "class_id": "fighter",
+        "class_name": "战士",
+        "hit_die": 10,
+        "level": 3,
+        "zone": "forge_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 16,
+        "hp": 28,
+        "max_hp": 28,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 16,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "con"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "perception",
+          "intimidation",
+          "survival"
+        ],
+        "weapons": [
+          {
+            "id": "longsword",
+            "name": "长剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d8",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "longbow",
+            "name": "长弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d8",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              150,
+              600
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "second_wind": {
+            "name": "回气",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          },
+          "action_surge": {
+            "name": "动作如潮",
+            "uses": 1,
+            "max_uses": 1,
+            "recharge": "short_rest"
+          }
+        },
+        "conditions": []
+      },
+      "opening_scene": "灼热的炭火气息从玄武岩拱廊深处涌出，残破的矮人锻造大厅余烬未熄，两座矮人锻砧与石矮墙（3,3）（3,5）矗立在厅中可作半身掩护，东侧地面（4,5）（4,6）还散落着暗红发烫的炽热炉渣。\n\n你是沈岳，一名 3 级战士，身着重甲（AC 16，生命值 28/28），此刻站在余烬锻厅（2,4）。你携带着长剑、长弓、手斧与一瓶随身灯油，掌握「回气」（×2）、「动作如潮」（×1）以及徒手推撞、擒抱与预备反击。\n\n前方 10 英尺处（4,4），一名披挂重甲的大地精战士正紧盯你的动向。北侧是风箱铁栅栏与上锁的炉心重铁门，东侧是一扇未上锁的偏室铁木门。\n\n你可以用自由中文行动——例如在回合制中卡住锻砧掩体「预备长剑攻击，有敌人靠近就挥砍」、强攻贴身把大地精推入或拖入炽热炉渣格（4,5），或推开东侧偏室铁木门夺取钥匙与治疗药水。"
+    },
+    "cleric": {
+      "id": "cleric",
+      "name": "陆明薇",
+      "class_name": "牧师",
+      "summary": "3 级牧师 · 圣光支援与不死克星（重甲持盾 AC 18 / 灵体武器 / 圣火术 / 曳光弹 / 祝福 / 驱散不死）",
+      "actor": {
+        "id": "pc",
+        "name": "陆明薇",
+        "faction": "party",
+        "class_id": "cleric",
+        "class_name": "牧师",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "forge_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 18,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 14,
+          "dex": 10,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 12
+        },
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "insight",
+          "medicine",
+          "religion",
+          "perception"
+        ],
+        "spellcasting": {
+          "ability": "wis",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "sacred_flame"
+          ],
+          "prepared": [
+            "bless",
+            "cure_wounds",
+            "healing_word",
+            "guiding_bolt",
+            "spiritual_weapon"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "mace",
+            "name": "钉头锤",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "channel_divinity": {
+            "name": "引导神力",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": []
+      },
+      "opening_scene": "灼热的炭火气息从玄武岩拱廊深处涌出，残破的矮人锻造大厅余烬未熄，两座矮人锻砧与石矮墙（3,3）（3,5）矗立在厅中可作半身掩护，东侧地面（4,5）（4,6）还散落着暗红发烫的炽热炉渣。\n\n你是陆明薇，一名 3 级牧师，身着重甲持盾（AC 18，生命值 24/24），此刻站在余烬锻厅（2,4）。你备妥了「圣火术」（无视半身与四分之三掩护！）以及「灵体武器」「曳光弹」「祝福术」「治疗真言」「疗伤术」与 2 次「引导神力」。\n\n前方 10 英尺处（4,4），一名披挂半身板甲的精类大地精战士正横剑挡路；北侧是风箱铁栅栏与上锁的炉心重铁门，东侧是一扇关着的偏室铁木门。\n\n你可以用自由中文行动——例如用无视掩护的「圣火术」打击躲在矮墙后的敌人、在回合制中「预备圣火术，有敌人现身就施放」、召唤「灵体武器」夹击，或搜寻偏室钥匙与治疗药水。"
+    },
+    "rogue": {
+      "id": "rogue",
+      "name": "谢无咎",
+      "class_name": "游荡者",
+      "summary": "3 级游荡者 · 隐匿偷袭与稳瞄撬锁（镶钉皮甲 AC 15 / 灵巧动作 / 稳瞄 / 偷袭 +2d6 / 盗贼工具）",
+      "starting_objects": {
+        "thieves_tools": {
+          "id": "thieves_tools",
+          "equipment_id": "thieves_tools",
+          "name": "盗贼工具",
+          "holder": "pc",
+          "zone": "forge_hall",
+          "pos": [
+            2,
+            4
+          ],
+          "weight_lb": 1.0,
+          "magical": false,
+          "worn_by": "pc"
+        }
+      },
+      "actor": {
+        "id": "pc",
+        "name": "谢无咎",
+        "faction": "party",
+        "class_id": "rogue",
+        "class_name": "游荡者",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "forge_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 14,
+          "int": 12,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "int"
+        ],
+        "skill_proficiencies": [
+          "stealth",
+          "sleight_of_hand",
+          "acrobatics",
+          "perception"
+        ],
+        "tool_proficiencies": [
+          "thieves_tools"
+        ],
+        "traits": [
+          "cunning_action",
+          "sneak_attack",
+          "steady_aim"
+        ],
+        "weapons": [
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          },
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "features": {},
+        "conditions": []
+      },
+      "opening_scene": "灼热的炭火气息从玄武岩拱廊深处涌出，残破的矮人锻造大厅余烬未熄，两座矮人锻砧与石矮墙（3,3）（3,5）矗立在厅中可作半身掩护，东侧地面（4,5）（4,6）还散落着暗红发烫的炽热炉渣。\n\n你是谢无咎，一名 3 级游荡者，身着轻便的镶钉皮甲（AC 15，生命值 24/24），此刻站在余烬锻厅（2,4）。你携带着短剑、短弓、匕首、一套「盗贼工具」与一瓶随身灯油，精通「灵巧动作」「稳瞄」「偷袭」（+2d6）与陷阱拆解。\n\n前方 10 英尺处（4,4），一名披挂重甲的大地精战士正横剑戒备。北侧是风箱铁栅栏与上锁的炉心重铁门，东侧是一扇未上锁的偏室铁木门。\n\n你可以先「仔细搜查周围」排查潜藏机关，或先「进入回合制」，轮到你时若本回合还没移动就用附赠动作「稳瞄」再以短弓狙击，也可以利用「预备短弓，有敌人现身就射击」或直接潜至北侧炉心重铁门撬锁潜入。"
+    }
+  }
+}

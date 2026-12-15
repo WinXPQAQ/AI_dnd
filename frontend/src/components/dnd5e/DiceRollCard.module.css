@@ -76,6 +76,13 @@
   color: #a9ccf8;
 }
 
+.coverPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(176, 152, 118, 0.24);
+  color: #ebd5ae;
+}
+
 .target {
   color: #d9b66b;
 }

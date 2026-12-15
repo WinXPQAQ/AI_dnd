@@ -202,10 +202,24 @@ def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
             area_row["remaining_sec"] = max(0, int(eff["expires_at_sec"]) - clock)
         areas.append(area_row)
 
-    cells = [
-        {"pos": [x, y], "visibility": "visible", "difficult": (x, y) in grease_cells}
-        for x, y in sorted(visible_set)
-    ]
+    cover_by_cell = {
+        (int(row["pos"][0]), int(row["pos"][1])): int(row["bonus"])
+        for row in (grid_data.get("cover") or ())
+        if isinstance(row, dict) and isinstance(row.get("pos"), (list, tuple)) and len(row["pos"]) == 2
+    }
+    hazard_by_cell = {
+        (int(row["pos"][0]), int(row["pos"][1])): str(row.get("kind") or "ember")
+        for row in (grid_data.get("hazards") or ())
+        if isinstance(row, dict) and isinstance(row.get("pos"), (list, tuple)) and len(row["pos"]) == 2
+    }
+    cells = []
+    for x, y in sorted(visible_set):
+        cell_row: dict[str, Any] = {"pos": [x, y], "visibility": "visible", "difficult": (x, y) in grease_cells}
+        if (x, y) in cover_by_cell:
+            cell_row["cover_bonus"] = cover_by_cell[(x, y)]
+        if (x, y) in hazard_by_cell:
+            cell_row["hazard"] = hazard_by_cell[(x, y)]
+        cells.append(cell_row)
 
     # Map edges (doors / grates) and explicit walls strictly on visible cell sides
     dir_map = {(0, 1): "n", (0, -1): "s", (1, 0): "e", (-1, 0): "w"}

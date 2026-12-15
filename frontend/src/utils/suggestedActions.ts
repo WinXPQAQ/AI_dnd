@@ -335,6 +335,19 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           }
         }
       }
+      if (dnd.can_ready && !hostile) {
+        if (isWizard) {
+          chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
+        } else if (isCleric) {
+          chips.push({ label: '预备圣火术', text: '预备圣火术，有敌人现身就施放', kind: 'item' });
+        } else if (primaryMelee) {
+          chips.push({
+            label: `预备${primaryMelee.name}`,
+            text: `预备${primaryMelee.name}攻击，有敌人靠近就挥砍`,
+            kind: 'combat_attack',
+          });
+        }
+      }
       if (isRogue && canBonusAct) {
         if (dnd.can_steady_aim) {
           chips.push({ label: '稳瞄（优势）', text: '使用稳瞄', kind: 'upgrade' });
@@ -405,9 +418,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const relicTok = mapTokens.find(
       (t) =>
         t.kind === 'object' &&
-        (t.id === relicId || t.id === 'sealed_scroll' || t.id === 'bronze_chime'),
+        (t.id === relicId || t.id === 'sealed_scroll' || t.id === 'bronze_chime' || t.id === 'ember_sigil'),
     );
-    const lockedDoorName = lockedDoor?.name || (sanctumDoorId === 'sanctum_door' ? '钟室铁木门' : '祭坛石门');
+    const lockedDoorName =
+      lockedDoor?.name ||
+      (sanctumDoorId === 'sanctum_door'
+        ? '钟室铁木门'
+        : sanctumDoorId === 'forge_vault_door'
+          ? '炉心重铁门'
+          : '祭坛石门');
     const mainDoorName = mainClosedDoor?.name || lockedDoorName;
     const lockedDoorCell = lockedDoor ? barrierTargetCell(lockedDoor) : null;
     const nearLockedDoor = Boolean(lockedDoorCell && distFtTo(lockedDoorCell) <= 5);
@@ -432,7 +451,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     } else if (objKind === 'claim_relic') {
       if (world.location.id === sanctumZoneId) {
-        const relicName = relicTok?.label || (relicId === 'bronze_chime' ? '裂纹青铜镇钟铃' : '封印羊皮纸');
+        const relicName =
+          relicTok?.label ||
+          (relicId === 'bronze_chime'
+            ? '裂纹青铜镇钟铃'
+            : relicId === 'ember_sigil'
+              ? '余烬符印'
+              : '封印羊皮纸');
         const distFt = relicTok ? distFtTo(relicTok.pos) : 0;
         if (distFt > 5) {
           chips.push({ label: `走到${relicName}旁`, text: `走到${relicName}旁`, kind: 'move' });

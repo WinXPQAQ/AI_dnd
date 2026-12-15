@@ -27,8 +27,11 @@ function shortTokenText(label: string, kind: string): string {
   if (kind === 'trap') return '陷';
   if (kind === 'summon') return label.includes('灵体') ? '灵' : '手';
   if (kind === 'hostile') {
-    if (label.includes('甲')) return '甲';
+    if (label.includes('甲') && !label.includes('铠')) return '甲';
     if (label.includes('乙')) return '乙';
+    if (label.includes('铠甲')) return '铠';
+    if (label.includes('大地精')) return '大';
+    if (label.includes('炉工')) return '工';
     if (label.includes('骸骨') || label.includes('骷髅')) return '骸';
     if (label.includes('僵尸') || label.includes('敲钟')) return '尸';
     return label.slice(0, 1) || '敌';
@@ -36,6 +39,7 @@ function shortTokenText(label: string, kind: string): string {
   if (label.includes('钥匙')) return '钥';
   if (label.includes('羊皮纸') || label.includes('密卷')) return '卷';
   if (label.includes('镇钟') || label.includes('钟铃')) return '铃';
+  if (label.includes('符印')) return '印';
   if (label.includes('钟绳')) return '绳';
   if (label.includes('拉杆') || label.includes('机关')) return '机';
   if (label.includes('灯油') || label.includes('油壶')) return '油';
@@ -228,6 +232,16 @@ function buildTileActions(
     }
     if (dnd?.can_steady_aim) {
       chips.push({ label: '稳瞄', command: '使用稳瞄' });
+    }
+    if (dnd?.can_ready && inCombat) {
+      if (cantrips.some((s) => s.includes('火焰箭'))) {
+        chips.push({ label: '预备火焰箭', command: '预备火焰箭，有敌人现身就射击' });
+      } else if (cantrips.some((s) => s.includes('圣火'))) {
+        chips.push({ label: '预备圣火术', command: '预备圣火术，有敌人现身就施放' });
+      } else if (weapons.some((w) => w.id === 'longsword' || w.id === 'shortsword' || w.id === 'mace')) {
+        const mw = weapons.find((w) => w.id === 'longsword' || w.id === 'shortsword' || w.id === 'mace')!;
+        chips.push({ label: `预备${mw.name}`, command: `预备${mw.name}攻击，有敌人靠近就挥砍` });
+      }
     }
     if (hasThievesTools && lockedDoorHere && canInteract) {
       const doorName = lockedDoorHere.name || '祭坛石门';
@@ -487,7 +501,7 @@ export function TacticalMiniMap({
                   height={CELL_SIZE}
                   className={isSeen ? styles.cellSeen : styles.cellVisible}
                 >
-                  <title>{`(${x},${y})${distLabel}${cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}`}</title>
+                  <title>{`(${x},${y})${distLabel}${cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}${cell.cover_bonus ? ` · 掩护 +${cell.cover_bonus}` : ''}${cell.hazard === 'ember' ? ' · 炽热炉渣（1d4 火焰）' : ''}`}</title>
                 </rect>
                 {cell.difficult && (
                   <rect
@@ -497,6 +511,26 @@ export function TacticalMiniMap({
                     height={CELL_SIZE - 4}
                     rx={3}
                     className={styles.cellDifficult}
+                  />
+                )}
+                {cell.hazard === 'ember' && (
+                  <rect
+                    x={rx + 2}
+                    y={ry + 2}
+                    width={CELL_SIZE - 4}
+                    height={CELL_SIZE - 4}
+                    rx={3}
+                    className={styles.cellEmber}
+                  />
+                )}
+                {cell.cover_bonus && cell.cover_bonus > 0 && (
+                  <rect
+                    x={rx + 3}
+                    y={ry + 3}
+                    width={CELL_SIZE - 6}
+                    height={CELL_SIZE - 6}
+                    rx={2}
+                    className={styles.cellCover}
                   />
                 )}
                 {cell.obscured && (
@@ -780,6 +814,16 @@ export function TacticalMiniMap({
           {livingTokens.some((t) => t.kind === 'trap') && (
             <>
               <i className={styles.legTrap} />陷阱
+            </>
+          )}
+          {map.cells.some((c) => Boolean(c.cover_bonus)) && (
+            <>
+              <i className={styles.legCover} />掩体
+            </>
+          )}
+          {map.cells.some((c) => c.hazard === 'ember') && (
+            <>
+              <i className={styles.legEmber} />炉渣
             </>
           )}
           {map.cells.some((c) => c.obscured) && (
