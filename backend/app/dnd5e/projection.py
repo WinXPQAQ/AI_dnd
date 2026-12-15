@@ -7,10 +7,10 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
-    actor_visible, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, fog_cloud_anchor_ok,
+    actor_visible, armor_class, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, fog_cloud_anchor_ok,
     frenzy_available, grease_footprint, hide_geometry, hit_dice_view, is_active, mundane_action_refusal,
-    proficiency_bonus, rage_maintained, rage_refusal, rage_state, ready_action_refusal, reckless_refusal,
-    rest_refusal, spell_available, weapon_quantity,
+    lay_on_hands_points, proficiency_bonus, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
+    reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
     spiritual_reaches, spiritual_weapon_refusal, steady_aim_refusal, tactical_grid, trap_disarm_refusal, web_footprint,
     web_ignitable,
 )
@@ -31,7 +31,7 @@ _ROLL_LABELS = {
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
     "search_check": "察觉搜查", "disarm_trap": "解除陷阱", "trap_save": "陷阱豁免",
     "web_save": "蛛网豁免", "web_escape": "挣脱蛛网", "ember_damage": "炉渣灼伤",
-    "frenzy": "狂乱伤害",
+    "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
@@ -405,9 +405,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     sheet = {
         "id": player_id, "name": actor.get("name", player_id), "level": actor.get("level", 1),
         "hp": actor["hp"], "max_hp": actor["max_hp"], "temp_hp": actor.get("temp_hp", 0),
-        "ac": actor["ac"] + (5 if any(
-            effect["kind"] == "shield" and player_id in effect["targets"] for effect in state["effects"].values()
-        ) else 0),
+        "ac": armor_class(state, player_id),
         "spell_save_dc": 8 + spell_attack if spell_attack is not None else None,
         "spell_attack_bonus": spell_attack, "proficiency_bonus": modifiers,
         "abilities": {ability: actor.get("abilities", {}).get(ability, 10) for ability in sorted(ABILITIES)},
@@ -506,7 +504,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     grapple = effect_key(state, player_id, "grapple", owner=True)
     prepared_action = effect_key(state, player_id, "ready", owner=True)
     rage = rage_state(state, player_id)
-    rage_feature = actor.get("features", {}).get("rage")
+    features = actor.get("features", {})
+    pools = {name: {"current": features[name]["uses"], "max": features[name]["max_uses"]}
+             for name in ("rage", "lay_on_hands", "paladins_smite") if name in features}
+    sacred = state["effects"].get(effect_key(state, player_id, "sacred_weapon", owner=True))
+    bonus_ready = ready and is_active(state, player_id) and resources["bonus"]
+    restoration = rules.spells.get("lesser_restoration")
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -524,13 +527,28 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         ),
         "ready_action": dict(state["effects"][prepared_action]["action"]) if prepared_action else None,
         "raging": rage is not None, "rage_maintained": rage_maintained(state, rage),
-        "rage_uses": {"current": rage_feature["uses"], "max": rage_feature["max_uses"]} if rage_feature else None,
+        "rage_uses": pools.get("rage"),
         "can_rage": ready and rage_refusal(state, player_id, "rage") is None,
         "can_extend_rage": ready and rage_refusal(state, player_id, "extend_rage") is None,
         "can_end_rage": not (state.get("ending") or state.get("pending")) and rage is not None,
         "reckless_active": effect_key(state, player_id, "reckless_attack", owner=True) is not None,
         "can_reckless": ready and reckless_refusal(state, player_id) is None,
         "frenzy_available": not (state.get("ending") or state.get("pending")) and frenzy_available(state, player_id),
+        "lay_on_hands_pool": pools.get("lay_on_hands"), "free_smite_uses": pools.get("paladins_smite"),
+        "sacred_weapon_active": ({"weapon_id": sacred["weapon_id"], "weapon_name": sacred["weapon_name"],
+                                  "attack_bonus": sacred["attack_bonus"], "remaining_sec": sacred["expires_at_sec"] - clock}
+                                 if sacred else None),
+        "shield_of_faith": effect_key(state, player_id, "shield_of_faith") is not None,
+        "can_lay_on_hands_heal": bonus_ready and lay_on_hands_points(state, player_id, player_id, "heal") > 0,
+        "can_lay_on_hands_cure": bonus_ready and lay_on_hands_points(state, player_id, player_id, "cure_poison") > 0,
+        "can_sacred_weapon": ready and sacred_weapon_available(state, player_id) and any(
+            entry["id"] != "unarmed" and "reach_ft" in rules.weapons.get(entry["id"], {})
+            and entry.get("quantity", 1) > 0 for entry in weapons),
+        "can_end_sacred_weapon": ready and sacred is not None,
+        "can_lesser_restoration": (bonus_ready and restoration is not None and restoration.executable
+                                   and len(restorable_conditions(state, player_id)) == 1
+                                   and any(spell_available(state, player_id, "lesser_restoration", restoration, slot)
+                                           for slot in range(restoration.level, 10))),
         "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
         "hit_dice": hit_dice_view(actor),
         "can_short_rest": ready and rest_refusal(state, grid, player_id) is None,
@@ -571,11 +589,13 @@ def project_rolls(events, player_id=None):
                 "modifier": roll.modifier, "total": roll.total, "mode": roll.mode,
             }
             if index == 0:
-                for flag in ("reckless", "thrown", "danger_sense"):
+                for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "frenzy":
                     record["frenzy"] = True
+                if event.kind == "divine_smite":
+                    record["divine_smite"] = True
                 if cover := event.payload.get("cover_bonus"):
                     record["cover_bonus"] = cover
                 if event.kind == "attack_hit":
