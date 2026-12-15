@@ -1,5 +1,7 @@
 """Deterministic actions for the Ruin Cellar's supported monsters."""
 
+from heapq import heappop, heappush
+
 from .grid import distance_ft, position
 from .types import Command
 
@@ -59,6 +61,10 @@ def next_command(turn, actor):
     row = turn.actors[actor]
     target = turn.actors.get(player)
     end = Command("end_turn", actor)
+    turning = next((effect for effect in reversed(turn.effects.values())
+                    if effect["kind"] == "turn_undead" and actor in effect["targets"]), None)
+    if turning is not None:
+        return _flee(turn, actor, turning["owner"]) or end
     if (not target or not row.get("pos") or not target.get("pos") or target["hp"] <= 0
             or turn.conditions(actor) & _NO_ACTION or not _can_target(turn, actor, player)):
         return end
@@ -108,6 +114,42 @@ def next_command(turn, actor):
 
 def _can_target(turn, actor, target):
     return ("charmed" not in turn.conditions(actor) or target not in turn.actors[actor].get("charmed_by", ()))
+
+
+def _flee(turn, actor, caster):
+    row = turn.actors[actor]
+    caster_pos = turn.actors[caster].get("pos")
+    if row.get("pos") is None or caster_pos is None or not turn.speed(actor):
+        return None
+
+    origin, source = position(row["pos"]), position(caster_pos)
+    occupied = turn.occupied(actor)
+    allowance = row["resources"]["movement_ft"]
+    costs, previous = {origin: 0}, {}
+    queue = [(0, origin)]
+    while queue:
+        cost, cell = heappop(queue)
+        if cost != costs[cell]:
+            continue
+        distance = distance_ft(cell, source)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                dest = cell[0] + dx, cell[1] + dy
+                if dest in occupied or distance_ft(dest, source) < distance:
+                    continue
+                step = turn.step_cost(actor, cell, dest)
+                if step is not None and cost + step <= allowance and cost + step < costs.get(dest, allowance + 1):
+                    costs[dest] = cost + step
+                    previous[dest] = cell
+                    heappush(queue, (cost + step, dest))
+
+    dest = min(costs, key=lambda cell: (-distance_ft(cell, source), costs[cell], cell))
+    path = []
+    while dest != origin:
+        path.append(list(dest))
+        dest = previous[dest]
+    if path:
+        return Command("move", actor, {"path": path[::-1]})
 
 
 def _approach(turn, actor, origin, target, reach, allowance, occupied):

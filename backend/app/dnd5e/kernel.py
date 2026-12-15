@@ -62,8 +62,11 @@ def tactical_grid(state):
 def conditions_for(state, actor):
     row = state["actors"][actor]
     conditions = set(row.get("conditions", ()))
-    conditions.update(effect["condition"] for effect in state["effects"].values()
-                      if actor in effect["targets"] and effect.get("condition"))
+    for effect in state["effects"].values():
+        if actor in effect["targets"]:
+            conditions.update(effect.get("conditions", ()))
+            if condition := effect.get("condition"):
+                conditions.add(condition)
     conditions.difference_update(row.get("condition_immunities", ()))
     if row["hp"] == 0:
         conditions.add("unconscious")
@@ -365,7 +368,7 @@ class _Turn:
             rolls.append(self.dice.dice("1d4"))
         return roll.kept[0], sum(r.total for r in rolls), rolls
 
-    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, **context):
+    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, source=None, **context):
         conditions = self.conditions(actor)
         modifier = self.actors[actor].get("save_modifiers", {}).get(ability)
         if modifier is None:
@@ -380,7 +383,8 @@ class _Turn:
                                              advantage=ability == "dex" and self.effect_on(actor, "dodge"),
                                              disadvantage=ability == "dex" and "restrained" in conditions)
         success = total is not None and total >= dc
-        self.event(kind, actor, summary=f"{self.name(actor)}的{ability.upper()}豁免{'成功' if success else '失败'}。",
+        label = "驱散不死" if kind == "turn_undead_save" else ability.upper()
+        self.event(kind, actor, source, summary=f"{self.name(actor)}的{label}豁免{'成功' if success else '失败'}。",
                    rolls=rolls, ability=ability, dc=dc, success=success, total=total, **context)
         return success
 
@@ -481,6 +485,10 @@ class _Turn:
         for effect_id, effect in list(self.effects.items()):
             if effect["kind"] == "oil":
                 effect.pop("expires_at_turn_end", None)
+            elif effect["kind"] == "guiding_bolt":
+                # The current exploration window substitutes for the in-progress turn.
+                turns_left = 1 if effect["turn_boundary"][1] == "end" else 2
+                effect["exploration_expiry_turn"] = self.state["turn_id"] + turns_left
             elif effect["kind"] in ("shield", "dodge", "disengage", "help"):
                 self.remove_effect(effect_id, "encounter_ended")
         self.record_encounter_end(actor, current["encounter_id"], current.get("template_id"),
@@ -593,7 +601,12 @@ class _Turn:
             self.expire_oil(at_turn_end=True)
         for effect_id, effect in list(self.effects.items()):
             if effect.get("turn_boundary") == [actor, phase]:
-                self.remove_effect(effect_id, "turn_boundary")
+                if effect["kind"] == "guiding_bolt" and phase == "start":
+                    # The first initiative turn can reuse the action window of the opener.
+                    if reset_resources or self.state["turn_id"] + 2 != effect["exploration_expiry_turn"]:
+                        effect["turn_boundary"] = [actor, "end"]
+                else:
+                    self.remove_effect(effect_id, "turn_boundary")
             elif phase == "end" and effect["kind"] == "hold_person" and actor in effect["targets"]:
                 if self.saving_throw(actor, "wis", effect["save_dc"]):
                     effect["targets"].remove(actor)
@@ -619,6 +632,10 @@ class _Turn:
             # An actual exploration interval can start a fresh action window. A
             # paused encounter keeps its initiative phase and reaction resources.
             self.state["turn_id"] += ticks
+            for effect_id, effect in list(self.effects.items()):
+                if (effect["kind"] == "guiding_bolt"
+                        and effect["exploration_expiry_turn"] <= self.state["turn_id"]):
+                    self.remove_effect(effect_id, "turn_boundary")
             if refresh:
                 for person, row in self.actors.items():
                     row["resources"] = _new_resources(self.speed(person))
@@ -641,7 +658,8 @@ class _Turn:
             self.state["rng_cursor"] = self.dice.cursor
             self.adopt(module.expire(self.state, _HandServices(self.rules)))
 
-    def add_effect(self, kind, actor, targets, *, concentration=False, duration_sec=None, **details):
+    def add_effect(self, kind, actor, targets, *, concentration=False, duration_sec=None,
+                   event_target=None, **details):
         effect_id = f"{kind}:{actor}:{self.state['event_seq'] + 1}"
         if concentration:
             self.actors[actor]["concentration"] = effect_id
@@ -649,7 +667,7 @@ class _Turn:
         if duration_sec is not None:
             effect["expires_at_sec"] = self.state["clock_sec"] + duration_sec
         self.effects[effect_id] = effect
-        self.event("effect_started", actor, effect_id=effect_id, effect=kind, targets=list(targets))
+        self.event("effect_started", actor, event_target, effect_id=effect_id, effect=kind, targets=list(targets))
         return effect_id
 
     def effect_on(self, actor, kind):
@@ -667,7 +685,12 @@ class _Turn:
         for summon_id, summon in list(self.state["summons"].items()):
             if summon.get("concentration") == effect_id:
                 self.remove_summon(summon_id, reason)
-        self.event("effect_ended", owner, effect_id=effect_id, effect=effect["kind"], reason=reason)
+        kind = effect["kind"]
+        target = effect["targets"][0] if kind in ("guiding_bolt", "turn_undead") else None
+        self.event("effect_ended", owner, target, effect_id=effect_id, effect=kind, reason=reason)
+        if kind == "turn_undead":
+            self.event("undead_turn_ended", owner, target, reason=reason,
+                       summary=f"{self.name(target)}身上的驱散效果结束了。")
 
     def drop_concentration(self, actor, args):
         self.keys(args)
@@ -676,6 +699,14 @@ class _Turn:
     def end_concentration(self, actor, reason):
         if effect_id := self.actors[actor].get("concentration"):
             self.remove_effect(effect_id, reason)
+
+    def end_incapacitated_effects(self, actor):
+        if not self.conditions(actor) & _NO_ACTION:
+            return
+        self.end_concentration(actor, "incapacitated")
+        for effect_id, effect in list(self.effects.items()):
+            if effect["kind"] == "turn_undead" and effect["owner"] == actor:
+                self.remove_effect(effect_id, "caster_incapacitated")
 
     def remove_summon(self, summon_id, reason):
         summon = self.state["summons"].pop(summon_id)
@@ -774,13 +805,19 @@ class _Turn:
                 feature["uses"] = min(feature["max_uses"], feature["uses"] + feature["short_rest_recover"])
 
     def use_feature(self, actor, args):
-        self.keys(args, "feature_id")
         feature_id = args.get("feature_id")
-        require(feature_id in ("second_wind", "action_surge"), "unsupported_feature")
+        if feature_id == "turn_undead":
+            self.keys(args, "feature_id", "targets")
+        else:
+            self.keys(args, "feature_id")
+        require(feature_id in ("second_wind", "action_surge", "turn_undead"), "unsupported_feature")
         self.able(actor)
         if self.combat():
             self.active(actor)
         row = self.actors[actor]
+        if feature_id == "turn_undead":
+            self.turn_undead(actor, args.get("targets"))
+            return
         feature = row.get("features", {}).get(feature_id, {})
         require(feature.get("uses", 0) > 0, "feature_unavailable")
         if feature_id == "second_wind":
@@ -795,6 +832,46 @@ class _Turn:
         label = "回气" if feature_id == "second_wind" else "动作如潮"
         self.event("feature_used", actor, feature_id=feature_id, uses=feature["uses"],
                    summary=f"{self.name(actor)}使用了{label}。")
+
+    def turn_undead(self, actor, targets):
+        row = self.actors[actor]
+        feature = row.get("features", {}).get("channel_divinity", {})
+        require(row.get("class_id") == "cleric" and feature.get("uses", 0) > 0, "feature_unavailable")
+        require(isinstance(targets, list) and targets
+                and all(isinstance(target, str) for target in targets), "invalid_targets")
+        require(len(set(targets)) == len(targets), "duplicate_target")
+        for target in targets:
+            require(target in self.actors and self.actors[target].get("creature_type") == "undead"
+                    and encounter.in_play(self.actors[target]) and "dead" not in self.conditions(target),
+                    "invalid_target")
+            require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
+            require(distance_ft(row["pos"], self.actors[target]["pos"]) <= 30, "out_of_range")
+
+        self.spend(actor, "action", magic=True)
+        feature["uses"] -= 1
+        self.event("feature_used", actor, feature_id="turn_undead", uses=feature["uses"],
+                   summary=f"{self.name(actor)}引导神力驱散不死生物。")
+        self.mark_hostility(actor, targets)
+        dc = 8 + self.modifier(actor, "wis") + self.proficiency(actor)
+        failed = []
+        for target in targets:
+            if self.saving_throw(target, "wis", dc, kind="turn_undead_save", source=actor):
+                continue
+            conditions = {"frightened", "incapacitated"} - set(self.actors[target].get("condition_immunities", ()))
+            effect = next((effect for effect in self.effects.values() if effect["kind"] == "turn_undead"
+                           and effect["owner"] == actor and target in effect["targets"]), None)
+            if effect is None:
+                self.add_effect("turn_undead", actor, [target], duration_sec=60, event_target=target,
+                                conditions=sorted(conditions))
+            else:
+                effect.update(expires_at_sec=self.state["clock_sec"] + 60, conditions=sorted(conditions))
+            labels = [label for condition, label in (("frightened", "恐慌"), ("incapacitated", "失能"))
+                      if condition in conditions]
+            status = f"，陷入{'和'.join(labels)}" if labels else ""
+            self.event("undead_turned", actor, target, summary=f"{self.name(target)}受到驱散{status}。")
+            failed.append(target)
+        for target in failed:
+            self.end_incapacitated_effects(target)
 
     def long_rest(self, actor, args):
         self.keys(args)
@@ -1277,7 +1354,10 @@ class _Turn:
             and self.grid.can_see(row["pos"], origin)
             for other, row in self.actors.items()
         )
-        advantage = (bool(defender & {"blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious"})
+        mark = next((effect_id for effect_id, effect in self.effects.items()
+                     if effect["kind"] == "guiding_bolt" and target in effect["targets"]), None)
+        advantage = (mark is not None
+                     or bool(defender & {"blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious"})
                      or "prone" in defender and distance <= 5 or "invisible" in attacker or not seen)
         disadvantage = (bool(attacker & {"blinded", "poisoned", "prone", "restrained", "frightened"})
                         or "prone" in defender and distance > 5 or "invisible" in defender or not seeing
@@ -1288,6 +1368,8 @@ class _Turn:
         hit = natural == 20 or natural != 1 and total >= self.ac(target, cover)
         self.event("attack_roll", actor, target, rolls=rolls, total=total,
                    summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
+        if mark is not None:
+            self.remove_effect(mark, "attack_roll")
         frame = {"kind": "attack_damage", "actor": actor, "target": target, "profile": profile,
                  "natural": natural, "total": total, "cover": cover, "distance": distance,
                  "advantage": rolls[0].mode == "advantage", "after": after,
@@ -1323,6 +1405,11 @@ class _Turn:
             rolls.append(roll)
             amount += roll.total
         self.damage(actor, target, amount, profile["damage_type"], rolls=rolls, critical=critical)
+        if profile.get("spell_id") == "guiding_bolt":
+            self.add_effect("guiding_bolt", actor, [target], event_target=target, turn_boundary=[actor, "start"],
+                            exploration_expiry_turn=self.state["turn_id"] + 2)
+            self.event("guiding_bolt_marked", actor, target,
+                       summary=f"{self.name(target)}身上亮起曳光，下一次针对其的攻击检定获得优势。")
         return frame["after"]
 
     def damage(self, source, target, amount, damage_type, *, rolls=(), critical=False):
@@ -1350,6 +1437,9 @@ class _Turn:
                    absorbed=absorbed, hp_after=row["hp"], summary=f"{self.name(target)}受到 {amount} 点伤害。")
         if amount == 0:
             return
+        for effect_id, effect in list(self.effects.items()):
+            if effect["kind"] == "turn_undead" and target in effect["targets"]:
+                self.remove_effect(effect_id, "damage")
         self.mark_hostility(source, [target])
         if row["hp"] == 0:
             if not row.get("death_saves", False) or amount - absorbed - before_hp >= row["max_hp"]:
@@ -1361,13 +1451,12 @@ class _Turn:
                     row["dead"] = True
             self.event("died" if row.get("dead") else "downed", target,
                        summary=f"{self.name(target)}倒下了。")
-        if row.get("concentration"):
-            if self.conditions(target) & _NO_ACTION:
-                self.end_concentration(target, "incapacitated")
-            else:
-                dc = min(30, max(10, amount // 2))
-                if not self.saving_throw(target, "con", dc, kind="concentration_save"):
-                    self.end_concentration(target, "damage")
+        if self.conditions(target) & _NO_ACTION:
+            self.end_incapacitated_effects(target)
+        elif row.get("concentration"):
+            dc = min(30, max(10, amount // 2))
+            if not self.saving_throw(target, "con", dc, kind="concentration_save"):
+                self.end_concentration(target, "damage")
 
     def heal(self, actor, target, amount, rolls=()):
         row = self.actors[target]
@@ -1533,19 +1622,21 @@ class _Turn:
         if spell_id == "magic_missile":
             require(len(targets) in (1, count), "assign_all_darts")
         for target in targets:
-            self.check_target(actor, target, spell, visible=spell_id not in ("fire_bolt", "bless", "cure_wounds"))
+            self.check_target(actor, target, spell, visible=spell_id != "fire_bolt")
             if spell_id == "hold_person":
                 require(self.actors[target].get("creature_type") == "humanoid", "nonhumanoid_target")
-        if spell_id == "fire_bolt":
-            profile = {"range_ft": spell.range_ft, "attack_bonus": spell_attack, "damage": "1d10",
-                       "damage_type": "fire", "extra_dice": self.cantrip_extra(actor)}
+        if spell_id in ("fire_bolt", "guiding_bolt"):
+            damage, damage_type, extra_dice = ("4d6", "radiant", slot - 1) if spell_id == "guiding_bolt" else (
+                "1d10", "fire", self.cantrip_extra(actor))
+            profile = {"range_ft": spell.range_ft, "attack_bonus": spell_attack, "damage": damage,
+                       "damage_type": damage_type, "extra_dice": extra_dice, "spell_id": spell_id}
             self.attack_geometry(actor, targets[0], profile)
         self.spend_spell(actor, spell_id, spell, slot)
-        if spell_id in ("fire_bolt", "sacred_flame", "hold_person", "magic_missile"):
+        if spell_id in ("fire_bolt", "guiding_bolt", "sacred_flame", "hold_person", "magic_missile"):
             self.mark_hostility(actor, targets)
         target = targets[0]
 
-        if spell_id == "fire_bolt":
+        if spell_id in ("fire_bolt", "guiding_bolt"):
             self.start_attack(actor, target, profile)
         elif spell_id == "sacred_flame":
             if not self.saving_throw(target, "dex", dc):
@@ -1556,13 +1647,15 @@ class _Turn:
             self.heal(actor, target, roll.total + modifier, [roll])
         elif spell_id == "bless":
             self.add_effect(spell_id, actor, targets, concentration=True, duration_sec=spell.duration_sec)
+            for person in targets:
+                self.event("bless_applied", actor, person, summary=f"{self.name(person)}获得了祝福。")
         elif spell_id == "hold_person":
             failed = [n for n in targets if not self.saving_throw(n, "wis", dc)]
             if failed:
                 self.add_effect(spell_id, actor, failed, concentration=True, duration_sec=spell.duration_sec,
                                 condition="paralyzed", save_dc=dc)
                 for person in failed:
-                    self.end_concentration(person, "incapacitated")
+                    self.end_incapacitated_effects(person)
         elif spell_id == "magic_missile":
             if len(targets) == 1:
                 targets *= count
@@ -1641,9 +1734,7 @@ class _HandServices:
         row = state["actors"][actor]
         if state["mode"] == "turn_based" and state["encounter"]["order"][state["encounter"]["index"]] != actor:
             return False
-        if row["hp"] == 0 or row.get("dead") or set(row["conditions"]) & _NO_ACTION or any(
-            actor in effect["targets"] and effect.get("condition") in _NO_ACTION for effect in state["effects"].values()
-        ):
+        if conditions_for(state, actor) & _NO_ACTION:
             return False
         resources = row["resources"]
         resource = _resource_key(resources, "action", magic=True)

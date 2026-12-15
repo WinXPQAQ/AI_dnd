@@ -40,6 +40,7 @@ SPELLS = {
     "cure_wounds": Spell("Cure Wounds", "疗伤术", 1, "action", 0, True, components="VS"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
+    "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
     "hold_person": Spell("Hold Person", "定身术", 2, "action", 60, True, True, 60, "VSM"),
     "magic_missile": Spell("Magic Missile", "魔法飞弹", 1, "action", 120, True, components="VS"),
@@ -81,6 +82,7 @@ CLASSES = {
 WEAPONS = {
     "unarmed": {"reach_ft": 5, "flat_damage": 1, "damage_type": "bludgeoning", "ability": "str"},
     "dagger": {"reach_ft": 5, "damage": "1d4", "damage_type": "piercing", "ability": "finesse"},
+    "mace": {"name": "钉头锤", "reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
     "quarterstaff": {"reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
     "shortsword": {"reach_ft": 5, "damage": "1d6", "damage_type": "piercing", "ability": "finesse"},
     "longsword": {"reach_ft": 5, "damage": "1d8", "damage_type": "slashing", "ability": "str"},
