@@ -30,6 +30,8 @@ CONDITIONS = {
 _NO_ACTION = {"incapacitated", "paralyzed", "petrified", "stunned", "unconscious", "dead"}
 _NO_MOVEMENT = _NO_ACTION - {"incapacitated"} | {"grappled", "restrained"}
 _FAILED_PHYSICAL_SAVES = {"paralyzed", "petrified", "stunned", "unconscious"}
+_LESSER_RESTORATION_CONDITIONS = {"blinded", "deafened", "paralyzed", "poisoned"}
+_RESTORED_CONDITION_NAMES = {"blinded": "目盲", "deafened": "耳聋", "paralyzed": "麻痹", "poisoned": "中毒"}
 SPIRITUAL_WEAPON_MOVE_FT = 20
 _SIZE_RANK = {size: rank for rank, size in enumerate(("tiny", "small", "medium", "large", "huge", "gargantuan"))}
 
@@ -214,6 +216,38 @@ def weapon_quantity(row, weapon_id):
     ))
 
 
+def lay_on_hands_points(state, actor, target, mode):
+    pool = state["actors"][actor].get("features", {}).get("lay_on_hands", {}).get("uses", 0)
+    patient = state["actors"][target]
+    if mode == "heal":
+        return min(pool, patient["max_hp"] - patient["hp"])
+    return 5 if pool >= 5 and "poisoned" in conditions_for(state, target) else 0
+
+
+def restorable_conditions(state, actor):
+    return conditions_for(state, actor) & _LESSER_RESTORATION_CONDITIONS
+
+
+def armor_class(state, actor):
+    return (state["actors"][actor]["ac"]
+            + (5 if effect_key(state, actor, "shield") else 0)
+            + (2 if effect_key(state, actor, "shield_of_faith") else 0))
+
+
+def sacred_weapon_available(state, actor):
+    row = state["actors"][actor]
+    return ("sacred_weapon" in row.get("traits", ())
+            and row.get("features", {}).get("channel_divinity", {}).get("uses", 0) > 0
+            and mundane_action_refusal(state, actor) is None)
+
+
+def effect_conditions(effect, actor):
+    conditions = set(effect.get("conditions", ()))
+    if condition := effect.get("condition"):
+        conditions.add(condition)
+    return conditions.difference(effect.get("removed_conditions", {}).get(actor, ()))
+
+
 def trap_disarm_refusal(state, grid, actor, trap):
     if not trap or not trap.get("discovered") or not trap.get("armed"):
         return "trap_unavailable"
@@ -269,9 +303,7 @@ def conditions_for(state, actor):
     conditions = set(row.get("conditions", ()))
     for effect in state["effects"].values():
         if actor in effect["targets"]:
-            conditions.update(effect.get("conditions", ()))
-            if condition := effect.get("condition"):
-                conditions.add(condition)
+            conditions.update(effect_conditions(effect, actor))
     conditions.difference_update(row.get("condition_immunities", ()))
     if row["hp"] == 0:
         conditions.add("unconscious")
@@ -805,7 +837,8 @@ class _Turn:
         for person in roster:
             row = self.actors[person]
             bonus = row.get("initiative_bonus", self.modifier(person, "dex"))
-            _, total, rolls = self.test_roll(person, bonus, disadvantage=row.get("surprised", False))
+            disadvantage = row.get("surprised", False) or "poisoned" in self.conditions(person)
+            _, total, rolls = self.test_roll(person, bonus, disadvantage=disadvantage)
             scores[person] = total
             self.event("initiative", person, rolls=rolls, total=total,
                        summary=f"{self.name(person)}的先攻为 {total}。")
@@ -1040,7 +1073,7 @@ class _Turn:
             self.adopt(module.expire(self.state, _HandServices(self.rules)))
 
     def add_effect(self, kind, actor, targets, *, concentration=False, duration_sec=None,
-                   event_target=None, **details):
+                   event_target=None, public=True, **details):
         effect_id = f"{kind}:{actor}:{self.state['event_seq'] + 1}"
         if concentration:
             self.actors[actor]["concentration"] = effect_id
@@ -1048,7 +1081,8 @@ class _Turn:
         if duration_sec is not None:
             effect["expires_at_sec"] = self.state["clock_sec"] + duration_sec
         self.effects[effect_id] = effect
-        self.event("effect_started", actor, event_target, effect_id=effect_id, effect=kind, targets=list(targets))
+        self.event("effect_started", actor, event_target, public=public,
+                   effect_id=effect_id, effect=kind, targets=list(targets))
         return effect_id
 
     def effect_on(self, actor, kind):
@@ -1115,6 +1149,30 @@ class _Turn:
         elif kind == "fog_cloud":
             self.event("fog_cloud_ended", owner, reason=reason, spell_id=kind,
                        slot_level=effect["slot_level"], radius_ft=effect["radius_ft"], summary="云雾散去了。")
+        elif kind == "sacred_weapon":
+            self.event("sacred_weapon_ended", owner, reason=reason, weapon_id=effect["weapon_id"],
+                       attack_bonus=effect["attack_bonus"], duration_sec=600,
+                       summary=f"{effect['weapon_name']}的圣化效果结束了。")
+
+    def remove_condition(self, actor, target, condition, source_feature):
+        row = self.actors[target]
+        if condition in row["conditions"]:
+            row["conditions"] = [value for value in row["conditions"] if value != condition]
+        for key, effect in list(self.effects.items()):
+            if target not in effect["targets"]:
+                continue
+            conditions = effect_conditions(effect, target)
+            if condition not in conditions:
+                continue
+            if len(conditions) == 1:
+                if len(effect["targets"]) == 1:
+                    self.remove_effect(key, "condition_removed")
+                else:
+                    effect["targets"].remove(target)
+            else:
+                effect.setdefault("removed_conditions", {}).setdefault(target, []).append(condition)
+        self.event("condition_removed", actor, target, condition=condition, source_feature=source_feature,
+                   summary=f"{self.name(target)}的{_RESTORED_CONDITION_NAMES[condition]}状态已解除。")
 
     def drop_concentration(self, actor, args):
         self.keys(args)
@@ -1248,12 +1306,21 @@ class _Turn:
 
     def use_feature(self, actor, args):
         feature_id = args.get("feature_id")
+        if feature_id == "lay_on_hands":
+            self.lay_on_hands(actor, args)
+            return
         if feature_id == "turn_undead":
             self.keys(args, "feature_id", "targets")
         else:
             self.keys(args, "feature_id")
         if feature_id in ("rage", "extend_rage", "end_rage"):
             self.use_rage(actor, feature_id)
+            return
+        if feature_id == "end_sacred_weapon":
+            self.able(actor)
+            key = effect_key(self.state, actor, "sacred_weapon", owner=True)
+            require(key is not None, "no_sacred_weapon")
+            self.remove_effect(key, "voluntary")
             return
         require(feature_id in ("second_wind", "action_surge", "turn_undead", "steady_aim"), "unsupported_feature")
         if feature_id == "steady_aim":
@@ -1287,6 +1354,35 @@ class _Turn:
         label = "回气" if feature_id == "second_wind" else "动作如潮"
         self.event("feature_used", actor, feature_id=feature_id, uses=feature["uses"],
                    summary=f"{self.name(actor)}使用了{label}。")
+
+    def touch_target(self, actor, target):
+        require(isinstance(target, str) and target in self.actors and "dead" not in self.conditions(target),
+                "invalid_target")
+        origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
+        require(origin is not None and dest is not None and distance_ft(origin, dest) <= 5
+                and (actor == target or self.grid.has_clear_path(origin, dest)), "out_of_range")
+        require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
+
+    def lay_on_hands(self, actor, args):
+        self.keys(args, "feature_id", "target", "mode", "amount")
+        if self.combat():
+            self.active(actor)
+        target, mode = args.get("target", actor), args.get("mode", "heal")
+        self.touch_target(actor, target)
+        require(mode in ("heal", "cure_poison") and (mode == "heal" or "amount" not in args), "invalid_lay_on_hands")
+        limit = lay_on_hands_points(self.state, actor, target, mode)
+        points = args.get("amount", limit)
+        require(type(points) is int and 1 <= points <= limit, "invalid_lay_on_hands_amount")
+        self.spend(actor, "bonus")
+        feature = self.actors[actor]["features"]["lay_on_hands"]
+        feature["uses"] -= points
+        purpose = "圣手治疗" if mode == "heal" else "圣手解毒"
+        self.event("lay_on_hands", actor, target, mode=mode, points_spent=points, pool_remaining=feature["uses"],
+                   summary=f"{self.name(actor)}施展了{purpose}。")
+        if mode == "heal":
+            self.heal(actor, target, points)
+        else:
+            self.remove_condition(actor, target, "poisoned", "lay_on_hands")
 
     def turn_undead(self, actor, targets):
         row = self.actors[actor]
@@ -1559,6 +1655,13 @@ class _Turn:
             amount = roll.total // 2 if saved else roll.total
             if amount:
                 self.damage(None, actor, amount, trap["damage_type"], rolls=[roll])
+            adverse = trap.get("on_failed_save") or {}
+            duration = adverse.get("duration_sec")
+            if (not saved and adverse.get("condition") == "poisoned" and type(duration) is int and duration > 0
+                    and "dead" not in self.conditions(actor) and "poisoned" not in row.get("condition_immunities", ())):
+                self.add_effect("poisoned", actor, [actor], condition="poisoned", duration_sec=duration, public=reveal)
+                self.event("condition_applied", actor, public=reveal, condition="poisoned",
+                           summary=f"{self.name(actor)}中毒了。")
         return triggered
 
     def oil_at(self, cell):
@@ -2150,6 +2253,13 @@ class _Turn:
         if frame["kind"] == "ready_response":
             self.respond_ready(actor, frame, choice)
             return
+        if frame["kind"] == "divine_smite":
+            attack = frame["attack"]
+            require(actor == attack["actor"] and any(
+                candidate.option_id == choice for candidate in self.smite_options(actor, attack["profile"])
+            ), "divine_smite_unavailable")
+            self.resume(self.finish_attack(attack, smite=option["args"]))
+            return
         if frame["kind"] == "short_rest":
             if choice == "hit_die":
                 self.spend_hit_die(actor)
@@ -2216,16 +2326,18 @@ class _Turn:
         if not isinstance(weapon, str) or thrown and ":" in weapon:
             return None
         profile = self.attack_profiles(actor).get(f"{weapon}:ranged" if thrown else weapon)
-        if profile is None and weapon == "unarmed" and not thrown and self.actors[actor].get("class_id") == "barbarian":
+        if (profile is None and weapon == "unarmed" and not thrown
+                and self.actors[actor].get("class_id") in ("barbarian", "paladin")):
             strength = self.modifier(actor, "str")
             profile = {**self.rules.weapons["unarmed"], "weapon_id": weapon, "attack_ability": "str",
                        "attack_bonus": strength + self.proficiency(actor), "damage_modifier": strength}
         return profile if profile and (not thrown or profile.get("thrown")) else None
 
     def attack(self, actor, args):
-        self.keys(args, "target", "weapon_id", "thrown", "reckless")
+        self.keys(args, "target", "weapon_id", "thrown", "reckless", "sacred_weapon", "sacred_radiant")
         thrown, reckless = args.get("thrown", False), args.get("reckless", False)
-        require(type(thrown) is bool and type(reckless) is bool, "invalid_attack")
+        sacred, radiant = args.get("sacred_weapon", False), args.get("sacred_radiant", False)
+        require(all(type(value) is bool for value in (thrown, reckless, sacred, radiant)), "invalid_attack")
         if self.combat() or not self.state.get("encounters"):
             self.active(actor)
         self.able(actor)
@@ -2236,13 +2348,21 @@ class _Turn:
         if not self.combat():
             require(encounter.hostile_roster(self.state, [target]), "invalid_attack")
         self.attack_geometry(actor, target, profile)
-        if profile.get("thrown") or reckless or self.grid.fog_cloud_cells:
+        if profile.get("thrown") or reckless or sacred or radiant or self.grid.fog_cloud_cells:
             require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
         if reckless:
             reason = reckless_refusal(self.state, actor)
             require(reason is None, reason)
             require(profile.get("attack_ability") == "str", "reckless_requires_strength")
+        if sacred:
+            require(weapon != "unarmed" and self.is_melee_weapon(profile)
+                    and sacred_weapon_available(self.state, actor), "sacred_weapon_unavailable")
+        if radiant:
+            require(sacred or self.sacred_weapon_effect(actor, profile) is not None, "sacred_weapon_required")
+            profile = {**profile, "sacred_radiant": True}
         self.spend(actor, "action")
+        if sacred:
+            self.activate_sacred_weapon(actor, profile)
         if reckless:
             rage = rage_state(self.state, actor)
             frenzy = (rage["started_turn"] if rage is not None and "frenzy" in self.actors[actor].get("traits", ()) else None)
@@ -2254,6 +2374,27 @@ class _Turn:
         if after is not None:
             self.settled_events = self.settled_events or []
         self.start_attack(actor, target, profile, after=after)
+
+    def is_melee_weapon(self, profile):
+        weapon = self.rules.weapons.get(profile.get("weapon_id"), {})
+        return not profile.get("spell_id") and ("reach_ft" in weapon or "reach_ft" in profile)
+
+    def sacred_weapon_effect(self, actor, profile):
+        key = effect_key(self.state, actor, "sacred_weapon", owner=True)
+        if key is not None and self.effects[key]["weapon_id"] == profile.get("weapon_id"):
+            return key
+        return None
+
+    def activate_sacred_weapon(self, actor, profile):
+        if old := effect_key(self.state, actor, "sacred_weapon", owner=True):
+            self.remove_effect(old, "replaced")
+        self.actors[actor]["features"]["channel_divinity"]["uses"] -= 1
+        attack_bonus = max(1, self.modifier(actor, "cha"))
+        weapon = profile["weapon_id"]
+        self.add_effect("sacred_weapon", actor, [actor], duration_sec=600,
+                        weapon_id=weapon, weapon_name=profile.get("name", weapon), attack_bonus=attack_bonus)
+        self.event("sacred_weapon_started", actor, weapon_id=weapon, attack_bonus=attack_bonus, duration_sec=600,
+                   reason="attack", summary=f"{self.name(actor)}圣化了{profile.get('name', weapon)}。")
 
     def ready(self, actor, args):
         self.keys(args, "trigger", "weapon_id", "spell_id", "thrown")
@@ -2496,7 +2637,7 @@ class _Turn:
         self.resume({"kind": "ready_reactions", "candidates": candidates, "after": None})
 
     def ac(self, actor, cover=0):
-        return self.actors[actor]["ac"] + cover + (5 if self.effect_on(actor, "shield") else 0)
+        return armor_class(self.state, actor) + cover
 
     def start_attack(self, actor, target, profile, *, after=None, origin=None):
         self.resume(self.attack_frame(actor, target, profile, after=after, origin=origin))
@@ -2506,8 +2647,30 @@ class _Turn:
         if self.combat() and self.current_actor() == actor and "reckless_attack" in row.get("traits", ()):
             row["attack_roll_turn"] = self.state["turn_id"]
 
+    def smite_options(self, actor, profile):
+        spell = self.rules.spells.get("divine_smite")
+        row = self.actors[actor]
+        if (spell is None or not spell.executable or "divine_smite" not in row.get("spells", ())
+                or not self.combat() or self.current_actor() != actor or not self.is_melee_weapon(profile)):
+            return []
+        options = []
+        free = row.get("features", {}).get("paladins_smite", {}).get("uses", 0)
+        if free > 0 and spell_available(self.state, actor, "divine_smite", spell, 1, free=True):
+            options.append(PendingOption("smite_free", "发动至圣斩（免费）", "divine_smite", {"slot_level": 1, "free": True}))
+        for slot in range(1, 10):
+            if spell_available(self.state, actor, "divine_smite", spell, slot):
+                options.append(PendingOption(f"smite_slot_{slot}", f"消耗 {slot} 环发动至圣斩", "divine_smite",
+                                             {"slot_level": slot, "free": False}))
+        if options:
+            options.append(PendingOption("pass_smite", "保留资源（不施放）", "divine_smite"))
+        return options
+
     def attack_frame(self, actor, target, profile, *, after=None, origin=None):
         distance, cover = self.attack_geometry(actor, target, profile, origin=origin)
+        sacred = self.sacred_weapon_effect(actor, profile)
+        sacred_bonus = self.effects[sacred]["attack_bonus"] if sacred else 0
+        if sacred and profile.get("sacred_radiant"):
+            profile = {**profile, "damage_type": "radiant"}
         attacker = self.conditions(actor)
         defender = self.conditions(target)
         origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
@@ -2548,14 +2711,17 @@ class _Turn:
                         or grapple is not None and self.effects[grapple]["owner"] != target
                         or threatened or ranged and distance > profile["range_ft"]
                         or self.effect_on(target, "dodge") and seen and self.speed(target) > 0)
-        natural, total, rolls = self.test_roll(actor, profile["attack_bonus"], advantage=advantage,
+        natural, total, rolls = self.test_roll(actor, profile["attack_bonus"] + sacred_bonus, advantage=advantage,
                                                disadvantage=disadvantage, bless=True)
         self.mark_attack_roll(actor)
         if self.is_enemy(actor, target):
             self.maintain_rage(actor, "enemy_attack")
         hit = natural == 20 or natural != 1 and total >= self.ac(target, cover)
+        smite_pending = hit and bool(self.smite_options(actor, profile))
+        if smite_pending and self.settled_events is None:
+            self.settled_events = []
         before_roll = len(self.events)
-        self.event("attack_roll", actor, target, rolls=rolls, total=total,
+        self.event("attack_roll", actor, target, rolls=rolls, total=total, public=not smite_pending,
                    summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
         self.reveal(actor, "attack_roll")
         if mark is not None:
@@ -2568,6 +2734,8 @@ class _Turn:
                  "attack_rolls": [roll.to_dict() for roll in rolls]}
         if reckless:
             frame["reckless"] = True
+        if sacred:
+            frame["sacred_weapon"] = sacred
         if hit and self.shield_slots(target):
             if self.settled_events is not None:
                 self.pending_event_cutoff = before_roll
@@ -2575,7 +2743,7 @@ class _Turn:
             return None
         return frame
 
-    def finish_attack(self, frame):
+    def finish_attack(self, frame, *, smite=None):
         actor, target = frame["actor"], frame["target"]
         natural, total = frame["natural"], frame["total"]
         target_ac = self.ac(target, frame["cover"])
@@ -2587,6 +2755,8 @@ class _Turn:
             details["thrown"] = True
         if frame.get("reckless"):
             details["reckless"] = True
+        if frame.get("sacred_weapon"):
+            details["sacred_weapon"] = True
         if profile.get("ready_attack"):
             details["ready_attack"] = True
         rolls = [_roll_record(row) for row in frame.get("attack_rolls", ())]
@@ -2595,13 +2765,23 @@ class _Turn:
             self.event("attack_missed", actor, target, rolls=rolls, target_ac=target_ac, **details,
                        summary=f"{self.name(actor)}的攻击落空。")
             if profile.get("thrown"):
-                self.land_weapon(actor, target, weapon_id)
+                self.land_weapon(actor, target, weapon_id, sacred=frame.get("sacred_weapon"))
             return frame["after"]
+        if smite is None and (options := self.smite_options(actor, profile)):
+            if self.settled_events is None:
+                self.settled_events = []
+            self.window("decision", actor, "攻击已命中。是否以附赠动作施放至圣斩？", options,
+                        {"kind": "divine_smite", "attack": frame})
+            return None
         critical = natural == 20 or (frame["distance"] <= 5 and bool(
             self.conditions(target) & {"paralyzed", "unconscious"}))
         mode = rolls[0].mode if rolls else ("advantage" if frame.get("advantage") else "normal")
         self.event("attack_hit", actor, target, rolls=rolls, target_ac=target_ac, critical=critical, **details,
                    summary=f"{self.name(actor)}命中了{self.name(target)}。")
+        if smite:
+            self.spend_spell(actor, "divine_smite", self.rules.spells["divine_smite"], smite["slot_level"], free=smite["free"])
+            if smite["free"]:
+                self.actors[actor]["features"]["paladins_smite"]["uses"] -= 1
         rolls = []
         amount = profile.get("flat_damage", 0) + profile.get("damage_modifier", 0)
         if "damage" in profile:
@@ -2623,14 +2803,21 @@ class _Turn:
                            damage_type=profile["damage_type"], critical=critical,
                            summary=f"{self.name(actor)}触发狂乱，追加 {roll.total} 点伤害。")
                 amount += roll.total
-        bonus_damage = None
+        bonus_damage = []
         if formula := profile.get("extra_damage_dice"):
             extra = self.dice.dice(formula, critical=critical)
-            bonus_damage = (extra.total, profile["extra_damage_type"], [extra])
+            bonus_damage.append((extra.total, profile["extra_damage_type"], [extra]))
+        if smite:
+            creature_type = self.actors[target].get("creature_type")
+            dice = 1 + smite["slot_level"] + (creature_type in ("fiend", "undead"))
+            roll = self.dice.dice(f"{dice}d8", critical=critical)
+            self.event("divine_smite", actor, target, rolls=[roll], critical=critical, damage_type="radiant",
+                       raw_amount=roll.total, **smite, summary=f"{self.name(actor)}以至圣斩追加 {roll.total} 点光耀伤害。")
+            bonus_damage.append((roll.total, "radiant", ()))
         self.damage(actor, target, amount, profile["damage_type"], rolls=rolls, critical=critical,
                     bonus_damage=bonus_damage)
         if profile.get("thrown"):
-            self.land_weapon(actor, target, weapon_id)
+            self.land_weapon(actor, target, weapon_id, sacred=frame.get("sacred_weapon"))
         if profile.get("spell_id") in ("fire_bolt", "scorching_ray"):
             self.ignite_web(self.actors[target]["pos"])
         if profile.get("spell_id") == "scorching_ray":
@@ -2644,7 +2831,7 @@ class _Turn:
                        summary=f"{self.name(target)}身上亮起曳光，下一次针对其的攻击检定获得优势。")
         return frame["after"]
 
-    def land_weapon(self, actor, target, weapon_id):
+    def land_weapon(self, actor, target, weapon_id, *, sacred=None):
         spec = self.rules.weapons[weapon_id]
         sequence = self.state.setdefault("thrown_weapon_seq", {})
         objects = self.state["objects"]
@@ -2662,6 +2849,8 @@ class _Turn:
                         "zone": zone, "holder": zone, "weight_lb": spec["weight_lb"]}
         self.event("weapon_landed", actor, public=self.cell_known_to_player(pos), weapon_id=weapon_id,
                    object_id=key, pos=pos, summary=f"{name}落在 {tuple(pos)}。")
+        if sacred is not None:
+            self.remove_effect(sacred, "weapon_left_hand")
 
     def sneak_attack(self, actor, target, profile, mode, critical):
         row = self.actors[actor]
@@ -2704,12 +2893,10 @@ class _Turn:
             amount //= 2
         return amount * (2 if damage_type in row.get("vulnerabilities", ()) else 1)
 
-    def damage(self, source, target, amount, damage_type, *, rolls=(), critical=False, kind="damage", bonus_damage=None):
+    def damage(self, source, target, amount, damage_type, *, rolls=(), critical=False, kind="damage", bonus_damage=()):
         row = self.actors[target]
         conditions = self.conditions(target)
-        packets = [(amount, damage_type, rolls)]
-        if bonus_damage is not None:
-            packets.append(bonus_damage)
+        packets = [(amount, damage_type, rolls), *bonus_damage]
         applied = [(self.damage_after_defenses(target, max(0, raw), dtype, conditions), dtype, dice)
                    for raw, dtype, dice in packets]
         amount = sum(raw for raw, _, _ in applied)
@@ -2814,18 +3001,20 @@ class _Turn:
     def can_cast(self, actor, spell_id, spell, slot):
         return spell_available(self.state, actor, spell_id, spell, slot)
 
-    def spend_spell(self, actor, spell_id, spell, slot, **details):
-        require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
+    def spend_spell(self, actor, spell_id, spell, slot, *, free=False, **details):
+        require(spell_available(self.state, actor, spell_id, spell, slot, free=free), "spell_unavailable")
         self.spend(actor, spell.cost, magic=True)
         if "V" in spell.components:
             self.reveal(actor, "verbal_spell")
-        if spell.level:
+        if spell.level and not free:
             row = self.actors[actor]
             row["slots"][str(slot)] -= 1
             row["slot_turn"] = self.state["turn_id"]
             self.event("spell_slot_spent", actor, slot_level=slot, left=row["slots"][str(slot)])
         if spell.concentration:
             self.end_concentration(actor, "new_concentration")
+        if free:
+            details["free"] = True
         self.event("spell_cast", actor, spell_id=spell_id, slot_level=slot, **details,
                    summary=f"{self.name(actor)}施放了{spell.zh}。")
 
@@ -2864,18 +3053,44 @@ class _Turn:
         require(not visible or actor_visible(self.state, self.grid, actor, target), "unseen_target")
 
     def cast_spell(self, actor, args):
-        self.keys(args, "spell_id", "slot_level", "target", "targets", "pos", "surface")
+        self.keys(args, "spell_id", "slot_level", "target", "targets", "pos", "surface", "condition")
         if self.combat():
             self.active(actor)
         spell_id = args.get("spell_id")
         require("surface" not in args or spell_id == "fire_bolt" and "pos" in args, "unexpected_arguments")
+        require("condition" not in args or spell_id == "lesser_restoration", "unexpected_arguments")
         spell = self.rules.spells.get(spell_id)
         require(spell is not None and spell.executable, "spell_not_executable")
         require(spell.cost != "reaction", "reaction_trigger_required")
+        require(spell_id != "divine_smite", "divine_smite_trigger_required")
         slot = args.get("slot_level", spell.level)
         require(type(slot) is int and (spell.level <= slot <= 9 if spell.level else slot == 0)
                 and (spell_id != "fog_cloud" or slot in (1, 2)), "invalid_slot_level")
         require(self.can_cast(actor, spell_id, spell, slot), "spell_unavailable")
+        if spell_id == "shield_of_faith":
+            require("targets" not in args and "pos" not in args, "invalid_targets")
+            target = args.get("target")
+            self.check_target(actor, target, spell)
+            self.spend_spell(actor, spell_id, spell, slot)
+            self.add_effect(spell_id, actor, [target], concentration=True, duration_sec=spell.duration_sec,
+                            event_target=target)
+            self.event(spell_id, actor, target, ac_bonus=2, duration_sec=spell.duration_sec,
+                       summary=f"{self.name(target)}受到虔诚护盾保护，护甲等级提高 2。")
+            return
+        if spell_id == "lesser_restoration":
+            require("targets" not in args and "pos" not in args, "invalid_targets")
+            target = args.get("target")
+            self.touch_target(actor, target)
+            conditions = restorable_conditions(self.state, target)
+            condition = args.get("condition")
+            if "condition" not in args and len(conditions) == 1:
+                condition = next(iter(conditions))
+            require(isinstance(condition, str) and condition in conditions, "invalid_restoration_condition")
+            self.spend_spell(actor, spell_id, spell, slot)
+            self.event(spell_id, actor, target, condition=condition,
+                       summary=f"{self.name(actor)}以次级复原术净化了{self.name(target)}。")
+            self.remove_condition(actor, target, condition, spell_id)
+            return
         modifier, spell_attack = self.spellcasting(actor)
         dc = 8 + spell_attack
         if spell_id == "spiritual_weapon":
@@ -3187,9 +3402,10 @@ class _Turn:
                        "target_id": event.target_id, "summary": event.summary}
             if event.kind == "undead_fortitude_save":
                 summary["survived"] = event.payload["survived"]
-            if not is_ray and event.kind in ("attack_hit", "attack_missed", "weapon_landed", "damage"):
+            if not is_ray and event.kind in ("attack_hit", "attack_missed", "weapon_landed", "damage", "divine_smite"):
                 facts = {key: event.payload[key] for key in (
                     "weapon_id", "thrown", "reckless", "ready_attack", "cover_bonus", "critical", "amount",
+                    "sacred_weapon", "free", "slot_level", "raw_amount", "damage_type",
                 ) if key in event.payload}
                 if facts:
                     summary["facts"] = facts
@@ -3294,9 +3510,10 @@ def _spell_components(row, spell):
 
 
 
-def spell_available(state, actor, spell_id, spell, slot):
+def spell_available(state, actor, spell_id, spell, slot, *, free=False):
     row = state["actors"][actor]
     return (not conditions_for(state, actor) & _NO_ACTION and row["resources"][spell.cost]
             and rage_state(state, actor) is None
             and spell_id in row.get("spells", ()) and _spell_components(row, spell)
-            and (spell.level == 0 or (row["slots"].get(str(slot), 0) > 0 and row.get("slot_turn") != state["turn_id"])))
+            and (free or spell.level == 0
+                 or row["slots"].get(str(slot), 0) > 0 and row.get("slot_turn") != state["turn_id"]))

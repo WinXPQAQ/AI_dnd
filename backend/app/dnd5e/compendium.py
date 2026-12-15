@@ -38,10 +38,12 @@ class Spell:
 SPELLS = {
     "bless": Spell("Bless", "祝福术", 1, "action", 30, True, True, 60, "VSM"),
     "cure_wounds": Spell("Cure Wounds", "疗伤术", 1, "action", 0, True, components="VS"),
+    "divine_smite": Spell("Divine Smite", "至圣斩", 1, "bonus", 0, True, components="V"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
+    "lesser_restoration": Spell("Lesser Restoration", "次级复原术", 2, "bonus", 5, True, components="VS"),
     "hold_person": Spell("Hold Person", "定身术", 2, "action", 60, True, True, 60, "VSM"),
     "magic_missile": Spell("Magic Missile", "魔法飞弹", 1, "action", 120, True, components="VS"),
     "sacred_flame": Spell("Sacred Flame", "圣火术", 0, "action", 60, True, components="VS"),
@@ -49,6 +51,7 @@ SPELLS = {
     "spiritual_weapon": Spell("Spiritual Weapon", "灵体武器", 2, "bonus", 60, True, True, 60, "VS"),
     "scorching_ray": Spell("Scorching Ray", "灼热射线", 2, "action", 120, True, components="VS"),
     "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
+    "shield_of_faith": Spell("Shield of Faith", "虔诚护盾", 1, "bonus", 60, True, True, 600, "VSM"),
     "mage_hand": Spell("Mage Hand", "法师之手", 0, "action", 30, duration_sec=60, components="VS"),
     "grease": Spell("Grease", "油腻术", 1, "action", 60, executable=True, duration_sec=60, components="VSM"),
     "fog_cloud": Spell("Fog Cloud", "云雾术", 1, "action", 120, executable=True,
@@ -82,6 +85,7 @@ CLASSES = {
     "rogue": {"hit_die": 8, "saving_throws": ("dex", "int")},
     "wizard": {"hit_die": 6, "saving_throws": ("int", "wis"), "spell_ability": "int"},
     "cleric": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "wis"},
+    "paladin": {"hit_die": 10, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
 }
 
 EQUIPMENT = {
@@ -95,6 +99,8 @@ WEAPONS = {
     "greataxe": {"name": "巨斧", "reach_ft": 5, "damage": "1d12", "damage_type": "slashing", "ability": "str"},
     "handaxe": {"name": "手斧", "reach_ft": 5, "damage": "1d6", "damage_type": "slashing", "ability": "str",
                 "thrown_range_ft": 20, "thrown_long_range_ft": 60, "weight_lb": 2},
+    "javelin": {"name": "标枪", "reach_ft": 5, "damage": "1d6", "damage_type": "piercing", "ability": "str",
+                "thrown_range_ft": 30, "thrown_long_range_ft": 120, "weight_lb": 2},
     "mace": {"name": "钉头锤", "reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
     "quarterstaff": {"reach_ft": 5, "damage": "1d6", "damage_type": "bludgeoning", "ability": "str"},
     "shortsword": {"reach_ft": 5, "damage": "1d6", "damage_type": "piercing", "ability": "finesse"},
