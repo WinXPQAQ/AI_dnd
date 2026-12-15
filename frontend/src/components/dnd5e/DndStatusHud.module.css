@@ -8,6 +8,22 @@
   color: #efe7d6;
   font-size: 0.78rem;
   flex-shrink: 0;
+  max-height: 52dvh;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.hud > * {
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px), (max-height: 860px) {
+  .hud {
+    max-height: 40dvh;
+    padding: 7px 10px;
+  }
 }
 
 .topRow,
