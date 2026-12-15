@@ -7,12 +7,14 @@ this reducer. Only this reducer can commit its rules and resource changes.
 
 from __future__ import annotations
 
+from collections import Counter
 from copy import deepcopy
 from dataclasses import replace
 from importlib import import_module
 import json
 from math import ceil
 
+from . import encounter
 from .compendium import DEFAULT_RULES, full_caster_slots
 from .dice import Roller
 from .grid import TacticalGrid, distance_ft, position
@@ -85,31 +87,67 @@ def actor_visible(state, grid, viewer, actor):
             and "invisible" not in conditions_for(state, actor) and grid.can_see(origin, dest))
 
 
+def _initialize_actor(source):
+    actor = deepcopy(source)
+    actor.setdefault("max_hp", actor["hp"])
+    actor.setdefault("temp_hp", 0)
+    actor.setdefault("speed_ft", 30)
+    actor.setdefault("slots", {})
+    actor.setdefault("max_slots", deepcopy(actor["slots"]))
+    actor.setdefault("normal_max_hp", actor["max_hp"])
+    actor.setdefault("normal_abilities", deepcopy(actor.get("abilities", {})))
+    if "hit_die" in actor:
+        actor.setdefault("max_hit_dice", actor.get("level", 1))
+        actor.setdefault("hit_dice", actor["max_hit_dice"])
+    actor.setdefault("resources", _new_resources(actor["speed_ft"]))
+    actor.setdefault("conditions", [])
+    if actor.get("pos") is not None:
+        actor["pos"] = list(position(actor["pos"]))
+    return actor
+
+
 def new_state(actors, grid, *, clock_sec=0, mode="exploration", rules=DEFAULT_RULES,
               objects=None, zones=None):
     """Initialize an encounter from authored JSON data, preserving authored fields."""
-    actors = deepcopy(actors)
-    for actor in actors.values():
-        actor.setdefault("max_hp", actor["hp"])
-        actor.setdefault("temp_hp", 0)
-        actor.setdefault("speed_ft", 30)
-        actor.setdefault("slots", {})
-        actor.setdefault("max_slots", deepcopy(actor["slots"]))
-        actor.setdefault("normal_max_hp", actor["max_hp"])
-        actor.setdefault("normal_abilities", deepcopy(actor.get("abilities", {})))
-        if "hit_die" in actor:
-            actor.setdefault("max_hit_dice", actor.get("level", 1))
-            actor.setdefault("hit_dice", actor["max_hit_dice"])
-        actor.setdefault("resources", _new_resources(actor["speed_ft"]))
-        actor.setdefault("conditions", [])
-        if "pos" in actor:
-            actor["pos"] = list(position(actor["pos"]))
     return {
         "ruleset_id": rules.ruleset_id, "compendium_revision": rules.revision, "variant_id": rules.variant_id,
-        "state_version": 0, "clock_sec": clock_sec, "mode": mode, "rng_cursor": 0, "actors": actors,
+        "state_version": 0, "clock_sec": clock_sec, "mode": mode, "rng_cursor": 0,
+        "actors": {key: _initialize_actor(row) for key, row in actors.items()},
         "grid": deepcopy(grid), "objects": deepcopy(objects or {}), "zones": deepcopy(zones or {}),
         "effects": {}, "summons": {}, "pending": None, "receipts": {}, "event_seq": 0, "turn_id": 0,
+        "encounter_seq": 0, "completed_encounters": [], "ending": None,
     }
+
+
+def _authored_actor(source):
+    row = deepcopy(source)
+    row.setdefault("team", row.get("faction"))
+    row.setdefault("death_saves", row["team"] == "party")
+    row.setdefault("save_proficiencies", row.get("saving_throw_proficiencies", ()))
+    for key in ("resistances", "immunities", "vulnerabilities"):
+        if f"damage_{key}" in row:
+            row.setdefault(key, row[f"damage_{key}"])
+    if spellcasting := row.pop("spellcasting", None):
+        row.update(spell_ability=spellcasting["ability"], slots=spellcasting["slots"],
+                   max_slots=spellcasting.get("max_slots", deepcopy(spellcasting["slots"])),
+                   spells=[*spellcasting.get("cantrips", ()), *spellcasting.get("prepared", ())])
+    weapons = row.get("weapons", [])
+    if weapons and isinstance(weapons[0], dict):
+        row["weapons"] = []
+        row["attacks"] = []
+        for weapon in weapons:
+            attack = {
+                "id": weapon["id"], "attack_bonus": weapon["attack_bonus"], "damage": weapon["damage_dice"],
+                "damage_modifier": weapon["damage_mod"], "damage_type": weapon["damage_type"],
+                "name": weapon.get("name", weapon["id"]),
+            }
+            if weapon.get("reach_ft") is not None:
+                row["attacks"].append({**attack, "reach_ft": weapon["reach_ft"]})
+            if weapon.get("range_ft"):
+                normal, long = weapon["range_ft"]
+                row["attacks"].append({**attack, "id": attack["id"] + (":ranged" if weapon.get("reach_ft") else ""),
+                                       "range_ft": normal, "long_range_ft": long})
+    return row
 
 
 def from_seed(seed, rules=DEFAULT_RULES):
@@ -117,31 +155,7 @@ def from_seed(seed, rules=DEFAULT_RULES):
     require(seed["engine"] == "dnd5e" and seed["ruleset_id"] == rules.ruleset_id
             and seed["compendium_revision"] == rules.revision and seed["variant_id"] == rules.variant_id,
             "wrong_ruleset")
-    actors = deepcopy(seed["actors"])
-    for row in actors.values():
-        row.setdefault("team", row.get("faction"))
-        row.setdefault("death_saves", row["team"] == "party")
-        row.setdefault("save_proficiencies", row.get("saving_throw_proficiencies", ()))
-        if spellcasting := row.pop("spellcasting", None):
-            row.update(spell_ability=spellcasting["ability"], slots=spellcasting["slots"],
-                       max_slots=spellcasting.get("max_slots", deepcopy(spellcasting["slots"])),
-                       spells=[*spellcasting.get("cantrips", ()), *spellcasting.get("prepared", ())])
-        weapons = row.get("weapons", [])
-        if weapons and isinstance(weapons[0], dict):
-            row["weapons"] = []
-            row["attacks"] = []
-            for weapon in weapons:
-                attack = {
-                    "id": weapon["id"], "attack_bonus": weapon["attack_bonus"], "damage": weapon["damage_dice"],
-                    "damage_modifier": weapon["damage_mod"], "damage_type": weapon["damage_type"],
-                    "name": weapon.get("name", weapon["id"]),
-                }
-                if weapon.get("reach_ft") is not None:
-                    row["attacks"].append({**attack, "reach_ft": weapon["reach_ft"]})
-                if weapon.get("range_ft"):
-                    normal, long = weapon["range_ft"]
-                    row["attacks"].append({**attack, "id": attack["id"] + (":ranged" if weapon.get("reach_ft") else ""),
-                                           "range_ft": normal, "long_range_ft": long})
+    actors = {key: _authored_actor(row) for key, row in seed["actors"].items()}
     grid, zones = deepcopy(seed["grid"]), seed["zones"]
     require(grid.get("cell_ft", 5) == 5, "invalid_cell_size")
     if "cells" not in grid:
@@ -155,7 +169,8 @@ def from_seed(seed, rules=DEFAULT_RULES):
     state = new_state(actors, grid, clock_sec=seed.get("clock_sec", 0), mode=seed.get("mode", "exploration"),
                       rules=rules, objects=seed.get("objects"), zones=zones)
     state.update(checks=deepcopy(seed.get("checks", {})), meta=deepcopy(seed.get("meta", {})),
-                 player_id=seed.get("player_id", "pc"), auto_monsters=seed.get("auto_monsters", False))
+                 player_id=seed.get("player_id", "pc"), auto_monsters=seed.get("auto_monsters", False),
+                 encounters=deepcopy(seed.get("encounters", {})), victory=deepcopy(seed.get("victory")))
     return state
 
 
@@ -196,8 +211,10 @@ def resolve(state: dict, command: Command, rules, rng: DiceRng) -> Resolution:
                               trace={"duplicate": True, "committed_version": prior["version"]})
         require(command.state_version is None or type(command.state_version) is int
                 and command.state_version == state["state_version"], "stale_snapshot")
+        require(not state.get("ending"), "adventure_finished")
         turn = _Turn(deepcopy(state), rules, rng)
         turn.execute(command)
+        turn.settle_encounters()
         if turn.state.get("auto_monsters"):
             from .monster_ai import advance
             advance(turn)
@@ -247,6 +264,7 @@ class _Turn:
             self.events.append(replace(event, payload={**event.payload, "event_id": self.state["event_seq"]}))
 
     def execute(self, command):
+        encounter.upgrade(self.state)
         actor, args = command.actor_id, command.args
         require(isinstance(actor, str) and actor in self.actors, "unknown_actor")
         if self.state["pending"] is not None:
@@ -271,7 +289,8 @@ class _Turn:
 
         handlers = {
             "enter_turn_based": self.enter_turn_based, "exit_turn_based": self.exit_turn_based,
-            "end_turn": self.end_turn, "move": self.move, "attack": self.attack,
+            "end_turn": self.end_turn, "end_encounter": self.finish_encounter,
+            "move": self.move, "attack": self.attack,
             "cast_spell": self.cast_spell, "combat_maneuver": self.maneuver,
             "ability_check": self.check, "saving_throw": self.check,
             "end_concentration": self.drop_concentration, "wait": self.wait,
@@ -296,7 +315,7 @@ class _Turn:
         return effective_speed(self.state, actor)
 
     def combat(self):
-        return self.state["mode"] == "turn_based" and "encounter" in self.state
+        return self.state["mode"] == "turn_based" and encounter.status(self.state) == "active"
 
     def current_actor(self):
         encounter = self.state["encounter"]
@@ -382,35 +401,159 @@ class _Turn:
     def enter_turn_based(self, actor, args):
         self.keys(args)
         require(self.state["mode"] == "exploration", "invalid_transition")
+        if encounter.status(self.state) == "paused":
+            self.resume_encounter(actor)
+            return
+        if self.state.get("encounters"):
+            template_id = encounter.local_template(self.state, actor)
+            require(template_id is not None, "no_encounter_here")
+            self.enter_authored_encounter(actor, template_id)
+            return
         participants = self.state.get("participants", list(self.actors))
-        require(actor in participants and participants and all(
-            person in self.actors and position(self.actors[person].get("pos")) in self.grid.cells
-            for person in participants), "unknown_combat_position")
+        self.start_encounter(actor, participants)
+
+    def resume_encounter(self, actor):
+        current = self.state["encounter"]
+        require(actor in current["roster"], "not_encounter_participant")
+        current["status"] = "active"
         self.state["mode"] = "turn_based"
-        if "encounter" not in self.state:
-            scores = {}
-            for person in sorted(set(participants)):
-                row = self.actors[person]
-                bonus = row.get("initiative_bonus", self.modifier(person, "dex"))
-                _, total, rolls = self.test_roll(person, bonus, disadvantage=row.get("surprised", False))
-                scores[person] = total
-                self.event("initiative", person, rolls=rolls, total=total,
-                           summary=f"{self.name(person)}的先攻为 {total}。")
-            order = sorted(scores, key=lambda person: (-scores[person], person))
-            self.state["encounter"] = {"order": order, "index": 0, "round": 1, "scores": scores}
-            self._turn_boundary(order[0], "start", reset_resources=False)
+        self.event("encounter_resumed", actor, encounter_id=current["encounter_id"])
+        self.event("mode_changed", actor, mode="turn_based", summary="恢复回合制。")
+
+    def start_encounter(self, actor, roster, *, template_id=None, label="遭遇战"):
+        require(actor in roster and all(person in self.actors for person in roster), "invalid_encounter_roster")
+        roster = sorted({person for person in roster if encounter.in_play(self.actors[person])})
+        require(actor in roster and all(position(self.actors[person].get("pos")) in self.grid.cells
+                                        for person in roster), "unknown_combat_position")
+        self.state["mode"] = "turn_based"
+        encounter_id = encounter.next_identifier(self.state)
+        self.event("encounter_started", actor, encounter_id=encounter_id, template_id=template_id,
+                   label=label, roster=roster, summary=f"{label}开始。")
+        scores = {}
+        for person in roster:
+            row = self.actors[person]
+            bonus = row.get("initiative_bonus", self.modifier(person, "dex"))
+            _, total, rolls = self.test_roll(person, bonus, disadvantage=row.get("surprised", False))
+            scores[person] = total
+            self.event("initiative", person, rolls=rolls, total=total,
+                       summary=f"{self.name(person)}的先攻为 {total}。")
+        order = sorted(scores, key=lambda person: (-scores[person], person))
+        self.state["encounter"] = {
+            "encounter_id": encounter_id, "status": "active", "template_id": template_id, "label": label,
+            "roster": roster, "order": order, "index": 0, "round": 1, "scores": scores,
+        }
+        self._turn_boundary(order[0], "start", reset_resources=False)
         self.event("mode_changed", actor, mode="turn_based", summary="进入回合制。")
 
     def exit_turn_based(self, actor, args):
         self.keys(args)
         require(self.combat(), "invalid_transition")
+        current = self.state["encounter"]
+        require(actor in current["roster"], "not_encounter_participant")
+        current["status"] = "paused"
         self.state["mode"] = "exploration"
+        self.event("encounter_paused", actor, encounter_id=current["encounter_id"])
         self.event("mode_changed", actor, mode="exploration", summary="恢复探索。")
+
+    def end_encounter(self, actor, outcome):
+        # A reaction can contain the last unresolved strike or movement step.
+        require(self.state["pending"] is None, "pending_decision")
+        current = self.state.pop("encounter")
+        self.state["mode"] = "exploration"
+        for effect_id, effect in list(self.effects.items()):
+            if effect["kind"] == "oil":
+                effect.pop("expires_at_turn_end", None)
+            elif effect["kind"] in ("shield", "dodge", "disengage", "help"):
+                self.remove_effect(effect_id, "encounter_ended")
+        self.record_encounter_end(actor, current["encounter_id"], current.get("template_id"),
+                                  current.get("label", "遭遇战"), outcome, current["round"])
+
+    def record_encounter_end(self, actor, encounter_id, template_id, label, outcome, rounds):
+        record = {"encounter_id": encounter_id, "template_id": template_id, "label": label,
+                  "outcome": outcome, "ended_at_sec": self.state["clock_sec"], "rounds": rounds}
+        self.state.setdefault("completed_encounters", []).append(record)
+        summary = "这一波敌人已被击退。" if outcome == "cleared" else "你已脱离这场遭遇。"
+        self.event("encounter_ended", actor, encounter_id=encounter_id, template_id=template_id,
+                   label=label, outcome=outcome, summary=summary)
+
+    def finish_encounter(self, actor, args):
+        self.keys(args)
+        current = self.state.get("encounter")
+        require(current is not None and actor == self.state.get("player_id", actor)
+                and actor in current["roster"], "invalid_transition")
+        alive = encounter.living_hostiles(self.state, current["roster"])
+        self.end_encounter(actor, "retreated" if alive else "cleared")
+
+    def enter_authored_encounter(self, actor, template_id):
+        template = self.state["encounters"][template_id]
+        for person, row in template.get("spawn_actors", {}).items():
+            if person not in self.actors:
+                self.actors[person] = _initialize_actor(_authored_actor(row))
+        roster = template["roster"]
+        require(actor in roster and all(person in self.actors for person in roster)
+                and encounter.hostile_roster(self.state, roster), "invalid_encounter_roster")
+        alive = encounter.living_hostiles(self.state, roster)
+        if not alive:
+            self.record_encounter_end(actor, encounter.next_identifier(self.state), template_id,
+                                      template["label"], "cleared", 0)
+            return
+        positions = [position(self.actors[person]["pos"]) for person in [actor, *alive]]
+        require(len(set(positions)) == len(positions), "unavailable_landing_cell")
+        self.start_encounter(actor, roster, template_id=template_id, label=template["label"])
+
+    def enter_encounter_zone(self, actor):
+        if actor != self.state.get("player_id"):
+            return False
+        template_id = encounter.zone_template(self.state, actor)
+        current = self.state.get("encounter")
+        if template_id is None or current and current.get("template_id") == template_id:
+            return False
+        if current:
+            self.finish_encounter(actor, {})
+        self.enter_authored_encounter(actor, template_id)
+        return self.combat()
+
+    def mark_hostility(self, actor, targets):
+        if self.combat() or not self.state.get("encounters") or actor != self.state.get("player_id"):
+            return
+        hostile = encounter.hostile_roster(self.state, targets)
+        if hostile:
+            marked = self.state.setdefault("hostile_opener", {"actor": actor, "targets": []})
+            marked["targets"] = sorted(set(marked["targets"]).union(hostile))
+
+    def settle_encounters(self):
+        if self.state["pending"] is not None:
+            return
+        current = self.state.get("encounter")
+        actor = self.state.get("player_id")
+        if (current and encounter.hostile_roster(self.state, current["roster"])
+                and not encounter.living_hostiles(self.state, current["roster"])):
+            self.end_encounter(actor, "cleared")
+        if marked := self.state.pop("hostile_opener", None):
+            current = self.state.get("encounter")
+            if current and current["status"] == "paused" and set(marked["targets"]).intersection(current["roster"]):
+                self.resume_encounter(marked["actor"])
+            else:
+                template_id = encounter.local_template(self.state, marked["actor"], marked["targets"])
+                if template_id is not None:
+                    if current:
+                        self.finish_encounter(marked["actor"], {})
+                    self.enter_authored_encounter(marked["actor"], template_id)
+        victory = self.state.get("victory")
+        if (victory and not self.state.get("ending")
+                and encounter.cleared(self.state, victory["require_encounter_cleared"])
+                and self.state["objects"][victory["relic_object_id"]].get("holder") == actor):
+            ending = {key: victory[key] for key in ("id", "title", "text", "scene")}
+            self.state["ending"] = ending
+            self.event("adventure_completed", actor, ending_id=ending["id"], summary=ending["text"])
 
     def end_turn(self, actor, args):
         self.keys(args)
         self.active(actor)
         self._turn_boundary(actor, "end")
+        self.settle_encounters()
+        if not self.combat():
+            return
         encounter = self.state["encounter"]
         encounter["index"] += 1
         if encounter["index"] == len(encounter["order"]):
@@ -452,7 +595,7 @@ class _Turn:
         previous_tick = self.state["clock_sec"] // 6
         self.advance_clock(seconds)
         ticks = self.state["clock_sec"] // 6 - previous_tick
-        if ticks and "encounter" not in self.state:
+        if ticks and encounter.status(self.state) != "paused":
             # An actual exploration interval can start a fresh action window. A
             # paused encounter keeps its initiative phase and reaction resources.
             self.state["turn_id"] += ticks
@@ -535,16 +678,22 @@ class _Turn:
         require(not patch or "ignited_by" not in patch, "unsafe_rest")
 
     def short_rest(self, actor, args):
-        self.keys(args, "hit_dice")
+        self.keys(args, "hit_dice", "recover_slots")
         self.rest_eligible(actor)
-        row = self.actors[actor]
         dice = args.get("hit_dice")
         if dice is not None:
             require(type(dice) is int and 0 <= dice <= self.hit_dice_left(actor), "invalid_hit_dice")
+        recovery = self.arcane_recovery_plan(actor, args["recover_slots"]) if "recover_slots" in args else {}
         self.explore_seconds(3600)
         row = self.actors[actor]
         self.recharge(actor, "short_rest")
         self.event("short_rest", actor, seconds=3600, summary=f"{self.name(actor)}完成了短休。")
+        if recovery:
+            row["features"]["arcane_recovery"]["uses"] -= 1
+            for rank, count in recovery.items():
+                row["slots"][rank] = row["slots"].get(rank, 0) + count
+            self.event("feature_used", actor, feature_id="arcane_recovery", recovered_slots=dict(recovery),
+                       summary=f"{self.name(actor)}用奥术回想恢复了法术位。")
         if dice is None:
             self.rest_choice(actor)
         else:
@@ -552,6 +701,20 @@ class _Turn:
                 if row["hp"] >= row["max_hp"]:
                     break
                 self.spend_hit_die(actor)
+
+    def arcane_recovery_plan(self, actor, ranks):
+        row = self.actors[actor]
+        feature = row.get("features", {}).get("arcane_recovery", {})
+        require(feature.get("uses", 0) > 0, "arcane_recovery_unavailable")
+        wizard_level = feature.get("wizard_level", row.get("level", 1))
+        cap = min(feature.get("max_slot_level_sum", (wizard_level + 1) // 2), (wizard_level + 1) // 2)
+        require(isinstance(ranks, list) and ranks and len(ranks) <= 10
+                and all(type(rank) is int and 1 <= rank <= 5 for rank in ranks)
+                and sum(ranks) <= cap, "invalid_arcane_recovery")
+        plan = Counter(map(str, ranks))
+        require(all(row["slots"].get(rank, 0) + count <= row["max_slots"].get(rank, 0)
+                    for rank, count in plan.items()), "invalid_arcane_recovery")
+        return plan
 
     def hit_dice_left(self, actor):
         row = self.actors[actor]
@@ -577,9 +740,14 @@ class _Turn:
             ], {"kind": "short_rest"})
 
     def recharge(self, actor, rest):
-        for feature in self.actors[actor].get("feature_uses", {}).values():
-            if feature.get("recharge") in (("short_rest", "long_rest") if rest == "long_rest" else ("short_rest",)):
+        row = self.actors[actor]
+        recharge_at = ("short_rest", "long_rest") if rest == "long_rest" else ("short_rest",)
+        for feature in row.get("feature_uses", {}).values():
+            if feature.get("recharge") in recharge_at:
                 feature["current"] = feature["max"]
+        for feature in row.get("features", {}).values():
+            if feature.get("recharge") in recharge_at:
+                feature["uses"] = feature["max_uses"]
 
     def long_rest(self, actor, args):
         self.keys(args)
@@ -698,12 +866,13 @@ class _Turn:
         self.spend(actor, "action")
         item.update(spent=True, holder=None, pos=None, zone=None)
         self.event("oil_thrown", actor, target, summary=f"{self.name(actor)}掷出一瓶灯油。")
+        self.mark_hostility(actor, [target])
         if not self.saving_throw(target, "dex", 8 + self.modifier(actor, "dex") + self.proficiency(actor), extra=cover):
             for effect_id, effect in list(self.effects.items()):
                 if effect["kind"] == "oil_coating" and target in effect["targets"]:
                     self.remove_effect(effect_id, "renewed")
             self.add_effect("oil_coating", actor, [target], duration_sec=60)
-        if not self.combat():
+        if not self.combat() and not self.state.get("hostile_opener"):
             self.explore_seconds(6)
 
     def ignite_oil(self, actor, patch):
@@ -712,6 +881,7 @@ class _Turn:
         patch.update(ignited_by=actor, expires_at_sec=self.state["clock_sec"] + 12, damaged_on={})
         if self.combat():
             patch["expires_at_turn_end"] = self.state["turn_id"] + 2 * len(self.state["encounter"]["order"])
+        self.mark_hostility(actor, [person for person, row in self.actors.items() if row["pos"] == patch["pos"]])
         self.event("oil_ignited", actor, pos=patch["pos"], summary="地上的灯油燃了起来。")
 
     def expire_oil(self, *, at_turn_end=False):
@@ -846,6 +1016,10 @@ class _Turn:
         self.oil_hazard(actor)
         if module := _optional_rules("minor_illusion"):
             module.on_move(self, actor)
+        if self.enter_encounter_zone(actor):
+            if len(path) > 1:
+                self.event("move_stopped", actor, pos=list(after), summary="遭遇战打断了余下的移动。")
+            return None
         return {**frame, "path": path[1:], "processed": []}
 
     def place_actor(self, actor, dest):
@@ -933,14 +1107,18 @@ class _Turn:
 
     def attack(self, actor, args):
         self.keys(args, "target", "weapon_id")
-        self.active(actor)
+        if self.combat() or not self.state.get("encounters"):
+            self.active(actor)
         self.able(actor)
         target = args.get("target")
         weapon = args.get("weapon_id", "unarmed")
         profile = self.attack_profiles(actor).get(weapon)
         require(isinstance(target, str) and target in self.actors and target != actor and profile, "invalid_attack")
+        if not self.combat():
+            require(encounter.hostile_roster(self.state, [target]), "invalid_attack")
         self.attack_geometry(actor, target, profile)
         self.spend(actor, "action")
+        self.mark_hostility(actor, [target])
         self.start_attack(actor, target, profile)
 
     def attack_geometry(self, actor, target, profile):
@@ -1046,6 +1224,7 @@ class _Turn:
                    absorbed=absorbed, hp_after=row["hp"], summary=f"{self.name(target)}受到 {amount} 点伤害。")
         if amount == 0:
             return
+        self.mark_hostility(source, [target])
         if row["hp"] == 0:
             if not row.get("death_saves", False) or amount - absorbed - before_hp >= row["max_hp"]:
                 row["dead"] = True
@@ -1191,6 +1370,7 @@ class _Turn:
             self.oil_hazard(actor)
             if module := _optional_rules("minor_illusion"):
                 module.on_move(self, actor)
+            self.enter_encounter_zone(actor)
             return
         if spell_id == "fireball":
             require("target" not in args and "targets" not in args, "invalid_targets")
@@ -1203,6 +1383,7 @@ class _Turn:
             for target, row in self.actors.items():
                 if (row.get("pos") is not None and "dead" not in self.conditions(target)
                         and distance_ft(point, row["pos"]) <= 20 and self.grid.has_clear_path(point, row["pos"])):
+                    self.mark_hostility(actor, [target])
                     saved = self.saving_throw(target, "dex", dc, extra=self.grid.cover_bonus(point, row["pos"]))
                     self.damage(actor, target, roll.total // 2 if saved else roll.total, "fire", rolls=[roll])
             for patch in self.effects.values():
@@ -1228,6 +1409,8 @@ class _Turn:
                        "damage_type": "fire", "extra_dice": self.cantrip_extra(actor)}
             self.attack_geometry(actor, targets[0], profile)
         self.spend_spell(actor, spell_id, spell, slot)
+        if spell_id in ("fire_bolt", "sacred_flame", "hold_person", "magic_missile"):
+            self.mark_hostility(actor, targets)
         target = targets[0]
 
         if spell_id == "fire_bolt":
