@@ -12,7 +12,6 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
-    HAND_DROP,
     SUPPORT_SPELLS,
     ParsedIntent,
     TargetRef,
@@ -192,17 +191,11 @@ def _hand_choices(state, actor, intent, objects, obj_id, dest):
     casting = not hand or bool(re.search("重新(?:施|召)|重施|再施|施放|施展|释放|召唤", text))
     if re.search("攻击|打击|打人|伤害|激活|启动魔法|偷|解锁|开锁|搜身|佩戴|掏|扒窃|抢", text):
         return
-    if HAND_DROP.search(text):
+    if verb == "drop":
         held = unique([key for key, row in state["objects"].items() if row.get("holder") == hand_id])
-        named = named_targets(text, state["objects"])
-        if not held or not hand or casting or (named and named != [held]):
+        if not held or casting or (intent.item_id and intent.item_id != held):
             return
-        point = list(intent.point) if intent.point else None
-        if not point and re.search("送回|我面前|身边|脚下", text):
-            point = origin
-        if not point and re.search("放在|放到|放回", text) and not re.search("原处|地上|地面", text):
-            return
-        interaction = ("drop", point or hand["pos"])
+        interaction = ("drop", list(intent.point) if intent.point else hand["pos"])
     elif verb in ("open", "pull", "take") and obj_id:
         interaction = ("lift" if verb == "take" else verb, obj_id)
     elif not verb and dest and (intent.point or re.search("移到|移动|伸到|靠近|飘到|旁边|附近|悬停", text)):
@@ -294,8 +287,44 @@ def _propose(turn, actor, intent: ParsedIntent):
             targets = _turn_undead_targets(turn, actor, intent.target)
             if targets:
                 yield command(action, feature_id=intent.feature_id, targets=targets)
-        elif intent.feature_id in pc.get("features", {}):
+        elif intent.feature_id == "steady_aim" or intent.feature_id in pc.get("features", {}):
+            # Steady Aim is a trait, not a pool of rechargeable uses. Preview
+            # checks the active turn, movement history, speed and bonus action.
             yield command(action, feature_id=intent.feature_id)
+        return
+    if action == "grapple":
+        if target := _opponent(turn, actor, intent.target):
+            yield command(action, target=target)
+        return
+    if action in ("release_grapple", "escape_grapple") or intent.drag:
+        partner = adjudicator.grapple_partner(state, actor, escaping=action == "escape_grapple")
+        if not partner or (intent.target.direct and _opponent(turn, actor, intent.target) != partner):
+            return
+        if not intent.drag:
+            yield command(action)
+        elif intent.path:
+            yield command("move", path=[list(p) for p in intent.path], drag=True)
+        elif intent.point is not None and position(origin) != intent.point:
+            yield command("move", to=list(intent.point), drag=True)
+        return
+    if intent.spell_id == "spiritual_weapon":
+        args = {}
+        if intent.target.direct:
+            target = _opponent(turn, actor, intent.target)
+            if not target:
+                return
+            args["target"] = target
+        if intent.point is not None:
+            args["pos"] = list(intent.point)
+        if not args:
+            return
+        # Only the kernel may choose a square when one was omitted. Never
+        # turn a failed command into a new cast or replace an explicit point.
+        summon_id = f"spiritual_weapon:{actor}"
+        if action == "command_summon":
+            yield command(action, summon_id=summon_id, **args)
+        elif action == "cast_spell":
+            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, **args)
         return
     if action == "cast_spell" and intent.spell_id in SUPPORT_SPELLS:
         friends = intent.target.names
@@ -326,6 +355,9 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(action, action=intent.verb, effect_id=key)
         return
     objects = dict(_visible_objects(turn, actor))
+    if action == "mage_hand" and intent.verb == "drop":
+        yield from _hand_choices(state, actor, intent, objects, None, None)
+        return
     if action == "interact_object" or (action == "mage_hand" and intent.verb):
         obj_id = _interaction_target(turn, actor, intent, objects)
         if not obj_id:
@@ -525,6 +557,15 @@ def _legal_choices(state, intent, rules):
     if intent.ray_targets and len(intent.ray_targets) != intent.slot_level + 1:
         return (), "assign_all_rays"
     actor = state.get("player_id", "pc")
+    if state.get("ending") and not (intent.action == "interact_object" and intent.verb == "take"):
+        return (), "adventure_finished"
+    if intent.spell_id == "spiritual_weapon":
+        weapon = state["summons"].get(f"spiritual_weapon:{actor}")
+        if intent.action == "command_summon":
+            if not weapon or weapon.get("owner") != actor or weapon.get("kind") != "spiritual_weapon":
+                return (), "no_spiritual_weapon"
+        elif weapon and intent.verb != "recast":
+            return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
     reason = "no_choice"
     grants = []
@@ -601,9 +642,18 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             actor = state.get("player_id", "pc")
             held = any(_has_potion(actor, obj) for obj in state["objects"].values())
             reason = "cannot_drink" if held else "potion_unavailable"
+        elif reason == "no_choice" and (intent.drag or intent.action in ("release_grapple", "escape_grapple")):
+            if intent.target.direct:
+                reason = "grapple_mismatch"
+            else:
+                reason = "not_grappled" if intent.action == "escape_grapple" else "not_grappling"
         elif reason == "no_choice" and intent.bonus:
             reason = "bonus_unavailable"
-        elif reason == "resource_spent" and (intent.bonus or intent.verb == "drink"):
+        elif reason == "invalid_destination" and intent.spell_id == "spiritual_weapon":
+            reason = "invalid_weapon_destination"
+        elif reason == "resource_spent" and (intent.bonus or intent.verb == "drink"
+                                             or intent.feature_id == "steady_aim"
+                                             or intent.spell_id == "spiritual_weapon"):
             reason = "bonus_spent"
         elif reason in ("no_choice", "cannot_unlock") and intent.item_id == "thieves_tools":
             reason = "lockpick_unavailable"
@@ -639,9 +689,23 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "adventure_finished": "这场冒险已经结束。",
+    "free_hand_required": "擒抱需要腾出一只手。",
+    "already_grappling": "你已擒住一个目标，想换目标请先松手。",
+    "already_grappled": "目标已经被擒住了。",
+    "not_grappling": "你现在没有擒住任何目标。",
+    "not_grappled": "你没有被擒住，无需挣脱。",
+    "grapple_mismatch": "指定的目标与当前擒抱关系不符，请确认目标。",
+    "already_moved": "你本回合已经移动过，无法稳瞄。",
+    "cannot_move": "你目前的移速为零。",
+    "insufficient_movement": "剩余移动力不足，请选择更近的落点。",
+    "no_spiritual_weapon": "你还没有可指挥的灵体武器，请先召唤。",
+    "already_summoned": "灵体武器已在场，请指挥它或明确说「重新召唤」。",
+    "no_weapon_space": "目标附近没有可召唤灵体武器的空格。",
+    "invalid_weapon_destination": "灵体武器无法落在这里，请另选一个可见且可达的空格。",
     "shove_blocked": "推退方向没有可用的落脚格，请换个方向或尝试推倒。",
     "shove_terrain": "无法确定唯一可推入的可见地形格，请指定一个合法落点。",
-    "target_too_large": "目标体型太大，无法推撞。",
+    "target_too_large": "目标体型太大，无法推撞或擒抱。",
     "potion_unavailable": "你随身没有未使用的治疗药水。",
     "cannot_drink": "请直接指定一瓶随身的治疗药水，自己饮用。",
     "already_full_hp": "你当前生命值已满，不必浪费治疗药水。",
@@ -675,7 +739,7 @@ _FEEDBACK = {
     "magic_unavailable": "当前无法操控或召唤法师之手。",
     "resource_spent": "这项行动资源已经用过了。",
     "action_recharging": "你刚用过动作。可以等六秒，再尝试下一步。",
-    "not_later_turn": "要等到下一回合才能再次操控法师之手。",
+    "not_later_turn": "要等到下一回合才能再次操控召唤物。",
     "hand_occupied": "法师之手正拿着东西，需要先放下。",
     "unsafe_rest": "这里还不安全，暂时无法休息。",
     "rest_requires_exploration": "请回到探索模式后再休息。",
@@ -699,13 +763,15 @@ def _join_fact(first, second, separator):
     return first.removesuffix("。") + "，" + second
 
 
-def _join_shove(save, result):
+def _join_control(save, result):
     """Keep the saving creature as subject when both public summaries name it."""
-    failed = re.fullmatch(r"(.+)的(?:力量|敏捷)(?:推撞)?豁免失败。", save)
+    failed = re.fullmatch(r"(.+)的(?:力量|敏捷)(?:推撞|擒抱)?豁免失败。", save)
     if failed:
         source, matched, effect = result.partition("将" + failed[1])
         if matched and source:
             result = f"被{source}{effect}"
+        elif result.endswith("擒抱住了" + failed[1] + "。"):
+            result = "被" + result.removesuffix(failed[1] + "。") + "。"
         else:
             result = result.removeprefix(failed[1])
     return save.removesuffix("。") + "，" + result
@@ -715,27 +781,25 @@ def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     # Legacy slices without encounter templates keep one verbatim line per event.
     compact = bool(result.state.get("encounters")) or any(
-        event.public is True and (event.kind in ("undead_fortitude_save", "shove_save", "potion_used")
-                                  or event.kind == "spell_cast" and "灼热射线" in event.summary)
+        event.public is True and (
+            event.kind in ("undead_fortitude_save", "shove_save", "potion_used",
+                           "grapple_save", "escape_grapple", "grapple_dragged")
+            or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
+        )
         for event in result.events
     )
     lines = []
     earlier = previous = None
     finished = False
     damaged_name = ""
-    ray_caster = None
     for kind, actor, target, summary in adjudicator.narration_facts(result):
         if kind == "adventure_completed":
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
             continue
-        if kind == "spell_cast" and "灼热射线" in summary:
-            ray_caster = actor
-        elif kind in ("turn_started", "encounter_started", "encounter_ended"):
-            ray_caster = None
-        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "turn_undead_save",
-                                "undead_fortitude_save"):
-            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞)?豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
+        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
+                                "turn_undead_save", "undead_fortitude_save"):
+            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱)?豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
         if kind == "damage":
             subject, sep, _ = summary.partition("受到")
             damaged_name = subject if sep else ""
@@ -743,6 +807,12 @@ def _story_facts(result):
             lines.append(summary)
         elif kind == "moved" and previous == ("moved", actor, None):
             # Keep the last square reached, stopping at each intervening event.
+            lines[-1] = summary
+        elif kind == "grapple_dragged" and previous == ("moved", actor, None):
+            lines[-1] = _join_fact(lines[-1], summary, "移到 ")
+        elif (kind == "summon_created" and previous == ("spell_cast", actor, None)
+              and lines[-1].endswith("施放了灵体武器。") and summary.endswith("召唤了灵体武器。")):
+            # The creation summary already carries the caster, spell and actual square.
             lines[-1] = summary
         elif kind in ("attack_hit", "attack_missed") and (
             previous == ("attack_roll", actor, target)
@@ -760,15 +830,23 @@ def _story_facts(result):
             lines[-1] = _join_fact(lines[-1], summary, "饮下了")
         elif kind == "shove_save" and summary.endswith("豁免成功。"):
             lines.append(summary.removesuffix("。") + "，抵住了推撞。")
-        elif kind in ("shove_prone", "shove_pushed") and previous == ("shove_save", target, actor):
-            lines[-1] = _join_shove(lines[-1], summary)
+        elif kind == "grapple_save" and summary.endswith("豁免成功。"):
+            lines.append(summary.removesuffix("。") + "，未被擒住。")
+        elif (kind in ("shove_prone", "shove_pushed") and previous == ("shove_save", target, actor)
+              or kind == "grapple_started" and previous == ("grapple_save", target, actor)):
+            # A failed save alone cannot establish a grapple against an immune target.
+            lines[-1] = _join_control(lines[-1], summary)
+        elif (kind == "grapple_ended" and previous == ("escape_grapple", target, actor)
+              and lines[-1].endswith("挣脱了擒抱。") and summary.endswith("的擒抱。")
+              and summary.startswith(lines[-1].removesuffix("挣脱了擒抱。") + "脱离了")):
+            lines[-1] = summary.replace("脱离了", "挣脱了", 1)
         elif (previous and previous[0] == "shove_pushed"
               and (kind == "damage" and previous[2] == target or kind == "grease_save" and previous[2] == actor)):
             # The owner of burning oil need not be the one who shoved the creature.
             if kind == "damage" and damaged_name and lines[-1].startswith(damaged_name + "的"):
                 summary = summary.removeprefix(damaged_name)
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary
-        elif kind == "damage" and ray_caster and actor == ray_caster and previous == ("attack_hit", actor, target):
+        elif kind == "damage" and previous == ("attack_hit", actor, target):
             # A resumed hit can have no attack_roll. Keep each final damage
             # packet next to its own hit, including repeated targets.
             hit = lines[-1].removesuffix("。")

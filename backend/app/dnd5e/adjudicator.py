@@ -31,6 +31,26 @@ def _same(value, expected):
     return type(expected) in (str, int, bool, type(None)) and value == expected
 
 
+def grapple_partner(state, actor_id, *, escaping=False):
+    """Bind the implicit victim (or captor) of a one-to-one command.
+
+    Never pick the first matching effect if a save has conflicting bindings.
+    The partner is checked here, not added to the model's empty command args.
+    """
+    matches = []
+    for effect in state["effects"].values():
+        if effect["kind"] != "grapple":
+            continue
+        owner, targets = effect["owner"], effect["targets"]
+        if escaping and actor_id in targets:
+            matches.append(owner)
+        elif not escaping and owner == actor_id:
+            matches.extend(targets)
+    if len(matches) == 1 and matches[0] in state["actors"] and matches[0] != actor_id:
+        return matches[0]
+    return None
+
+
 def check_snapshot(state: dict, command: Command) -> None:
     require(state.get("ruleset_id") == RULESET_ID, "wrong_ruleset")
     require(type(command.state_version) is int and command.state_version >= 0
