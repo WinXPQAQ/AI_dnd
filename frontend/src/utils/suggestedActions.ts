@@ -662,7 +662,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
     const disarmableTrapExplore = mapTokens.find((t) => t.kind === 'trap' && t.trap_disarm_ok);
     if (disarmableTrapExplore) {
-      chips.push({
+      chips.unshift({
         label: `解除${disarmableTrapExplore.label}`,
         text: `用盗贼工具解除${disarmableTrapExplore.label}`,
         kind: 'item',
@@ -676,7 +676,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           f.uses < f.max_uses,
       );
     if (dnd.can_short_rest && shortRestBenefit) {
-      chips.push({ label: '短休恢复', text: '短休', kind: 'item' });
+      chips.unshift({ label: '短休恢复', text: '短休', kind: 'item' });
     }
     const searchChip: SuggestedAction | null = canWeaponAct
       ? { label: '仔细搜查周围', text: '仔细搜查周围', kind: 'inspect' }
