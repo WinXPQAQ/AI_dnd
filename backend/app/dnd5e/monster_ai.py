@@ -83,6 +83,10 @@ def next_command(turn, actor):
                 if distance_ft(origin, dest) <= profile.get("reach_ft", 0):
                     return Command("attack", actor, {"target": grappler, "weapon_id": weapon})
         return Command("escape_grapple", actor)
+    if effect_key(state, actor, "web"):
+        if turn.conditions(actor) & _NO_ACTION or not row["resources"]["action"]:
+            return end
+        return Command("escape_web", actor)
     if turning is not None:
         return _flee(turn, actor, turning["owner"]) or end
     if (not target or not row.get("pos") or target["hp"] <= 0

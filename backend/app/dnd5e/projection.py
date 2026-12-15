@@ -8,8 +8,9 @@ from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
     actor_visible, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, grease_footprint,
-    hide_geometry, is_active, proficiency_bonus, spell_available, spiritual_reaches, spiritual_weapon_refusal,
-    steady_aim_refusal, tactical_grid,
+    hide_geometry, hit_dice_view, is_active, mundane_action_refusal, proficiency_bonus, rest_refusal, spell_available,
+    spiritual_reaches, spiritual_weapon_refusal, steady_aim_refusal, tactical_grid, trap_disarm_refusal, web_footprint,
+    web_ignitable,
 )
 
 _CONDITIONS_ZH = {
@@ -26,6 +27,8 @@ _ROLL_LABELS = {
     "grease_save": "油腻术豁免", "turn_undead_save": "驱散不死豁免",
     "undead_fortitude_save": "不死韧性豁免",
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
+    "search_check": "察觉搜查", "disarm_trap": "解除陷阱", "trap_save": "陷阱豁免",
+    "web_save": "蛛网豁免", "web_escape": "挣脱蛛网",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
@@ -196,12 +199,11 @@ def _public_walk_costs(state, player_id, grid, origin, visible, fog_front):
     return costs
 
 
-def _grease_anchor_ok(grid, origin, anchor, range_ft):
+def _area_anchor_ok(footprint, grid, origin, anchor, range_ft):
     try:
-        grease_footprint(grid, origin, anchor, range_ft)
+        return bool(footprint(grid, origin, anchor, range_ft))
     except IllegalCommand:
         return False
-    return True
 
 
 def _hand_liftable(state, player_id, target, rules):
@@ -281,18 +283,32 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     walking = _public_walk_costs(state, player_id, grid, origin, visible, fog_front)
     ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
     spirit_moves, spirit_targets = _spirit_options(state, player_id, grid, visible) if ready else (set(), set())
-    grease = rules.spells.get("grease")
-    grease_ready = bool(ready and origin is not None and grease and grease.executable and any(
-        spell_available(state, player_id, "grease", grease, slot) for slot in range(grease.level, 10)
-    ))
-    cells = [{"pos": list(cell), "visibility": "visible",
-              "difficult": cell in (grid.difficult if cell in visible else static_difficult),
-              "obscured": cell in fog_front, "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
-              "grease_ok": grease_ready and _grease_anchor_ok(grid, origin, cell, grease.range_ft)}
-             for cell in sorted(rendered)]
+    area_spells = ((spell_id, footprint) for spell_id, footprint in
+                   (("grease", grease_footprint), ("web", web_footprint)))
+    prepared_areas = [(spell_id, footprint, spell.range_ft) for spell_id, footprint in area_spells
+                      if (spell := rules.spells.get(spell_id)) and spell.executable and ready and origin is not None
+                      and any(spell_available(state, player_id, spell_id, spell, slot)
+                              for slot in range(spell.level, 10))]
+    fire_bolt = rules.spells.get("fire_bolt")
+    can_fire_bolt = ready and fire_bolt and fire_bolt.executable and spell_available(
+        state, player_id, "fire_bolt", fire_bolt, 0,
+    )
+    cells = []
+    for cell in sorted(rendered):
+        row = {"pos": list(cell), "visibility": "visible",
+               "difficult": cell in (grid.difficult if cell in visible else static_difficult),
+               "obscured": cell in fog_front, "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
+               "grease_ok": False, "web_ok": False, "web_ignitable": False}
+        for spell_id, footprint, reach in prepared_areas:
+            if spell_id != "web" or cell in visible:
+                row[f"{spell_id}_ok"] = _area_anchor_ok(footprint, grid, origin, cell, reach)
+        if can_fire_bolt and cell in visible:
+            row["web_ignitable"] = web_ignitable(state, grid, player_id, cell, fire_bolt.range_ft)
+        cells.append(row)
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
-                      "reachable": False, "grease_ok": False, "spirit_move_ok": False})
+                      "reachable": False, "grease_ok": False, "spirit_move_ok": False,
+                      "web_ok": False, "web_ignitable": False})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
 
     def in_view(row):
@@ -302,7 +318,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         {"id": key, "pos": list(row["pos"]), "kind": "pc" if key == player_id else
          "hostile" if row.get("team") == "hostile" else "ally", "label": row.get("name", key),
          "hp": row["hp"], "max_hp": row["max_hp"], "prone": "prone" in conditions_for(state, key),
-         "grappled": "grappled" in conditions_for(state, key), "spirit_attack_ok": key in spirit_targets}
+         "grappled": "grappled" in conditions_for(state, key), "spirit_attack_ok": key in spirit_targets,
+         "restrained": "restrained" in conditions_for(state, key)}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
         or (in_view(row) and actor_visible(state, grid, player_id, key))
@@ -320,8 +337,26 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         for key, row in sorted(state["summons"].items())
         if in_view(row) and row["owner"] == player_id
     )
+    tokens.extend(
+        {"id": key, "pos": list(trap["pos"]), "kind": "trap", "label": trap["name"], "armed": trap["armed"],
+         "trap_disarm_ok": ready and trap_disarm_refusal(state, grid, player_id, trap) is None}
+        for key, trap in sorted(state.get("traps", {}).items()) if trap.get("discovered") and in_view(trap)
+    )
     areas = []
     for row in state["effects"].values():
+        if row["kind"] == "web":
+            burning = {position(fire["pos"]): fire for fire in row.get("burning", {}).values()}
+            intact = visible.intersection(map(position, row["cells"])) - burning.keys()
+            if intact:
+                areas.append({"kind": "web", "cells": [list(cell) for cell in sorted(intact)],
+                              "remaining_sec": row["expires_at_sec"] - state["clock_sec"]})
+            for cell in sorted(visible.intersection(burning)):
+                fire = burning[cell]
+                area = {"kind": "burning_web", "cells": [list(cell)]}
+                if state["mode"] != "turn_based" or "expires_at_turn_end" not in fire:
+                    area["remaining_sec"] = max(0, fire["expires_at_sec"] - state["clock_sec"])
+                areas.append(area)
+            continue
         if row["kind"] not in ("grease", "oil"):
             continue
         remaining = row["expires_at_sec"] - state["clock_sec"] if "expires_at_sec" in row else None
@@ -452,6 +487,10 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
         "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
         "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
+        "hit_dice": hit_dice_view(actor),
+        "can_short_rest": ready and rest_refusal(state, grid, player_id) is None,
+        "can_escape_web": (ready and effect_key(state, player_id, "web") is not None
+                           and mundane_action_refusal(state, player_id) is None),
         "features": [{"id": name, **{key: row[key] for key in ("name", "uses", "max_uses")}}
                      for name, row in actor.get("features", {}).items()
                      if isinstance(row, dict) and {"name", "uses", "max_uses"} <= row.keys()],

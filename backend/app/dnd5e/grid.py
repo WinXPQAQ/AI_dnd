@@ -32,6 +32,7 @@ class TacticalGrid:
         self.cells = {position(p) for p in data.get("cells", ())}
         self.walls = {_edge(position(a), position(b)) for a, b in data.get("walls", ())}
         self.difficult = {position(p) for p in data.get("difficult", ())}
+        self.lightly_obscured = set()
         self.obscured = {position(p) for p in data.get("obscured", ())}
         self.cover = {position(row["pos"]): row["bonus"] for row in data.get("cover", ())}
         self.movement_blocked = set()
