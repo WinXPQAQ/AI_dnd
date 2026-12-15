@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
-import { canOfferShieldOfFaith, hasLegalShovePushCell, isGrateCell, lowestAvailableSlot, oilAt, tracksTurnEconomy } from '../../utils/suggestedActions';
+import {
+  canOfferHuntersMarkFree,
+  canOfferHuntersMarkPaid,
+  canOfferLongstrider,
+  canOfferShieldOfFaith,
+  explicitSlotZh,
+  hasLegalShovePushCell,
+  isGrateCell,
+  lowestAvailableSlot,
+  oilAt,
+  tracksTurnEconomy,
+} from '../../utils/suggestedActions';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
@@ -126,6 +137,9 @@ function buildTileActions(
     if (cellInfo?.web_ignitable) {
       chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
     }
+    if (cellInfo?.entangle_ok && slot1 !== null) {
+      chips.push({ label: `施放${p1}纠缠术`, command: `在(${x},${y})施放${p1}纠缠术` });
+    }
     if (cellInfo?.fog_cloud_ok && slot1 !== null) {
       chips.push({ label: `施放${p1}云雾术`, command: `在(${x},${y})施放${p1}云雾术` });
     }
@@ -140,7 +154,8 @@ function buildTileActions(
       typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
         ? ` · HP ${hostile.hp}/${hostile.max_hp}`
         : '';
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (canMagicAct) {
       if (prepared.some((s) => s.includes('灼热射线')) && slot2 !== null && distFt <= 120) {
@@ -177,6 +192,16 @@ function buildTileActions(
         }
       } else if (prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
         chips.push({ label: `${p2}召唤灵体武器`, command: `对${hostile.label}施放${p2}灵体武器` });
+      }
+    }
+    if (distFt <= 90) {
+      if (dnd?.can_move_hunters_mark) {
+        chips.push({ label: '转移猎人印记', command: `转移猎人印记至${hostile.label}` });
+      } else if (canOfferHuntersMarkFree(dnd)) {
+        chips.push({ label: '猎人印记(免费)', command: `对${hostile.label}施放猎人印记` });
+      } else if (canOfferHuntersMarkPaid(dnd, slot1) && slot1 !== null) {
+        const hmSlot = explicitSlotZh(slot1);
+        chips.push({ label: `${hmSlot}猎人印记`, command: `消耗${hmSlot}对${hostile.label}施放猎人印记` });
       }
     }
     if (canWeaponAct) {
@@ -273,6 +298,9 @@ function buildTileActions(
     if (dnd?.can_escape_web) {
       chips.push({ label: '挣脱蛛网', command: '挣脱蛛网' });
     }
+    if (dnd?.can_escape_entangle) {
+      chips.push({ label: '挣脱纠缠', command: '挣脱纠缠藤蔓' });
+    }
     if (isGrappled && canWeaponAct && inCombat) {
       chips.push({ label: '挣脱擒抱', command: '挣脱擒抱' });
     }
@@ -305,6 +333,9 @@ function buildTileActions(
     }
     if (dnd?.can_lesser_restoration && slot2 !== null) {
       chips.push({ label: `${p2}次级复原术`, command: `对自己施放${p2}次级复原术` });
+    }
+    if (canOfferLongstrider(dnd, slot1)) {
+      chips.push({ label: `${p1}大步奔行`, command: `对自己施放${p1}大步奔行` });
     }
     if (dnd?.can_ready && inCombat) {
       if (cantrips.some((s) => s.includes('火焰箭'))) {
@@ -670,9 +701,11 @@ export function TacticalMiniMap({
                       ? styles.areaWeb
                       : area.kind === 'fog_cloud'
                         ? styles.areaFogCloud
-                        : area.kind === 'oil'
-                          ? styles.areaOil
-                          : styles.areaGrease;
+                        : area.kind === 'entangle'
+                          ? styles.areaEntangle
+                          : area.kind === 'oil'
+                            ? styles.areaOil
+                            : styles.areaGrease;
               const areaName =
                 area.kind === 'burning_oil'
                   ? '燃烧灯油'
@@ -682,9 +715,11 @@ export function TacticalMiniMap({
                       ? '蛛网术（困难地形·束缚·可燃）'
                       : area.kind === 'fog_cloud'
                         ? '云雾术（动态重度遮蔽·盲视可穿透）'
-                        : area.kind === 'oil'
-                          ? '地面灯油'
-                          : '油腻术（困难地形·不可燃）';
+                        : area.kind === 'entangle'
+                          ? '纠缠术（困难地形·力量豁免束缚·不可燃）'
+                          : area.kind === 'oil'
+                            ? '地面灯油'
+                            : '油腻术（困难地形·不可燃）';
               return (
                 <rect
                   key={`a-${idx}-${x}-${y}`}
@@ -776,6 +811,7 @@ export function TacticalMiniMap({
                 tok.prone ? '倒地' : '',
                 tok.grappled ? '受擒' : '',
                 tok.restrained ? '束缚' : '',
+                dnd?.hunters_mark_target?.id === tok.id ? '猎人印记' : '',
                 tok.kind === 'trap' ? (tok.armed === false ? '已解除' : '已武装') : '',
               ]
                 .filter(Boolean)
@@ -846,6 +882,9 @@ export function TacticalMiniMap({
                   <circle cx={cx} cy={cy} r={9.5} className={circleClass}>
                     <title>{tooltip}</title>
                   </circle>
+                  {dnd?.hunters_mark_target?.id === tok.id && (
+                    <circle cx={cx} cy={cy} r={11.8} className={styles.markedRing} />
+                  )}
                   <text x={cx} y={cy + 3.5} className={styles.tokText}>
                     {glyph}
                   </text>
@@ -913,6 +952,11 @@ export function TacticalMiniMap({
           {map.areas.some((a) => a.kind === 'web' || a.kind === 'burning_web') && (
             <>
               <i className={styles.legWeb} />蛛网
+            </>
+          )}
+          {map.areas.some((a) => a.kind === 'entangle') && (
+            <>
+              <i className={styles.legEntangle} />藤蔓
             </>
           )}
           {livingTokens.some((t) => t.kind === 'trap') && (

@@ -131,6 +131,21 @@
   stroke-dasharray: 3 1.5;
 }
 
+.areaEntangle {
+  fill: rgba(58, 152, 86, 0.34);
+  stroke: rgba(112, 218, 138, 0.78);
+  stroke-width: 1.1;
+  stroke-dasharray: 2.5 1.5;
+}
+
+.markedRing {
+  fill: none;
+  stroke: #76ebaa;
+  stroke-width: 1.4;
+  stroke-dasharray: 3 2;
+  pointer-events: none;
+}
+
 .barrierWall {
   stroke: #9e9686;
   stroke-width: 2.6;
@@ -357,6 +372,10 @@
 
 .legWeb {
   background: rgba(220, 232, 248, 0.8);
+}
+
+.legEntangle {
+  background: rgba(88, 198, 122, 0.85);
 }
 
 .legTrap {

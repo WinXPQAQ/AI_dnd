@@ -345,7 +345,8 @@
             "misty_step",
             "scorching_ray",
             "web",
-            "fog_cloud"
+            "fog_cloud",
+            "longstrider"
           ],
           "concentration": null
         },
@@ -761,7 +762,7 @@
         "id": "wizard",
         "name": "林岚",
         "class_name": "法师",
-        "summary": "3 级法师 · 控场与爆发兼备（云雾术 / 灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
+        "summary": "3 级法师 · 控场与爆发兼备（云雾术 / 大步奔行 / 灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
       },
       "fighter": {
         "id": "fighter",
@@ -1298,6 +1299,127 @@
           "conditions": []
         },
         "opening_scene": "暴雨敲打着修道院残破的穹顶，你顺着湿滑的石阶退入地下石窖，微弱的幽光在潮湿的石柱间晃动。\n\n你是裴承曜，一名 3 级奉献誓言圣武士，身披链甲持盾（AC 18，生命值 28/28），此刻站在地窖门厅（2,4）。你佩带着长剑与两支可投掷标枪，随身携带着一瓶随身灯油，掌握「至圣斩」（每日 1 次免费 + 3 个 1 环法术位）、「圣手治疗」（15 点治疗与解毒池）、「圣化武器」（引导神力 2/2 次）以及「虔诚护盾」「祝福术」「疗伤术」。\n\n前方仅 5 英尺处（3,4），一只哥布林斥候甲握着生锈弯刀，正压低身子死死盯着你。北侧是一道生锈铁栅栏，隔着栅栏能看见铁栏后墙边装着一根铁质拉杆机关；东侧有一扇关着但未上锁的偏室旧木门，门缝里透出明亮的火光。\n\n你可以用自由中文行动——例如用附赠动作「对自己施放虔诚护盾」将护甲拉至 AC 20、发动「圣化长剑攻击哥布林斥候甲」或在命中后借决策窗释放「至圣斩」重创强敌，也能「投掷标枪攻击」远处目标后再上前拾回，并推开偏室旧木门寻找开启祭坛石门的铜钥匙。"
+      },
+      "ranger": {
+        "id": "ranger",
+        "name": "顾长风",
+        "class_name": "游侠",
+        "summary": "3 级游侠 · 猎人远程狙击与自然控场（镶钉皮甲 AC 15 / HP 28 / 长弓+箭术 / 短剑 / 匕首投掷 / 宿敌免费猎人印记 / 巨像杀手 / 纠缠术 / 大步奔行）",
+        "opening_scene": "暴雨敲打着修道院残破的穹顶，你顺着湿滑的石阶退入地下石窖，微弱的幽光在潮湿的石柱间晃动。\n\n你是顾长风，一名 3 级猎人游侠，身着轻便的镶钉皮甲（AC 15，生命值 28/28），此刻站在地窖门厅（2,4）。你肩负长弓（箭术风格命中 +2）、腰佩短剑与可投掷匕首，随身携带着一瓶随身灯油，掌握「宿敌」（每日 2 次免费「猎人印记」，命中追加 1d6 力场伤，目标倒下后可用附赠动作转移印记）、「巨像杀手」（每回合一次对已受伤目标追加 1d8 武器伤害），并准备了 1 环法术「纠缠术」「大步奔行」「云雾术」「疗伤术」（1 环法术位 3/3，DC 12）。\n\n前方仅 5 英尺处（3,4），一只哥布林斥候甲握着生锈弯刀，正压低身子死死盯着你。北侧是一道生锈铁栅栏，隔着栅栏能看见铁栏后墙边装着一根铁质拉杆机关；东侧有一扇关着但未上锁的偏室旧木门，门缝里透出明亮的火光。\n\n你可以用自由中文行动——例如先用附赠动作「对哥布林斥候甲施放猎人印记」，再拉弓远射或短剑近战触发「巨像杀手」收割，目标倒下后顺势「转移猎人印记」给下一个敌人；也可以「对自己施放大步奔行」拉高机动，或用「纠缠术」束缚成群敌军并探寻偏室铜钥匙。",
+        "actor": {
+          "id": "pc",
+          "name": "顾长风",
+          "faction": "party",
+          "class_id": "ranger",
+          "class_name": "游侠",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "cellar_hall",
+          "pos": [
+            2,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 12,
+            "dex": 16,
+            "con": 14,
+            "int": 10,
+            "wis": 14,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "dex"
+          ],
+          "skill_proficiencies": [
+            "perception",
+            "stealth",
+            "survival"
+          ],
+          "traits": [
+            "archery",
+            "colossus_slayer"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 12,
+            "attack_bonus": 4,
+            "slots": {
+              "1": 3
+            },
+            "max_slots": {
+              "1": 3
+            },
+            "cantrips": [],
+            "prepared": [
+              "hunters_mark",
+              "entangle",
+              "longstrider",
+              "cure_wounds",
+              "fog_cloud"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "longbow",
+              "name": "长弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                150,
+                600
+              ]
+            },
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "features": {
+            "favored_enemy": {
+              "name": "宿敌（猎人印记）",
+              "uses": 2,
+              "max_uses": 2,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": []
+        }
       }
     }
   }

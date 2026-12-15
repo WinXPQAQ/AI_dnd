@@ -15,6 +15,8 @@ export interface DndRollRecord {
   frenzy?: boolean;
   divine_smite?: boolean;
   sacred_weapon?: boolean;
+  hunters_mark?: boolean;
+  colossus_slayer?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -158,6 +160,7 @@ export interface DndTacticalCell {
   cover_bonus?: number;
   hazard?: 'ember' | string;
   fog_cloud_ok?: boolean;
+  entangle_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -186,7 +189,7 @@ export interface DndTacticalToken {
 }
 
 export interface DndTacticalArea {
-  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | string;
+  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | 'entangle' | string;
   cells: [number, number][];
   remaining_sec?: number;
 }
@@ -242,6 +245,11 @@ export interface Dnd5eView {
   can_sacred_weapon?: boolean;
   can_end_sacred_weapon?: boolean;
   can_lesser_restoration?: boolean;
+  favored_enemy_uses?: { current: number; max: number } | null;
+  hunters_mark_target?: { id: string; name: string } | null;
+  can_move_hunters_mark?: boolean;
+  longstrider?: { speed_bonus_ft: number; remaining_sec: number } | null;
+  can_escape_entangle?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

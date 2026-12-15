@@ -104,6 +104,13 @@
   color: #fff0b3;
 }
 
+.rangerPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(74, 184, 118, 0.24);
+  color: #b4f5cc;
+}
+
 .target {
   color: #d9b66b;
 }

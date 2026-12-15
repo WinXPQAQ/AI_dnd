@@ -89,6 +89,16 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     圣化武器
                   </span>
                 )}
+                {roll.hunters_mark && (
+                  <span className={styles.rangerPill} data-testid="dnd-roll-hunters-mark">
+                    猎人印记
+                  </span>
+                )}
+                {roll.colossus_slayer && (
+                  <span className={styles.rangerPill} data-testid="dnd-roll-colossus-slayer">
+                    巨像杀手
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

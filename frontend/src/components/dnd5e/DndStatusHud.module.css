@@ -300,7 +300,8 @@
 .condBadge,
 .rageBadge,
 .recklessBadge,
-.radiantBadge {
+.radiantBadge,
+.rangerBadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -313,6 +314,13 @@
   background: rgba(235, 198, 92, 0.24);
   border: 1px solid rgba(250, 222, 132, 0.68);
   color: #fff3c4;
+  font-weight: 600;
+}
+
+.rangerBadge {
+  background: rgba(58, 168, 108, 0.24);
+  border: 1px solid rgba(104, 218, 152, 0.6);
+  color: #bdf7d4;
   font-weight: 600;
 }
 

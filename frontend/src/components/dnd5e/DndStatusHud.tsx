@@ -288,8 +288,41 @@ export function DndStatusHud({
         dnd.reckless_active ||
         dnd.frenzy_available ||
         dnd.sacred_weapon_active ||
-        dnd.shield_of_faith) && (
+        dnd.shield_of_faith ||
+        dnd.hunters_mark_target ||
+        dnd.can_move_hunters_mark ||
+        dnd.longstrider) && (
         <div className={styles.effectsRow}>
+          {dnd.hunters_mark_target && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-hunters-mark-badge"
+              title="猎人印记：命中该目标的攻击检定额外造成 1d6 力场伤害（专注）"
+            >
+              <Compass size={11} aria-hidden="true" />
+              猎人印记：{dnd.hunters_mark_target.name}
+            </span>
+          )}
+          {!dnd.hunters_mark_target && dnd.can_move_hunters_mark && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-hunters-mark-badge"
+              title="原标记目标已倒下，可用附赠动作转移猎人印记至 90ft 内可见新目标"
+            >
+              <Compass size={11} aria-hidden="true" />
+              猎人印记 · 可转移
+            </span>
+          )}
+          {dnd.longstrider && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-longstrider-badge"
+              title={`大步奔行：移动速度 +${dnd.longstrider.speed_bonus_ft}ft（非专注）`}
+            >
+              <Footprints size={11} aria-hidden="true" />
+              大步奔行 +{dnd.longstrider.speed_bonus_ft}ft
+            </span>
+          )}
           {dnd.sacred_weapon_active && (
             <span
               className={styles.radiantBadge}

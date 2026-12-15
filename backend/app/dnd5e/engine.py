@@ -639,7 +639,7 @@ class Dnd5eEngine:
                 seed_prepared = (
                     ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("spellcasting", {}).get("prepared", ())
                 )
-                for sid_spell in ("scorching_ray", "web", "fog_cloud"):
+                for sid_spell in ("scorching_ray", "web", "fog_cloud", "longstrider"):
                     if sid_spell in seed_prepared and sid_spell not in (pc.get("spells") or ()):
                         pc.setdefault("spells", []).append(sid_spell)
             elif class_id == "cleric" or class_name == "牧师":

@@ -32,6 +32,10 @@ export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number
   return levels[0] ?? null;
 }
 
+export function explicitSlotZh(slot: number): string {
+  return ({ 1: '一环', 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot] ?? `${slot}环`);
+}
+
 // A bonus action alone cannot trigger the engine's free-exploration auto-wait.
 export function canOfferShieldOfFaith(dnd: Dnd5eView | undefined, slot: number | null): boolean {
   return Boolean(
@@ -41,6 +45,37 @@ export function canOfferShieldOfFaith(dnd: Dnd5eView | undefined, slot: number |
       slot !== null &&
       !dnd.concentration &&
       !dnd.shield_of_faith,
+  );
+}
+
+export function canOfferHuntersMarkFree(dnd: Dnd5eView | undefined): boolean {
+  return Boolean(
+    dnd &&
+      (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
+      (dnd.favored_enemy_uses?.current ?? 0) > 0 &&
+      dnd.actor.prepared?.some((s) => s.includes('猎人印记')) &&
+      !dnd.concentration,
+  );
+}
+
+export function canOfferHuntersMarkPaid(dnd: Dnd5eView | undefined, slot: number | null): boolean {
+  return Boolean(
+    dnd &&
+      (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
+      (dnd.favored_enemy_uses?.current ?? 0) === 0 &&
+      dnd.actor.prepared?.some((s) => s.includes('猎人印记')) &&
+      slot !== null &&
+      !dnd.concentration,
+  );
+}
+
+export function canOfferLongstrider(dnd: Dnd5eView | undefined, slot: number | null): boolean {
+  return Boolean(
+    dnd &&
+      (!tracksTurnEconomy(dnd) || dnd.economy.action) &&
+      dnd.actor.prepared?.some((s) => s.includes('大步奔行')) &&
+      slot !== null &&
+      !dnd.longstrider,
   );
 }
 
@@ -212,9 +247,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const p1 = slot1Level && slot1Level > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Level] ?? `${slot1Level}环`) : '';
     const p2 = slot2Level && slot2Level > 2 ? ({ 3: '三环', 4: '四环', 5: '五环' }[slot2Level] ?? `${slot2Level}环`) : '';
     const isPaladin = dnd.actor.class_name === '圣武士';
+    const isRanger = dnd.actor.class_name === '游侠';
     const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       !isPaladin &&
+      !isRanger &&
       (cantrips.some((s) => s.includes('圣火')) ||
         prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
@@ -238,6 +275,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       (w) => w.id === 'javelin' && typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
     );
     const hasShieldOfFaith = canOfferShieldOfFaith(dnd, slot1Level);
+    const hasHuntersMarkFree = canOfferHuntersMarkFree(dnd);
+    const hasHuntersMarkPaid = canOfferHuntersMarkPaid(dnd, slot1Level);
+    const hasLongstrider = canOfferLongstrider(dnd, slot1Level);
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
     const spiritualWeapon = dnd.summons.find(
@@ -296,6 +336,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (dnd.can_escape_web) {
         chips.push({ label: '挣脱蛛网', text: '挣脱蛛网', kind: 'upgrade' });
       }
+      if (dnd.can_escape_entangle) {
+        chips.push({ label: '挣脱纠缠', text: '挣脱纠缠藤蔓', kind: 'upgrade' });
+      }
       if (isGrappled && canWeaponAct) {
         chips.push({ label: '挣脱擒抱', text: '挣脱擒抱', kind: 'upgrade' });
       }
@@ -309,6 +352,34 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (hostile) {
         const hostileTok = visibleHostiles.find((t) => t.id === hostile.id);
+        const hostileRangeFt =
+          typeof hostile.distance_ft === 'number'
+            ? hostile.distance_ft
+            : hostileTok
+              ? distFtTo(hostileTok.pos)
+              : Infinity;
+        if (isRanger && hostileRangeFt <= 90) {
+          if (dnd.can_move_hunters_mark) {
+            chips.push({
+              label: `转移猎人印记 → ${hostile.name}`,
+              text: `转移猎人印记至${hostile.name}`,
+              kind: 'upgrade',
+            });
+          } else if (hasHuntersMarkFree) {
+            chips.push({
+              label: `猎人印记 → ${hostile.name}`,
+              text: `对${hostile.name}施放猎人印记`,
+              kind: 'upgrade',
+            });
+          } else if (hasHuntersMarkPaid && slot1Level !== null) {
+            const hmSlot = explicitSlotZh(slot1Level);
+            chips.push({
+              label: `${hmSlot}猎人印记 → ${hostile.name}`,
+              text: `消耗${hmSlot}对${hostile.name}施放猎人印记`,
+              kind: 'upgrade',
+            });
+          }
+        }
         if (isCleric) {
           if (canMagicAct) {
             if (hasGuidingBolt) {
@@ -442,12 +513,22 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         }
+        if (isRanger && canMagicAct && hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.entangle_ok && chips.length < 3) {
+          const [ex, ey] = hostileTok.pos;
+          chips.push({
+            label: `${p1}纠缠术 → (${ex},${ey})`,
+            text: `在(${ex},${ey})施放${p1}纠缠术`,
+            kind: 'item',
+          });
+        }
       }
       if (dnd.can_ready && !hostile) {
         if (isWizard) {
           chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
         } else if (isCleric) {
           chips.push({ label: '预备圣火术', text: '预备圣火术，有敌人现身就施放', kind: 'item' });
+        } else if (isRanger && hasLongbow) {
+          chips.push({ label: '预备长弓', text: '预备长弓，有敌人现身就射击', kind: 'combat_attack' });
         } else if (primaryMelee) {
           chips.push({
             label: `预备${primaryMelee.name}`,
@@ -473,6 +554,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (hasShieldOfFaith && chips.length < 4) {
         chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
+      }
+      if (hasLongstrider && chips.length < 4) {
+        chips.push({ label: `${p1}大步奔行`, text: `对自己施放${p1}大步奔行`, kind: 'upgrade' });
       }
       if (canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
@@ -743,6 +827,29 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
       }
     } else {
+      const firstMarkHostile = visibleHostiles[0];
+      if (isRanger && firstMarkHostile && distFtTo(firstMarkHostile.pos) <= 90) {
+        if (dnd.can_move_hunters_mark) {
+          chips.push({
+            label: `转移猎人印记 → ${firstMarkHostile.label}`,
+            text: `转移猎人印记至${firstMarkHostile.label}`,
+            kind: 'upgrade',
+          });
+        } else if (hasHuntersMarkFree) {
+          chips.push({
+            label: `猎人印记 → ${firstMarkHostile.label}`,
+            text: `对${firstMarkHostile.label}施放猎人印记`,
+            kind: 'upgrade',
+          });
+        } else if (hasHuntersMarkPaid && slot1Level !== null) {
+          const hmSlot = explicitSlotZh(slot1Level);
+          chips.push({
+            label: `${hmSlot}猎人印记 → ${firstMarkHostile.label}`,
+            text: `消耗${hmSlot}对${firstMarkHostile.label}施放猎人印记`,
+            kind: 'upgrade',
+          });
+        }
+      }
       if (firstVisibleHostile) {
         const dFt = distFtTo(firstVisibleHostile.pos);
         if (dFt <= 5 && primaryMelee) {
@@ -802,6 +909,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (hasShieldOfFaith) {
         chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
       }
+      if (isRanger && hasCureWounds && dnd.actor.hp < dnd.actor.max_hp) {
+        chips.push({ label: `${p1}疗伤术自疗`, text: `对自己施放${p1}疗伤术`, kind: 'item' });
+      }
+      if (hasLongstrider && chips.length < 4) {
+        chips.push({ label: `${p1}大步奔行`, text: `对自己施放${p1}大步奔行`, kind: 'upgrade' });
+      }
     }
 
     if (hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
@@ -821,6 +934,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
     if (dnd.can_escape_web) {
       chips.unshift({ label: '挣脱蛛网', text: '挣脱蛛网', kind: 'upgrade' });
+    }
+    if (dnd.can_escape_entangle) {
+      chips.unshift({ label: '挣脱纠缠', text: '挣脱纠缠藤蔓', kind: 'upgrade' });
     }
     const disarmableTrapExplore = mapTokens.find((t) => t.kind === 'trap' && t.trap_disarm_ok);
     if (disarmableTrapExplore) {
