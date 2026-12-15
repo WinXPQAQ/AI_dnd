@@ -904,6 +904,9 @@ class Dnd5eEngine:
                 cmd = Command("respond", "pc", {"pending_id": pid, "option_id": oid},
                               request_id=req_id, state_version=state_version)
                 resolution = kernel.resolve(self.state, cmd, self.rules, rng)
+            elif action_id is not None and self.state.get("pending"):
+                # An unmatched option must not re-enter the parser as normalized display text.
+                resolution = Resolution("rejected", self.state, (), None, "pending_decision")
             elif action_id == "dnd5e_end_turn":
                 if not player_text:
                     display_text = "结束本回合"

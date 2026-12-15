@@ -32,6 +32,18 @@ export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number
   return levels[0] ?? null;
 }
 
+// A bonus action alone cannot trigger the engine's free-exploration auto-wait.
+export function canOfferShieldOfFaith(dnd: Dnd5eView | undefined, slot: number | null): boolean {
+  return Boolean(
+    dnd &&
+      (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
+      dnd.actor.prepared?.some((s) => s.includes('虔诚护盾')) &&
+      slot !== null &&
+      !dnd.concentration &&
+      !dnd.shield_of_faith,
+  );
+}
+
 // Grates occupy their projected cells. Their side controls the drawing, unlike wall edges.
 export function isGrateCell(barriers: DndTacticalBarrier[], x: number, y: number): boolean {
   return barriers.some((b) => b.kind === 'grate' && b.pos[0] === x && b.pos[1] === y);
@@ -225,12 +237,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const thrownJavelin = weapons.find(
       (w) => w.id === 'javelin' && typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
     );
-    const hasShieldOfFaith =
-      canBonusAct &&
-      prepared.some((s) => s.includes('虔诚护盾')) &&
-      hasSlot1 &&
-      !dnd.concentration &&
-      !dnd.shield_of_faith;
+    const hasShieldOfFaith = canOfferShieldOfFaith(dnd, slot1Level);
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
     const spiritualWeapon = dnd.summons.find(

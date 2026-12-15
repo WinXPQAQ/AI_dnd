@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
-import { hasLegalShovePushCell, isGrateCell, lowestAvailableSlot, oilAt, tracksTurnEconomy } from '../../utils/suggestedActions';
+import { canOfferShieldOfFaith, hasLegalShovePushCell, isGrateCell, lowestAvailableSlot, oilAt, tracksTurnEconomy } from '../../utils/suggestedActions';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
@@ -163,7 +163,7 @@ function buildTileActions(
         chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
       }
       const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
-      if (cd && dnd?.actor.class_name !== '圣武士' && distFt <= 30 && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.label)) {
+      if (cd && dnd?.economy.action && dnd.actor.class_name !== '圣武士' && distFt <= 30 && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.label)) {
         chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
       }
     }
@@ -300,13 +300,7 @@ function buildTileActions(
     if (dnd?.can_end_sacred_weapon) {
       chips.push({ label: '结束圣化武器', command: '结束圣化武器' });
     }
-    if (
-      canBonusAct &&
-      prepared.some((s) => s.includes('虔诚护盾')) &&
-      slot1 !== null &&
-      !dnd?.concentration &&
-      !dnd?.shield_of_faith
-    ) {
+    if (canOfferShieldOfFaith(dnd, slot1)) {
       chips.push({ label: `${p1}虔诚护盾`, command: `对自己施放${p1}虔诚护盾` });
     }
     if (dnd?.can_lesser_restoration && slot2 !== null) {
@@ -449,7 +443,8 @@ function buildTileActions(
       }
       return { title, chips: [], note: '当前无法直接交互或移动至此格，可调整站位或结束回合' };
     }
-    return { title, chips: chips.slice(0, Math.max(4, objectsAtCell.length + 3)) };
+    // Keep the same six self actions available when standing on a pickup.
+    return { title, chips: chips.slice(0, objectsAtCell.length + (pc ? 6 : 3)) };
   }
 
   // Empty visible square (or discovered trap square)
