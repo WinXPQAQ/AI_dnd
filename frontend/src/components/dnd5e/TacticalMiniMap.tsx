@@ -115,7 +115,6 @@ function buildTileActions(
   }
 
   if (pc) {
-    const title = `${pc.label} (${x},${y}) · 当前位置`;
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
     if (prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
@@ -132,14 +131,16 @@ function buildTileActions(
     if (features.some((f) => f.id === 'action_surge' && f.uses > 0) && !dnd?.economy.extra_action) {
       chips.push({ label: '动作如潮', command: '使用动作如潮' });
     }
-    if (chips.length === 0) {
-      chips.push({ label: '环顾四周', command: '环顾四周' });
+    if (!obj) {
+      if (!chips.length) chips.push({ label: '环顾四周', command: '环顾四周' });
+      return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 4) };
     }
-    return { title, chips: chips.slice(0, 4) };
+    // Moving onto an item must keep both pickup and self actions available.
   }
 
   if (obj) {
-    const title = `${obj.label} (${x},${y}) · ${distFt}ft`;
+    const label = pc ? `${pc.label} · ${obj.label}` : obj.label;
+    const title = `${label} (${x},${y}) · ${distFt}ft`;
     const isLever = obj.id === 'portcullis_lever' || obj.label.includes('拉杆');
     const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
     if (isLever) {
@@ -153,7 +154,7 @@ function buildTileActions(
       }
     } else {
       if (distFt <= 5) {
-        chips.push({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
+        chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
       } else {
         chips.push({
           label: obj.id === 'sealed_scroll' ? '走到羊皮纸旁' : `移动到(${x},${y})`,
