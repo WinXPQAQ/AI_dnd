@@ -50,6 +50,13 @@ def living_hostiles(state, roster):
     return [actor for actor in hostile_roster(state, roster) if in_play(state["actors"][actor])]
 
 
+def solo_player(state, actor):
+    return actor == state.get("player_id") and all(
+        other == actor or row.get("team") != "party" or not in_play(row)
+        for other, row in state["actors"].items()
+    )
+
+
 def zone_template(state, actor):
     zone = state["actors"][actor].get("zone")
     return next((key for key, row in state.get("encounters", {}).items()

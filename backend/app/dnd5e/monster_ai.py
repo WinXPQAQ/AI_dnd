@@ -2,6 +2,7 @@
 
 from heapq import heappop, heappush
 
+from . import encounter
 from .grid import distance_ft, position
 from .types import Command
 
@@ -35,8 +36,22 @@ def advance(turn):
 
 def _controlled(turn, actor):
     row = turn.actors[actor]
-    return (actor != turn.state.get("player_id") and row.get("team") == "hostile"
-            and bool(row.get("ai")))
+    return _automated_hostile(turn.state, actor, row)
+
+
+def _automated_hostile(state, actor, row):
+    return actor != state.get("player_id") and row.get("team") == "hostile" and bool(row.get("ai"))
+
+
+def standing_down(state, player):
+    """Solo monsters formally stop fighting a stable, unconscious adventurer."""
+    current = state.get("encounter")
+    if not current or not state.get("auto_monsters") or not encounter.solo_player(state, player):
+        return ()
+    hostiles = encounter.living_hostiles(state, current.get("roster", current["order"]))
+    if all(_automated_hostile(state, actor, state["actors"][actor]) for actor in hostiles):
+        return hostiles
+    return ()
 
 
 def remember_player(turn):
@@ -56,6 +71,8 @@ def _reaction(pending):
             return option["option_id"]
     if pending["kind"] == "decision":
         return options[0]["option_id"]
+    if any(option["option_id"] == "pass_rebuke" for option in options):
+        return "pass_rebuke"
     return "pass"
 
 
