@@ -58,6 +58,14 @@ function upcastPrefix(slot: number | null, baseLevel = 1): string {
   return '';
 }
 
+function barrierTargetCell(b: DndTacticalMap['barriers'][number]): [number, number] {
+  const [bx, by] = b.pos;
+  if (b.side === 'n') return [bx, by + 1];
+  if (b.side === 's') return [bx, by - 1];
+  if (b.side === 'e') return [bx + 1, by];
+  return [bx - 1, by];
+}
+
 function buildTileActions(
   pos: [number, number],
   distFt: number,
@@ -121,8 +129,13 @@ function buildTileActions(
   }
 
   const isRogue = dnd?.actor.class_name === '游荡者';
+  const isHidden = Boolean(dnd?.conditions.some((c) => c.id === 'hidden'));
+  const hasVisibleHostile = (dnd?.tactical_map?.tokens ?? []).some(
+    (t) => t.kind === 'hostile' && (typeof t.hp !== 'number' || t.hp > 0),
+  );
+  const cellFt = dnd?.tactical_map?.cell_ft || 5;
   const lockedVaultHere = barriersAtOrNear.some(
-    (b) => b.kind === 'door' && b.state === 'locked' && b.pos[0] === x && b.pos[1] === y,
+    (b) => b.kind === 'door' && b.state === 'locked' && chebyshevFt(pos, barrierTargetCell(b), cellFt) <= 5,
   );
 
   if (pc) {
@@ -131,9 +144,17 @@ function buildTileActions(
       chips.push({ label: '盗贼工具撬锁', command: '用盗贼工具撬开祭坛石门' });
     }
     if (isRogue) {
-      chips.push({ label: '附赠隐匿', command: '用附赠动作隐匿' });
       if (dnd?.mode === 'turn_based') {
-        chips.push({ label: '附赠撤离', command: '用附赠动作撤离' });
+        if (dnd.economy.bonus_action) {
+          if (!hasVisibleHostile) {
+            chips.push({ label: '附赠隐匿', command: '用附赠动作隐匿' });
+          }
+          chips.push({ label: '附赠撤离', command: '用附赠动作撤离' });
+        } else if (dnd.economy.action && !isHidden && !hasVisibleHostile) {
+          chips.push({ label: '隐匿', command: '隐匿' });
+        }
+      } else if (!hasVisibleHostile) {
+        chips.push({ label: '隐匿', command: '隐匿' });
       }
     }
     if (prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
@@ -152,7 +173,13 @@ function buildTileActions(
       chips.push({ label: '动作如潮', command: '使用动作如潮' });
     }
     if (!obj) {
-      if (!chips.length) chips.push({ label: '环顾四周', command: '环顾四周' });
+      if (!chips.length) {
+        if (dnd?.mode === 'turn_based' && dnd.economy.action) {
+          chips.push({ label: '闪避', command: '闪避' });
+        } else {
+          chips.push({ label: '环顾四周', command: '环顾四周' });
+        }
+      }
       return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 4) };
     }
     // Moving onto an item must keep both pickup and self actions available.
