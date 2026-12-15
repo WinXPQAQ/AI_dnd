@@ -107,8 +107,27 @@ def narration_facts(result: Resolution):
         return
     survived = set()
     drinker = None
-    for event in result.events:
+    traps = result.state.get("traps", {})
+
+    def disclosed(event):
         if event.public is not True:
+            return False
+        if event.kind.startswith("trap_") or event.kind == "disarm_trap":
+            trap_id = event.payload.get("trap_id")
+            if trap_id is not None:
+                return traps.get(trap_id, {}).get("discovered") is True
+        return True
+
+    for event in result.events:
+        if not disclosed(event):
+            continue
+        # A check is public even on a miss. Never echo a hidden target,
+        # discovery DC or count from a search, even in a diagnostic summary.
+        if event.kind == "search_check":
+            if event.summary:
+                found = any(e.kind == "trap_discovered" and disclosed(e) for e in result.events)
+                text = "你仔细搜查了周围。" if found else "你仔细搜查了周围，没有新的发现。"
+                yield event.kind, event.actor_id, None, text
             continue
         # Fortitude changes the result of this damage packet only. A later
         # hit in the same command can still drop the same creature.
@@ -125,7 +144,11 @@ def narration_facts(result: Resolution):
         summary = event.summary
         if not summary:
             continue
-        if event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
+        if event.kind == "short_rest_healing":
+            amount = event.payload.get("amount")
+            if type(amount) is int and amount >= 0:
+                summary = f"消耗 1 枚生命骰，恢复了 {amount} 点生命值。"
+        elif event.kind == "healed" and drinker is not None and drinker == event.actor_id == event.target_id:
             # Only the capped gain of the drinker is a narration fact. Never
             # use a die total, HP snapshot or spell-healing payload instead.
             amount = event.payload.get("amount")
