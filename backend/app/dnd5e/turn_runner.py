@@ -109,7 +109,7 @@ def _unique(keys):
 _GENERIC_ENEMIES = frozenset({"敌人", "哥布林", "怪物", "守卫", "对方", "它", "他", "目标"})
 _BARE_ENEMY_FILLERS = frozenset((
     "我 现在 先 再 继续 想 要 请 帮我 直接 立刻 马上 尝试 试试 "
-    "用 使用 施放 施展 释放 把 将 向 对 对着 朝 朝着 往 挥 挥击 挥杖 "
+    "用 使用 施放 施展 释放 把 将 向 对 对着 朝 朝着 往 挥 挥击 挥杖 在 "
     "攻击 打 打向 打击 砍 砍向 刺 刺向 捅 射击 射向 敲打 扔 扔向 砸 砸向 投掷 抛 瞄准 "
     "靠近 走近 前往 走到 走向 移动到 泼 泼洒 泼在 泼向 倒 倒在 洒 点燃 "
     "一环 二环 三环 1环 2环 3环 升环 "
@@ -120,7 +120,7 @@ _BARE_ENEMY_FILLERS = frozenset((
 
 def _normalize_enemy_refs(text):
     # Strip spaces and normalize bracketed/numbered enemy qualifiers before binding.
-    # Leave coordinate tuples like (3,4) intact by not touching comma-separated pairs.
+    # Preserve role-vs-ordinal conflicts so "哥布林哨兵1号" can never silently bind to "斥候甲".
     compact = re.sub(r"\s+", "", text)
     compact = re.sub(r"[（(]([甲乙丙丁戊己庚辛壬癸])[）)]", r"\1", compact)
     num_pat = r"([一二两三四五六七八九十0-9]+)"
@@ -130,12 +130,16 @@ def _normalize_enemy_refs(text):
 
     def numbered(match):
         raw = next(g for g in match.groups() if g)
-        return to_cn(raw) + "号哥布林"
+        label = to_cn(raw) + "号哥布林"
+        role = re.search("斥候|哨兵", match[0])
+        if role and not any(role[0] in aliases and label in aliases for aliases in _NAMES.values()):
+            return match[0]
+        return label
 
+    noun = r"(?:(?:哥布林)?(?:斥候|哨兵)|哥布林)"
     compact = re.sub(
-        rf"第{num_pat}[只个名位]?(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵)第{num_pat}[只个名位]?|"
-        rf"{num_pat}号(?:哥布林|斥候|哨兵)|(?:哥布林|斥候|哨兵){num_pat}号|"
-        rf"(?:哥布林|斥候|哨兵){num_pat}(?![,，0-9])",
+        rf"第{num_pat}[只个名位]?{noun}|{noun}第{num_pat}[只个名位]?|"
+        rf"{num_pat}号{noun}|{noun}{num_pat}号|{noun}{num_pat}(?![,，0-9])",
         numbered,
         compact,
     )
@@ -143,9 +147,10 @@ def _normalize_enemy_refs(text):
 
 
 def _bare_enemy_reference(compact, rules, actor_weapons=()):
-    """Allow auto-selecting a sole visible enemy ONLY when the clause decomposes
-    completely into known action/spell/weapon words plus one unadorned generic enemy noun.
-    Any unknown qualifier, digit, bracket, coordinate or descriptive attribute is rejected."""
+    """Verify the entire clause decomposes cleanly into known action/spell/weapon words
+    plus exactly one enemy reference (either an unadorned generic noun or one bound alias
+    collapsed into a single noun). Any unparsed qualifier, exclusion phrase, bracket,
+    unknown ID or second target noun is rejected."""
     tokens = set(_BARE_ENEMY_FILLERS)
     tokens.update(spell.zh for spell in rules.spells.values())
     for base in actor_weapons:
@@ -165,8 +170,8 @@ def _bare_enemy_reference(compact, rules, actor_weapons=()):
 
 
 def _visible_opponents(turn, actor, text):
-    # Resolve explicit identity, coordinate and zone constraints across ALL enemies (including dead/hidden)
-    # and take their intersection. Never degrade an invalid or unrecognized qualifier into a generic match.
+    # Resolve explicit identity, coordinate and zone constraints across ALL enemies (including dead/hidden),
+    # take their intersection, and enforce the SAME complete-clause validation on EVERY target path.
     enemies = {k: row for k, row in turn.actors.items() if k != actor
                and row.get("team") != turn.actors[actor].get("team")}
     visible = [k for k, row in enemies.items() if "dead" not in turn.conditions(k)
@@ -182,38 +187,36 @@ def _visible_opponents(turn, actor, text):
     no_coords = re.sub(r"[（(\[]\s*[）)\]]", "", no_coords)
     compact = _normalize_enemy_refs(no_coords)
 
-    # Reject any qualified/numbered enemy label that does not bind to a known enemy.
-    qualified = re.findall(
-        r"(?:哥布林)?(?:斥候|哨兵)[甲乙丙丁戊己庚辛壬癸]|哥布林[甲乙丙丁戊己庚辛壬癸]|[一二两三四五六七八九十0-9]+号哥布林",
-        compact,
-    )
-    if any(not any(label == row.get("name") or label in _NAMES.get(k, ()) for k, row in enemies.items())
-           for label in qualified):
-        return []
-
     named = _named_targets(compact, enemies)
-    # Check if an explicit zone qualifier (e.g. "偏室里的哥布林甲") conflicts with the target's zone.
     zones = turn.state.get("zones") or {}
     zone_hits = [
         zid for zid, zrow in zones.items()
         if any(label and label in compact for label in (zrow.get("name"), *_ZONE_ALIASES.get(zid, ())))
     ]
-    if named or coords:
+    if named or coords or zone_hits:
+        if len(named) > 1 or len(zone_hits) > 1:
+            return []
+        clause = compact
         candidates = set(enemies)
         if named:
-            candidates &= set(named)
+            key = named[0]
+            aliases = (key, enemies[key].get("name"), *_NAMES.get(key, ()))
+            label = max((a for a in aliases if a and a in clause), key=len)
+            clause = clause.replace(label, "敌人", 1)
+            candidates = {key}
         if coords:
-            pt = coords[0]
-            candidates &= {k for k, row in enemies.items() if row.get("pos") == pt}
-            if not named and not _bare_enemy_reference(compact, turn.rules, actor_weapons):
-                return []
+            candidates &= {k for k, row in enemies.items() if row.get("pos") == coords[0]}
         if zone_hits:
-            if len(zone_hits) > 1:
+            zid = zone_hits[0]
+            labels = (zones[zid].get("name"), *_ZONE_ALIASES.get(zid, ()))
+            zone_label = max((a for a in labels if a and a in clause), key=len, default=None)
+            if not zone_label:
                 return []
-            candidates &= {k for k, row in enemies.items() if row.get("zone") == zone_hits[0]}
-        if not candidates or not (candidates <= set(visible)):
+            clause = re.sub(re.escape(zone_label) + r"[里内中]?", "", clause, count=1)
+            candidates &= {k for k, row in enemies.items() if row.get("zone") == zid}
+        if len(candidates) != 1 or not (candidates <= set(visible)):
             return []
-        return [k for k in enemies if k in candidates]
+        return list(candidates) if _bare_enemy_reference(clause, turn.rules, actor_weapons) else []
 
     if re.search("最近|面前|旁边|身边", compact) and visible:
         distances = {k: distance_ft(turn.actors[actor]["pos"], enemies[k]["pos"]) for k in visible}
