@@ -28,12 +28,13 @@ _NAMES = {
     "oil_flask_pc": ("随身灯油", "我的灯油"), "oil_flask_table": ("桌上灯油", "桌上的灯油", "桌上的那瓶灯油", "桌边灯油"),
     "goblin_1": ("斥候甲", "哥布林甲", "斥候", "一号哥布林"),
     "goblin_2": ("哨兵乙", "哥布林乙", "哨兵", "二号哥布林"),
-    "vault_skeleton": ("祭坛骸骨守卫", "骸骨守卫", "骷髅", "守卫", "骨架"),
+    "vault_skeleton": ("祭坛骸骨守卫", "骸骨守卫", "骷髅守卫", "骷髅", "骸骨", "守卫", "骨架"),
     "sealed_scroll": ("封印羊皮纸", "羊皮纸", "密卷", "卷轴"),
 }
 _WEAPONS = {"quarterstaff": "短棍|法杖|木杖|长棍|手杖", "dagger": "匕首|短刀",
             "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "longbow": "长弓|弓箭",
-            "unarmed": "徒手|拳"}
+            "mace": "钉头锤|战锤", "unarmed": "徒手|拳"}
+SUPPORT_SPELLS = frozenset({"bless", "healing_word", "cure_wounds"})
 _FEATURES = {
     "second_wind": r"(?:回气|重振精神|second_?wind)(?:恢复生命值|疗伤|自疗)?",
     "action_surge": r"(?:动作如潮|action_?surge)",
@@ -93,6 +94,7 @@ _BARE_ENEMY_FILLERS = frozenset({
     "我", "现在", "先", "再", "继续", "想", "要", "请", "帮我", "直接", "立刻", "马上", "尝试", "试试",
     "用", "使用", "施放", "施展", "释放", "把", "将", "向", "对", "对着", "朝", "朝着", "往", "挥", "挥击", "挥杖", "在",
     "攻击", "打", "打向", "打击", "砍", "砍向", "刺", "刺向", "捅", "射击", "射向", "射", "敲打", "扔", "扔向", "砸", "砸向", "投掷", "抛", "瞄准",
+    "敲击", "锤击", "挥动", "挥舞", "猛砸", "一下",
     "靠近", "走近", "前往", "走到", "走向", "移动到", "泼", "泼洒", "泼在", "泼向", "倒", "倒在", "洒", "点燃",
     "一环", "二环", "三环", "1环", "2环", "3环", "升环",
     "随身", "我的", "灯油瓶", "灯油", "油瓶", "脚下", "脚边", "身上", "附近", "旁边", "身边", "面前", "跟前", "最近", "眼前",
@@ -146,6 +148,8 @@ def _spell_creature_clause(clause, spell):
     if spell == "火焰箭":
         target += r"(?:脚下的?(?:灯油|油迹|油渍|油洼|油面)|身上的?灯油)?"
     cast = rf"(?:使用|用|施放|释放|施展)?(?:升环)?(?:{_N}环)?{re.escape(spell)}"
+    if "点燃" in clause and spell != "火焰箭":
+        return False
     aim = r"(?:攻击|打击|打向|打|射向|瞄准|点燃|对着|朝着|向|对|朝|往)?"
     lead = r"(?:(?:我|现在|先|再|继续|想|要|请|帮我|直接|立刻|马上|尝试|试试))*"
     return bool(re.fullmatch(rf"{lead}(?:{cast}{aim}{target}|{aim}{target}{cast})", clause))
@@ -160,7 +164,8 @@ def _target_action(text):
     # creature, while 打开 remains an object interaction.
     if re.search(r"射击|射向|弓\s*射", text):
         return "shoot"
-    if re.search("攻击|刺向|砍|捅|投掷|挥击|挥杖|打(?!开)", text):
+    if re.search("攻击|刺向|砍|捅|投掷|挥击|挥杖|打(?!开)", text) or (
+            re.search(_WEAPONS["mace"], text) and re.search("砸|敲击|锤击", text)):
         return "attack"
     return None
 
@@ -244,6 +249,7 @@ def _spell_ids(text, rules):
 # Split it only when the right side starts a separate action. Keep the tail verbatim.
 _NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|推开|拉动|拨动|走|移动|前往|进入|撤离|放下|结束回合|观察|环顾"
                 r"|发动|开启|回气|重振精神|动作如潮|恢复回合制|继续战斗|回到回合制|起身|站起来"
+                r"|驱散|引导神力|祝福术|疗伤术|治疗真言|圣火术|曳光弹"
                 r"|[向往朝][东西南北左右](?:方|边)?(?:走|移动|退|挪))")
 _BOUNDARY = re.compile(
     rf"[。；;！!]+|然后|接着|之后再|随后|接下来|并(?:且)?(?!使?用奥术回想)(?=\s*(?:趁机|立即|立刻|再)?{_NEXT_ACTION})"
@@ -301,6 +307,59 @@ class ParsedIntent:
     throwing: bool = False
 
 
+def _actor_list(labels, state):
+    """Bind every complete name before visibility filtering. Never drop a bad list member."""
+    actor = state.get("player_id", "pc")
+    names = []
+    for label in re.split(r"、|,|和|与|以及|及", labels):
+        if label in ("我", "自己", "我自己", "自身", "本人"):
+            key = actor
+        else:
+            key = unique([k for k, row in state["actors"].items()
+                          if label and label in (k, row.get("name"), *_NAMES.get(k, ()))])
+        if key is None or key in names:
+            return TargetRef()
+        names.append(key)
+    return TargetRef(names=tuple(names), direct=True)
+
+
+def _support_ref(compact, state, spell_id, spell):
+    # Only Bless defaults to self. A failed name match never becomes a self-cast.
+    lead = r"(?:我|现在|先|再|请|直接|立刻|立即|尝试|帮我)*"
+    name = "(?:" + "|".join(map(re.escape, (spell.zh, spell_id, spell.name.replace(" ", "")))) + ")"
+    cast = rf"(?:使用|用|施放|释放|施展|来个)?(?:升环)?(?:{_N}环)?{name}"
+    healing = spell_id != "bless"
+    self_only = r"(?:自疗|回血)" if healing else ""
+    if re.fullmatch(lead + cast + self_only, compact, re.IGNORECASE):
+        return _actor_list("自己", state)
+    before = rf"{lead}(?:给|对|为|向)(.+?){cast}"
+    recipient = (r"(?:给|对|为|治疗|治愈)?(.+?)(?:治疗|疗伤|回血)?" if healing else
+                 r"(?:施加给|施放给|施放在|给|对|为)?(.+?)(?:身上)?")
+    after = lead + cast + recipient
+    for pattern in (before, after):
+        if match := re.fullmatch(pattern, compact, re.IGNORECASE):
+            return _actor_list(match[1], state)
+    return TargetRef()
+
+
+def _turn_undead_ref(compact, state):
+    use = r"(?:使用|用|发动|施放|施展|激活)?"
+    lead = rf"(?:我|请|现在|先|再|立即|立刻)*{use}"
+    channel = r"(?:引导神力[:,]?)?"
+    undead = r"(?:不死(?:生物)?|亡灵)"
+    feature = rf"(?:引导神力(?:[:,]?驱散)?|{channel}驱散(?:所有|全部)?(?:可见的?)?{undead})"
+    if re.fullmatch(lead + feature, compact):
+        return TargetRef(direct=True, creature_kind="undead")
+    # Explicit selection is disjoint from the generic form. Unknown, duplicate
+    # and partially matched targets must never broaden to the whole area.
+    for pattern in (rf"(?:我|请|先)?(?:对|向)(.+?){use}{feature}",
+                    rf"{lead}{channel}驱散(?:{undead})?:?(.+)", rf"{lead}{channel}(?:把|将)(.+)驱散"):
+        if match := re.fullmatch(pattern, compact):
+            label = match[1]
+            return _actor_list(label[1:-1] if label.startswith("(") and label.endswith(")") else label, state)
+    return TargetRef()
+
+
 def _ground_reference(text, action, spell_id):
     compact = re.sub(r"\s+", "", text).rstrip("。！!，,")
     coord = rf"\({_POINT.pattern}\)|{_POINT.pattern}"
@@ -340,6 +399,10 @@ def _target(text, state, action, spell_id, rules):
         if zone.get("name"):
             identity = identity.replace(zone["name"], " ")
     names = tuple(named_targets(identity, enemies))
+    # In the multi-encounter cellar 守卫 names the guardian. Before it spawns,
+    # the old generic M2 noun must not silently select the only visible scout.
+    if state.get("encounters") and "守卫" in identity and not names:
+        return TargetRef(coords=coords)
     # Fold the complete name first. A name like 祭坛守护者 does not by itself
     # constrain its bearer to the 祭坛 zone.
     if len(names) == 1:
@@ -392,6 +455,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("enter_turn_based")
     if re.fullmatch(r"(?:我|先|现在)*(?:起身|站起来|爬起来)", compact):
         return intent("combat_maneuver", verb="stand")
+    if "引导神力" in compact or "驱散" in compact:
+        return intent("use_feature", feature_id="turn_undead", target=_turn_undead_ref(compact, state))
     for feature_id, name in _FEATURES.items():
         if re.fullmatch(rf"(?:我|请|现在|先|立即|立刻)*(?:使用|用|开启|启动|发动|激活)?(?:战士特性)?{name}",
                         compact, re.IGNORECASE):
@@ -433,6 +498,10 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if len(spells) > 1:
         return intent()
     spell_id = unique(spells)
+    slot = re.search(rf"({_N})环", compact)
+    if spell_id in SUPPORT_SPELLS:
+        return intent("cast_spell", spell_id=spell_id, slot_level=_number(slot[1]) if slot else 1,
+                      target=_support_ref(compact, state, spell_id, rules.spells[spell_id]))
     verb = next((v for v, pattern in _ACTIONS.items() if re.search(pattern, text)), None)
     if spell_id == "mage_hand" or not spell_id and _HAND_REFERENCE.search(text):
         action = "mage_hand"
@@ -450,6 +519,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
                 action = "move"
 
     weapons = tuple(k for k, pat in _WEAPONS.items() if re.search(pat, compact))
+    if "mace" in weapons and (len(weapons) != 1 or re.search("投掷|扔|抛", compact)):
+        return intent()
     if action == "shoot":
         # A shot cannot fall back to a melee profile, even at adjacent range.
         bows = ("shortbow", "longbow")
@@ -460,9 +531,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     ref = _target(text, state, action, spell_id, rules)
     origin = state["actors"][state.get("player_id", "pc")]["pos"]
     point = ref.coords[0] if ref.coords else _relative_point(compact, origin)
-    slot = re.search(rf"({_N})环", compact)
     exclusions = tuple(_EXCLUSION.findall(text))
-    if len(ref.coords) > 1 or exclusions:
+    if len(ref.coords) > 1 or exclusions or (spell_id == "sacred_flame" and slot):
         action = None
     return intent(action, target=ref, spell_id=spell_id, slot_level=_number(slot[1]) if slot else None,
                   exclusions=exclusions, verb=verb, point=point, destination_zone=_zone_name(text, zones),
