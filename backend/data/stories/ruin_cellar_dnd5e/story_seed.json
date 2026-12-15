@@ -578,6 +578,7 @@
             "ai": "skeleton",
             "name": "祭坛骸骨守卫",
             "faction": "hostile",
+            "creature_type": "undead",
             "cr": "1/4",
             "zone": "altar_vault",
             "pos": [
@@ -586,23 +587,23 @@
             ],
             "speed_ft": 30,
             "reach_ft": 5,
-            "ac": 13,
+            "ac": 14,
             "hp": 13,
             "max_hp": 13,
             "temp_hp": 0,
             "proficiency_bonus": 2,
             "abilities": {
               "str": 10,
-              "dex": 14,
+              "dex": 16,
               "con": 15,
               "int": 6,
               "wis": 8,
               "cha": 5
             },
-            "damage_vulnerabilities": [
+            "vulnerabilities": [
               "bludgeoning"
             ],
-            "damage_immunities": [
+            "immunities": [
               "poison"
             ],
             "condition_immunities": [
@@ -613,18 +614,18 @@
               {
                 "id": "shortsword",
                 "name": "短剑",
-                "attack_bonus": 4,
+                "attack_bonus": 5,
                 "damage_dice": "1d6",
-                "damage_mod": 2,
+                "damage_mod": 3,
                 "damage_type": "piercing",
                 "reach_ft": 5
               },
               {
                 "id": "shortbow",
                 "name": "短弓",
-                "attack_bonus": 4,
+                "attack_bonus": 5,
                 "damage_dice": "1d6",
-                "damage_mod": 2,
+                "damage_mod": 3,
                 "damage_type": "piercing",
                 "range_ft": [
                   80,
