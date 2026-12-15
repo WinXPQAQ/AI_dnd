@@ -39,12 +39,15 @@ SPELLS = {
     "bless": Spell("Bless", "祝福术", 1, "action", 30, True, True, 60, "VSM"),
     "cure_wounds": Spell("Cure Wounds", "疗伤术", 1, "action", 0, True, components="VS"),
     "divine_smite": Spell("Divine Smite", "至圣斩", 1, "bonus", 0, True, components="V"),
+    "entangle": Spell("Entangle", "纠缠术", 1, "action", 90, True, True, 60, "VS"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
     "lesser_restoration": Spell("Lesser Restoration", "次级复原术", 2, "bonus", 5, True, components="VS"),
     "hold_person": Spell("Hold Person", "定身术", 2, "action", 60, True, True, 60, "VSM"),
+    "hunters_mark": Spell("Hunter's Mark", "猎人印记", 1, "bonus", 90, True, True, 3600, "V"),
+    "longstrider": Spell("Longstrider", "大步奔行", 1, "action", 5, True, duration_sec=3600, components="VSM"),
     "magic_missile": Spell("Magic Missile", "魔法飞弹", 1, "action", 120, True, components="VS"),
     "sacred_flame": Spell("Sacred Flame", "圣火术", 0, "action", 60, True, components="VS"),
     "web": Spell("Web", "蛛网术", 2, "action", 60, True, True, 3600, "VSM"),
@@ -86,6 +89,7 @@ CLASSES = {
     "wizard": {"hit_die": 6, "saving_throws": ("int", "wis"), "spell_ability": "int"},
     "cleric": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "wis"},
     "paladin": {"hit_die": 10, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
+    "ranger": {"hit_die": 10, "saving_throws": ("str", "dex"), "spell_ability": "wis"},
 }
 
 EQUIPMENT = {
