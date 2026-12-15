@@ -30,6 +30,15 @@ interface DndStatusHudProps {
   onPrefillCommand?: (text: string) => void;
 }
 
+const ABILITY_ZH: Record<string, string> = {
+  str: '力量',
+  dex: '敏捷',
+  con: '体质',
+  int: '智力',
+  wis: '感知',
+  cha: '魅力',
+};
+
 function abilityMod(score: number): string {
   const m = Math.floor((score - 10) / 2);
   return m >= 0 ? `+${m}` : `${m}`;
@@ -262,7 +271,7 @@ export function DndStatusHud({
       {objective && (
         <div
           className={styles.objectiveRow}
-          data-status={objective.status}
+          data-status={objective.kind === 'defeat' ? 'failed' : objective.status}
           data-testid="dnd-objective-bar"
           aria-label="当前冒险目标"
         >
@@ -272,7 +281,11 @@ export function DndStatusHud({
             <Compass size={12} className={styles.objectiveIcon} aria-hidden="true" />
           )}
           <span className={styles.objectivePrefix}>
-            {objective.status === 'completed' ? '通关达成' : '当前目标'}
+            {objective.status === 'completed'
+              ? '通关达成'
+              : objective.status === 'failed' || objective.kind === 'defeat'
+                ? '冒险战败'
+                : '当前目标'}
           </span>
           <span className={styles.objectiveLabel}>{objective.label}</span>
         </div>
@@ -291,8 +304,52 @@ export function DndStatusHud({
         dnd.shield_of_faith ||
         dnd.hunters_mark_target ||
         dnd.can_move_hunters_mark ||
-        dnd.longstrider) && (
+        dnd.longstrider ||
+        dnd.pact_magic ||
+        dnd.hex_target ||
+        dnd.can_move_hex ||
+        dnd.stable) && (
         <div className={styles.effectsRow}>
+          {dnd.stable && actor.hp <= 0 && (
+            <span
+              className={styles.stableBadge}
+              data-testid="dnd-stable-badge"
+              title="SRD 5.2.1：生命值 0 且已稳定，安全脱战后可等待 1d4 小时苏醒并恢复 1 点生命值"
+            >
+              <Heart size={11} aria-hidden="true" />
+              昏迷·已稳定{dnd.can_recover_stable ? '（可等待苏醒）' : ''}
+            </span>
+          )}
+          {dnd.pact_magic && (
+            <span
+              className={styles.warlockBadge}
+              data-testid="dnd-pact-magic-badge"
+              title={`契约魔法：${dnd.pact_magic.slot_level} 环契约位 ${dnd.pact_magic.current}/${dnd.pact_magic.max}（短休与长休全部恢复）`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              契约位({dnd.pact_magic.slot_level}环) {dnd.pact_magic.current}/{dnd.pact_magic.max}
+            </span>
+          )}
+          {dnd.hex_target && (
+            <span
+              className={styles.warlockBadge}
+              data-testid="dnd-hex-badge"
+              title={`脆弱诅咒：命中该目标追加 1d6 黯蚀伤，目标${ABILITY_ZH[dnd.hex_target.ability] ?? dnd.hex_target.ability}属性检定受劣势（专注）`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              脆弱诅咒：{dnd.hex_target.name}（{ABILITY_ZH[dnd.hex_target.ability] ?? dnd.hex_target.ability}劣势）
+            </span>
+          )}
+          {!dnd.hex_target && dnd.can_move_hex && (
+            <span
+              className={styles.warlockBadge}
+              data-testid="dnd-hex-badge"
+              title="原诅咒目标已倒下，后续本人回合可用附赠动作转移脆弱诅咒至 90ft 内可见新目标"
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              脆弱诅咒 · 可转移
+            </span>
+          )}
           {dnd.hunters_mark_target && (
             <span
               className={styles.rangerBadge}

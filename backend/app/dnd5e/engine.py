@@ -67,7 +67,16 @@ def _derive_public_objective(state: dict[str, Any]) -> dict[str, str] | None:
     stages = spec.get("stages") or {}
     base_meta = {"door_id": door_id, "sanctum_zone": sanctum_zone, "relic_id": relic_id}
 
-    if state.get("ending"):
+    ending = state.get("ending")
+    if ending:
+        if isinstance(ending, dict) and ending.get("outcome") == "defeat":
+            return {
+                "id": "defeat",
+                "kind": "defeat",
+                "label": ending.get("title") or "冒险者重伤阵亡，本次探索失败",
+                "status": "failed",
+                **base_meta,
+            }
         return {
             "id": "victory",
             "kind": "victory",
@@ -478,17 +487,23 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
-    """Exact full-string match for pending reaction/decision options (strict prefix for M13 divine_smite)."""
+    """Exact full-string match for pending reaction/decision options (strict prefix for divine_smite & hellish_rebuke)."""
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
         return None
     pid = str(pending.get("pending_id", ""))
-    for opt in pending.get("options", ()):
+    options = pending.get("options", ())
+    strict_window = any(
+        str(opt.get("command_kind", "")) in ("divine_smite", "hellish_rebuke")
+        or str(opt.get("option_id", "")) == "pass_rebuke"
+        or str(opt.get("option_id", "")).startswith("hellish_rebuke")
+        for opt in options
+    )
+    for opt in options:
         oid = str(opt.get("option_id", ""))
-        cmd_kind = str(opt.get("command_kind", ""))
         if action_id == f"dnd5e_pending:{pid}:{oid}":
             return pid, oid, str(opt.get("label") or oid)
-        if cmd_kind != "divine_smite" and action_id == oid:
+        if not strict_window and action_id == oid:
             return pid, oid, str(opt.get("label") or oid)
     return None
 

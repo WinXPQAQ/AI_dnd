@@ -111,6 +111,13 @@
   color: #b4f5cc;
 }
 
+.warlockPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(158, 92, 224, 0.28);
+  color: #e4c6ff;
+}
+
 .target {
   color: #d9b66b;
 }

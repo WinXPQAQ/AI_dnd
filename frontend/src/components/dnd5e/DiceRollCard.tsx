@@ -99,6 +99,21 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     巨像杀手
                   </span>
                 )}
+                {roll.eldritch_blast && (
+                  <span className={styles.warlockPill} data-testid="dnd-roll-eldritch-blast">
+                    魔能爆
+                  </span>
+                )}
+                {roll.hex && (
+                  <span className={styles.warlockPill} data-testid="dnd-roll-hex">
+                    脆弱诅咒
+                  </span>
+                )}
+                {roll.hellish_rebuke && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-hellish-rebuke">
+                    炼狱叱喝
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

@@ -146,6 +146,14 @@
   pointer-events: none;
 }
 
+.hexRing {
+  fill: none;
+  stroke: #c78aff;
+  stroke-width: 1.4;
+  stroke-dasharray: 3 2;
+  pointer-events: none;
+}
+
 .barrierWall {
   stroke: #9e9686;
   stroke-width: 2.6;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
 import {
+  canOfferHex,
   canOfferHuntersMarkFree,
   canOfferHuntersMarkPaid,
   canOfferLongstrider,
@@ -149,15 +150,41 @@ function buildTileActions(
     (w) => typeof w.thrown_range_ft === 'number' && isAvailableWeapon(w),
   );
 
+  if (dnd && dnd.actor.hp <= 0) {
+    if (pc) {
+      if (dnd.can_recover_stable) {
+        return {
+          title: `${pc.label} (${x},${y}) · 昏迷已稳定`,
+          chips: [{ label: '等待苏醒', command: '等待苏醒' }],
+        };
+      }
+      return {
+        title: `${pc.label} (${x},${y}) · 昏迷`,
+        chips: [],
+        note: '当前处于昏迷状态，无法采取常规行动',
+      };
+    }
+    return {
+      title: hostile ? `${hostile.label} (${x},${y}) · ${distFt}ft` : `坐标 (${x},${y}) · 距 ${distFt}ft`,
+      chips: [],
+      note: '你当前处于昏迷状态，无法采取行动',
+    };
+  }
+
   if (hostile) {
     const hpNote =
       typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
         ? ` · HP ${hostile.hp}/${hostile.max_hp}`
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const isHexed = dnd?.hex_target?.id === hostile.id;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (canMagicAct) {
+      if (cantrips.some((s) => s.includes('魔能爆')) && distFt <= 120) {
+        chips.push({ label: '魔能爆', command: `对${hostile.label}施放魔能爆` });
+        chips.push({ label: '斥力魔能爆', command: `用斥力魔能爆击退${hostile.label}` });
+      }
       if (prepared.some((s) => s.includes('灼热射线')) && slot2 !== null && distFt <= 120) {
         chips.push({ label: `${p2}灼热射线`, command: `用${p2}灼热射线攻击${hostile.label}` });
       }
@@ -202,6 +229,11 @@ function buildTileActions(
       } else if (canOfferHuntersMarkPaid(dnd, slot1) && slot1 !== null) {
         const hmSlot = explicitSlotZh(slot1);
         chips.push({ label: `${hmSlot}猎人印记`, command: `消耗${hmSlot}对${hostile.label}施放猎人印记` });
+      }
+      if (dnd?.can_move_hex) {
+        chips.push({ label: '转移脆弱诅咒', command: `转移脆弱诅咒至${hostile.label}` });
+      } else if (canOfferHex(dnd, slot1)) {
+        chips.push({ label: '脆弱诅咒', command: `对${hostile.label}施放脆弱诅咒` });
       }
     }
     if (canWeaponAct) {
@@ -340,6 +372,8 @@ function buildTileActions(
     if (dnd?.can_ready && inCombat) {
       if (cantrips.some((s) => s.includes('火焰箭'))) {
         chips.push({ label: '预备火焰箭', command: '预备火焰箭，有敌人现身就射击' });
+      } else if (cantrips.some((s) => s.includes('魔能爆'))) {
+        chips.push({ label: '预备魔能爆', command: '预备魔能爆，有敌人现身就施放' });
       } else if (cantrips.some((s) => s.includes('圣火'))) {
         chips.push({ label: '预备圣火术', command: '预备圣火术，有敌人现身就施放' });
       }
@@ -812,6 +846,7 @@ export function TacticalMiniMap({
                 tok.grappled ? '受擒' : '',
                 tok.restrained ? '束缚' : '',
                 dnd?.hunters_mark_target?.id === tok.id ? '猎人印记' : '',
+                dnd?.hex_target?.id === tok.id ? '脆弱诅咒' : '',
                 tok.kind === 'trap' ? (tok.armed === false ? '已解除' : '已武装') : '',
               ]
                 .filter(Boolean)
@@ -884,6 +919,9 @@ export function TacticalMiniMap({
                   </circle>
                   {dnd?.hunters_mark_target?.id === tok.id && (
                     <circle cx={cx} cy={cy} r={11.8} className={styles.markedRing} />
+                  )}
+                  {dnd?.hex_target?.id === tok.id && (
+                    <circle cx={cx} cy={cy} r={11.8} className={styles.hexRing} />
                   )}
                   <text x={cx} y={cy + 3.5} className={styles.tokText}>
                     {glyph}

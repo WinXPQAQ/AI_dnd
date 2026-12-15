@@ -1532,6 +1532,110 @@
           },
           "conditions": []
         }
+      },
+      "warlock": {
+        "id": "warlock",
+        "name": "江寒鸦",
+        "class_name": "邪术师",
+        "summary": "3 级邪术师 · 邪魔宗主短休契约与斥力控场（镶钉皮甲 AC 14 / HP 24 / 契约 2 环位×2 短休全回 / 魔能爆+苦痛+斥力击退 / 黑暗赐福 +6 临时HP / 脆弱诅咒 / 炼狱叱喝 / 灼热射线）",
+        "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是江寒鸦，一名 3 级邪魔宗主邪术师，身着镶钉皮甲（AC 14，生命值 24/24），此刻站在积水礼拜堂（2,4）的干燥石阶上。你握有 2 个短休全额恢复的 2 环契约法术位（DC 13，法术攻击 +5），精通「魔能爆」（苦痛 1d10+3 / 斥力击退 10 英尺）、「法师之手」与「黑暗赐福」（击倒获 6 点临时生命值），准备了「脆弱诅咒」「炼狱叱喝」「灼热射线」「迷踪步」「定身术」，随身携带着匕首、橡木短棍与一瓶随身灯油。\n\n前方 10 英尺的浅水中（4,4），一具溺水僵尸正缓缓涉水逼近；东侧关着的值房木门后隐约传来骨节碰撞声，北侧是上锁的钟室铁木门。\n\n你可以用自由中文行动——例如先「对溺水僵尸施放脆弱诅咒」再「用斥力魔能爆击退溺水僵尸」控距收割、受击时以「炼狱叱喝」烈焰反击，或凭「法师之手」「迷踪步」夺取钥匙与裂纹青铜镇钟铃，战隙「短休」即可重充契约法术位。",
+        "actor": {
+          "id": "pc",
+          "name": "江寒鸦",
+          "faction": "party",
+          "class_id": "warlock",
+          "class_name": "邪术师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            2,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 8,
+            "dex": 14,
+            "con": 14,
+            "int": 12,
+            "wis": 10,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "arcana",
+            "intimidation"
+          ],
+          "traits": [
+            "pact_magic",
+            "agonizing_blast",
+            "repelling_blast",
+            "dark_ones_blessing"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "2": 2
+            },
+            "max_slots": {
+              "2": 2
+            },
+            "cantrips": [
+              "eldritch_blast",
+              "mage_hand"
+            ],
+            "prepared": [
+              "hex",
+              "hellish_rebuke",
+              "misty_step",
+              "hold_person",
+              "scorching_ray"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            },
+            {
+              "id": "quarterstaff",
+              "name": "橡木短棍",
+              "attack_bonus": 1,
+              "damage_dice": "1d6",
+              "damage_mod": -1,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "features": {},
+          "conditions": []
+        }
       }
     }
   }

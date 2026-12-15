@@ -1394,6 +1394,109 @@
         },
         "conditions": []
       }
+    },
+    "warlock": {
+      "id": "warlock",
+      "name": "江寒鸦",
+      "class_name": "邪术师",
+      "summary": "3 级邪术师 · 邪魔宗主短休契约与斥力控场（镶钉皮甲 AC 14 / HP 24 / 契约 2 环位×2 短休全回 / 魔能爆+苦痛+斥力击退 / 黑暗赐福 +6 临时HP / 脆弱诅咒 / 炼狱叱喝 / 灼热射线）",
+      "actor": {
+        "id": "pc",
+        "name": "江寒鸦",
+        "faction": "party",
+        "class_id": "warlock",
+        "class_name": "邪术师",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "cellar_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 12,
+          "wis": 10,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "intimidation"
+        ],
+        "traits": [
+          "pact_magic",
+          "agonizing_blast",
+          "repelling_blast",
+          "dark_ones_blessing"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "2": 2
+          },
+          "max_slots": {
+            "2": 2
+          },
+          "cantrips": [
+            "eldritch_blast",
+            "mage_hand"
+          ],
+          "prepared": [
+            "hex",
+            "hellish_rebuke",
+            "misty_step",
+            "hold_person",
+            "scorching_ray"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          },
+          {
+            "id": "quarterstaff",
+            "name": "橡木短棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {},
+        "conditions": []
+      }
     }
   }
 }

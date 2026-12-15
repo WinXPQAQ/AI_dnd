@@ -17,6 +17,9 @@ export interface DndRollRecord {
   sacred_weapon?: boolean;
   hunters_mark?: boolean;
   colossus_slayer?: boolean;
+  eldritch_blast?: boolean;
+  hex?: boolean;
+  hellish_rebuke?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -250,6 +253,11 @@ export interface Dnd5eView {
   can_move_hunters_mark?: boolean;
   longstrider?: { speed_bonus_ft: number; remaining_sec: number } | null;
   can_escape_entangle?: boolean;
+  pact_magic?: { slot_level: number; current: number; max: number } | null;
+  hex_target?: { id: string; name: string; ability: string } | null;
+  can_move_hex?: boolean;
+  stable?: boolean;
+  can_recover_stable?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

@@ -79,6 +79,16 @@ export function canOfferLongstrider(dnd: Dnd5eView | undefined, slot: number | n
   );
 }
 
+export function canOfferHex(dnd: Dnd5eView | undefined, slot: number | null): boolean {
+  return Boolean(
+    dnd &&
+      (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
+      dnd.actor.prepared?.some((s) => s.includes('脆弱诅咒')) &&
+      slot !== null &&
+      !dnd.concentration,
+  );
+}
+
 // Grates occupy their projected cells. Their side controls the drawing, unlike wall edges.
 export function isGrateCell(barriers: DndTacticalBarrier[], x: number, y: number): boolean {
   return barriers.some((b) => b.kind === 'grate' && b.pos[0] === x && b.pos[1] === y);
@@ -229,6 +239,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
   if (world.mode === 'dnd5e') {
     const dnd = world.dnd5e;
     if (!dnd || dnd.pending) return [];
+    if (dnd.actor.hp <= 0) {
+      if (dnd.can_recover_stable) {
+        return [{ label: '等待苏醒（1d4 小时回 1 HP）', text: '等待苏醒', kind: 'item' }];
+      }
+      if (dnd.mode === 'turn_based') {
+        return [{ label: '退出回合制', text: '退出回合制', kind: 'inspect' }];
+      }
+      return [];
+    }
     const tracked = tracksTurnEconomy(dnd);
     const canMagicAct = !tracked || dnd.economy.action;
     const canWeaponAct = canMagicAct || dnd.economy.extra_action;
@@ -248,10 +267,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const p2 = slot2Level && slot2Level > 2 ? ({ 3: '三环', 4: '四环', 5: '五环' }[slot2Level] ?? `${slot2Level}环`) : '';
     const isPaladin = dnd.actor.class_name === '圣武士';
     const isRanger = dnd.actor.class_name === '游侠';
-    const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
+    const isWarlock = dnd.actor.class_name === '邪术师';
+    const isWizard = !isWarlock && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       !isPaladin &&
       !isRanger &&
+      !isWarlock &&
       (cantrips.some((s) => s.includes('圣火')) ||
         prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
@@ -278,6 +299,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasHuntersMarkFree = canOfferHuntersMarkFree(dnd);
     const hasHuntersMarkPaid = canOfferHuntersMarkPaid(dnd, slot1Level);
     const hasLongstrider = canOfferLongstrider(dnd, slot1Level);
+    const hasHex = canOfferHex(dnd, slot1Level);
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
     const spiritualWeapon = dnd.summons.find(
@@ -380,6 +402,21 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         }
+        if (isWarlock && hostileRangeFt <= 90) {
+          if (dnd.can_move_hex) {
+            chips.push({
+              label: `转移脆弱诅咒 → ${hostile.name}`,
+              text: `转移脆弱诅咒至${hostile.name}`,
+              kind: 'upgrade',
+            });
+          } else if (hasHex) {
+            chips.push({
+              label: `脆弱诅咒 → ${hostile.name}`,
+              text: `对${hostile.name}施放脆弱诅咒`,
+              kind: 'upgrade',
+            });
+          }
+        }
         if (isCleric) {
           if (canMagicAct) {
             if (hasGuidingBolt) {
@@ -427,6 +464,28 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             } else if (hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.fog_cloud_ok && chips.length < 3) {
               const [fx, fy] = hostileTok.pos;
               chips.push({ label: `${p1}云雾术 → (${fx},${fy})`, text: `在(${fx},${fy})施放${p1}云雾术`, kind: 'item' });
+            }
+          }
+        } else if (isWarlock) {
+          if (canMagicAct) {
+            if (hostileRangeFt <= 120 && cantrips.some((s) => s.includes('魔能爆'))) {
+              chips.push({
+                label: `魔能爆 → ${hostile.name}`,
+                text: `对${hostile.name}施放魔能爆`,
+                kind: 'item',
+              });
+              chips.push({
+                label: `斥力魔能爆 → ${hostile.name}`,
+                text: `用斥力魔能爆击退${hostile.name}`,
+                kind: 'item',
+              });
+            }
+            if (hasScorchingRay && hostileRangeFt <= 120 && chips.length < 3) {
+              chips.push({
+                label: `${p2}灼热射线 → ${hostile.name}`,
+                text: `用${p2}灼热射线攻击${hostile.name}`,
+                kind: 'item',
+              });
             }
           }
         } else if (canWeaponAct) {
@@ -525,6 +584,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (dnd.can_ready && !hostile) {
         if (isWizard) {
           chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
+        } else if (isWarlock && cantrips.some((s) => s.includes('魔能爆'))) {
+          chips.push({ label: '预备魔能爆', text: '预备魔能爆，有敌人现身就施放', kind: 'item' });
         } else if (isCleric) {
           chips.push({ label: '预备圣火术', text: '预备圣火术，有敌人现身就施放', kind: 'item' });
         } else if (isRanger && hasLongbow) {
@@ -661,7 +722,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    const canAttack = isWizard || isCleric ? canMagicAct : canWeaponAct;
+    const canAttack = isWizard || isCleric || isWarlock ? canMagicAct : canWeaponAct;
     const firstVisibleHostile = canAttack ? visibleHostiles[0] : undefined;
     const sideDoorName = sideClosedDoor?.name || '木门';
 
@@ -721,6 +782,73 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({
           label: `火焰箭 → ${firstVisibleHostile.label}`,
           text: `用火焰箭攻击${firstVisibleHostile.label}`,
+          kind: 'item',
+        });
+      }
+    } else if (isWarlock) {
+      const firstHexHostile = visibleHostiles[0];
+      if (firstHexHostile && distFtTo(firstHexHostile.pos) <= 90) {
+        if (dnd.can_move_hex) {
+          chips.push({
+            label: `转移脆弱诅咒 → ${firstHexHostile.label}`,
+            text: `转移脆弱诅咒至${firstHexHostile.label}`,
+            kind: 'upgrade',
+          });
+        } else if (hasHex) {
+          chips.push({
+            label: `脆弱诅咒 → ${firstHexHostile.label}`,
+            text: `对${firstHexHostile.label}施放脆弱诅咒`,
+            kind: 'upgrade',
+          });
+        }
+      }
+      if (canMagicAct && !hand && cantrips.some((s) => s.includes('法师之手'))) {
+        if (sideClosedDoor) {
+          chips.push({
+            label: `法师之手推开${sideDoorName}`,
+            text: `用法师之手推开${sideDoorName}`,
+            kind: 'item',
+          });
+        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `用法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
+      } else if (canMagicAct && hand?.holding) {
+        chips.push({
+          label: `法师之手放下${hand.holding}`,
+          text: `让法师之手把${hand.holding}放在我脚下`,
+          kind: 'item',
+        });
+      } else if (canMagicAct && hand) {
+        if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
+          chips.push({
+            label: `法师之手取${visibleKeyTok.label}`,
+            text: `让法师之手拿起${visibleKeyTok.label}`,
+            kind: 'item',
+          });
+        }
+        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `让法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
+      }
+      if (firstVisibleHostile && distFtTo(firstVisibleHostile.pos) <= 120 && cantrips.some((s) => s.includes('魔能爆'))) {
+        chips.push({
+          label: `魔能爆 → ${firstVisibleHostile.label}`,
+          text: `对${firstVisibleHostile.label}施放魔能爆`,
+          kind: 'item',
+        });
+        chips.push({
+          label: `斥力魔能爆 → ${firstVisibleHostile.label}`,
+          text: `用斥力魔能爆击退${firstVisibleHostile.label}`,
           kind: 'item',
         });
       }
@@ -958,6 +1086,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
     const shortRestBenefit =
       (dnd.actor.hp < dnd.actor.max_hp && (dnd.hit_dice?.current ?? 0) > 0) ||
+      Boolean(dnd.pact_magic && dnd.pact_magic.current < dnd.pact_magic.max) ||
       (dnd.features ?? []).some(
         (f) =>
           (f.id === 'action_surge' ||

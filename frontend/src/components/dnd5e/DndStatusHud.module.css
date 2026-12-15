@@ -26,6 +26,14 @@
   }
 }
 
+@media (max-width: 420px) and (max-height: 720px) {
+  .hud {
+    max-height: 34dvh;
+    gap: 4px;
+    padding: 5px 8px;
+  }
+}
+
 .topRow,
 .resourceRow,
 .effectsRow {
@@ -115,6 +123,16 @@
   background: rgba(66, 179, 118, 0.14);
   border-color: rgba(98, 212, 148, 0.42);
   color: #baf5d3;
+}
+
+.objectiveRow[data-status='failed'] {
+  background: rgba(214, 72, 72, 0.18);
+  border-color: rgba(240, 108, 108, 0.52);
+  color: #ffd0ce;
+}
+
+.objectiveRow[data-status='failed'] .objectivePrefix {
+  color: #ff9c96;
 }
 
 .objectiveIcon {
@@ -301,7 +319,9 @@
 .rageBadge,
 .recklessBadge,
 .radiantBadge,
-.rangerBadge {
+.rangerBadge,
+.warlockBadge,
+.stableBadge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -321,6 +341,20 @@
   background: rgba(58, 168, 108, 0.24);
   border: 1px solid rgba(104, 218, 152, 0.6);
   color: #bdf7d4;
+  font-weight: 600;
+}
+
+.warlockBadge {
+  background: rgba(146, 78, 214, 0.26);
+  border: 1px solid rgba(196, 138, 250, 0.62);
+  color: #ecd4ff;
+  font-weight: 600;
+}
+
+.stableBadge {
+  background: rgba(224, 162, 62, 0.24);
+  border: 1px solid rgba(246, 198, 104, 0.65);
+  color: #ffe8b8;
   font-weight: 600;
 }
 
