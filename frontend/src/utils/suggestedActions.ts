@@ -517,15 +517,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         suggestApproach(mainClosedDoor.pos, mainDoorName);
       }
     } else if (objKind === 'claim_relic') {
-      if (world.location.id === sanctumZoneId) {
-        const relicName =
-          relicTok?.label ||
-          (relicId === 'bronze_chime'
-            ? '裂纹青铜镇钟铃'
-            : relicId === 'ember_sigil'
-              ? '余烬符印'
-              : '封印羊皮纸');
-        const distFt = relicTok ? distFtTo(relicTok.pos) : 0;
+      if (world.location.id === sanctumZoneId && relicTok) {
+        const relicName = relicTok.label;
+        const distFt = distFtTo(relicTok.pos);
         if (distFt > 5) {
           chips.push({ label: `走到${relicName}旁`, text: `走到${relicName}旁`, kind: 'move' });
         } else {

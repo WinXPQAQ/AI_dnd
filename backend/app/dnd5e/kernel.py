@@ -2737,6 +2737,16 @@ class _Turn:
             self.event(kind, source, target, rolls=dice, amount=raw, damage_type=dtype,
                        absorbed=blocked, hp_after=hp_after if i == len(applied) - 1 else hp_so_far,
                        summary=f"{self.name(target)}受到 {raw} 点伤害。")
+        # Hidden attackers keep their identities, attack rolls and damage dice
+        # private. The player can still observe their own resolved HP changes.
+        if target == self.state.get("player_id") and source in self.actors and not self.visible(source):
+            losses = []
+            if absorbed:
+                losses.append(f"{absorbed} 点临时生命值")
+            if before_hp > hp_after:
+                losses.append(f"{before_hp - hp_after} 点生命值")
+            if losses:
+                self.event("health_loss", target, summary=f"{self.name(target)}损失 {'、'.join(losses)}。")
         if fortitude is not None:
             dc, total, save_rolls, survived = fortitude
             name = self.name(target)

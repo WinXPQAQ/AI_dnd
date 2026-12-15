@@ -698,8 +698,9 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    # Voluntary release is free even while initiative is paused or after a clear.
     if ((intent.reckless or intent.feature_id in RAGE_FEATURES)
-            and (not scene.combat() or scene.current_actor() != actor)):
+            and (not kernel.is_active(state, actor) or (not scene.combat() and intent.feature_id != "end_rage"))):
         return (), "not_active_turn"
     if intent.action == "ready":
         if not scene.combat() or scene.current_actor() != actor:
