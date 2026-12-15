@@ -8,7 +8,8 @@ from .grid import TacticalGrid, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
     actor_visible, conditions_for, crawl_cost, effect_key, effective_speed, exhaustion_level, grease_footprint,
-    hide_geometry, hit_dice_view, is_active, mundane_action_refusal, proficiency_bonus, rest_refusal, spell_available,
+    hide_geometry, hit_dice_view, is_active, mundane_action_refusal, proficiency_bonus, ready_action_refusal,
+    rest_refusal, spell_available,
     spiritual_reaches, spiritual_weapon_refusal, steady_aim_refusal, tactical_grid, trap_disarm_refusal, web_footprint,
     web_ignitable,
 )
@@ -28,7 +29,7 @@ _ROLL_LABELS = {
     "undead_fortitude_save": "不死韧性豁免",
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
     "search_check": "察觉搜查", "disarm_trap": "解除陷阱", "trap_save": "陷阱豁免",
-    "web_save": "蛛网豁免", "web_escape": "挣脱蛛网",
+    "web_save": "蛛网豁免", "web_escape": "挣脱蛛网", "ember_damage": "炉渣灼伤",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
@@ -299,6 +300,11 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                "difficult": cell in (grid.difficult if cell in visible else static_difficult),
                "obscured": cell in fog_front, "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
                "grease_ok": False, "web_ok": False, "web_ignitable": False}
+        if cell in visible:
+            if cell in grid.cover:
+                row["cover_bonus"] = grid.cover[cell]
+            if cell in grid.hazards:
+                row["hazard"] = grid.hazards[cell]
         for spell_id, footprint, reach in prepared_areas:
             if spell_id != "web" or cell in visible:
                 row[f"{spell_id}_ok"] = _area_anchor_ok(footprint, grid, origin, cell, reach)
@@ -476,6 +482,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     can_hide = (ready and not hidden and (current is None or current["order"][current["index"]] == player_id)
                 and has_encounter and hide_geometry(state, grid, player_id))
     grapple = effect_key(state, player_id, "grapple", owner=True)
+    prepared_action = effect_key(state, player_id, "ready", owner=True)
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -486,6 +493,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "tactical_map": project_tactical_map(state, player_id, grid, rules),
         "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
         "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
+        "can_ready": ready and ready_action_refusal(state, player_id) is None and (
+            any(weapon["id"] != "unarmed" for weapon in weapons)
+            or any(spell_available(state, player_id, key, rules.spells[key], 0)
+                   for key in ("fire_bolt", "sacred_flame") if key in rules.spells and rules.spells[key].executable)
+        ),
+        "ready_action": dict(state["effects"][prepared_action]["action"]) if prepared_action else None,
         "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
         "hit_dice": hit_dice_view(actor),
         "can_short_rest": ready and rest_refusal(state, grid, player_id) is None,
@@ -516,13 +529,18 @@ def project_rolls(events, player_id=None):
     for event in events:
         if not event.public or not event.rolls or event.kind == "attack_roll":
             continue
+        label = _ROLL_LABELS.get(event.kind, "掷骰")
+        if event.payload.get("ready_attack"):
+            label = "预备戏法豁免" if event.kind == "saving_throw" else "预备攻击"
         for index, roll in enumerate(event.rolls):
             record = {
-                "label": _ROLL_LABELS.get(event.kind, "掷骰") if index == 0 else "附加骰",
+                "label": label if index == 0 else "附加骰",
                 "formula": roll.formula, "rolls": list(roll.rolls), "kept": list(roll.kept),
                 "modifier": roll.modifier, "total": roll.total, "mode": roll.mode,
             }
             if index == 0:
+                if cover := event.payload.get("cover_bonus"):
+                    record["cover_bonus"] = cover
                 if event.kind == "attack_hit":
                     record["outcome"] = "crit" if event.payload.get("critical") else "hit"
                 elif event.kind == "attack_missed":

@@ -52,7 +52,7 @@ def _reaction(pending):
     # An order-of-effects decision is also owned by the moving character.
     options = pending["options"]
     for option in options:
-        if option["option_id"] == "opportunity_attack":
+        if option["option_id"] in ("opportunity_attack", "use_ready"):
             return option["option_id"]
     if pending["kind"] == "decision":
         return options[0]["option_id"]
