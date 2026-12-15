@@ -528,7 +528,7 @@
       "id": "cleric",
       "name": "陆明薇",
       "class_name": "牧师",
-      "summary": "3 级牧师 · 圣光支援与不死克星（重甲持盾 AC 18 / 圣火术 / 曳光弹 / 祝福 / 治疗真言 / 驱散不死）",
+      "summary": "3 级牧师 · 圣光支援与不死克星（重甲持盾 AC 18 / 灵体武器 / 圣火术 / 曳光弹 / 祝福 / 驱散不死）",
       "actor": {
         "id": "pc",
         "name": "陆明薇",
@@ -563,7 +563,7 @@
           "slots": {"1": 4, "2": 2},
           "max_slots": {"1": 4, "2": 2},
           "cantrips": ["sacred_flame"],
-          "prepared": ["bless", "cure_wounds", "healing_word", "guiding_bolt"],
+          "prepared": ["bless", "cure_wounds", "healing_word", "guiding_bolt", "spiritual_weapon"],
           "concentration": null
         },
         "weapons": [
@@ -604,7 +604,7 @@
       "id": "rogue",
       "name": "谢无咎",
       "class_name": "游荡者",
-      "summary": "3 级游荡者 · 隐匿偷袭与撬锁潜行（镶钉皮甲 AC 15 / 灵巧动作 / 偷袭 +2d6 / 盗贼工具撬锁）",
+      "summary": "3 级游荡者 · 隐匿偷袭与稳瞄撬锁（镶钉皮甲 AC 15 / 灵巧动作 / 稳瞄 / 偷袭 +2d6 / 盗贼工具）",
       "starting_objects": {
         "thieves_tools": {
           "id": "thieves_tools",
@@ -646,7 +646,7 @@
         "saving_throw_proficiencies": ["dex", "int"],
         "skill_proficiencies": ["stealth", "sleight_of_hand", "acrobatics", "perception"],
         "tool_proficiencies": ["thieves_tools"],
-        "traits": ["cunning_action", "sneak_attack"],
+        "traits": ["cunning_action", "sneak_attack", "steady_aim"],
         "weapons": [
           {
             "id": "shortsword",

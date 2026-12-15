@@ -34,7 +34,9 @@ export interface DndConcentration {
 
 export interface DndSummonBadge {
   id: string;
+  kind?: 'mage_hand' | 'spiritual_weapon' | string;
   name: string;
+  pos?: [number, number];
   zone_name?: string;
   distance_ft?: number | null;
   distance_band?: 'melee' | 'near' | 'far' | string;
@@ -120,6 +122,8 @@ export interface DndTacticalCell {
   visibility: 'visible' | 'seen' | string;
   difficult?: boolean;
   obscured?: boolean;
+  reachable?: boolean;
+  grease_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -139,6 +143,8 @@ export interface DndTacticalToken {
   hp?: number;
   max_hp?: number;
   prone?: boolean;
+  grappled?: boolean;
+  hand_liftable?: boolean;
 }
 
 export interface DndTacticalArea {
@@ -170,6 +176,8 @@ export interface Dnd5eView {
   tactical_map?: DndTacticalMap | null;
   can_hide?: boolean;
   can_enter_turn_based?: boolean;
+  can_steady_aim?: boolean;
+  grappling_target_id?: string | null;
   actor: DndActorSheet;
   economy: DndActionEconomy;
   spell_slots: Record<string, DndSpellSlotTier>;

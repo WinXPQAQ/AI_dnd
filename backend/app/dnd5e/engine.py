@@ -520,8 +520,19 @@ class Dnd5eEngine:
         if changed:
             grid["walls"] = existing
 
+    _LEGACY_VICTORY_TEXT = {
+        "vault_relic_secured": "祭坛骸骨守卫轰然散作满地枯骨，你从尘封石坛上取走封印羊皮纸，暴雨夜的遗迹地窖之行圆满收官。",
+        "belfry_relic_secured": "腐朽敲钟人终于彻底散落进冷水里，你从断裂钟架下取走裂纹青铜镇钟铃，沉水钟楼中的亡灵余响随之平息。",
+    }
+    _LEGACY_ZONE_SCENES = {
+        "guard_alcove": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙和一只玻璃灯油瓶。",
+        "bell_vestry": "干燥的石砖小屋内灯火微弱，木案上放着一枚值房黄铜钥匙与一只值房灯油壶。",
+    }
+
     def _sync_seed_metadata(self) -> None:
-        """Backfill static walls & M3/M6/M7 seed metadata (encounters/victory/relic/aliases/objective_spec) safely."""
+        """Backfill static walls & M3/M6/M7/M8/M9 seed metadata safely."""
+        had_encounters = bool(self.state.get("encounters"))
+        had_victory = bool(self.state.get("victory"))
         self._sync_static_map_walls()
         seed_edges = {
             edge.get("id"): edge
@@ -543,15 +554,15 @@ class Dnd5eEngine:
         if self.dnd_seed.get("victory") and not self.state.get("victory"):
             self.state["victory"] = deepcopy(self.dnd_seed["victory"])
         seed_objects = self.dnd_seed.get("objects") or {}
-        relic_id = (self.dnd_seed.get("victory") or {}).get("relic_object_id") or "sealed_scroll"
+        seed_victory = self.dnd_seed.get("victory") or {}
+        relic_id = seed_victory.get("relic_object_id") or "sealed_scroll"
         door_id = (seed_meta.get("objective_spec") or {}).get("door_id") or "vault_door"
-        if relic_id in seed_objects and relic_id not in (self.state.get("objects") or {}):
-            has_door = any(
-                isinstance(edge, dict) and edge.get("id") == door_id
-                for edge in (self.state.get("grid") or {}).get("edges", ())
-            )
-            if has_door:
-                self.state.setdefault("objects", {})[relic_id] = deepcopy(seed_objects[relic_id])
+        has_door = any(
+            isinstance(edge, dict) and edge.get("id") == door_id
+            for edge in (self.state.get("grid") or {}).get("edges", ())
+        )
+        if relic_id in seed_objects and relic_id not in (self.state.get("objects") or {}) and has_door:
+            self.state.setdefault("objects", {})[relic_id] = deepcopy(seed_objects[relic_id])
         seed_pc_features = ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("features")
         pc = (self.state.get("actors") or {}).get("pc")
         if (
@@ -561,6 +572,53 @@ class Dnd5eEngine:
             and not pc.get("features")
         ):
             pc["features"] = deepcopy(seed_pc_features)
+
+        # M7->M8/M9 safe idempotent backfill for unfinished official saves (preserves M2 legacy migration).
+        if not (had_encounters and had_victory and has_door) or self.state.get("ending"):
+            return
+        victory = self.state.get("victory")
+        victory_id = victory.get("id") if isinstance(victory, dict) else None
+        if not (victory_id and victory_id == seed_victory.get("id")):
+            return
+        legacy_copy = self._LEGACY_VICTORY_TEXT.get(victory_id)
+        if legacy_copy and victory.get("text") == legacy_copy and seed_victory.get("text"):
+            victory["text"] = seed_victory["text"]
+        if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
+            self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
+        zones = self.state.get("zones") or {}
+        seed_zones = self.dnd_seed.get("zones") or {}
+        for zid, old_scene in self._LEGACY_ZONE_SCENES.items():
+            if (
+                isinstance(zones.get(zid), dict)
+                and zones[zid].get("scene") == old_scene
+                and isinstance(seed_zones.get(zid), dict)
+                and seed_zones[zid].get("scene")
+            ):
+                zones[zid]["scene"] = seed_zones[zid]["scene"]
+        if isinstance(pc, dict):
+            class_id = pc.get("class_id")
+            class_name = pc.get("class_name")
+            if class_id == "wizard" or (not class_id and class_name == "法师"):
+                seed_prepared = (
+                    ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("spellcasting", {}).get("prepared", ())
+                )
+                if "scorching_ray" in seed_prepared and "scorching_ray" not in (pc.get("spells") or ()):
+                    pc.setdefault("spells", []).append("scorching_ray")
+            elif class_id == "cleric" or class_name == "牧师":
+                seed_prepared = (
+                    (((self.dnd_seed.get("character_presets") or {}).get("cleric") or {}).get("actor") or {})
+                    .get("spellcasting", {})
+                    .get("prepared", ())
+                )
+                if "spiritual_weapon" in seed_prepared and "spiritual_weapon" not in (pc.get("spells") or ()):
+                    pc.setdefault("spells", []).append("spiritual_weapon")
+            elif class_id == "rogue" or class_name == "游荡者":
+                seed_traits = (
+                    (((self.dnd_seed.get("character_presets") or {}).get("rogue") or {}).get("actor") or {})
+                    .get("traits", ())
+                )
+                if "steady_aim" in seed_traits and "steady_aim" not in (pc.get("traits") or ()):
+                    pc.setdefault("traits", []).append("steady_aim")
 
     def _effective_seed_and_opening(self) -> tuple[dict[str, Any], str | None]:
         seed = self.dnd_seed

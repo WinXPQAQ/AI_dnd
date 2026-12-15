@@ -132,7 +132,14 @@ function pickSafeStepChip(
     const nx = px + dx;
     const ny = py + dy;
     const targetCell = cellMap.get(`${nx},${ny}`);
-    if (!targetCell || occupied.has(`${nx},${ny}`) || isGrateCell(map.barriers, nx, ny)) continue;
+    if (!targetCell) continue;
+    if (targetCell.reachable !== undefined) {
+      if (targetCell.reachable) {
+        return { label: `向${dirZh}移动 1 格`, text: `向${dirZh}移动1格`, kind: 'move' };
+      }
+      continue;
+    }
+    if (occupied.has(`${nx},${ny}`) || isGrateCell(map.barriers, nx, ny)) continue;
     const stepCost = targetCell.difficult ? 10 : 5;
     if (movementFt < stepCost) continue;
     const blocked = map.barriers.some(
@@ -185,6 +192,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
     const hasShortbow = weapons.some((w) => w.id === 'shortbow');
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
+    const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
+    const spiritualWeapon = dnd.summons.find(
+      (s) => s.kind === 'spiritual_weapon' || s.name.includes('灵体武器'),
+    );
+    const isGrappled = dnd.conditions.some((c) => c.id === 'grappled');
+    const grapplingTargetId = dnd.grappling_target_id ?? null;
     const hasGrease = prepared.some((s) => s.includes('油腻')) && hasSlot1;
     const hasGuidingBolt = prepared.some((s) => s.includes('曳光')) && hasSlot1;
     const hasBless = canMagicAct && prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
@@ -195,6 +208,14 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const mapBarriers = dnd.tactical_map?.barriers ?? [];
     const pcTok = mapTokens.find((t) => t.kind === 'pc');
     const cellFt = dnd.tactical_map?.cell_ft || 5;
+    const cellAt = (pos: [number, number]) =>
+      mapCells.find((c) => c.pos[0] === pos[0] && c.pos[1] === pos[1]);
+    const greaseAllowedAt = (pos: [number, number] | undefined) => {
+      if (!hasGrease) return false;
+      if (!pos) return true;
+      const cell = cellAt(pos);
+      return cell?.grease_ok !== undefined ? cell.grease_ok : true;
+    };
     const visibleHostiles = mapTokens.filter(
       (t) => t.kind === 'hostile' && (typeof t.hp !== 'number' || t.hp > 0),
     );
@@ -214,7 +235,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           (!dnd.tactical_map || visibleHostiles.some((t) => t.id === e.id)),
       );
       const chips: SuggestedAction[] = [];
+      if (isGrappled && canWeaponAct) {
+        chips.push({ label: '挣脱擒抱', text: '挣脱擒抱', kind: 'upgrade' });
+      }
       if (hostile) {
+        const hostileTok = visibleHostiles.find((t) => t.id === hostile.id);
         if (isCleric) {
           if (canMagicAct) {
             if (hasGuidingBolt) {
@@ -223,6 +248,22 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             chips.push({ label: `圣火术 → ${hostile.name}`, text: `用圣火术攻击${hostile.name}`, kind: 'item' });
             if (hasChannelDivinity && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.name)) {
               chips.push({ label: '驱散不死生物', text: `对${hostile.name}使用驱散不死生物`, kind: 'upgrade' });
+            }
+          }
+          if (canBonusAct) {
+            if (spiritualWeapon) {
+              const swDist =
+                spiritualWeapon.pos && hostileTok
+                  ? Math.max(
+                      Math.abs(spiritualWeapon.pos[0] - hostileTok.pos[0]),
+                      Math.abs(spiritualWeapon.pos[1] - hostileTok.pos[1]),
+                    ) * cellFt
+                  : 0;
+              if (swDist <= 25) {
+                chips.push({ label: `灵体武器 → ${hostile.name}`, text: `让灵体武器攻击${hostile.name}`, kind: 'item' });
+              }
+            } else if (hasSpiritualWeaponSpell && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 60)) {
+              chips.push({ label: `${p2}灵体武器 → ${hostile.name}`, text: `对${hostile.name}施放${p2}灵体武器`, kind: 'item' });
             }
           }
           if (canWeaponAct && primaryMelee && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 5)) {
@@ -241,12 +282,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               chips.push({ label: `${p1}魔法飞弹 → ${hostile.name}`, text: `用${p1}魔法飞弹攻击${hostile.name}`, kind: 'item' });
             }
             chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
-            if (hasGrease && chips.length < 3) {
+            if (greaseAllowedAt(hostileTok?.pos) && chips.length < 3) {
               chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
             }
           }
         } else if (canWeaponAct) {
-          const hostileTok = visibleHostiles.find((t) => t.id === hostile.id);
           const inMelee =
             typeof hostile.distance_ft === 'number'
               ? hostile.distance_ft <= 5
@@ -282,11 +322,16 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         }
       }
       if (isRogue && canBonusAct) {
-        if (canHideNow) {
+        if (dnd.can_steady_aim) {
+          chips.push({ label: '稳瞄（优势）', text: '使用稳瞄', kind: 'upgrade' });
+        } else if (canHideNow) {
           chips.push({ label: '附赠隐匿', text: '用附赠动作隐匿', kind: 'upgrade' });
         } else {
           chips.push({ label: '附赠撤离', text: '用附赠动作撤离', kind: 'upgrade' });
         }
+      }
+      if (grapplingTargetId && chips.length < 4) {
+        chips.push({ label: '松开擒抱', text: '松开擒抱', kind: 'inspect' });
       }
       if (canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
@@ -407,7 +452,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'item',
         });
       } else if (canMagicAct) {
-        if (sideConn && !hasKey && visibleKeyTok) {
+        if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
           chips.push({
             label: `法师之手取${visibleKeyTok.label}`,
             text: `让法师之手拿起${visibleKeyTok.label}`,
@@ -430,7 +475,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'item',
         });
       }
-      if (hasGrease && firstVisibleHostile) {
+      if (firstVisibleHostile && greaseAllowedAt(firstVisibleHostile.pos)) {
         chips.push({
           label: `${p1}油腻术 → ${firstVisibleHostile.label}脚下`,
           text: `在${firstVisibleHostile.label}脚下施放${p1}油腻术`,

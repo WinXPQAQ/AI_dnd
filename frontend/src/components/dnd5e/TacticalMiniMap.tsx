@@ -24,7 +24,7 @@ const PAD = 14;
 
 function shortTokenText(label: string, kind: string): string {
   if (kind === 'pc') return '我';
-  if (kind === 'summon') return '手';
+  if (kind === 'summon') return label.includes('灵体') ? '灵' : '手';
   if (kind === 'hostile') {
     if (label.includes('甲')) return '甲';
     if (label.includes('乙')) return '乙';
@@ -93,17 +93,28 @@ function buildTileActions(
   const inCombat = dnd?.mode === 'turn_based';
   const tracked = tracksTurnEconomy(dnd);
   const canMagicAct = !tracked || Boolean(dnd?.economy.action);
-  const canWeaponAct = canMagicAct || dnd?.economy.extra_action;
+  const canWeaponAct = canMagicAct || Boolean(dnd?.economy.extra_action);
   const canBonusAct = !tracked || Boolean(dnd?.economy.bonus_action);
   // Exploration interactions use elapsed time even while initiative is paused.
   const canInteract = !inCombat || canWeaponAct;
+  const cellInfo = map.cells.find((cell) => cell.pos[0] === x && cell.pos[1] === y);
+  const cellFt = map.cell_ft || 5;
+  const isGrappled = Boolean(dnd?.conditions.some((c) => c.id === 'grappled'));
+  const grapplingTargetId = dnd?.grappling_target_id ?? null;
+  const spiritualWeapon = (dnd?.summons ?? []).find(
+    (s) => s.kind === 'spiritual_weapon' || s.name.includes('灵体武器'),
+  );
+  const canGreaseAtCell =
+    cellInfo?.grease_ok !== undefined
+      ? cellInfo.grease_ok
+      : canMagicAct && prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60;
 
   if (hostile) {
     const hpNote =
       typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
         ? ` · HP ${hostile.hp}/${hostile.max_hp}`
         : '';
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}`;
 
     if (canMagicAct) {
       if (prepared.some((s) => s.includes('灼热射线')) && slot2 !== null && distFt <= 120) {
@@ -121,12 +132,23 @@ function buildTileActions(
       if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
         chips.push({ label: '火焰箭', command: `用火焰箭攻击${hostile.label}` });
       }
-      if (prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
+      if (canGreaseAtCell && slot1 !== null) {
         chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
       }
       const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
       if (cd && distFt <= 30 && /骸骨|骷髅|僵尸|敲钟|不死/.test(hostile.label)) {
         chips.push({ label: '驱散不死', command: `对${hostile.label}使用驱散不死生物` });
+      }
+    }
+    if (canBonusAct) {
+      if (spiritualWeapon) {
+        const swReachable =
+          !spiritualWeapon.pos || chebyshevFt(spiritualWeapon.pos, hostile.pos, cellFt) <= 25;
+        if (swReachable) {
+          chips.push({ label: '灵体武器攻击', command: `让灵体武器攻击${hostile.label}` });
+        }
+      } else if (prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
+        chips.push({ label: `${p2}召唤灵体武器`, command: `对${hostile.label}施放${p2}灵体武器` });
       }
     }
     if (canWeaponAct) {
@@ -142,12 +164,18 @@ function buildTileActions(
         if (hasLegalShovePushCell(map, pcPos, hostile.pos, livingTokens)) {
           chips.push({ label: '推退5ft', command: `把${hostile.label}推退` });
         }
+        if (!grapplingTargetId && !hostile.grappled) {
+          chips.push({ label: '擒抱', command: `擒抱${hostile.label}` });
+        }
       }
       if (weapons.some((w) => w.id === 'longbow')) {
         chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
       } else if (weapons.some((w) => w.id === 'shortbow')) {
         chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
       }
+    }
+    if (grapplingTargetId === hostile.id) {
+      chips.push({ label: '松开擒抱', command: '松开擒抱' });
     }
     if (!chips.length) {
       if (dnd?.encounter_status === 'paused') {
@@ -167,7 +195,6 @@ function buildTileActions(
     dnd?.can_hide !== undefined
       ? dnd.can_hide
       : !isHidden && !hasVisibleHostile && dnd?.encounter_status !== 'ended';
-  const cellFt = dnd?.tactical_map?.cell_ft || 5;
   const lockedDoorHere = barriersAtOrNear.find(
     (b) => b.kind === 'door' && b.state === 'locked' && chebyshevFt(pos, barrierTargetCell(b), cellFt) <= 5,
   );
@@ -177,6 +204,15 @@ function buildTileActions(
 
   if (pc) {
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
+    if (isGrappled && canWeaponAct && inCombat) {
+      chips.push({ label: '挣脱擒抱', command: '挣脱擒抱' });
+    }
+    if (grapplingTargetId) {
+      chips.push({ label: '松开擒抱', command: '松开擒抱' });
+    }
+    if (dnd?.can_steady_aim) {
+      chips.push({ label: '稳瞄', command: '使用稳瞄' });
+    }
     if (hasThievesTools && lockedDoorHere && canInteract) {
       const doorName = lockedDoorHere.name || '祭坛石门';
       chips.push({ label: '盗贼工具撬锁', command: `用盗贼工具撬开${doorName}` });
@@ -231,7 +267,8 @@ function buildTileActions(
   }
 
   const grate = isGrateCell(barriersAtOrNear, x, y);
-  const obscured = dnd?.tactical_map?.cells.some((cell) => cell.pos[0] === x && cell.pos[1] === y && cell.obscured);
+  const obscured = Boolean(cellInfo?.obscured);
+  const canMoveHere = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate;
   const canTeleport = !grate && !obscured && canBonusAct && slot2 !== null &&
     distFt <= 30 && prepared.some((s) => s.includes('迷踪步'));
 
@@ -264,29 +301,46 @@ function buildTileActions(
           chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
         }
       } else {
-        if (!grate || isRelic) {
+        const canApproachObj = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate || isRelic;
+        if (canApproachObj) {
           const move = isRelic ? `走到${obj.label}旁` : `移动到(${x},${y})`;
           chips.push({ label: move, command: move });
         }
-        if (hasMageHand && canMagicAct && distFt <= 30) {
+        const canHandLift =
+          obj.hand_liftable !== undefined
+            ? obj.hand_liftable
+            : hasMageHand && canMagicAct && distFt <= 30;
+        if (canHandLift) {
           chips.push({ label: '法师之手拾取', command: `让法师之手拿起${obj.label}` });
         }
       }
     }
     if (!chips.length) {
-      return { title, chips: [], note: '当前行动资源不足，可结束回合或切换其他操作' };
+      return { title, chips: [], note: '当前无法直接交互或移动至此格，可调整站位或结束回合' };
     }
     return { title, chips: chips.slice(0, 4) };
   }
 
   // Empty visible square
   const title = `坐标 (${x},${y}) · 距 ${distFt}ft`;
-  if (!grate) chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
-  if (canMagicAct && prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
+  if (canMoveHere) chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+  if (canGreaseAtCell && slot1 !== null) {
     chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
   }
   if (canTeleport) {
     chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
+  }
+  if (!grate && !obscured && canBonusAct) {
+    if (!spiritualWeapon && prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
+      chips.push({ label: `${p2}召唤灵体武器`, command: `在(${x},${y})施放${p2}灵体武器` });
+    } else if (
+      spiritualWeapon &&
+      spiritualWeapon.pos &&
+      chebyshevFt(spiritualWeapon.pos, [x, y], cellFt) <= 20 &&
+      (spiritualWeapon.pos[0] !== x || spiritualWeapon.pos[1] !== y)
+    ) {
+      chips.push({ label: '移动灵体武器', command: `让灵体武器移动到(${x},${y})` });
+    }
   }
   if (!grate && canWeaponAct && hasOil && distFt <= 5) {
     chips.push({ label: '泼洒灯油', command: `把随身灯油泼在(${x},${y})` });
@@ -295,7 +349,10 @@ function buildTileActions(
     chips.push({ label: '次级幻象', command: `用次级幻象在(${x},${y})制造一个木箱` });
   }
   if (grate && !chips.length) return { title, chips, note: '栅栏占据此格，无法在此落脚' };
-  return { title, chips: chips.slice(0, 4) };
+  if (!canMoveHere && !chips.length) {
+    return { title, chips, note: '当前路径受阻或剩余移动力不足，无法抵达此格' };
+  }
+  return { title, chips: chips.slice(0, 5) };
 }
 
 export function TacticalMiniMap({
