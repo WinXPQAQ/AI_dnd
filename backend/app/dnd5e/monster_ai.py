@@ -1,4 +1,4 @@
-"""Deterministic goblin decisions for the Ruin Cellar encounter."""
+"""Deterministic actions for the Ruin Cellar's supported monsters."""
 
 from .grid import distance_ft, position
 from .types import Command
@@ -23,11 +23,13 @@ def advance(turn):
             turn.execute(Command("respond", actor, {
                 "pending_id": pending["pending_id"], "option_id": option,
             }))
+            turn.settle_encounters()
             continue
         actor = turn.current_actor()
         if not _controlled(turn, actor):
             return
         turn.execute(next_command(turn, actor))
+        turn.settle_encounters()
     from .kernel import IllegalCommand
     raise IllegalCommand("monster_turn_did_not_settle")
 
@@ -35,7 +37,7 @@ def advance(turn):
 def _controlled(turn, actor):
     row = turn.actors[actor]
     return (actor != turn.state.get("player_id") and row.get("team") == "hostile"
-            and row.get("ai") == "goblin")
+            and row.get("ai") in ("goblin", "skeleton"))
 
 
 def _reaction(pending):

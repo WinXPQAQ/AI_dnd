@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import encounter as encounters
 from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft
 from .kernel import (
@@ -43,6 +44,32 @@ def project_pending(state, player_id):
     }
 
 
+def project_objective(state, player_id):
+    if not state.get("victory"):
+        return None
+    if state.get("ending"):
+        return {"id": "victory", "label": "已取得封印羊皮纸，遗迹地窖通关", "status": "completed"}
+    current = state.get("encounter") or {}
+    guardian = state["actors"].get("vault_skeleton")
+    player = state["actors"][player_id]
+    door = next((edge for edge in state["grid"].get("edges", ()) if edge["id"] == "vault_door"), {})
+    if current.get("template_id") == "altar_guardian" or (guardian and encounters.in_play(guardian)
+                                                          and player.get("zone") == guardian.get("zone")):
+        key, label = "defeat_altar_guardian", "击败祭坛骸骨守卫"
+    elif player.get("zone") == "altar_vault" or (door and not door["locked"] and not door["closed"]):
+        key, label = "claim_sealed_scroll", "进入祭坛密室取走封印羊皮纸"
+    elif door and not door["locked"]:
+        key, label = "open_vault_door", "祭坛石门已解锁，推开石门进入密室"
+    elif encounters.cleared(state, "cellar_scouts") or all(
+        actor in state["actors"] and not encounters.in_play(state["actors"][actor])
+        for actor in ("goblin_1", "goblin_2")
+    ):
+        key, label = "unlock_vault_door", "斥候已清场，拨动铁栏拉杆或用铜钥匙解锁祭坛石门"
+    else:
+        key, label = "clear_or_bypass_scouts", "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙"
+    return {"id": key, "label": label, "status": "active"}
+
+
 def project_view(state, player_id=None, rules=DEFAULT_RULES):
     """Build Dnd5eView for the authenticated player; retain no references to the save."""
     player_id = player_id or state.get("player_id", "pc")
@@ -50,6 +77,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     clock = state["clock_sec"]
     grid = TacticalGrid(state["grid"], objects=state.get("objects"))
     encounter = state.get("encounter") if state["mode"] == "turn_based" else None
+    completed = state.get("completed_encounters", ())
+    latest = state.get("encounter") or (completed[-1] if completed else {})
     modifiers = proficiency_bonus(actor)
     spell_attack = ability_modifier(actor, actor["spell_ability"]) + modifiers if actor.get("spell_ability") else None
     sheet = {
@@ -130,6 +159,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
+        "encounter_id": encounters.identifier(state),
+        "encounter_status": encounters.status(state) or ("ended" if completed else None),
+        "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
+        "objective": project_objective(state, player_id),
+        "features": [{"id": name, **{key: row[key] for key in ("name", "uses", "max_uses")}}
+                     for name, row in actor.get("features", {}).items()],
         "economy": {
             "action": available and resources["action"], "bonus_action": available and resources["bonus"],
             "reaction": available and resources["reaction"],
