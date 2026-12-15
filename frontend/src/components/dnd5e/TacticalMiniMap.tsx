@@ -178,8 +178,9 @@ export function TacticalMiniMap({ map }: TacticalMiniMapProps) {
             );
           })}
 
-          {/* Tokens: objects first, then summons, then actors so PC/enemies sit cleanly on top */}
+          {/* Tokens: objects first, then summons, then living actors so PC/enemies sit cleanly on top */}
           {[...map.tokens]
+            .filter((tok) => tok.kind === 'pc' || typeof tok.hp !== 'number' || tok.hp > 0)
             .sort((a, b) => {
               const rank = (k: string) => (k === 'object' ? 0 : k === 'summon' ? 1 : k === 'hostile' ? 2 : 3);
               return rank(a.kind) - rank(b.kind);

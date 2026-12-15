@@ -526,9 +526,19 @@ class Dnd5eEngine:
     def _project_dnd_view(self) -> dict[str, Any]:
         if _projection is not None and hasattr(_projection, "project_view"):
             view = _projection.project_view(self.state, player_id="pc", rules=self.rules)
-            fallback = _fallback_encounter_meta(self.state)
-            for key, value in fallback.items():
-                view.setdefault(key, value)
+            required_keys = (
+                "encounter_id",
+                "encounter_status",
+                "encounter_label",
+                "completed_encounters_count",
+                "objective",
+                "features",
+                "tactical_map",
+            )
+            if any(key not in view for key in required_keys):
+                fallback = _fallback_encounter_meta(self.state)
+                for key, value in fallback.items():
+                    view.setdefault(key, value)
             return view
         return _fallback_dnd_view(self.state)
 
