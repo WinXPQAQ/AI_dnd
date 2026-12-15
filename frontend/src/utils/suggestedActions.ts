@@ -16,6 +16,81 @@ export function isGrateCell(barriers: DndTacticalBarrier[], x: number, y: number
   return barriers.some((b) => b.kind === 'grate' && b.pos[0] === x && b.pos[1] === y);
 }
 
+const ORTHO_SIDES: Record<string, [string, string]> = {
+  '0,1': ['n', 's'],
+  '0,-1': ['s', 'n'],
+  '1,0': ['e', 'w'],
+  '-1,0': ['w', 'e'],
+};
+
+export function hasLegalShovePushCell(
+  map: DndTacticalMap | null | undefined,
+  pcPos: [number, number],
+  targetPos: [number, number],
+  livingTokens: DndTacticalToken[],
+): boolean {
+  if (!map) return false;
+  const vx = targetPos[0] - pcPos[0];
+  const vy = targetPos[1] - pcPos[1];
+  if (Math.max(Math.abs(vx), Math.abs(vy)) !== 1) return false;
+
+  const visibleCells = new Set(
+    map.cells.filter((c) => c.visibility !== 'seen').map((c) => `${c.pos[0]},${c.pos[1]}`),
+  );
+  const occupied = new Set(
+    livingTokens
+      .filter((t) => t.kind === 'pc' || t.kind === 'hostile' || t.kind === 'ally')
+      .filter((t) => !(t.pos[0] === targetPos[0] && t.pos[1] === targetPos[1]))
+      .map((t) => `${t.pos[0]},${t.pos[1]}`),
+  );
+  const blocks = (b: DndTacticalBarrier) =>
+    b.kind === 'wall' || (b.kind === 'door' && b.state !== 'open');
+
+  const orthoOpen = (a: [number, number], b: [number, number]): boolean => {
+    const key = `${b[0] - a[0]},${b[1] - a[1]}`;
+    const pair = ORTHO_SIDES[key];
+    if (!pair) return false;
+    const [outSide, inSide] = pair;
+    if (!visibleCells.has(`${b[0]},${b[1]}`) || isGrateCell(map.barriers, b[0], b[1])) {
+      return false;
+    }
+    return !map.barriers.some(
+      (bar) =>
+        blocks(bar) &&
+        ((bar.pos[0] === a[0] && bar.pos[1] === a[1] && bar.side === outSide) ||
+          (bar.pos[0] === b[0] && bar.pos[1] === b[1] && bar.side === inSide)),
+    );
+  };
+
+  const stepClear = (a: [number, number], b: [number, number]): boolean => {
+    const bKey = `${b[0]},${b[1]}`;
+    if (!visibleCells.has(bKey) || occupied.has(bKey) || isGrateCell(map.barriers, b[0], b[1])) {
+      return false;
+    }
+    if (a[0] === b[0] || a[1] === b[1]) {
+      return orthoOpen(a, b);
+    }
+    const side1: [number, number] = [a[0], b[1]];
+    const side2: [number, number] = [b[0], a[1]];
+    return (
+      (orthoOpen(a, side1) && orthoOpen(side1, b)) ||
+      (orthoOpen(a, side2) && orthoOpen(side2, b))
+    );
+  };
+
+  for (let dx = -1; dx <= 1; dx += 1) {
+    for (let dy = -1; dy <= 1; dy += 1) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = targetPos[0] + dx;
+      const ny = targetPos[1] + dy;
+      if (Math.max(Math.abs(nx - pcPos[0]), Math.abs(ny - pcPos[1])) <= 1) continue;
+      if (dx * vx + dy * vy <= 0) continue;
+      if (stepClear(targetPos, [nx, ny])) return true;
+    }
+  }
+  return false;
+}
+
 function barrierTargetCell(b: DndTacticalBarrier): [number, number] {
   const [bx, by] = b.pos;
   if (b.side === 'n') return [bx, by + 1];
@@ -82,18 +157,25 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const cantrips = dnd.actor.cantrips ?? [];
     const prepared = dnd.actor.prepared ?? [];
     const slot1Level = lowestAvailableSlot(dnd, 1);
+    const slot2Level = lowestAvailableSlot(dnd, 2);
     const hasSlot1 = slot1Level !== null;
+    const hasSlot2 = slot2Level !== null;
     const p1 = slot1Level && slot1Level > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Level] ?? `${slot1Level}环`) : '';
+    const p2 = slot2Level && slot2Level > 2 ? ({ 3: '三环', 4: '四环', 5: '五环' }[slot2Level] ?? `${slot2Level}环`) : '';
     const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       cantrips.some((s) => s.includes('圣火')) ||
       prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言'));
     const isRogue = dnd.actor.class_name === '游荡者';
     const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
+    const hasHealingPotion = world.inventory.some(
+      (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
+    );
     const primaryMelee =
       weapons.find((w) => w.id === 'longsword' || w.id === 'mace' || w.id === 'shortsword') ?? weapons[0];
     const hasLongbow = weapons.some((w) => w.id === 'longbow');
     const hasShortbow = weapons.some((w) => w.id === 'shortbow');
+    const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasGrease = prepared.some((s) => s.includes('油腻')) && hasSlot1;
     const hasGuidingBolt = prepared.some((s) => s.includes('曳光')) && hasSlot1;
     const hasBless = prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
@@ -146,29 +228,45 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           }
         } else if (isWizard) {
           if (canMagicAct) {
+            if (hasScorchingRay) {
+              chips.push({ label: `${p2}灼热射线 → ${hostile.name}`, text: `用${p2}灼热射线攻击${hostile.name}`, kind: 'item' });
+            }
             if (hasSlot1) {
               chips.push({ label: `${p1}魔法飞弹 → ${hostile.name}`, text: `用${p1}魔法飞弹攻击${hostile.name}`, kind: 'item' });
             }
             chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
-            if (hasGrease) {
+            if (hasGrease && chips.length < 3) {
               chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
             }
           }
         } else if (canWeaponAct) {
-          if (primaryMelee && (typeof hostile.distance_ft !== 'number' || hostile.distance_ft <= 5)) {
+          const hostileTok = visibleHostiles.find((t) => t.id === hostile.id);
+          const inMelee =
+            typeof hostile.distance_ft === 'number'
+              ? hostile.distance_ft <= 5
+              : Boolean(hostileTok && distFtTo(hostileTok.pos) <= 5);
+          const isTargetProne = Boolean(hostileTok?.prone || hostile.conditions?.includes('prone'));
+          if (primaryMelee && inMelee) {
             chips.push({
               label: `${primaryMelee.name} → ${hostile.name}`,
               text: `用${primaryMelee.name}攻击${hostile.name}`,
               kind: 'combat_attack',
             });
+            if (!isTargetProne) {
+              chips.push({
+                label: `推倒 → ${hostile.name}`,
+                text: `推倒${hostile.name}`,
+                kind: 'combat_attack',
+              });
+            }
           }
-          if (hasLongbow) {
+          if (hasLongbow && (!inMelee || chips.length < 2)) {
             chips.push({
               label: `长弓射击 → ${hostile.name}`,
               text: `用长弓射击${hostile.name}`,
               kind: 'combat_attack',
             });
-          } else if (hasShortbow) {
+          } else if (hasShortbow && (!inMelee || chips.length < 2)) {
             chips.push({
               label: `短弓射击 → ${hostile.name}`,
               text: `用短弓射击${hostile.name}`,
@@ -183,6 +281,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         } else {
           chips.push({ label: '附赠撤离', text: '用附赠动作撤离', kind: 'upgrade' });
         }
+      }
+      if (canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
+        chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
       }
       if (isCleric && canBonusAct && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: `${p1}治疗真言自疗`, text: `对自己施放${p1}治疗真言`, kind: 'item' });
@@ -199,8 +300,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (stepChip) {
         chips.push(stepChip);
       }
-      chips.push({ label: '退出回合制', text: '退出回合制', kind: 'inspect' });
-      return chips.slice(0, 5);
+      return [...chips.slice(0, 4), { label: '退出回合制', text: '退出回合制', kind: 'inspect' }];
     }
 
     const hand = dnd.summons.find((s) => s.name.includes('法师之手'));
@@ -316,13 +416,20 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           });
         }
       }
+      if (hasScorchingRay && firstVisibleHostile) {
+        chips.push({
+          label: `${p2}灼热射线 → ${firstVisibleHostile.label}`,
+          text: `用${p2}灼热射线攻击${firstVisibleHostile.label}`,
+          kind: 'item',
+        });
+      }
       if (hasGrease && firstVisibleHostile) {
         chips.push({
           label: `${p1}油腻术 → ${firstVisibleHostile.label}脚下`,
           text: `在${firstVisibleHostile.label}脚下施放${p1}油腻术`,
           kind: 'item',
         });
-      } else if (firstVisibleHostile) {
+      } else if (firstVisibleHostile && !hasScorchingRay) {
         chips.push({
           label: `火焰箭 → ${firstVisibleHostile.label}`,
           text: `用火焰箭攻击${firstVisibleHostile.label}`,
@@ -471,6 +578,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
+    if (hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
+      chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
+    }
+    const visiblePotionTok = mapTokens.find(
+      (t) => t.kind === 'object' && (t.id === 'healing_potion' || t.label.includes('治疗药水')),
+    );
+    if (!hasHealingPotion && visiblePotionTok && distFtTo(visiblePotionTok.pos) <= 5) {
+      chips.push({ label: `拿起${visiblePotionTok.label}`, text: `拿起${visiblePotionTok.label}`, kind: 'item' });
+    }
     if (hasOil && pcTok && firstVisibleHostile) {
       const [hx, hy] = firstVisibleHostile.pos;
       if (distFtTo([hx, hy]) <= 5) {
@@ -483,11 +599,14 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         : dnd.encounter_status === 'paused' ||
           (dnd.encounter_status !== 'ended' && (visibleHostiles.length > 0 || world.npcs.length > 0));
     if (canEnterTb) {
-      chips.push({
-        label: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
-        text: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
-        kind: 'move',
-      });
+      return [
+        ...chips.slice(0, 4),
+        {
+          label: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
+          text: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
+          kind: 'move',
+        },
+      ];
     }
     return chips.slice(0, 5);
   }

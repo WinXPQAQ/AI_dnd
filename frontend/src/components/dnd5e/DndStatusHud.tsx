@@ -24,6 +24,7 @@ interface DndStatusHudProps {
   busy?: boolean;
   hasOil?: boolean;
   hasThievesTools?: boolean;
+  hasHealingPotion?: boolean;
   onEndTurn?: () => void;
   onPrefillCommand?: (text: string) => void;
 }
@@ -51,6 +52,7 @@ export function DndStatusHud({
   busy = false,
   hasOil = false,
   hasThievesTools = false,
+  hasHealingPotion = false,
   onEndTurn,
   onPrefillCommand,
 }: DndStatusHudProps) {
@@ -319,6 +321,7 @@ export function DndStatusHud({
           busy={busy}
           hasOil={hasOil}
           hasThievesTools={hasThievesTools}
+          hasHealingPotion={hasHealingPotion}
           onPrefillCommand={onPrefillCommand}
         />
       )}

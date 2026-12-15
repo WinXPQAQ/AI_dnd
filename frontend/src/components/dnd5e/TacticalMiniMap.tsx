@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
-import { isGrateCell, lowestAvailableSlot } from '../../utils/suggestedActions';
+import { hasLegalShovePushCell, isGrateCell, lowestAvailableSlot } from '../../utils/suggestedActions';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
@@ -10,6 +10,7 @@ interface TacticalMiniMapProps {
   busy?: boolean;
   hasOil?: boolean;
   hasThievesTools?: boolean;
+  hasHealingPotion?: boolean;
   onPrefillCommand?: (text: string) => void;
 }
 
@@ -37,6 +38,7 @@ function shortTokenText(label: string, kind: string): string {
   if (label.includes('钟绳')) return '绳';
   if (label.includes('拉杆') || label.includes('机关')) return '机';
   if (label.includes('灯油') || label.includes('油壶')) return '油';
+  if (label.includes('药水')) return '药';
   return label.slice(0, 1) || '物';
 }
 
@@ -68,7 +70,11 @@ function buildTileActions(
   dnd: Dnd5eView | undefined,
   hasOil: boolean,
   hasThievesTools: boolean,
+  hasHealingPotion: boolean,
   barriersAtOrNear: DndTacticalMap['barriers'],
+  map: DndTacticalMap,
+  pcPos: [number, number],
+  livingTokens: DndTacticalToken[],
 ): { title: string; chips: TileChip[]; note?: string } {
   const [x, y] = pos;
   const chips: TileChip[] = [];
@@ -83,6 +89,7 @@ function buildTileActions(
   const slot1 = lowestAvailableSlot(dnd, 1);
   const slot2 = lowestAvailableSlot(dnd, 2);
   const p1 = upcastPrefix(slot1, 1);
+  const p2 = upcastPrefix(slot2, 2);
   const inCombat = dnd?.mode === 'turn_based';
   const canMagicAct = !inCombat || Boolean(dnd?.economy.action);
   const canWeaponAct = !inCombat || Boolean(dnd?.economy.action || dnd?.economy.extra_action);
@@ -96,6 +103,9 @@ function buildTileActions(
     const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}`;
 
     if (canMagicAct) {
+      if (prepared.some((s) => s.includes('灼热射线')) && slot2 !== null && distFt <= 120) {
+        chips.push({ label: `${p2}灼热射线`, command: `用${p2}灼热射线攻击${hostile.label}` });
+      }
       if (prepared.some((s) => s.includes('曳光')) && slot1 !== null && distFt <= 120) {
         chips.push({ label: `${p1}曳光弹`, command: `用${p1}曳光弹攻击${hostile.label}` });
       }
@@ -122,6 +132,14 @@ function buildTileActions(
       if (melee && distFt <= 5) {
         chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
       }
+      if (distFt <= 5) {
+        if (!hostile.prone) {
+          chips.push({ label: '推倒', command: `推倒${hostile.label}` });
+        }
+        if (hasLegalShovePushCell(map, pcPos, hostile.pos, livingTokens)) {
+          chips.push({ label: '推退5ft', command: `把${hostile.label}推退` });
+        }
+      }
       if (weapons.some((w) => w.id === 'longbow')) {
         chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
       } else if (weapons.some((w) => w.id === 'shortbow')) {
@@ -131,7 +149,7 @@ function buildTileActions(
     if (!chips.length) {
       return { title, chips: [], note: '本回合主动作已消耗，可先移动、使用附赠动作或结束回合' };
     }
-    return { title, chips: chips.slice(0, 4) };
+    return { title, chips: chips.slice(0, 5) };
   }
 
   const isRogue = dnd?.actor.class_name === '游荡者';
@@ -177,6 +195,9 @@ function buildTileActions(
     }
     if (canMagicAct && prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
+    }
+    if (injured && canBonusAct && hasHealingPotion) {
+      chips.push({ label: '喝治疗药水', command: '喝下治疗药水' });
     }
     if (injured && canBonusAct && prepared.some((s) => s.includes('治疗真言')) && slot1 !== null) {
       chips.push({ label: `${p1}治疗真言`, command: `对自己施放${p1}治疗真言` });
@@ -277,6 +298,7 @@ export function TacticalMiniMap({
   busy = false,
   hasOil = false,
   hasThievesTools = false,
+  hasHealingPotion = false,
   onPrefillCommand,
 }: TacticalMiniMapProps) {
   const [selectedPos, setSelectedPos] = useState<[number, number] | null>(null);
@@ -333,7 +355,11 @@ export function TacticalMiniMap({
           dnd,
           hasOil,
           hasThievesTools,
+          hasHealingPotion,
           map.barriers,
+          map,
+          pcToken.pos,
+          livingTokens,
         )
       : null;
 

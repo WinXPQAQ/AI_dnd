@@ -331,7 +331,9 @@ export function NotebookSidebar({
               ))}
             </ul>
           ) : (
-            <p className={styles.quiet}>此刻只有你自己。</p>
+            <p className={styles.quiet}>
+              {isDnd5e ? '当前区域内暂无其他可见角色。' : '此刻只有你自己。'}
+            </p>
           )
         ) : world.npcs.length > 0 ? (
           <div className={styles.chipGroup}>

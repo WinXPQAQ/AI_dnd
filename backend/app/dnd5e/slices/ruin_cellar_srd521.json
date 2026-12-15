@@ -34,7 +34,7 @@
     },
     "guard_alcove": {
       "name": "守卫偏室",
-      "scene": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙和一只玻璃灯油瓶。",
+      "scene": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙、一只玻璃灯油瓶与一瓶治疗药水。",
       "light": "bright",
       "bounds": [[7, 3], [10, 7]]
     },
@@ -130,7 +130,7 @@
         "slots": {"1": 4, "2": 2},
         "max_slots": {"1": 4, "2": 2},
         "cantrips": ["fire_bolt", "mage_hand", "minor_illusion"],
-        "prepared": ["shield", "magic_missile", "grease", "hold_person", "misty_step"],
+        "prepared": ["shield", "magic_missile", "grease", "hold_person", "misty_step", "scorching_ray"],
         "concentration": null
       },
       "weapons": [
@@ -283,6 +283,18 @@
       "flammable": true,
       "worn_by": null
     },
+    "healing_potion": {
+      "id": "healing_potion",
+      "equipment_id": "potion_of_healing",
+      "name": "治疗药水",
+      "aliases": ["治疗药水", "红药水", "药水", "生命药水"],
+      "holder": "guard_alcove",
+      "zone": "guard_alcove",
+      "pos": [8, 4],
+      "weight_lb": 0.5,
+      "magical": true,
+      "worn_by": null
+    },
     "oil_flask_pc": {
       "id": "oil_flask_pc",
       "equipment_id": "oil_flask",
@@ -420,7 +432,7 @@
     "relic_object_id": "sealed_scroll",
     "require_encounter_cleared": "altar_guardian",
     "title": "修道院密卷入手",
-    "text": "祭坛骸骨守卫轰然散作满地枯骨，你从尘封石坛上取走封印羊皮纸，暴雨夜的遗迹地窖之行圆满收官。",
+    "text": "祭坛骸骨守卫轰然散作满地枯骨，封印羊皮纸已在你手中，暴雨夜的遗迹地窖之行圆满收官。",
     "scene": "石门后的阴影归于沉寂，封印羊皮纸上的火漆完好无损。地窖外雨势渐歇，你可以带着密卷从容离去。"
   },
   "character_presets": {
@@ -428,7 +440,7 @@
       "id": "wizard",
       "name": "林岚",
       "class_name": "法师",
-      "summary": "3 级法师 · 控场与戏法机关专家（油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
+      "summary": "3 级法师 · 控场与爆发兼备（灼热射线 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
     },
     "fighter": {
       "id": "fighter",

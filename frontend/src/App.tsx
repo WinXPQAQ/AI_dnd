@@ -623,6 +623,9 @@ function App() {
               busy={busy || Boolean(world.dnd5e.pending)}
               hasOil={world.inventory.some((item) => item.name.includes('灯油'))}
               hasThievesTools={world.inventory.some((item) => item.name.includes('盗贼工具'))}
+              hasHealingPotion={world.inventory.some(
+                (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
+              )}
               onPrefillCommand={replaceDraftAction}
               onEndTurn={() => {
                 void executeAction({
