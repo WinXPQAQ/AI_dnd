@@ -637,6 +637,11 @@ class Dnd5eEngine:
         zone_id = pc.get("zone", "")
         zones = self.state.get("zones", {})
         zone_name = (zones.get(zone_id) or {}).get("name", zone_id)
+        # Sharing a zone does not imply line of sight through fog or walls.
+        visible_npc_ids = {
+            token["id"] for token in dnd_view["tactical_map"]["tokens"]
+            if token["kind"] in ("hostile", "ally")
+        }
         npcs = [
             {
                 "id": aid,
@@ -645,7 +650,8 @@ class Dnd5eEngine:
                 "status": f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}",
             }
             for aid, actor in self.state.get("actors", {}).items()
-            if aid != "pc" and actor.get("zone") == zone_id and actor.get("hp", 1) > 0 and not actor.get("dead")
+            if aid in visible_npc_ids and actor.get("zone") == zone_id
+            and actor.get("hp", 1) > 0 and not actor.get("dead")
         ]
         inventory = [
             {"id": oid, "name": obj.get("name", oid), "state": f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""}
