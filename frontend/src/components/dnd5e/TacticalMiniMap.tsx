@@ -39,11 +39,22 @@ function chebyshevFt(a: [number, number], b: [number, number], cellFt: number): 
   return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) * cellFt;
 }
 
-function hasSlotAtLeast(dnd: Dnd5eView | undefined, minLevel: number): boolean {
-  if (!dnd) return false;
-  return Object.entries(dnd.spell_slots).some(
-    ([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0,
-  );
+function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number): number | null {
+  if (!dnd) return null;
+  const levels = Object.entries(dnd.spell_slots)
+    .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
+    .map(([lvl]) => Number(lvl))
+    .sort((a, b) => a - b);
+  return levels[0] ?? null;
+}
+
+const SLOT_ZH: Record<number, string> = { 2: '二环', 3: '三环', 4: '四环', 5: '五环' };
+
+function upcastPrefix(slot: number | null, baseLevel = 1): string {
+  if (slot !== null && slot > baseLevel) {
+    return SLOT_ZH[slot] ?? `${slot}环`;
+  }
+  return '';
 }
 
 function buildTileActions(
@@ -63,8 +74,9 @@ function buildTileActions(
   const prepared = dnd?.actor.prepared ?? [];
   const weapons = dnd?.actor.weapons ?? [];
   const features = dnd?.features ?? [];
-  const hasSlot1 = hasSlotAtLeast(dnd, 1);
-  const hasSlot2 = hasSlotAtLeast(dnd, 2);
+  const slot1 = lowestAvailableSlot(dnd, 1);
+  const slot2 = lowestAvailableSlot(dnd, 2);
+  const p1 = upcastPrefix(slot1, 1);
 
   if (hostile) {
     const hpNote =
@@ -73,20 +85,20 @@ function buildTileActions(
         : '';
     const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.prone ? ' · 倒地' : ''}`;
 
-    if (prepared.some((s) => s.includes('曳光')) && hasSlot1 && distFt <= 120) {
-      chips.push({ label: '曳光弹', command: `用曳光弹攻击${hostile.label}` });
+    if (prepared.some((s) => s.includes('曳光')) && slot1 !== null && distFt <= 120) {
+      chips.push({ label: `${p1}曳光弹`, command: `用${p1}曳光弹攻击${hostile.label}` });
     }
     if (cantrips.some((s) => s.includes('圣火')) && distFt <= 60) {
       chips.push({ label: '圣火术', command: `用圣火术攻击${hostile.label}` });
     }
-    if (prepared.some((s) => s.includes('魔法飞弹')) && hasSlot1 && distFt <= 120) {
-      chips.push({ label: '魔法飞弹', command: `用魔法飞弹攻击${hostile.label}` });
+    if (prepared.some((s) => s.includes('魔法飞弹')) && slot1 !== null && distFt <= 120) {
+      chips.push({ label: `${p1}魔法飞弹`, command: `用${p1}魔法飞弹攻击${hostile.label}` });
     }
     if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
       chips.push({ label: '火焰箭', command: `用火焰箭攻击${hostile.label}` });
     }
-    if (prepared.some((s) => s.includes('油腻')) && hasSlot1 && distFt <= 60) {
-      chips.push({ label: '油腻术脚下', command: `在${hostile.label}脚下施放油腻术` });
+    if (prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
+      chips.push({ label: `${p1}油腻术脚下`, command: `在${hostile.label}脚下施放${p1}油腻术` });
     }
     const cd = features.find((f) => f.id === 'channel_divinity' && f.uses > 0);
     if (cd && distFt <= 30 && /骸骨|骷髅|不死/.test(hostile.label)) {
@@ -105,14 +117,14 @@ function buildTileActions(
   if (pc) {
     const title = `${pc.label} (${x},${y}) · 当前位置`;
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
-    if (prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd?.concentration) {
-      chips.push({ label: '祝福自身', command: '对自己施放祝福术' });
+    if (prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
+      chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
     }
-    if (injured && prepared.some((s) => s.includes('治疗真言')) && hasSlot1) {
-      chips.push({ label: '治疗真言', command: '对自己施放治疗真言' });
+    if (injured && prepared.some((s) => s.includes('治疗真言')) && slot1 !== null) {
+      chips.push({ label: `${p1}治疗真言`, command: `对自己施放${p1}治疗真言` });
     }
-    if (injured && prepared.some((s) => s.includes('疗伤')) && hasSlot1) {
-      chips.push({ label: '疗伤术', command: '对自己施放疗伤术' });
+    if (injured && prepared.some((s) => s.includes('疗伤')) && slot1 !== null) {
+      chips.push({ label: `${p1}疗伤术`, command: `对自己施放${p1}疗伤术` });
     }
     if (injured && features.some((f) => f.id === 'second_wind' && f.uses > 0)) {
       chips.push({ label: '回气自疗', command: '使用回气恢复生命值' });
@@ -158,10 +170,10 @@ function buildTileActions(
   // Empty visible square
   const title = `坐标 (${x},${y}) · 距 ${distFt}ft`;
   chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
-  if (prepared.some((s) => s.includes('油腻')) && hasSlot1 && distFt <= 60) {
-    chips.push({ label: '施放油腻术', command: `在(${x},${y})施放油腻术` });
+  if (prepared.some((s) => s.includes('油腻')) && slot1 !== null && distFt <= 60) {
+    chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
   }
-  if (prepared.some((s) => s.includes('迷踪步')) && hasSlot2 && distFt <= 30) {
+  if (prepared.some((s) => s.includes('迷踪步')) && slot2 !== null && distFt <= 30) {
     chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
   }
   if (hasOil && distFt <= 5) {

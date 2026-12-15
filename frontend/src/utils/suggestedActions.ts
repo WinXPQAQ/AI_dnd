@@ -14,9 +14,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const weapons = dnd.actor.weapons ?? [];
     const cantrips = dnd.actor.cantrips ?? [];
     const prepared = dnd.actor.prepared ?? [];
-    const hasSlot1 = Object.entries(dnd.spell_slots).some(
-      ([lvl, tier]) => Number(lvl) >= 1 && (tier?.current ?? 0) > 0,
-    );
+    const slot1Level = Object.entries(dnd.spell_slots)
+      .filter(([lvl, tier]) => Number(lvl) >= 1 && (tier?.current ?? 0) > 0)
+      .map(([lvl]) => Number(lvl))
+      .sort((a, b) => a - b)[0] ?? null;
+    const hasSlot1 = slot1Level !== null;
+    const p1 = slot1Level && slot1Level > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Level] ?? `${slot1Level}环`) : '';
     const isWizard = cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       cantrips.some((s) => s.includes('圣火')) ||
@@ -35,7 +38,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (hostile) {
         if (isCleric) {
           if (hasGuidingBolt) {
-            chips.push({ label: `曳光弹 → ${hostile.name}`, text: `用曳光弹攻击${hostile.name}`, kind: 'item' });
+            chips.push({ label: `${p1}曳光弹 → ${hostile.name}`, text: `用${p1}曳光弹攻击${hostile.name}`, kind: 'item' });
           }
           chips.push({ label: `圣火术 → ${hostile.name}`, text: `用圣火术攻击${hostile.name}`, kind: 'item' });
           if (hasChannelDivinity && /骸骨|骷髅|不死/.test(hostile.name)) {
@@ -49,12 +52,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         } else if (isWizard) {
-          chips.push(
-            { label: `魔法飞弹 → ${hostile.name}`, text: `用魔法飞弹攻击${hostile.name}`, kind: 'item' },
-            { label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' },
-          );
+          if (hasSlot1) {
+            chips.push({ label: `${p1}魔法飞弹 → ${hostile.name}`, text: `用${p1}魔法飞弹攻击${hostile.name}`, kind: 'item' });
+          }
+          chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
           if (hasGrease) {
-            chips.push({ label: `油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放油腻术`, kind: 'item' });
+            chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
           }
         } else {
           if (primaryMelee) {
@@ -74,9 +77,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         }
       }
       if (isCleric && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
-        chips.push({ label: '治疗真言自疗', text: '对自己施放治疗真言', kind: 'item' });
+        chips.push({ label: `${p1}治疗真言自疗`, text: `对自己施放${p1}治疗真言`, kind: 'item' });
       } else if (isCleric && hasBless && chips.length < 4) {
-        chips.push({ label: '祝福自身', text: '对自己施放祝福术', kind: 'upgrade' });
+        chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
       if (hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '回气自疗', text: '使用回气恢复生命值', kind: 'item' });
@@ -138,8 +141,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (hasGrease && world.npcs.length > 0) {
         chips.push({
-          label: `油腻术 → ${world.npcs[0].name}脚下`,
-          text: `在${world.npcs[0].name}脚下施放油腻术`,
+          label: `${p1}油腻术 → ${world.npcs[0].name}脚下`,
+          text: `在${world.npcs[0].name}脚下施放${p1}油腻术`,
           kind: 'item',
         });
       } else {
@@ -149,8 +152,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (world.npcs.length > 0) {
         if (hasGuidingBolt) {
           chips.push({
-            label: `曳光弹 → ${world.npcs[0].name}`,
-            text: `用曳光弹攻击${world.npcs[0].name}`,
+            label: `${p1}曳光弹 → ${world.npcs[0].name}`,
+            text: `用${p1}曳光弹攻击${world.npcs[0].name}`,
             kind: 'item',
           });
         } else {
@@ -170,12 +173,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (dnd.actor.hp < dnd.actor.max_hp && (hasHealingWord || hasCureWounds)) {
         chips.push({
-          label: hasHealingWord ? '治疗真言自疗' : '疗伤术自疗',
-          text: hasHealingWord ? '对自己施放治疗真言' : '对自己施放疗伤术',
+          label: hasHealingWord ? `${p1}治疗真言自疗` : `${p1}疗伤术自疗`,
+          text: hasHealingWord ? `对自己施放${p1}治疗真言` : `对自己施放${p1}疗伤术`,
           kind: 'item',
         });
       } else if (hasBless) {
-        chips.push({ label: '祝福自身', text: '对自己施放祝福术', kind: 'upgrade' });
+        chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
     } else {
       if (world.npcs.length > 0 && primaryMelee) {
