@@ -35,6 +35,9 @@ class TacticalGrid:
         self.lightly_obscured = set()
         self.obscured = {position(p) for p in data.get("obscured", ())}
         self.cover = {position(row["pos"]): row["bonus"] for row in data.get("cover", ())}
+        self.cover_edges = {_edge(*map(position, row["cells"])): row["bonus"]
+                            for row in data.get("cover_edges", ())}
+        self.hazards = {position(row["pos"]): row["kind"] for row in data.get("hazards", ())}
         self.movement_blocked = set()
         self.sight_blocked = set()
         self.total_cover = set()
@@ -135,7 +138,18 @@ class TacticalGrid:
         cells = self._ray(origin, target)
         if cells is None or self.total_cover.intersection(cells):
             return None  # total cover
-        return max((self.cover.get(p, 0) for p in cells[1:]), default=0)
+        cell_cover = max((self.cover.get(p, 0) for p in cells[1:]), default=0)
+        if not self.cover_edges:
+            return cell_cover
+        return max(cell_cover, max((self._crossing_cover(a, b) for a, b in zip(cells, cells[1:])), default=0))
+
+    def _crossing_cover(self, a, b):
+        if a[0] == b[0] or a[1] == b[1]:
+            return self.cover_edges.get(_edge(a, b), 0)
+        # At an exact corner either open side is a valid line.
+        sides = ((a[0], b[1]), (b[0], a[1]))
+        return min(max(self.cover_edges.get(_edge(a, side), 0), self.cover_edges.get(_edge(side, b), 0))
+                   for side in sides if side not in self.total_cover and self._open(a, side) and self._open(side, b))
 
     def path(self, origin, target, *, occupied=(), radius_center=None, radius_ft=None,
              extra_ft=0, first_blocked=None):

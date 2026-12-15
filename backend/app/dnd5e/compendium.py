@@ -110,6 +110,31 @@ MONSTERS = {
              "damage_type": "piercing", "advantage_damage": "1d4"},
         ],
     },
+    "hobgoblin": {
+        "name": "Hobgoblin Warrior", "size": "medium", "hp": 11, "ac": 18, "speed_ft": 30,
+        "creature_type": "fey", "cr": "1/2", "initiative_bonus": 3, "proficiency_bonus": 2,
+        "abilities": dict(str=13, dex=12, con=12, int=10, wis=10, cha=9),
+        "darkvision_ft": 60, "passive_perception": 10, "traits": ["pack_tactics"],
+        "attacks": [
+            {"id": "longsword", "name": "长剑", "reach_ft": 5, "attack_bonus": 3,
+             "damage": "2d10", "damage_modifier": 1, "damage_type": "slashing"},
+            {"id": "longbow", "name": "长弓", "range_ft": 150, "long_range_ft": 600, "attack_bonus": 3,
+             "damage": "1d8", "damage_modifier": 1, "damage_type": "piercing",
+             "extra_damage_dice": "3d4", "extra_damage_type": "poison"},
+        ],
+    },
+    "animated_armor": {
+        "name": "Animated Armor", "size": "medium", "hp": 33, "ac": 18, "speed_ft": 25,
+        "creature_type": "construct", "cr": "1", "initiative_bonus": 2, "proficiency_bonus": 2,
+        "abilities": dict(str=14, dex=11, con=13, int=1, wis=3, cha=1),
+        "blindsight_ft": 60, "passive_perception": 6, "multiattack": 2,
+        "immunities": ["poison", "psychic"],
+        "condition_immunities": ["charmed", "deafened", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"],
+        "attacks": [
+            {"id": "slam", "name": "重甲猛击", "reach_ft": 5, "attack_bonus": 4,
+             "damage": "1d6", "damage_modifier": 2, "damage_type": "bludgeoning"},
+        ],
+    },
     "skeleton": {
         "name": "Skeleton", "hp": 13, "ac": 14, "speed_ft": 30, "creature_type": "undead",
         "abilities": dict(str=10, dex=16, con=15, int=6, wis=8, cha=5),
