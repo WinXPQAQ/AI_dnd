@@ -449,7 +449,10 @@ function buildTileActions(
   const grate = isGrateCell(barriersAtOrNear, x, y);
   const obscured = Boolean(cellInfo?.obscured);
   const canMoveHere = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate;
-  const canTeleport = !grate && !obscured && canBonusAct && slot2 !== null &&
+  // Moving Hex can spend the bonus without spending a slot. A fresh main
+  // action prevents the exploration host from auto-waiting for the bonus.
+  const mistyBonus = dnd?.economy.bonus_action || (!tracked && !dnd?.economy.action);
+  const canTeleport = !grate && !obscured && mistyBonus && slot2 !== null &&
     distFt <= 30 && prepared.some((s) => s.includes('迷踪步'));
 
   if (objectsAtCell.length > 0) {

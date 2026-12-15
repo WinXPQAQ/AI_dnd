@@ -105,8 +105,7 @@ def _interact(turn, actor, args):
     modifier = turn.modifier(actor, "int")
     if "investigation" in turn.actors[actor].get("skill_proficiencies", ()):
         modifier += turn.proficiency(actor)
-    _, value, rolls = turn.test_roll(actor, modifier,
-                                     disadvantage=bool(turn.conditions(actor) & {"poisoned", "frightened"}))
+    _, value, rolls = turn.ability_check_roll(actor, "int", modifier)
     _discern(turn, actor, effect, study=True, rolls=rolls, success=value >= effect["save_dc"])
 
 

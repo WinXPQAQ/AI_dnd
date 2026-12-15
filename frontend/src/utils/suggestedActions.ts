@@ -82,7 +82,8 @@ export function canOfferLongstrider(dnd: Dnd5eView | undefined, slot: number | n
 export function canOfferHex(dnd: Dnd5eView | undefined, slot: number | null): boolean {
   return Boolean(
     dnd &&
-      (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
+      dnd.economy.bonus_action &&
+      !dnd.economy.leveled_slot_used_this_turn &&
       dnd.actor.prepared?.some((s) => s.includes('脆弱诅咒')) &&
       slot !== null &&
       !dnd.concentration,
