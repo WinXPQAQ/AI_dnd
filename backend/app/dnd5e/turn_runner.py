@@ -12,11 +12,11 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
+    SUPPORT_SPELLS,
     ParsedIntent,
     TargetRef,
     illusion_args,
     is_look,
-    matches,
     named_targets,
     object_id,
     parse_intent,
@@ -125,11 +125,10 @@ def _destination(turn, actor, intent, objects, target):
 
 def _spell_args(turn, actor, intent, target, dest):
     spell_id = intent.spell_id
-    text = intent.clause
     args = {"spell_id": spell_id}
     if turn.rules.spells[spell_id].level and intent.slot_level is not None:
         args["slot_level"] = intent.slot_level
-    if spell_id == "grease":
+    if spell_id in ("grease", "guiding_bolt"):
         args.setdefault("slot_level", 1)
     if intent.target.ground:
         origin = turn.actors[actor]["pos"]
@@ -149,15 +148,26 @@ def _spell_args(turn, actor, intent, target, dest):
     elif spell_id in ("fireball", "misty_step"):
         if dest is not None:
             yield {**args, "pos": dest}
-    elif spell_id in ("bless", "cure_wounds", "healing_word"):
-        friends = [k for k, row in turn.actors.items() if k != actor and turn.visible(k)
-                   and matches(text, k, row) and row.get("team") == turn.actors[actor].get("team")]
-        if not friends and not target and not re.search("哥布林|敌人|守卫|队友|同伴|他", text):
-            friends = [actor]
-        if friends and (len(friends) == 1 or spell_id == "bless"):
-            yield {**args, "targets": friends}
     elif spell_id != "shield" and target:
         yield {**args, "target": target}
+
+
+def _turn_undead_targets(turn, actor, ref):
+    pc = turn.actors[actor]
+    pool = pc.get("features", {}).get("channel_divinity", {})
+    if (not ref.direct or pc.get("class_id") != "cleric" or pool.get("uses", 0) <= 0
+            or not pc["resources"]["action"]):
+        return []
+
+    def eligible(key):
+        row = turn.actors[key]
+        return (key != actor and row.get("creature_type") == "undead" and row["hp"] > 0
+                and "dead" not in turn.conditions(key) and turn.visible(key)
+                and distance_ft(pc["pos"], row["pos"]) <= 30)
+
+    if ref.creature_kind == "undead":
+        return sorted(k for k in turn.actors if eligible(k))
+    return list(ref.names) if all(eligible(k) for k in ref.names) else []
 
 
 def _hand_choices(state, actor, intent, objects, obj_id, dest):
@@ -223,8 +233,24 @@ def _propose(turn, actor, intent: ParsedIntent):
         yield command(action, seconds=intent.seconds)
         return
     if action == "use_feature":
-        if intent.feature_id in pc.get("features", {}):
+        if intent.feature_id == "turn_undead":
+            targets = _turn_undead_targets(turn, actor, intent.target)
+            if targets:
+                yield command(action, feature_id=intent.feature_id, targets=targets)
+        elif intent.feature_id in pc.get("features", {}):
             yield command(action, feature_id=intent.feature_id)
+        return
+    if action == "cast_spell" and intent.spell_id in SUPPORT_SPELLS:
+        friends = intent.target.names
+        if not intent.target.direct or not friends or any(
+            turn.actors[k].get("team") != pc.get("team") or not turn.visible(k) or "dead" in turn.conditions(k)
+            for k in friends
+        ):
+            return
+        if intent.spell_id == "bless":
+            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, targets=list(friends))
+        elif len(friends) == 1:
+            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, target=friends[0])
         return
     if action == "combat_maneuver":
         yield command(action, maneuver=intent.verb)
@@ -458,8 +484,10 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "pending_decision"
         elif reason == "no_choice" and intent.action == "cast_spell" and intent.spell_id == "grease":
             reason = "grease_anchor"
+        elif reason == "no_choice" and intent.spell_id in SUPPORT_SPELLS:
+            reason = "invalid_beneficiary"
         elif reason == "no_choice" and intent.action == "use_feature":
-            reason = "feature_unavailable"
+            reason = "turn_undead_unavailable" if intent.feature_id == "turn_undead" else "feature_unavailable"
         elif (reason in ("not_later_turn", "magic_unavailable", "resource_spent", "spell_unavailable")
               and state["mode"] == "exploration" and not state.get("encounter")
               and not state["actors"][state.get("player_id", "pc")]["resources"]["action"]):
@@ -490,6 +518,8 @@ _FEEDBACK = {
     "invalid_grease_anchor": "这里不能作为油腻术的起点，请重新选格。",
     "cannot_stand": "当前无法起身，请检查倒地状态和剩余移动力。",
     "feature_unavailable": "当前无法使用这项职业特性。",
+    "turn_undead_unavailable": "驱散需要可用的动作、引导神力，以及 30 英尺内可见的不死生物。",
+    "invalid_beneficiary": "请指明施法对象，例如「自己」或一名可见同伴的姓名。",
     "choose_slot": "请明确短休及要恢复的法术位，例如「短休时用奥术回想恢复一个二环位」。",
     "pending_decision": "先处理当前反应，再继续行动。",
     "stale_snapshot": "局面已经变化，请刷新后再试。",
@@ -524,6 +554,14 @@ _FEEDBACK = {
 _SAVE_NAMES = {"STR": "力量", "DEX": "敏捷", "CON": "体质", "INT": "智力", "WIS": "感知", "CHA": "魅力"}
 
 
+def _join_fact(first, second, separator):
+    """Omit a repeated subject only when it is present in both public summaries."""
+    subject, found, _ = first.partition(separator)
+    if found and subject:
+        second = second.removeprefix(subject)
+    return first.removesuffix("。") + "，" + second
+
+
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     # Legacy slices without encounter templates keep one verbatim line per event.
@@ -536,6 +574,8 @@ def _story_facts(result):
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
             continue
+        if compact and kind in ("saving_throw", "concentration_save", "grease_save", "turn_undead_save"):
+            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
         if not compact:
             lines.append(summary)
         elif kind == "moved" and previous == ("moved", actor, None):
@@ -547,12 +587,20 @@ def _story_facts(result):
         elif kind == "feature_used" and previous == ("healed", actor, actor) and summary.endswith("使用了回气。"):
             name = summary.removesuffix("使用了回气。")
             lines[-1] = summary.removesuffix("。") + "，" + lines[-1].removeprefix(name)
+        elif kind in ("healed", "bless_applied") and previous == ("spell_cast", actor, None):
+            if actor == target:
+                lines[-1] = _join_fact(lines[-1], summary, "施放了")
+            else:
+                lines[-1] = lines[-1].removesuffix("。") + "，" + summary
+        elif kind in ("guiding_bolt_marked", "undead_turn_ended") and previous == ("damage", actor, target):
+            lines[-1] = _join_fact(lines[-1], summary, "受到")
+        elif kind == "undead_turned" and previous == ("turn_undead_save", target, actor):
+            # The save's actor is the creature, its target is the cleric.
+            lines[-1] = _join_fact(lines[-1], summary, "的驱散不死豁免").replace("，受到驱散，陷入", "，陷入")
         elif (kind == "condition_applied" and previous == ("grease_save", actor, None)
               and summary.endswith("滑倒了。")):
             lines[-1] = lines[-1].removesuffix("。") + "，滑倒了。"
         else:
-            if kind in ("saving_throw", "concentration_save", "grease_save"):
-                summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
             lines.append(summary)
         previous = kind, actor, target
     return ["冒险结束了。"] if finished and not lines else lines
