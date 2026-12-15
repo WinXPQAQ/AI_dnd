@@ -2,8 +2,13 @@ import type { SuggestedAction, WorldView } from '../types';
 import type { Dnd5eView, DndTacticalBarrier, DndTacticalMap, DndTacticalToken } from '../types/dnd5e';
 import { getActionMinutes } from './timePressure';
 
+// Free exploration can auto-wait six seconds. A paused encounter keeps its turn.
+export function tracksTurnEconomy(dnd: Dnd5eView | undefined): boolean {
+  return dnd?.mode === 'turn_based' || dnd?.encounter_status === 'paused';
+}
+
 export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number): number | null {
-  if (!dnd || (dnd.mode === 'turn_based' && dnd.economy.leveled_slot_used_this_turn)) return null;
+  if (!dnd || (tracksTurnEconomy(dnd) && dnd.economy.leveled_slot_used_this_turn)) return null;
   const levels = Object.entries(dnd.spell_slots)
     .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
     .map(([lvl]) => Number(lvl))
@@ -149,6 +154,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
   if (world.mode === 'dnd5e') {
     const dnd = world.dnd5e;
     if (!dnd || dnd.pending) return [];
+    const tracked = tracksTurnEconomy(dnd);
+    const canMagicAct = !tracked || dnd.economy.action;
+    const canWeaponAct = canMagicAct || dnd.economy.extra_action;
+    const canBonusAct = !tracked || dnd.economy.bonus_action;
     const features = dnd.features ?? [];
     const hasSecondWind = features.some((f) => f.id === 'second_wind' && f.uses > 0);
     const hasActionSurge = features.some((f) => f.id === 'action_surge' && f.uses > 0);
@@ -178,9 +187,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
     const hasGrease = prepared.some((s) => s.includes('油腻')) && hasSlot1;
     const hasGuidingBolt = prepared.some((s) => s.includes('曳光')) && hasSlot1;
-    const hasBless = prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
-    const hasHealingWord = prepared.some((s) => s.includes('治疗真言')) && hasSlot1;
-    const hasCureWounds = prepared.some((s) => s.includes('疗伤')) && hasSlot1;
+    const hasBless = canMagicAct && prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
+    const hasHealingWord = canBonusAct && prepared.some((s) => s.includes('治疗真言')) && hasSlot1;
+    const hasCureWounds = canMagicAct && prepared.some((s) => s.includes('疗伤')) && hasSlot1;
     const mapTokens = dnd.tactical_map?.tokens ?? [];
     const mapCells = dnd.tactical_map?.cells ?? [];
     const mapBarriers = dnd.tactical_map?.barriers ?? [];
@@ -198,9 +207,6 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       pcTok ? Math.max(Math.abs(pcTok.pos[0] - pos[0]), Math.abs(pcTok.pos[1] - pos[1])) * cellFt : Infinity;
 
     if (dnd.mode === 'turn_based') {
-      const canMagicAct = Boolean(dnd.economy.action);
-      const canWeaponAct = Boolean(dnd.economy.action || dnd.economy.extra_action);
-      const canBonusAct = Boolean(dnd.economy.bonus_action);
       const hostile = dnd.initiative_order.find(
         (e) =>
           e.faction === 'hostile' &&
@@ -374,11 +380,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    const firstVisibleHostile = visibleHostiles[0];
+    const canAttack = isWizard || isCleric ? canMagicAct : canWeaponAct;
+    const firstVisibleHostile = canAttack ? visibleHostiles[0] : undefined;
     const sideDoorName = sideClosedDoor?.name || '木门';
 
     if (isWizard) {
-      if (!hand) {
+      if (canMagicAct && !hand) {
         if (sideClosedDoor) {
           chips.push({
             label: `法师之手推开${sideDoorName}`,
@@ -393,13 +400,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-      } else if (hand.holding) {
+      } else if (canMagicAct && hand?.holding) {
         chips.push({
           label: `法师之手放下${hand.holding}`,
           text: `让法师之手把${hand.holding}放在我脚下`,
           kind: 'item',
         });
-      } else {
+      } else if (canMagicAct) {
         if (sideConn && !hasKey && visibleKeyTok) {
           chips.push({
             label: `法师之手取${visibleKeyTok.label}`,
@@ -504,7 +511,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           c.obscured &&
           (!pcTok || c.pos[0] !== pcTok.pos[0] || c.pos[1] !== pcTok.pos[1]),
       );
-      if (canHideNow) {
+      if (canHideNow && canWeaponAct) {
         chips.push({ label: '原地隐匿', text: '隐匿', kind: 'upgrade' });
       } else if (visibleHostiles.length > 0 && visibleFogCell) {
         const [fx, fy] = visibleFogCell.pos;
@@ -573,7 +580,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           chips.push({ label: `靠近${lockedDoorName}(${dx},${dy})`, text: `移动到(${dx},${dy})`, kind: 'move' });
         }
       }
-      if (hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
+      if (canBonusAct && hasSecondWind && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '回气自疗', text: '使用回气恢复生命值', kind: 'item' });
       }
     }

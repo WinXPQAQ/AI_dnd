@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
-import { hasLegalShovePushCell, isGrateCell, lowestAvailableSlot } from '../../utils/suggestedActions';
+import { hasLegalShovePushCell, isGrateCell, lowestAvailableSlot, tracksTurnEconomy } from '../../utils/suggestedActions';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
@@ -91,9 +91,12 @@ function buildTileActions(
   const p1 = upcastPrefix(slot1, 1);
   const p2 = upcastPrefix(slot2, 2);
   const inCombat = dnd?.mode === 'turn_based';
-  const canMagicAct = !inCombat || Boolean(dnd?.economy.action);
-  const canWeaponAct = !inCombat || Boolean(dnd?.economy.action || dnd?.economy.extra_action);
-  const canBonusAct = !inCombat || Boolean(dnd?.economy.bonus_action);
+  const tracked = tracksTurnEconomy(dnd);
+  const canMagicAct = !tracked || Boolean(dnd?.economy.action);
+  const canWeaponAct = canMagicAct || dnd?.economy.extra_action;
+  const canBonusAct = !tracked || Boolean(dnd?.economy.bonus_action);
+  // Exploration interactions use elapsed time even while initiative is paused.
+  const canInteract = !inCombat || canWeaponAct;
 
   if (hostile) {
     const hpNote =
@@ -147,9 +150,12 @@ function buildTileActions(
       }
     }
     if (!chips.length) {
+      if (dnd?.encounter_status === 'paused') {
+        return { title, chips: [], note: '主动作已用完。恢复回合制并结束本回合后，可在下回合继续攻击。' };
+      }
       return { title, chips: [], note: '本回合主动作已消耗，可先移动、使用附赠动作或结束回合' };
     }
-    return { title, chips: chips.slice(0, 5) };
+    return { title, chips };
   }
 
   const isRogue = dnd?.actor.class_name === '游荡者';
@@ -171,11 +177,11 @@ function buildTileActions(
 
   if (pc) {
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
-    if (hasThievesTools && lockedDoorHere && canWeaponAct) {
+    if (hasThievesTools && lockedDoorHere && canInteract) {
       const doorName = lockedDoorHere.name || '祭坛石门';
       chips.push({ label: '盗贼工具撬锁', command: `用盗贼工具撬开${doorName}` });
     }
-    if (closedUnlockedDoorHere && canWeaponAct) {
+    if (closedUnlockedDoorHere && canInteract) {
       const doorName = closedUnlockedDoorHere.name || '木门';
       chips.push({ label: `推开${doorName}`, command: `推开${doorName}` });
     }
@@ -189,14 +195,14 @@ function buildTileActions(
         } else if (canWeaponAct && canHideNow) {
           chips.push({ label: '隐匿', command: '隐匿' });
         }
-      } else if (canHideNow) {
+      } else if (canHideNow && canWeaponAct) {
         chips.push({ label: '隐匿', command: '隐匿' });
       }
     }
     if (canMagicAct && prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
     }
-    if (injured && canBonusAct && hasHealingPotion) {
+    if (injured && (!inCombat || canBonusAct) && hasHealingPotion) {
       chips.push({ label: '喝治疗药水', command: '喝下治疗药水' });
     }
     if (injured && canBonusAct && prepared.some((s) => s.includes('治疗真言')) && slot1 !== null) {
@@ -243,7 +249,7 @@ function buildTileActions(
         const handVerb = obj.label.includes('绳') ? '拉动' : '拨动';
         chips.push({ label: `法师之手${handVerb}`, command: `让法师之手${handVerb}${obj.label}` });
       }
-      if (distFt <= 5 && canWeaponAct) {
+      if (distFt <= 5 && canInteract) {
         const pullVerb = obj.label.includes('绳') ? '拉动' : '拨动';
         chips.unshift({ label: `${pullVerb}机关`, command: `${pullVerb}${obj.label}` });
       } else if (distFt > 5 && canTeleport) {
@@ -254,7 +260,7 @@ function buildTileActions(
       }
     } else {
       if (distFt <= 5) {
-        if (canWeaponAct) {
+        if (canInteract) {
           chips.unshift({ label: `拿起${obj.label}`, command: `拿起${obj.label}` });
         }
       } else {
