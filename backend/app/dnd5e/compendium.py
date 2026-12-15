@@ -40,10 +40,13 @@ SPELLS = {
     "cure_wounds": Spell("Cure Wounds", "疗伤术", 1, "action", 0, True, components="VS"),
     "divine_smite": Spell("Divine Smite", "至圣斩", 1, "bonus", 0, True, components="V"),
     "entangle": Spell("Entangle", "纠缠术", 1, "action", 90, True, True, 60, "VS"),
+    "eldritch_blast": Spell("Eldritch Blast", "魔能爆", 0, "action", 120, True, components="VS"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
+    "hellish_rebuke": Spell("Hellish Rebuke", "炼狱叱喝", 1, "reaction", 60, True, components="VS"),
+    "hex": Spell("Hex", "脆弱诅咒", 1, "bonus", 90, True, True, 3600, "VSM"),
     "lesser_restoration": Spell("Lesser Restoration", "次级复原术", 2, "bonus", 5, True, components="VS"),
     "hold_person": Spell("Hold Person", "定身术", 2, "action", 60, True, True, 60, "VSM"),
     "hunters_mark": Spell("Hunter's Mark", "猎人印记", 1, "bonus", 90, True, True, 3600, "V"),
@@ -90,6 +93,7 @@ CLASSES = {
     "cleric": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "wis"},
     "paladin": {"hit_die": 10, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
     "ranger": {"hit_die": 10, "saving_throws": ("str", "dex"), "spell_ability": "wis"},
+    "warlock": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
 }
 
 EQUIPMENT = {

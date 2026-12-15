@@ -9,11 +9,12 @@ from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
     actor_visible, armor_class, conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
     exhaustion_level, fog_cloud_anchor_ok,
-    frenzy_available, grease_footprint, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
+    frenzy_available, grease_footprint, hex_move_refusal, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
     hunters_mark_target_refusal, is_active, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
-    proficiency_bonus, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
+    pact_slot_level, proficiency_bonus, quarry_effect, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
     reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
-    spiritual_reaches, spiritual_weapon_refusal, steady_aim_refusal, tactical_grid, trap_disarm_refusal, web_footprint,
+    spiritual_reaches, spiritual_weapon_refusal, stable_recovery_refusal, steady_aim_refusal, tactical_grid,
+    trap_disarm_refusal, web_footprint,
     web_ignitable,
 )
 
@@ -35,6 +36,7 @@ _ROLL_LABELS = {
     "web_save": "蛛网豁免", "web_escape": "挣脱蛛网", "ember_damage": "炉渣灼伤",
     "entangle_save": "纠缠豁免", "escape_entangle": "挣脱纠缠",
     "hunters_mark_damage": "猎人印记伤害", "colossus_slayer": "巨像杀手伤害",
+    "hex_damage": "脆弱诅咒", "hellish_rebuke_save": "炼狱叱喝豁免",
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
@@ -85,6 +87,8 @@ _OBJECTIVE_LABELS = {
 
 
 def project_objective(state, player_id):
+    if (state.get("ending") or {}).get("outcome") == "defeat":
+        return {"id": "defeat", "kind": "defeat", "status": "failed", "label": state["ending"]["title"]}
     victory = state.get("victory")
     if not victory:
         return None
@@ -523,6 +527,22 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
                      and hunters_mark_move_refusal(state, player_id, mark) is None
                      and any(hunters_mark_target_refusal(state, grid, player_id, other, mark_spell) is None
                              for other in state["actors"]))
+    curse = quarry_effect(state, player_id, "hex")
+    hex_target = None
+    if curse:
+        target = curse["targets"][0]
+        target_row = state["actors"].get(target)
+        if (target_row and encounters.in_play(target_row) and "dead" not in conditions_for(state, target)
+                and actor_visible(state, grid, player_id, target)):
+            hex_target = {"id": target, "name": target_row.get("name", target), "ability": curse["ability"]}
+    hex_spell = rules.spells.get("hex")
+    can_move_hex = (ready and hex_spell is not None and hex_spell.executable
+                    and hex_move_refusal(state, player_id, curse) is None
+                    and any(hunters_mark_target_refusal(state, grid, player_id, other, hex_spell) is None
+                            for other in state["actors"]))
+    pact_level = pact_slot_level(actor)
+    pact = ({"slot_level": pact_level, "current": actor["slots"].get(str(pact_level), 0),
+             "max": max_slots[str(pact_level)]} if pact_level is not None else None)
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -536,7 +556,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "can_ready": ready and ready_action_refusal(state, player_id) is None and (
             any(weapon["id"] != "unarmed" and weapon.get("quantity", 1) > 0 for weapon in weapons)
             or any(spell_available(state, player_id, key, rules.spells[key], 0)
-                   for key in ("fire_bolt", "sacred_flame") if key in rules.spells and rules.spells[key].executable)
+                   for key in ("fire_bolt", "sacred_flame", "eldritch_blast")
+                   if key in rules.spells and rules.spells[key].executable)
         ),
         "ready_action": dict(state["effects"][prepared_action]["action"]) if prepared_action else None,
         "raging": rage is not None, "rage_maintained": rage_maintained(state, rage),
@@ -553,6 +574,9 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
                                 if marked_row and encounters.in_play(marked_row) and "dead" not in conditions_for(state, marked)
                                 and actor_visible(state, grid, player_id, marked) else None),
         "can_move_hunters_mark": can_move_mark,
+        "pact_magic": pact, "hex_target": hex_target, "can_move_hex": can_move_hex,
+        "stable": bool(actor.get("stable") and actor["hp"] == 0 and "dead" not in conditions_for(state, player_id)),
+        "can_recover_stable": stable_recovery_refusal(state, grid, player_id) is None,
         "longstrider": ({"speed_bonus_ft": stride["speed_bonus_ft"], "remaining_sec": stride["expires_at_sec"] - clock}
                         if stride else None),
         "sacred_weapon_active": ({"weapon_id": sacred["weapon_id"], "weapon_name": sacred["weapon_name"],
@@ -603,6 +627,11 @@ def project_rolls(events, player_id=None):
         label = _ROLL_LABELS.get(event.kind, "掷骰")
         if event.payload.get("ready_attack"):
             label = "预备戏法豁免" if event.kind == "saving_throw" else "预备攻击"
+        spell_id = event.payload.get("spell_id")
+        if spell_id == "eldritch_blast":
+            label = "魔能爆"
+        elif spell_id == "hellish_rebuke" and event.kind != "hellish_rebuke_save":
+            label = "炼狱叱喝"
         for index, roll in enumerate(event.rolls):
             record = {
                 "label": label if index == 0 else "附加骰",
@@ -619,6 +648,10 @@ def project_rolls(events, player_id=None):
                     record["divine_smite"] = True
                 if event.kind in ("hunters_mark_damage", "colossus_slayer"):
                     record["hunters_mark" if event.kind == "hunters_mark_damage" else event.kind] = True
+                if spell_id in ("eldritch_blast", "hellish_rebuke"):
+                    record[spell_id] = True
+                if event.kind == "hex_damage":
+                    record["hex"] = True
                 if cover := event.payload.get("cover_bonus"):
                     record["cover_bonus"] = cover
                 if event.kind == "attack_hit":

@@ -91,6 +91,19 @@ class TacticalGrid:
                     candidates.append((cell != direct, -dot, cell))
         return tuple(cell for _, _, cell in sorted(candidates))
 
+    def repelling_path(self, origin, target, feet):
+        """Extend the line through the two cell centers on the 5-ft grid."""
+        origin, target = position(origin), position(target)
+        vx, vy = (b - a for a, b in zip(origin, target))
+        span = max(abs(vx), abs(vy))
+        if span == 0:
+            return []
+        return [
+            [coordinate + (-1 if delta < 0 else 1) * ((2 * abs(delta) * step + span) // (2 * span))
+             for coordinate, delta in zip(target, (vx, vy))]
+            for step in range(1, feet // CELL_FEET + 1)
+        ]
+
     def _ray(self, origin, target, *, sight=False):
         origin, target = position(origin), position(target)
         if origin not in self.cells or target not in self.cells:
