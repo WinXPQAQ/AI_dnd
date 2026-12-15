@@ -151,6 +151,53 @@ export function computeCombatDiffBadges(
   return badges;
 }
 
+export function computeDndEncounterDiffBadges(
+  prev: WorldView | null | undefined,
+  next: WorldView,
+): TurnDiffBadge[] {
+  if (next.mode !== 'dnd5e' || !prev?.dnd5e || !next.dnd5e) return [];
+  const p = prev.dnd5e;
+  const n = next.dnd5e;
+  const badges: TurnDiffBadge[] = [];
+  const nextLabel = n.encounter_label || '遭遇战';
+
+  if (n.encounter_status === 'active' && n.encounter_id && n.encounter_id !== p.encounter_id) {
+    badges.push({
+      kind: 'combat',
+      text: p.encounter_id ? `切入新遇敌 · ${nextLabel}` : `进入遇敌 · ${nextLabel}`,
+    });
+  } else if (
+    p.encounter_status === 'paused' &&
+    n.encounter_status === 'active' &&
+    p.encounter_id === n.encounter_id
+  ) {
+    badges.push({ kind: 'combat', text: `恢复遇敌 · ${nextLabel}` });
+  } else if (p.encounter_status === 'active' && n.encounter_status === 'paused') {
+    badges.push({ kind: 'combat', text: '战斗暂离（先攻保留）' });
+  }
+
+  const prevDone = p.completed_encounters_count ?? 0;
+  const nextDone = n.completed_encounters_count ?? 0;
+  if (
+    (n.encounter_status === 'ended' && p.encounter_status !== 'ended') ||
+    nextDone > prevDone
+  ) {
+    badges.push({
+      kind: 'upgrade',
+      text: n.encounter_label ? `${n.encounter_label}已清场` : '遇敌已清场',
+    });
+  }
+
+  if (
+    n.objective?.status === 'completed' &&
+    p.objective?.status !== 'completed'
+  ) {
+    badges.push({ kind: 'upgrade', text: '冒险通关' });
+  }
+
+  return badges;
+}
+
 export function computeWorldDiff(
   turn: number,
   prev: WorldView | null | undefined,
@@ -220,6 +267,7 @@ export function computeWorldDiff(
   }
 
   badges.push(...computeCombatDiffBadges(prev, next));
+  badges.push(...computeDndEncounterDiffBadges(prev, next));
 
   return badges.length > 0 ? { turn, badges } : null;
 }
@@ -233,7 +281,10 @@ export function computeTurnDiff(
   const fromServer = computeDiffFromChanges(turn, serverChanges);
   if (!fromServer) return computeWorldDiff(turn, prev, next);
 
-  const combatBadges = computeCombatDiffBadges(prev, next);
+  const combatBadges = [
+    ...computeCombatDiffBadges(prev, next),
+    ...computeDndEncounterDiffBadges(prev, next),
+  ];
   if (combatBadges.length === 0) return fromServer;
 
   const serverKinds = new Set(fromServer.badges.map((badge) => badge.kind));

@@ -10,6 +10,7 @@ export interface DialogueLine {
   timestamp?: number;
   request_id?: string;
   rolls?: DndRollRecord[];
+  unexecuted_clause?: string;
 }
 
 export interface NamedThing {

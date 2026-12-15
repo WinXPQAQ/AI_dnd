@@ -5,6 +5,7 @@ import {
   Award,
   ChevronRight,
   Clock,
+  CornerDownRight,
   FlameKindling,
   Handshake,
   HelpCircle,
@@ -254,6 +255,18 @@ export function StoryTranscript({
                 <div className={styles[line.kind]}>
                   <p className={styles.passageText}>{line.text}</p>
                   {line.rolls && line.rolls.length > 0 && <DiceRollCard rolls={line.rolls} />}
+                  {line.unexecuted_clause && (
+                    <div
+                      className={styles.unexecutedNotice}
+                      role="note"
+                      data-testid="dnd-unexecuted-clause"
+                    >
+                      <CornerDownRight size={12} aria-hidden="true" />
+                      <span>
+                        后续子动作未执行：「{line.unexecuted_clause}」（如需继续请单独输入）
+                      </span>
+                    </div>
+                  )}
                   {line.hint && (
                     <details
                       className={styles.hintDisclosure}

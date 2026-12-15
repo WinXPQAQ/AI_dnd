@@ -61,6 +61,83 @@
   color: #f8b19c;
 }
 
+.encounterBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 600;
+}
+
+.encounterBadge[data-status='paused'] {
+  background: rgba(230, 168, 62, 0.18);
+  border: 1px solid rgba(242, 188, 92, 0.45);
+  color: #f7d694;
+}
+
+.encounterBadge[data-status='ended'] {
+  background: rgba(66, 179, 118, 0.18);
+  border: 1px solid rgba(98, 212, 148, 0.45);
+  color: #9cefc0;
+}
+
+.objectiveRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(214, 178, 102, 0.09);
+  border: 1px solid rgba(214, 178, 102, 0.24);
+  color: #ece0c4;
+  font-size: 0.73rem;
+}
+
+.objectiveRow[data-status='completed'] {
+  background: rgba(66, 179, 118, 0.14);
+  border-color: rgba(98, 212, 148, 0.42);
+  color: #baf5d3;
+}
+
+.objectiveIcon {
+  color: #e6c274;
+  flex-shrink: 0;
+}
+
+.objectiveIconDone {
+  color: #7ee3aa;
+  flex-shrink: 0;
+}
+
+.objectivePrefix {
+  font-weight: 700;
+  color: #e6c274;
+  flex-shrink: 0;
+}
+
+.objectiveRow[data-status='completed'] .objectivePrefix {
+  color: #8cf0b8;
+}
+
+.objectiveLabel {
+  color: inherit;
+  line-height: 1.35;
+}
+
+.featureBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: rgba(214, 178, 102, 0.16);
+  border: 1px solid rgba(226, 192, 118, 0.4);
+  color: #f3dba2;
+}
+
 .rulesetTag {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.68rem;

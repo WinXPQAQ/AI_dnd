@@ -26,7 +26,18 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasOil = world.inventory.some((item) => item.name.includes('灯油'));
     const hasKey = world.inventory.some((item) => item.name.includes('铜钥匙'));
     const alcoveOpen = world.location.connections.some((c) => c.id === 'guard_alcove');
+    const vaultOpen = world.location.connections.some((c) => c.id === 'altar_vault');
+    const objId = dnd.objective?.id;
     const chips: SuggestedAction[] = [];
+    if (objId === 'open_vault_door') {
+      chips.push({ label: '推开祭坛石门', text: '推开祭坛石门', kind: 'move' });
+    } else if (objId === 'claim_sealed_scroll') {
+      if (world.location.id === 'altar_vault') {
+        chips.push({ label: '取走封印羊皮纸', text: '拿起封印羊皮纸', kind: 'item' });
+      } else if (vaultOpen) {
+        chips.push({ label: '进入祭坛密室', text: '前往祭坛密室', kind: 'move' });
+      }
+    }
     if (!hand) {
       chips.push({ label: '法师之手推开偏室木门', text: '用法师之手推开偏室旧木门', kind: 'item' });
     } else if (hand.holding) {
@@ -45,8 +56,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     if (hasOil) {
       chips.push({ label: '泼洒灯油', text: '把随身灯油泼在(3,4)', kind: 'item' });
     }
-    chips.push({ label: '进入回合制', text: '进入回合制', kind: 'move' });
-    return chips;
+    chips.push({
+      label: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
+      text: '进入回合制',
+      kind: 'move',
+    });
+    return chips.slice(0, 5);
   }
 
   if (Array.isArray(world.action_options) && world.action_options.length > 0) {

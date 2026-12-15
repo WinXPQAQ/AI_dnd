@@ -31,13 +31,98 @@ except ImportError:  # pragma: no cover - wired in M2
 
 
 def _entry(kind: str, speaker: str, text: str, *, request_id: str | None = None,
-           rolls: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+           rolls: list[dict[str, Any]] | None = None,
+           unexecuted_clause: str | None = None) -> dict[str, Any]:
     row: dict[str, Any] = {"kind": kind, "speaker": speaker, "text": text, "timestamp": time.time()}
     if request_id:
         row["request_id"] = request_id
     if rolls:
         row["rolls"] = rolls
+    if isinstance(unexecuted_clause, str) and unexecuted_clause.strip():
+        row["unexecuted_clause"] = unexecuted_clause.strip()
     return row
+
+
+def _extract_unexecuted_clause(trace: dict[str, Any] | None) -> str | None:
+    """Whitelist-extract ONLY the public unexecuted_clause hint from Resolution.trace."""
+    if not isinstance(trace, dict):
+        return None
+    raw = trace.get("unexecuted_clause")
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        return cleaned or None
+    return None
+
+
+def _derive_public_objective(state: dict[str, Any]) -> dict[str, str] | None:
+    """Fallback public objective derived strictly from committed facts (no hidden-seed leaks)."""
+    if state.get("ending"):
+        return {"id": "victory", "label": "已取得封印羊皮纸，遗迹地窖通关", "status": "completed"}
+    enc = state.get("encounter") or {}
+    actors = state.get("actors") or {}
+    vs = actors.get("vault_skeleton")
+    if enc.get("template_id") == "altar_guardian" or (
+        isinstance(vs, dict) and vs.get("hp", 0) > 0 and not vs.get("dead")
+    ):
+        return {"id": "defeat_altar_guardian", "label": "击败祭坛骸骨守卫", "status": "active"}
+    vault_door = next(
+        (e for e in (state.get("grid") or {}).get("edges", ()) if isinstance(e, dict) and e.get("id") == "vault_door"),
+        None,
+    )
+    if not vault_door:
+        return None
+    pc_zone = (actors.get("pc") or {}).get("zone")
+    if (not vault_door.get("locked") and not vault_door.get("closed")) or pc_zone == "altar_vault":
+        return {"id": "claim_sealed_scroll", "label": "进入祭坛密室取走封印羊皮纸", "status": "active"}
+    if not vault_door.get("locked") and vault_door.get("closed"):
+        return {"id": "open_vault_door", "label": "祭坛石门已解锁，推开石门进入密室", "status": "active"}
+    completed_ids = {
+        row.get("template_id") for row in (state.get("completed_encounters") or ()) if isinstance(row, dict)
+    }
+    g1, g2 = actors.get("goblin_1"), actors.get("goblin_2")
+    scouts_cleared = "cellar_scouts" in completed_ids or (
+        isinstance(g1, dict) and (g1.get("hp", 0) <= 0 or g1.get("dead"))
+        and isinstance(g2, dict) and (g2.get("hp", 0) <= 0 or g2.get("dead"))
+    )
+    if scouts_cleared:
+        return {"id": "unlock_vault_door", "label": "斥候已清场，拨动铁栏拉杆或用铜钥匙解锁祭坛石门", "status": "active"}
+    return {"id": "clear_or_bypass_scouts", "label": "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙", "status": "active"}
+
+
+def _fallback_encounter_meta(state: dict[str, Any]) -> dict[str, Any]:
+    """Compute M3 encounter lifecycle & feature projection defaults when kernel projection omits them."""
+    enc = state.get("encounter")
+    completed = [row for row in (state.get("completed_encounters") or ()) if isinstance(row, dict)]
+    if isinstance(enc, dict):
+        encounter_id = enc.get("encounter_id") or "enc_1_legacy"
+        status = enc.get("status") or ("active" if state.get("mode") == "turn_based" else "paused")
+        label = enc.get("label") or None
+    elif completed:
+        encounter_id = None
+        status = "ended"
+        label = completed[-1].get("label")
+    else:
+        encounter_id = None
+        status = None
+        label = None
+    pc = (state.get("actors") or {}).get("pc") or {}
+    features = []
+    for fid, feat in (pc.get("features") or {}).items():
+        if isinstance(feat, dict):
+            features.append({
+                "id": fid,
+                "name": str(feat.get("name") or fid),
+                "uses": int(feat.get("uses", 0)),
+                "max_uses": int(feat.get("max_uses", feat.get("uses", 0))),
+            })
+    return {
+        "encounter_id": encounter_id,
+        "encounter_status": status,
+        "encounter_label": label,
+        "completed_encounters_count": len(completed),
+        "objective": _derive_public_objective(state),
+        "features": features,
+    }
 
 
 def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
@@ -142,6 +227,7 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
         "summons": summons,
         "initiative_order": init_entries,
         "pending": safe_pending,
+        **_fallback_encounter_meta(state),
     }
 
 
@@ -213,17 +299,38 @@ class Dnd5eEngine:
         if changed:
             grid["walls"] = existing
 
+    def _sync_seed_metadata(self) -> None:
+        """Backfill static walls & M3 seed metadata (encounters/victory/relic/features) safely."""
+        self._sync_static_map_walls()
+        if self.dnd_seed.get("encounters") and not self.state.get("encounters"):
+            self.state["encounters"] = deepcopy(self.dnd_seed["encounters"])
+        if self.dnd_seed.get("victory") and not self.state.get("victory"):
+            self.state["victory"] = deepcopy(self.dnd_seed["victory"])
+        seed_objects = self.dnd_seed.get("objects") or {}
+        if "sealed_scroll" in seed_objects and "sealed_scroll" not in (self.state.get("objects") or {}):
+            has_vault = any(
+                isinstance(edge, dict) and edge.get("id") == "vault_door"
+                for edge in (self.state.get("grid") or {}).get("edges", ())
+            )
+            if has_vault:
+                self.state.setdefault("objects", {})["sealed_scroll"] = deepcopy(seed_objects["sealed_scroll"])
+        seed_pc_features = ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("features")
+        pc = (self.state.get("actors") or {}).get("pc")
+        if isinstance(pc, dict) and isinstance(seed_pc_features, dict) and not pc.get("features"):
+            pc["features"] = deepcopy(seed_pc_features)
+
     def _load_or_init(self) -> None:
         if self.snapshot_path.exists():
             saved = json.loads(self.snapshot_path.read_text(encoding="utf-8"))
             self.turn_counter = int(saved.get("turn", 0))
             self.state = saved["state"]
-            self._sync_static_map_walls()
+            self._sync_seed_metadata()
             self.entries = list(saved.get("entries", []))
             self.turn_records = dict(saved.get("turn_records", {}))
             self.request_cache = dict(saved.get("request_cache", {}))
             return
         self.state = kernel.from_seed(self.dnd_seed, self.rules)
+        self._sync_seed_metadata()
         opening = (self.world_meta.get("opening") or {}).get("scene_text")
         if not opening:
             zone_id = (self.state.get("actors", {}).get("pc") or {}).get("zone", "")
@@ -247,7 +354,11 @@ class Dnd5eEngine:
 
     def _project_dnd_view(self) -> dict[str, Any]:
         if _projection is not None and hasattr(_projection, "project_view"):
-            return _projection.project_view(self.state, player_id="pc", rules=self.rules)
+            view = _projection.project_view(self.state, player_id="pc", rules=self.rules)
+            fallback = _fallback_encounter_meta(self.state)
+            for key, value in fallback.items():
+                view.setdefault(key, value)
+            return view
         return _fallback_dnd_view(self.state)
 
     def get_world_view(self) -> dict[str, Any]:
@@ -264,7 +375,7 @@ class Dnd5eEngine:
                 "status": f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}",
             }
             for aid, actor in self.state.get("actors", {}).items()
-            if aid != "pc" and actor.get("zone") == zone_id and actor.get("hp", 1) > 0
+            if aid != "pc" and actor.get("zone") == zone_id and actor.get("hp", 1) > 0 and not actor.get("dead")
         ]
         inventory = [
             {"id": oid, "name": obj.get("name", oid), "state": f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""}
@@ -442,7 +553,7 @@ class Dnd5eEngine:
                     resolution.status == "rejected"
                     and resolution.reason == "action_recharging"
                     and self.state.get("mode") == "exploration"
-                    and "encounter" not in self.state
+                    and not self.state.get("encounter")
                     and not self.state.get("pending")
                 ):
                     wait_cmd = Command(
@@ -488,10 +599,11 @@ class Dnd5eEngine:
                 dm_text = " ".join(facts) if facts else (resolution.reason or "眼前暂无新的变化。")
 
             rolls = self._rolls_from_events(resolution.events)
+            unexecuted_clause = _extract_unexecuted_clause(resolution.trace)
             pc_name = (self.state.get("actors", {}).get("pc") or {}).get("name", "冒险者")
             turn_entries = [
                 _entry("player", pc_name, display_text, request_id=req_id),
-                _entry("dm", "DM", dm_text, rolls=rolls),
+                _entry("dm", "DM", dm_text, rolls=rolls, unexecuted_clause=unexecuted_clause),
             ]
             self.entries.extend(turn_entries)
             trace = {
@@ -517,6 +629,8 @@ class Dnd5eEngine:
                 "world_view": self.get_world_view(),
                 "changes": [],
             }
+            if unexecuted_clause:
+                public_result["unexecuted_clause"] = unexecuted_clause
             if request_id:
                 self.request_cache[request_id] = {**deepcopy(public_result), "cached_turn": self.turn_counter}
             result = deepcopy(public_result)

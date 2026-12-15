@@ -1,5 +1,19 @@
 import { useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Footprints, Hand, Heart, Shield, SkipForward, Sparkles, Swords } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Footprints,
+  Hand,
+  Heart,
+  PauseCircle,
+  Shield,
+  SkipForward,
+  Sparkles,
+  Swords,
+} from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
 import styles from './DndStatusHud.module.css';
 
@@ -29,11 +43,24 @@ function bandLabel(band?: string, ft?: number | null): string {
 
 export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
-  const { actor, economy, spell_slots, concentration, conditions, summons, initiative_order } = dnd;
+  const {
+    actor,
+    economy,
+    spell_slots,
+    concentration,
+    conditions,
+    summons,
+    initiative_order,
+    encounter_status,
+    encounter_label,
+    objective,
+    features,
+  } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   const isTurnBased = dnd.mode === 'turn_based';
   const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
   const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
+  const visibleFeatures = Array.isArray(features) ? features : [];
 
   return (
     <section
@@ -51,12 +78,35 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
             {isTurnBased ? (
               <>
                 <Swords size={11} aria-hidden="true" />
-                回合制{dnd.round ? ` · R${dnd.round}` : ''}
+                {encounter_label ? `${encounter_label}` : '回合制'}
+                {dnd.round ? ` · R${dnd.round}` : ''}
               </>
             ) : (
               '探索模式'
             )}
           </span>
+          {!isTurnBased && encounter_status === 'paused' && (
+            <span
+              className={styles.encounterBadge}
+              data-status="paused"
+              data-testid="dnd-encounter-badge"
+              title="当前遇敌已暂停，先攻与位次保留"
+            >
+              <PauseCircle size={11} aria-hidden="true" />
+              {encounter_label ? `${encounter_label} · 暂停` : '遇敌暂停'}
+            </span>
+          )}
+          {!isTurnBased && encounter_status === 'ended' && (
+            <span
+              className={styles.encounterBadge}
+              data-status="ended"
+              data-testid="dnd-encounter-badge"
+              title="上一场遇敌已清场结束"
+            >
+              <CheckCircle2 size={11} aria-hidden="true" />
+              {encounter_label ? `${encounter_label} · 已清场` : '本场已清场'}
+            </span>
+          )}
           <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
         </div>
 
@@ -166,8 +216,38 @@ export function DndStatusHud({ dnd, busy = false, onEndTurn }: DndStatusHudProps
         )}
       </div>
 
-      {(concentration || summons.length > 0 || conditions.length > 0) && (
+      {objective && (
+        <div
+          className={styles.objectiveRow}
+          data-status={objective.status}
+          data-testid="dnd-objective-bar"
+          aria-label="当前冒险目标"
+        >
+          {objective.status === 'completed' ? (
+            <CheckCircle2 size={12} className={styles.objectiveIconDone} aria-hidden="true" />
+          ) : (
+            <Compass size={12} className={styles.objectiveIcon} aria-hidden="true" />
+          )}
+          <span className={styles.objectivePrefix}>
+            {objective.status === 'completed' ? '通关达成' : '当前目标'}
+          </span>
+          <span className={styles.objectiveLabel}>{objective.label}</span>
+        </div>
+      )}
+
+      {(concentration || summons.length > 0 || conditions.length > 0 || visibleFeatures.length > 0) && (
         <div className={styles.effectsRow}>
+          {visibleFeatures.map((feat) => (
+            <span
+              key={feat.id}
+              className={styles.featureBadge}
+              data-testid={`dnd-feature-${feat.id}`}
+              title={`${feat.name}：剩余 ${feat.uses}/${feat.max_uses} 次`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              {feat.name} {feat.uses}/{feat.max_uses}
+            </span>
+          ))}
           {concentration && (
             <span className={styles.concBadge} data-testid="dnd-concentration-badge">
               <Sparkles size={11} aria-hidden="true" />

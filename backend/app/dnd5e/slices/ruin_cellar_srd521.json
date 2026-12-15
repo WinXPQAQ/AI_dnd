@@ -153,6 +153,15 @@
           "range_ft": [20, 60]
         }
       ],
+      "features": {
+        "arcane_recovery": {
+          "name": "奥术回想",
+          "uses": 1,
+          "max_uses": 1,
+          "recharge": "long_rest",
+          "max_slot_level_sum": 2
+        }
+      },
       "conditions": []
     },
     "goblin_1": {
@@ -325,6 +334,90 @@
       "weight_lb": 1.5,
       "magical": false,
       "worn_by": "goblin_1"
+    },
+    "sealed_scroll": {
+      "id": "sealed_scroll",
+      "name": "封印羊皮纸",
+      "holder": "altar_vault",
+      "zone": "altar_vault",
+      "pos": [7, 9],
+      "weight_lb": 0.5,
+      "magical": false,
+      "worn_by": null,
+      "quest_relic": true
     }
+  },
+  "encounters": {
+    "cellar_scouts": {
+      "id": "cellar_scouts",
+      "label": "地窖斥候遭遇战",
+      "default": true,
+      "trigger_zones": ["cellar_hall", "guard_alcove"],
+      "roster": ["pc", "goblin_1", "goblin_2"]
+    },
+    "altar_guardian": {
+      "id": "altar_guardian",
+      "label": "祭坛守护者遭遇战",
+      "trigger_on_enter_zone": "altar_vault",
+      "roster": ["pc", "vault_skeleton"],
+      "spawn_actors": {
+        "vault_skeleton": {
+          "id": "vault_skeleton",
+          "ai": "skeleton",
+          "name": "祭坛骸骨守卫",
+          "faction": "hostile",
+          "cr": "1/4",
+          "zone": "altar_vault",
+          "pos": [8, 9],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 13,
+          "hp": 13,
+          "max_hp": 13,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 14,
+            "con": 15,
+            "int": 6,
+            "wis": 8,
+            "cha": 5
+          },
+          "damage_vulnerabilities": ["bludgeoning"],
+          "damage_immunities": ["poison"],
+          "condition_immunities": ["exhaustion", "poisoned"],
+          "weapons": [
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5
+            },
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "range_ft": [80, 320]
+            }
+          ],
+          "conditions": []
+        }
+      }
+    }
+  },
+  "victory": {
+    "id": "vault_relic_secured",
+    "relic_object_id": "sealed_scroll",
+    "require_encounter_cleared": "altar_guardian",
+    "title": "修道院密卷入手",
+    "text": "祭坛骸骨守卫轰然散作满地枯骨，你从尘封石坛上取走封印羊皮纸，暴雨夜的遗迹地窖之行圆满收官。",
+    "scene": "石门后的阴影归于沉寂，封印羊皮纸上的火漆完好无损。地窖外雨势渐歇，你可以带着密卷从容离去。"
   }
 }

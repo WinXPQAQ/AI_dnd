@@ -95,12 +95,33 @@ export interface DndActorSheet {
   weapons?: { id: string; name: string; damage_dice?: string; damage_type?: string }[];
 }
 
+export type DndEncounterStatus = 'active' | 'paused' | 'ended';
+
+export interface DndObjective {
+  id: string;
+  label: string;
+  status: 'active' | 'completed' | string;
+}
+
+export interface DndFeatureBadge {
+  id: string;
+  name: string;
+  uses: number;
+  max_uses: number;
+}
+
 export interface Dnd5eView {
   ruleset_id: string;
   variant_id?: string;
   clock_sec: number;
   mode: 'exploration' | 'turn_based' | string;
   round?: number | null;
+  encounter_id?: string | null;
+  encounter_status?: DndEncounterStatus | string | null;
+  encounter_label?: string | null;
+  completed_encounters_count?: number;
+  objective?: DndObjective | null;
+  features?: DndFeatureBadge[];
   actor: DndActorSheet;
   economy: DndActionEconomy;
   spell_slots: Record<string, DndSpellSlotTier>;

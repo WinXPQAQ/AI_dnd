@@ -219,6 +219,21 @@
   color: var(--combat-accent-ink);
 }
 
+.unexecutedNotice {
+  margin-top: 8px;
+  padding: 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  border-left: 2px solid var(--rust);
+  background: var(--surface-subtle, rgba(180, 130, 70, 0.08));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .waiting {
   font-size: 13px;
   color: var(--muted);
