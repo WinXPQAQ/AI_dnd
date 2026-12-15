@@ -106,6 +106,14 @@ class TacticalGrid:
         cells = self._ray(origin, target, sight=True)
         return cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)
 
+    def visible_fog_front(self, origin):
+        """Return only the exposed fog surfaces, separate from entity visibility."""
+        solid = self.sight_blocked | self.total_cover
+        opaque = solid | self.obscured
+        return {cell for cell in self.obscured - solid
+                if (ray := self._ray(origin, cell, sight=True)) is not None
+                and not opaque.intersection(ray[:-1])}
+
     def cover_bonus(self, origin, target):
         cells = self._ray(origin, target)
         if cells is None or self.total_cover.intersection(cells):

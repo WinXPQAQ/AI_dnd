@@ -114,6 +114,17 @@ MONSTERS = {
              "damage": "1d6+3", "damage_type": "piercing"},
         ],
     },
+    "zombie": {
+        "name": "Zombie", "hp": 15, "max_hp": 15, "ac": 8, "speed_ft": 20, "creature_type": "undead",
+        "abilities": dict(str=13, dex=6, con=16, int=3, wis=6, cha=5),
+        "proficiency_bonus": 2, "save_proficiencies": ["wis"], "passive_perception": 8,
+        "immunities": ["poison"], "condition_immunities": ["exhaustion", "poisoned"],
+        "traits": ["undead_fortitude"],
+        "attacks": [
+            {"id": "slam", "name": "猛击", "reach_ft": 5, "attack_bonus": 3,
+             "damage": "1d8+1", "damage_type": "bludgeoning"},
+        ],
+    },
 }
 
 

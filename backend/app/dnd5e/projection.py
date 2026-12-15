@@ -7,7 +7,7 @@ from .compendium import DEFAULT_RULES
 from .grid import distance_ft, position
 from .kernel import (
     ABILITIES, ability_modifier, actor_visible, conditions_for, effective_speed,
-    exhaustion_level, proficiency_bonus, tactical_grid,
+    exhaustion_level, hide_geometry, proficiency_bonus, tactical_grid,
 )
 
 _CONDITIONS_ZH = {
@@ -22,6 +22,7 @@ _ROLL_LABELS = {
     "saving_throw": "豁免", "concentration_save": "专注豁免", "ability_check": "属性检定",
     "damage": "伤害", "healed": "治疗", "death_save": "死亡豁免", "short_rest_healing": "生命骰",
     "grease_save": "油腻术豁免", "turn_undead_save": "驱散不死豁免",
+    "undead_fortitude_save": "不死韧性豁免",
     "hide_check": "隐匿检定", "sneak_attack": "偷袭伤害", "lockpick_check": "撬锁检定",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
@@ -46,30 +47,74 @@ def project_pending(state, player_id):
     }
 
 
+_CELLAR_OBJECTIVE = {
+    "door_id": "vault_door",
+    "sanctum_zone": "altar_vault",
+    "first_encounter_id": "cellar_scouts",
+    "second_encounter_id": "altar_guardian",
+    "guardian_ids": ("vault_skeleton",),
+    "victory_label": "已取得封印羊皮纸，遗迹地窖通关",
+    "stages": {
+        "defeat_guardian": {"id": "defeat_altar_guardian", "label": "击败祭坛骸骨守卫"},
+        "claim_relic": {"id": "claim_sealed_scroll", "label": "进入祭坛密室取走封印羊皮纸"},
+        "open_door": {"id": "open_vault_door", "label": "祭坛石门已解锁，推开石门进入密室"},
+        "unlock_door": {"id": "unlock_vault_door", "label": "斥候已清场，拨动铁栏拉杆或用铜钥匙解锁祭坛石门"},
+        "unlock_door_thieves": {"id": "unlock_vault_door",
+                                "label": "斥候已清场，拨动铁栏拉杆、用铜钥匙开锁，或用盗贼工具撬开祭坛石门"},
+        "initial": {"id": "clear_or_bypass_scouts", "label": "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙"},
+    },
+}
+
+_OBJECTIVE_LABELS = {
+    "defeat_guardian": "击败守卫", "claim_relic": "取得圣物", "open_door": "推开已解锁的门",
+    "unlock_door": "解锁密室的门", "initial": "探索当前区域，寻找进入密室的方法",
+}
+
+
 def project_objective(state, player_id):
-    if not state.get("victory"):
+    victory = state.get("victory")
+    if not victory:
         return None
+    authored = (state.get("meta") or {}).get("objective_spec")
+    spec = authored or _CELLAR_OBJECTIVE
+    metadata = {"door_id": spec.get("door_id"), "sanctum_zone": spec.get("sanctum_zone"),
+                "relic_id": spec.get("relic_id", victory["relic_object_id"])}
     if state.get("ending"):
-        return {"id": "victory", "label": "已取得封印羊皮纸，遗迹地窖通关", "status": "completed"}
+        return {"id": "victory", "kind": "victory", "label": spec.get("victory_label", "冒险完成"),
+                "status": "completed", **metadata}
+
+    actors = state["actors"]
+    zone = actors[player_id].get("zone")
     current = state.get("encounter") or {}
-    guardian = state["actors"].get("vault_skeleton")
-    player = state["actors"][player_id]
-    door = next((edge for edge in state["grid"].get("edges", ()) if edge["id"] == "vault_door"), {})
-    if current.get("template_id") == "altar_guardian" or (guardian and encounters.in_play(guardian)
-                                                          and player.get("zone") == guardian.get("zone")):
-        key, label = "defeat_altar_guardian", "击败祭坛骸骨守卫"
-    elif player.get("zone") == "altar_vault" or (door and not door["locked"] and not door["closed"]):
-        key, label = "claim_sealed_scroll", "进入祭坛密室取走封印羊皮纸"
+    door = next((edge for edge in state["grid"].get("edges", ()) if edge["id"] == metadata["door_id"]), {})
+    first_id = spec.get("first_encounter_id")
+    second_id = spec.get("second_encounter_id", victory["require_encounter_cleared"])
+    default_roster = () if authored else ("goblin_1", "goblin_2")
+    first_roster = set(state.get("encounters", {}).get(first_id, {}).get("roster", default_roster)) - {player_id}
+    guardian_present = any(
+        guardian in actors and actors[guardian].get("zone") == zone and encounters.in_play(actors[guardian])
+        for guardian in spec.get("guardian_ids", ())
+    )
+    if (second_id is not None and current.get("template_id") == second_id) or guardian_present:
+        kind = "defeat_guardian"
+    elif (zone is not None and zone == metadata["sanctum_zone"]) or (door and not door["locked"] and not door["closed"]):
+        kind = "claim_relic"
     elif door and not door["locked"]:
-        key, label = "open_vault_door", "祭坛石门已解锁，推开石门进入密室"
-    elif encounters.cleared(state, "cellar_scouts") or all(
-        actor in state["actors"] and not encounters.in_play(state["actors"][actor])
-        for actor in ("goblin_1", "goblin_2")
-    ):
-        key, label = "unlock_vault_door", "斥候已清场，拨动铁栏拉杆或用铜钥匙解锁祭坛石门"
+        kind = "open_door"
+    elif (first_id is not None and encounters.cleared(state, first_id)) or (first_roster and all(
+        actor in actors and not encounters.in_play(actors[actor]) for actor in first_roster
+    )):
+        kind = "unlock_door"
     else:
-        key, label = "clear_or_bypass_scouts", "应对地窖斥候，寻找开启北侧祭坛石门的机关或钥匙"
-    return {"id": key, "label": label, "status": "active"}
+        kind = "initial"
+
+    stages = spec.get("stages", {})
+    stage = stages.get(kind, {})
+    tools = state["objects"].get("thieves_tools", {})
+    if kind == "unlock_door" and tools.get("holder") == player_id and not tools.get("spent"):
+        stage = stages.get("unlock_door_thieves", stage)
+    return {"id": stage.get("id", kind), "kind": kind, "label": stage.get("label", _OBJECTIVE_LABELS[kind]),
+            "status": "active", **metadata}
 
 
 _SIDES = {(0, 1): "n", (0, -1): "s", (1, 0): "e", (-1, 0): "w"}
@@ -135,12 +180,18 @@ def project_tactical_map(state, player_id, grid):
     """Use line of sight, not pathfinding or whole-zone membership, for each tile."""
     player = state["actors"][player_id]
     origin = position(player["pos"]) if player.get("pos") is not None else None
-    visible = ({cell for cell in grid.cells if grid.can_see(origin, cell)}
-               if origin is not None and "blinded" not in conditions_for(state, player_id) else set())
-    cells = [{"pos": list(cell), "visibility": "visible", "difficult": cell in grid.difficult}
-             for cell in sorted(visible)]
-    if origin is not None and origin not in visible:
-        cells.append({"pos": list(origin), "visibility": "seen", "difficult": False})
+    sighted = origin is not None and "blinded" not in conditions_for(state, player_id)
+    visible = {cell for cell in grid.cells if grid.can_see(origin, cell)} if sighted else set()
+    fog_front = grid.visible_fog_front(origin) if sighted else set()
+    if origin in grid.obscured:
+        fog_front.add(origin)
+    rendered = visible | fog_front
+    static_difficult = set(map(position, state["grid"].get("difficult", ())))
+    cells = [{"pos": list(cell), "visibility": "visible",
+              "difficult": cell in (grid.difficult if cell in visible else static_difficult),
+              "obscured": cell in fog_front} for cell in sorted(rendered)]
+    if origin is not None and origin not in rendered:
+        cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
 
     def in_view(row):
@@ -269,19 +320,31 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         {"id": cond, "name": _CONDITIONS_ZH.get(cond, cond)}
         for cond in sorted(conditions_for(state, player_id) - {"exhaustion"})
     ]
-    if any(effect["kind"] == "hidden" and effect["owner"] == player_id for effect in state["effects"].values()):
+    hidden = any(effect["kind"] == "hidden" and effect["owner"] == player_id for effect in state["effects"].values())
+    if hidden:
         conditions = [condition for condition in conditions if condition["id"] != "invisible"]
         conditions.append({"id": "hidden", "name": "隐匿"})
     if level := exhaustion_level(actor):
         conditions.append({"id": "exhaustion", "name": f"力竭 {level}"})
+    status = encounters.status(state)
+    local = encounters.local_template(state, player_id, include_default=False)
+    ready = not (state.get("ending") or state.get("pending")) and available
+    current = state.get("encounter")
+    can_enter = bool(ready and state["mode"] == "exploration"
+                     and (player_id in current.get("roster", current["order"]) if status == "paused"
+                          else local is not None))
+    has_encounter = status is not None or local is not None or (not state.get("encounters") and not completed)
+    can_hide = (ready and not hidden and (current is None or current["order"][current["index"]] == player_id)
+                and has_encounter and hide_geometry(state, grid, player_id))
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
         "encounter_id": encounters.identifier(state),
-        "encounter_status": encounters.status(state) or ("ended" if completed else None),
+        "encounter_status": status or ("ended" if completed else None),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
         "tactical_map": project_tactical_map(state, player_id, grid),
+        "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
         "features": [{"id": name, **{key: row[key] for key in ("name", "uses", "max_uses")}}
                      for name, row in actor.get("features", {}).items()],
         "economy": {

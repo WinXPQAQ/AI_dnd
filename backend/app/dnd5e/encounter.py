@@ -57,7 +57,7 @@ def zone_template(state, actor):
                  and not cleared(state, key)), None)
 
 
-def local_template(state, actor, targets=()):
+def local_template(state, actor, targets=(), *, include_default=True):
     zone = state["actors"][actor].get("zone")
     templates = state.get("encounters", {})
     available = {key: row for key, row in templates.items() if not cleared(state, key)}
@@ -65,4 +65,6 @@ def local_template(state, actor, targets=()):
         return next((key for key, row in available.items() if set(targets).intersection(row["roster"])), None)
     return (zone_template(state, actor)
             or next((key for key, row in available.items() if zone in row.get("trigger_zones", ())), None)
-            or next((key for key, row in available.items() if row.get("default")), None))
+            or next((key for key, row in available.items()
+                     if row.get("default") and (include_default
+                         or not (row.get("trigger_zones") or row.get("trigger_on_enter_zone")))), None))
