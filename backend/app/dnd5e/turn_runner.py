@@ -159,7 +159,17 @@ def _spell_creature_clause(clause, spell):
     return bool(re.fullmatch(rf"{lead}(?:{cast}{aim}{target}|{aim}{target}{cast})", clause))
 
 
-def _bare_enemy_reference(compact, rules, actor_weapons=()):
+def _target_action(text):
+    """Classify the non-spell target action ONCE on the original clause so target
+    validation and command dispatch always agree (no duplicate verb tables)."""
+    if re.search("灯油|油瓶", text) and re.search("泼|倒|洒|扔|掷|砸", text):
+        return "throw" if re.search("扔|掷|砸", text) else "pour"
+    if re.search("攻击|刺向|砍|敲打|射击|捅|投掷|挥击|挥杖|打向|打击|打(?:击|那只|哥布林|敌人|它|他)", text):
+        return "attack"
+    return None
+
+
+def _bare_enemy_reference(compact, rules, actor_weapons=(), action=None):
     """Verify the entire clause decomposes cleanly into known action/spell/weapon words
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
@@ -181,10 +191,10 @@ def _bare_enemy_reference(compact, rules, actor_weapons=()):
             return False
         if tok in _GENERIC_ENEMIES:
             tail = rest[len(tok):]
-            if re.search("攻击|挥击|打击|刺向|砍|射击|捅|敲打|投掷|扔|掷|砸", cleaned) and tail:
+            if action in ("attack", "throw") and tail:
                 if not re.fullmatch(r"(?:身上|(?:发起)?(?:攻击|打击|挥击|射击))", tail):
                     return False
-            elif re.search("泼|倒|洒", cleaned) and tail:
+            elif action == "pour" and tail:
                 if not re.fullmatch(r"(?:的)?(?:脚下|脚边|身边|位置|所在|处)", tail):
                     return False
             refs += 1
@@ -192,7 +202,7 @@ def _bare_enemy_reference(compact, rules, actor_weapons=()):
     return refs == 1
 
 
-def _visible_opponents(turn, actor, text):
+def _visible_opponents(turn, actor, text, action=None):
     # Resolve explicit identity, coordinate and zone constraints across ALL enemies (including dead/hidden),
     # take their intersection, and enforce the SAME complete-clause validation on EVERY target path.
     enemies = {k: row for k, row in turn.actors.items() if k != actor
@@ -239,12 +249,12 @@ def _visible_opponents(turn, actor, text):
             candidates &= {k for k, row in enemies.items() if row.get("zone") == zid}
         if len(candidates) != 1 or not (candidates <= set(visible)):
             return []
-        return list(candidates) if _bare_enemy_reference(clause, turn.rules, actor_weapons) else []
+        return list(candidates) if _bare_enemy_reference(clause, turn.rules, actor_weapons, action) else []
 
     if re.search("最近|面前|旁边|身边", compact) and visible:
         distances = {k: distance_ft(turn.actors[actor]["pos"], enemies[k]["pos"]) for k in visible}
         visible = [k for k in visible if distances[k] == min(distances.values())]
-    return visible if len(visible) == 1 and _bare_enemy_reference(compact, turn.rules, actor_weapons) else []
+    return visible if len(visible) == 1 and _bare_enemy_reference(compact, turn.rules, actor_weapons, action) else []
 
 
 def _object_id(text, objects):
@@ -496,7 +506,8 @@ def _propose(turn, actor, text):
 
     objects = dict(_visible_objects(turn, actor))
     obj_id = _object_id(text, objects)
-    targets = _visible_opponents(turn, actor, text)
+    action = _target_action(text)
+    targets = _visible_opponents(turn, actor, text, action)
     target = _unique(targets)
     spells = _spell_ids(text, turn.rules)
     if len(spells) > 1:
@@ -519,12 +530,12 @@ def _propose(turn, actor, text):
             yield command("cast_spell", **args)
         return
 
-    if re.search("灯油|油瓶", text) and re.search("泼|倒|洒|扔|掷|砸", text):
+    if action in ("throw", "pour"):
         held = [k for k, o in objects.items() if o.get("holder") == actor
                 and o.get("equipment_id") == "oil_flask" and not o.get("spent")]
         item = obj_id if obj_id in held else _unique(held)
         if item and not (obj_id and obj_id != item) and not ("桌" in text and item == "oil_flask_pc"):
-            if re.search("扔|掷|砸", text):
+            if action == "throw":
                 if target:
                     yield command("use_oil", action="throw", item_id=item, target=target)
             else:
@@ -553,7 +564,7 @@ def _propose(turn, actor, text):
         yield command("interact_object", action=verb, target=obj_id)
         return
 
-    if re.search("攻击|刺向|砍|敲打|射击|捅|投掷|挥击|挥杖|打向|打击|打(?:击|那只|哥布林|敌人|它|他)", text):
+    if action == "attack":
         if target:
             throwing = bool(re.search("投掷|飞刀|扔|抛", text))
             for key in turn.attack_profiles(actor):
