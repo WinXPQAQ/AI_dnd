@@ -1376,9 +1376,9 @@ class _Turn:
         self.spend(actor, "bonus")
         feature = self.actors[actor]["features"]["lay_on_hands"]
         feature["uses"] -= points
-        purpose = "" if mode == "heal" else "（解毒）"
+        purpose = "圣手治疗" if mode == "heal" else "圣手解毒"
         self.event("lay_on_hands", actor, target, mode=mode, points_spent=points, pool_remaining=feature["uses"],
-                   summary=f"{self.name(actor)}施展了圣手治疗{purpose}。")
+                   summary=f"{self.name(actor)}施展了{purpose}。")
         if mode == "heal":
             self.heal(actor, target, points)
         else:
