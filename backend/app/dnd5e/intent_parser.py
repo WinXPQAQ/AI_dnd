@@ -349,10 +349,13 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         head = text[:match.start()].rstrip().rstrip("，,")
         tail = text[match.end():].strip().lstrip("，,").strip()
         # A requested die count, even an invalid one, belongs to this rest.
-        if (match[0].startswith(("并", "再")) and re.search("短休|短暂休息", _normalize(head).replace(" ", ""))
-                and re.match(r"(?:趁机|立即|立刻|再)?(?:使?用|发动|启动)[^。；;]*?(?:生命骰|奥术回想)",
-                             re.sub(r"\s+", "", tail))):
-            continue
+        if match[0].startswith(("并", "再")) and re.search("短休|短暂休息", re.sub(r"\s+", "", head)):
+            # Check only the next phrase. A later rest cannot supply this
+            # one's arguments. Skip a leading 再 in 并再用….
+            phrase = re.sub(r"\s+", "", tail)
+            boundary = _BOUNDARY.search(phrase, 1)
+            if re.search("生命骰|奥术回想", phrase[:boundary.start()] if boundary else phrase):
+                continue
         # Moving the spiritual weapon and making its attack is ONE bonus
         # action. Keep even an invalid attack attached so it can't become
         # an unintended move-only or cast-only command.
@@ -574,7 +577,7 @@ def _short_rest_args(compact):
     """Never turn a malformed resource request into an unqualified hour of rest."""
     join = r"(?:时|期间)?,?(?:并且?)?(?:立即|立刻|再)?"
     dice = rf"(?:消耗|耗费|使用|用掉|用|花费?|掷出?)(?P<dice>{_N}|零)(?:枚|个|颗)?生命骰"
-    recover = (r"(?:使用|用|发动|启动)?奥术回想(?:恢复|回复|回补)?"
+    recover = (r"(?:使用|用|发动|启动|开启)?奥术回想(?:恢复|回复|回补)?"
                r"(?:(?P<count>[一二两12])个)?(?P<level>[一二12])环(?:法术位|位)?")
     for first, second in ((dice, recover), (recover, dice)):
         if match := re.fullmatch(rf"{_REST_LEAD}在?{_SHORT_REST}(?:{join}{first})?(?:{join}{second})?", compact):
@@ -919,6 +922,21 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent("disarm_trap", target=_disarm_ref(compact, state))
     if re.search("搜索|搜查|搜寻|陷阱|绊索", compact):
         return intent()
+    # After explicit ignition, escape and shove, a Web reference must
+    # bind one complete cast. Never let a mixed clause start initiative.
+    if re.search("蛛网|web", compact, re.IGNORECASE):
+        if _spell_ids(text, rules) != ["web"] or _EXCLUSION.search(compact):
+            return intent()
+        ref = _target(text, state, "cast_spell", "web", rules)
+        slot = re.search(rf"({_N})环", compact)
+        level = _number(slot[1]) if slot else 2
+        if not 2 <= level <= 9 or len(ref.coords) > 1:
+            return intent()
+        if ref.ground == "actor" and not ref.direct:
+            return intent()
+        origin = state["actors"][state.get("player_id", "pc")]["pos"]
+        point = ref.coords[0] if ref.coords else _relative_point(compact, origin)
+        return intent("cast_spell", spell_id="web", slot_level=level, target=ref, point=point)
     if "撬" in compact or ("盗贼工具" in compact and re.search("开|锁", compact)):
         ref = _lockpick_ref(compact, state)
         return intent("interact_object", verb="unlock", item_id="thieves_tools", target=ref) if ref.direct else intent()
