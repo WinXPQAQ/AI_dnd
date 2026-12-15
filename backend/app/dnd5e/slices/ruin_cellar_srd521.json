@@ -130,7 +130,7 @@
         "slots": {"1": 4, "2": 2},
         "max_slots": {"1": 4, "2": 2},
         "cantrips": ["fire_bolt", "mage_hand", "minor_illusion"],
-        "prepared": ["shield", "magic_missile", "grease", "hold_person", "misty_step", "scorching_ray"],
+        "prepared": ["shield", "magic_missile", "grease", "hold_person", "misty_step", "scorching_ray", "web"],
         "concentration": null
       },
       "weapons": [
@@ -427,6 +427,22 @@
       }
     }
   },
+  "traps": {
+    "cellar_tripwire": {
+      "id": "cellar_tripwire",
+      "name": "绊索毒镖机关",
+      "aliases": ["绊索陷阱", "毒镖陷阱", "毒镖机关", "陷阱"],
+      "zone": "cellar_hall",
+      "pos": [3, 6],
+      "armed": true,
+      "discovered": false,
+      "discover_dc": 12,
+      "disarm_dc": 12,
+      "save_dc": 13,
+      "damage": "1d6",
+      "damage_type": "piercing"
+    }
+  },
   "victory": {
     "id": "vault_relic_secured",
     "relic_object_id": "sealed_scroll",
@@ -440,7 +456,7 @@
       "id": "wizard",
       "name": "林岚",
       "class_name": "法师",
-      "summary": "3 级法师 · 控场与爆发兼备（灼热射线 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
+      "summary": "3 级法师 · 控场与爆发兼备（灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）"
     },
     "fighter": {
       "id": "fighter",

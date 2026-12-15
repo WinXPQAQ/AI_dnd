@@ -71,6 +71,7 @@ export function DndStatusHud({
     objective,
     features,
     tactical_map,
+    hit_dice,
   } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   const isTurnBased = dnd.mode === 'turn_based';
@@ -275,8 +276,17 @@ export function DndStatusHud({
         </div>
       )}
 
-      {(concentration || summons.length > 0 || conditions.length > 0 || visibleFeatures.length > 0) && (
+      {(concentration || summons.length > 0 || conditions.length > 0 || visibleFeatures.length > 0 || hit_dice) && (
         <div className={styles.effectsRow}>
+          {hit_dice && (
+            <span
+              className={styles.featureBadge}
+              data-testid="dnd-hit-dice-badge"
+              title={`生命骰：剩余 ${hit_dice.current}/${hit_dice.max} 枚（短休每枚掷 1d${hit_dice.die}+体质调整值恢复生命）`}
+            >
+              生命骰 {hit_dice.current}/{hit_dice.max} (d{hit_dice.die})
+            </span>
+          )}
           {visibleFeatures.map((feat) => (
             <span
               key={feat.id}

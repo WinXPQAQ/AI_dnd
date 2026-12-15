@@ -238,8 +238,19 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           (!dnd.tactical_map || visibleHostiles.some((t) => t.id === e.id)),
       );
       const chips: SuggestedAction[] = [];
+      if (dnd.can_escape_web) {
+        chips.push({ label: '挣脱蛛网', text: '挣脱蛛网', kind: 'upgrade' });
+      }
       if (isGrappled && canWeaponAct) {
         chips.push({ label: '挣脱擒抱', text: '挣脱擒抱', kind: 'upgrade' });
+      }
+      const disarmableTrapCombat = mapTokens.find((t) => t.kind === 'trap' && t.trap_disarm_ok);
+      if (disarmableTrapCombat) {
+        chips.push({
+          label: `解除${disarmableTrapCombat.label}`,
+          text: `用盗贼工具解除${disarmableTrapCombat.label}`,
+          kind: 'item',
+        });
       }
       if (hostile) {
         const hostileTok = visibleHostiles.find((t) => t.id === hostile.id);
@@ -648,6 +659,24 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (distFtTo([hx, hy]) <= 5) {
         chips.push({ label: '泼洒灯油', text: `把随身灯油泼在(${hx},${hy})`, kind: 'item' });
       }
+    }
+    const disarmableTrapExplore = mapTokens.find((t) => t.kind === 'trap' && t.trap_disarm_ok);
+    if (disarmableTrapExplore) {
+      chips.push({
+        label: `解除${disarmableTrapExplore.label}`,
+        text: `用盗贼工具解除${disarmableTrapExplore.label}`,
+        kind: 'item',
+      });
+    }
+    const shortRestBenefit =
+      (dnd.actor.hp < dnd.actor.max_hp && (dnd.hit_dice?.current ?? 0) > 0) ||
+      (dnd.features ?? []).some(
+        (f) =>
+          (f.id === 'action_surge' || f.id === 'second_wind' || f.id === 'channel_divinity') &&
+          f.uses < f.max_uses,
+      );
+    if (dnd.can_short_rest && shortRestBenefit) {
+      chips.push({ label: '短休恢复', text: '短休', kind: 'item' });
     }
     const canEnterTb =
       dnd.can_enter_turn_based !== undefined

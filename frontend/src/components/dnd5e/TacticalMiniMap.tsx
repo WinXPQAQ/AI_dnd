@@ -24,6 +24,7 @@ const PAD = 14;
 
 function shortTokenText(label: string, kind: string): string {
   if (kind === 'pc') return '我';
+  if (kind === 'trap') return '陷';
   if (kind === 'summon') return label.includes('灵体') ? '灵' : '手';
   if (kind === 'hostile') {
     if (label.includes('甲')) return '甲';
@@ -81,6 +82,7 @@ function buildTileActions(
   const hostile = tokensAtCell.find((t) => t.kind === 'hostile');
   const pc = tokensAtCell.find((t) => t.kind === 'pc');
   const obj = tokensAtCell.find((t) => t.kind === 'object');
+  const trap = tokensAtCell.find((t) => t.kind === 'trap');
 
   const cantrips = dnd?.actor.cantrips ?? [];
   const prepared = dnd?.actor.prepared ?? [];
@@ -205,6 +207,9 @@ function buildTileActions(
 
   if (pc) {
     const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
+    if (dnd?.can_escape_web) {
+      chips.push({ label: '挣脱蛛网', command: '挣脱蛛网' });
+    }
     if (isGrappled && canWeaponAct && inCombat) {
       chips.push({ label: '挣脱擒抱', command: '挣脱擒抱' });
     }
@@ -322,9 +327,20 @@ function buildTileActions(
     return { title, chips: chips.slice(0, 4) };
   }
 
-  // Empty visible square
-  const title = `坐标 (${x},${y}) · 距 ${distFt}ft`;
+  // Empty visible square (or discovered trap square)
+  const title = trap
+    ? `${trap.label}${trap.armed === false ? '（已解除）' : '（已武装）'} (${x},${y}) · ${distFt}ft`
+    : `坐标 (${x},${y}) · 距 ${distFt}ft`;
+  if (trap?.trap_disarm_ok) {
+    chips.push({ label: '解除陷阱', command: `用盗贼工具解除${trap.label}` });
+  }
   if (canMoveHere) chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+  if (cellInfo?.web_ok && slot2 !== null) {
+    chips.push({ label: `施放${p2}蛛网术`, command: `在(${x},${y})施放${p2}蛛网术` });
+  }
+  if (cellInfo?.web_ignitable) {
+    chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
+  }
   if (canGreaseAtCell && slot1 !== null) {
     chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
   }
@@ -502,22 +518,30 @@ export function TacticalMiniMap({
             );
           })}
 
-          {/* Area effects (grease / oil / burning_oil) */}
+          {/* Area effects (grease / oil / burning_oil / web / burning_web) */}
           {map.areas.map((area, idx) =>
             area.cells.map(([x, y]) => {
               const { rx, ry } = toRect(x, y);
               const cls =
                 area.kind === 'burning_oil'
                   ? styles.areaBurning
-                  : area.kind === 'oil'
-                    ? styles.areaOil
-                    : styles.areaGrease;
+                  : area.kind === 'burning_web'
+                    ? styles.areaBurningWeb
+                    : area.kind === 'web'
+                      ? styles.areaWeb
+                      : area.kind === 'oil'
+                        ? styles.areaOil
+                        : styles.areaGrease;
               const areaName =
                 area.kind === 'burning_oil'
                   ? '燃烧灯油'
-                  : area.kind === 'oil'
-                    ? '地面灯油'
-                    : '油腻术（困难地形·不可燃）';
+                  : area.kind === 'burning_web'
+                    ? '燃烧蛛网（回合始 2d4 火焰）'
+                    : area.kind === 'web'
+                      ? '蛛网术（困难地形·束缚·可燃）'
+                      : area.kind === 'oil'
+                        ? '地面灯油'
+                        : '油腻术（困难地形·不可燃）';
               return (
                 <rect
                   key={`a-${idx}-${x}-${y}`}
@@ -590,10 +614,11 @@ export function TacticalMiniMap({
             );
           })}
 
-          {/* Tokens: objects first, then summons, then living actors so PC/enemies sit cleanly on top */}
+          {/* Tokens: traps & objects first, then summons, then living actors so PC/enemies sit cleanly on top */}
           {[...livingTokens]
             .sort((a, b) => {
-              const rank = (k: string) => (k === 'object' ? 0 : k === 'summon' ? 1 : k === 'hostile' ? 2 : 3);
+              const rank = (k: string) =>
+                k === 'trap' ? 0 : k === 'object' ? 1 : k === 'summon' ? 2 : k === 'hostile' ? 3 : 4;
               return rank(a.kind) - rank(b.kind);
             })
             .map((tok) => {
@@ -606,9 +631,33 @@ export function TacticalMiniMap({
                 `${tok.label} (${x},${y})`,
                 typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
                 tok.prone ? '倒地' : '',
+                tok.grappled ? '受擒' : '',
+                tok.restrained ? '束缚' : '',
+                tok.kind === 'trap' ? (tok.armed === false ? '已解除' : '已武装') : '',
               ]
                 .filter(Boolean)
                 .join(' · ');
+
+              if (tok.kind === 'trap') {
+                return (
+                  <g
+                    key={`t-${tok.id}`}
+                    className={interactive ? styles.clickableToken : undefined}
+                    data-testid={`dnd-map-token-${tok.id}`}
+                    onClick={() => handleSelectCell([x, y])}
+                  >
+                    <polygon
+                      points={`${cx},${cy - 8} ${cx + 8},${cy} ${cx},${cy + 8} ${cx - 8},${cy}`}
+                      className={tok.armed === false ? styles.tokTrapDisarmed : styles.tokTrap}
+                    >
+                      <title>{tooltip}</title>
+                    </polygon>
+                    <text x={cx} y={cy + 3.2} className={styles.tokText}>
+                      {tok.armed === false ? '解' : glyph}
+                    </text>
+                  </g>
+                );
+              }
 
               if (tok.kind === 'object') {
                 return (
@@ -718,6 +767,16 @@ export function TacticalMiniMap({
           <i className={styles.legHostile} />敌
           <i className={styles.legObj} />物
           <i className={styles.legGrease} />油腻
+          {map.areas.some((a) => a.kind === 'web' || a.kind === 'burning_web') && (
+            <>
+              <i className={styles.legWeb} />蛛网
+            </>
+          )}
+          {livingTokens.some((t) => t.kind === 'trap') && (
+            <>
+              <i className={styles.legTrap} />陷阱
+            </>
+          )}
           {map.cells.some((c) => c.obscured) && (
             <>
               <i className={styles.legObscured} />浓雾

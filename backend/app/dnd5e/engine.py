@@ -185,7 +185,7 @@ def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(eff, dict):
             continue
         kind = eff.get("kind")
-        if kind not in ("grease", "oil", "burning_oil"):
+        if kind not in ("grease", "oil", "burning_oil", "web", "burning_web"):
             continue
         raw_cells = eff.get("cells") or ([eff["pos"]] if eff.get("pos") else [])
         clipped = sorted({
@@ -195,7 +195,7 @@ def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
         })
         if not clipped:
             continue
-        if kind == "grease":
+        if kind in ("grease", "web"):
             grease_cells.update(clipped)
         area_row: dict[str, Any] = {"kind": kind, "cells": [[x, y] for x, y in clipped]}
         if isinstance(eff.get("expires_at_sec"), int):
@@ -286,6 +286,18 @@ def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
                 "pos": [opos[0], opos[1]],
                 "kind": "object",
                 "label": str(obj.get("name") or oid),
+            })
+    for tid, trap in (state.get("traps") or {}).items():
+        if not isinstance(trap, dict) or not trap.get("discovered") or not trap.get("pos"):
+            continue
+        tpos = (int(trap["pos"][0]), int(trap["pos"][1]))
+        if tpos in visible_set:
+            tokens.append({
+                "id": tid,
+                "pos": [tpos[0], tpos[1]],
+                "kind": "trap",
+                "label": str(trap.get("name") or tid),
+                "armed": bool(trap.get("armed", True)),
             })
     for sid, sdata in (state.get("summons") or {}).items():
         if not isinstance(sdata, dict) or sdata.get("owner") != "pc" or not sdata.get("pos"):
@@ -387,6 +399,18 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
             "conditions": list(actor.get("conditions", ())),
         })
     summons = []
+    for tid, trap in (state.get("traps") or {}).items():
+        if not isinstance(trap, dict) or not trap.get("discovered") or not trap.get("pos"):
+            continue
+        tpos = (int(trap["pos"][0]), int(trap["pos"][1]))
+        if tpos in visible_set:
+            tokens.append({
+                "id": tid,
+                "pos": [tpos[0], tpos[1]],
+                "kind": "trap",
+                "label": str(trap.get("name") or tid),
+                "armed": bool(trap.get("armed", True)),
+            })
     for sid, sdata in (state.get("summons") or {}).items():
         if sdata.get("owner") != "pc":
             continue
@@ -575,7 +599,7 @@ class Dnd5eEngine:
         ):
             pc["features"] = deepcopy(seed_pc_features)
 
-        # M7->M8/M9 safe idempotent backfill for unfinished official saves (preserves M2 legacy migration).
+        # M7->M8/M9/M10 safe idempotent backfill for unfinished official saves (preserves M2 legacy migration).
         if self._legacy_adventure or not has_door or self.state.get("ending"):
             return
         victory = self.state.get("victory")
@@ -587,6 +611,12 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
+        seed_traps = self.dnd_seed.get("traps") or {}
+        if seed_traps:
+            existing_traps = self.state.setdefault("traps", {})
+            for tid, tdata in seed_traps.items():
+                if tid not in existing_traps:
+                    existing_traps[tid] = deepcopy(tdata)
         zones = self.state.get("zones") or {}
         seed_zones = self.dnd_seed.get("zones") or {}
         for zid, old_scene in self._LEGACY_ZONE_SCENES.items():
@@ -604,8 +634,9 @@ class Dnd5eEngine:
                 seed_prepared = (
                     ((self.dnd_seed.get("actors") or {}).get("pc") or {}).get("spellcasting", {}).get("prepared", ())
                 )
-                if "scorching_ray" in seed_prepared and "scorching_ray" not in (pc.get("spells") or ()):
-                    pc.setdefault("spells", []).append("scorching_ray")
+                for sid_spell in ("scorching_ray", "web"):
+                    if sid_spell in seed_prepared and sid_spell not in (pc.get("spells") or ()):
+                        pc.setdefault("spells", []).append(sid_spell)
             elif class_id == "cleric" or class_name == "牧师":
                 seed_prepared = (
                     (((self.dnd_seed.get("character_presets") or {}).get("cleric") or {}).get("actor") or {})

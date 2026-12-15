@@ -117,6 +117,12 @@ export interface DndFeatureBadge {
   max_uses: number;
 }
 
+export interface DndHitDice {
+  current: number;
+  max: number;
+  die: number;
+}
+
 export interface DndTacticalCell {
   pos: [number, number];
   visibility: 'visible' | 'seen' | string;
@@ -125,6 +131,8 @@ export interface DndTacticalCell {
   reachable?: boolean;
   grease_ok?: boolean;
   spirit_move_ok?: boolean;
+  web_ok?: boolean;
+  web_ignitable?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -139,18 +147,21 @@ export interface DndTacticalBarrier {
 export interface DndTacticalToken {
   id: string;
   pos: [number, number];
-  kind: 'pc' | 'hostile' | 'ally' | 'object' | 'summon' | string;
+  kind: 'pc' | 'hostile' | 'ally' | 'object' | 'summon' | 'trap' | string;
   label: string;
   hp?: number;
   max_hp?: number;
   prone?: boolean;
   grappled?: boolean;
+  restrained?: boolean;
+  armed?: boolean;
   hand_liftable?: boolean;
   spirit_attack_ok?: boolean;
+  trap_disarm_ok?: boolean;
 }
 
 export interface DndTacticalArea {
-  kind: 'grease' | 'oil' | 'burning_oil' | string;
+  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | string;
   cells: [number, number][];
   remaining_sec?: number;
 }
@@ -179,6 +190,9 @@ export interface Dnd5eView {
   can_hide?: boolean;
   can_enter_turn_based?: boolean;
   can_steady_aim?: boolean;
+  can_short_rest?: boolean;
+  can_escape_web?: boolean;
+  hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;
   economy: DndActionEconomy;
