@@ -81,8 +81,14 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
     return resolve(state, command, rules, rng)
 
 
+def narration_facts(result: Resolution):
+    """Expose only committed summaries and the keys needed to group adjacent events."""
+    if result.status == "committed":
+        for event in result.events:
+            if event.public is True and event.summary:
+                yield event.kind, event.actor_id, event.target_id, event.summary
+
+
 def public_facts(result: Resolution) -> tuple[str, ...]:
     """No pending rolls, trace, private reasons, proposed prose or raw payload."""
-    if result.status != "committed":
-        return ()
-    return tuple(e.summary for e in result.events if e.public is True and e.summary)
+    return tuple(summary for _, _, _, summary in narration_facts(result))
