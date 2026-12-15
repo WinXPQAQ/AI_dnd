@@ -56,8 +56,12 @@ def _resource_key(resources, resource, *, magic=False):
 def tactical_grid(state):
     grid = TacticalGrid(state["grid"], objects=state["objects"])
     for effect in state["effects"].values():
-        if effect["kind"] == "grease" and state["clock_sec"] < effect["expires_at_sec"]:
-            grid.difficult.update(map(position, effect.get("cells", ())))
+        kind = effect["kind"]
+        if kind in ("grease", "web") and state["clock_sec"] < effect["expires_at_sec"]:
+            cells = set(map(position, effect.get("cells", ())))
+            grid.difficult.update(cells)
+            if kind == "web":
+                grid.lightly_obscured.update(cells)
     return grid
 
 
@@ -86,6 +90,96 @@ def grease_footprint(grid, origin, anchor, range_ft):
     covered = [cell for cell in cells if cell not in blocked and grid._cross(near, cell, blocked)]
     require(near not in blocked and covered, "total_cover")
     return covered
+
+
+def web_footprint(grid, origin, anchor, range_ft):
+    require(distance_ft(origin, anchor) <= range_ft, "out_of_range")
+    require(anchor in grid.cells and anchor not in grid.movement_blocked, "invalid_web_anchor")
+    require(grid.has_clear_path(origin, anchor), "total_cover")
+    candidates = ((anchor[0] + dx, anchor[1] + dy) for dx in range(4) for dy in range(4))
+    return [cell for cell in candidates if cell not in grid.movement_blocked and grid.has_clear_path(anchor, cell)]
+
+
+def webs_at(state, cell):
+    cell = list(position(cell))
+    return (row for row in state["effects"].values() if row["kind"] == "web" and cell in row["cells"])
+
+
+def burning_web_at(state, cell):
+    x, y = position(cell)
+    return next((fire for web in webs_at(state, cell) if (fire := web.get("burning", {}).get(f"{x},{y}"))), None)
+
+
+def visible_cell(state, grid, actor, cell):
+    origin = state["actors"][actor].get("pos")
+    return origin is not None and "blinded" not in conditions_for(state, actor) and grid.can_see(origin, cell)
+
+
+def web_ignitable(state, grid, actor, cell, range_ft):
+    origin = state["actors"][actor].get("pos")
+    return (visible_cell(state, grid, actor, cell) and distance_ft(origin, cell) <= range_ft
+            and grid.has_clear_path(origin, cell) and any(webs_at(state, cell))
+            and burning_web_at(state, cell) is None)
+
+
+def mundane_action_refusal(state, actor):
+    if conditions_for(state, actor) & _NO_ACTION:
+        return "incapacitated"
+    if not is_active(state, actor):
+        return "not_active_turn"
+    resources = state["actors"][actor]["resources"]
+    if state["mode"] == "turn_based" and not resources[_resource_key(resources, "action")]:
+        return "resource_spent"
+    return None
+
+
+def trap_disarm_refusal(state, grid, actor, trap):
+    if not trap or not trap.get("discovered") or not trap.get("armed"):
+        return "trap_unavailable"
+    cell = trap["pos"]
+    origin = state["actors"][actor].get("pos")
+    if not visible_cell(state, grid, actor, cell) or not grid.has_clear_path(origin, cell):
+        return "trap_unavailable"
+    if distance_ft(origin, cell) > 5:
+        return "out_of_range"
+    if not any(
+        (key == "thieves_tools" or item.get("equipment_id") == "thieves_tools")
+        and item.get("holder") == actor and not item.get("spent") for key, item in state["objects"].items()
+    ):
+        return "thieves_tools_required"
+    return mundane_action_refusal(state, actor)
+
+
+def rest_refusal(state, grid, actor, *, short=True):
+    if conditions_for(state, actor) & _NO_ACTION:
+        return "incapacitated"
+    if state["mode"] != "exploration" or short and state.get("encounter") is not None:
+        return "rest_requires_exploration"
+    row = state["actors"][actor]
+    origin = row.get("pos")
+    for other, target in state["actors"].items():
+        if (other == actor or target.get("team") != "hostile" or not encounter.in_play(target)
+                or "dead" in conditions_for(state, other)):
+            continue
+        near = (origin is not None and target.get("pos") is not None and distance_ft(origin, target["pos"]) <= 30
+                and grid.has_clear_path(origin, target["pos"]))
+        same_zone = row.get("zone") is not None and row["zone"] == target.get("zone")
+        if near or same_zone or short and actor_visible(state, grid, actor, other):
+            return "unsafe_rest"
+    if origin is not None:
+        x, y = position(origin)
+        patch = state["effects"].get(f"oil:{x},{y}", {})
+        if "ignited_by" in patch or burning_web_at(state, origin) is not None:
+            return "unsafe_rest"
+    return None
+
+
+def hit_dice_view(row):
+    hit_die = row.get("hit_die", {"法师": 6, "牧师": 8, "游荡者": 8, "战士": 10}.get(row.get("class_name")))
+    if not hit_die:
+        return None
+    maximum = row.get("max_hit_dice", row.get("level", 1))
+    return {"current": row.get("hit_dice", maximum), "max": maximum, "die": hit_die}
 
 
 def conditions_for(state, actor):
@@ -174,13 +268,16 @@ def crawl_cost(state, actor):
     return 5 if "prone" in conditions_for(state, actor) else 0
 
 
-def effective_speed(state, actor):
+def movement_allowance(state, actor):
     row = state["actors"][actor]
-    conditions = conditions_for(state, actor)
-    if conditions & _NO_MOVEMENT or effect_key(state, actor, "steady_aim_lock"):
-        return 0
     speed = max(0, row["speed_ft"] - 5 * exhaustion_level(row))
-    return speed // 2 if "prone" not in conditions and row.get("dragging") else speed
+    return speed // 2 if row.get("dragging") and "prone" not in conditions_for(state, actor) else speed
+
+
+def effective_speed(state, actor):
+    if conditions_for(state, actor) & _NO_MOVEMENT or effect_key(state, actor, "steady_aim_lock"):
+        return 0
+    return movement_allowance(state, actor)
 
 
 def actor_visible(state, grid, viewer, actor):
@@ -299,6 +396,8 @@ def from_seed(seed, rules=DEFAULT_RULES):
     state.update(checks=deepcopy(seed.get("checks", {})), meta=deepcopy(seed.get("meta", {})),
                  player_id=seed.get("player_id", "pc"), auto_monsters=seed.get("auto_monsters", False),
                  encounters=deepcopy(seed.get("encounters", {})), victory=deepcopy(seed.get("victory")))
+    if "traps" in seed:
+        state["traps"] = deepcopy(seed["traps"])
     return state
 
 
@@ -388,9 +487,9 @@ class _Turn:
             "settled_events")
         self.pending_event_cutoff = None
 
-    def event(self, kind, actor=None, target=None, summary="", *, rolls=(), **payload):
+    def event(self, kind, actor=None, target=None, summary="", *, rolls=(), public=True, **payload):
         self.state["event_seq"] += 1
-        public = all(self.visible(person) for person in (actor, target) if person in self.actors)
+        public = public and all(self.visible(person) for person in (actor, target) if person in self.actors)
         self.events.append(AuthoritativeEvent(kind, actor, target, public, summary,
                                             {"event_id": self.state["event_seq"], **payload}, tuple(rolls)))
 
@@ -445,6 +544,7 @@ class _Turn:
             "end_concentration": self.drop_concentration, "wait": self.wait,
             "interact_object": self.interact_object, "use_oil": self.use_oil, "use_feature": self.use_feature,
             "short_rest": self.short_rest, "long_rest": self.long_rest,
+            "search": self.search, "disarm_trap": self.disarm_trap, "escape_web": self.escape_web,
         }
         handler = handlers.get(command.kind)
         require(handler is not None, "unsupported_command")
@@ -687,6 +787,7 @@ class _Turn:
 
     def settle_encounters(self):
         self.refresh_grapples()
+        self.refresh_web_targets()
         if self.state["pending"] is not None:
             return
         current = self.state.get("encounter")
@@ -738,6 +839,7 @@ class _Turn:
             self.oil_hazard(actor)
             self.grease_entry(actor, trigger="turn_end")
             self.expire_oil(at_turn_end=True)
+            self.expire_burning_web(at_turn_end=True)
         for effect_id, effect in list(self.effects.items()):
             if effect.get("turn_boundary") == [actor, phase]:
                 if effect["kind"] == "guiding_bolt" and phase == "start":
@@ -753,8 +855,12 @@ class _Turn:
                         self.remove_effect(effect_id, "save")
         if phase == "start":
             if reset_resources:
-                self.actors[actor]["resources"] = _new_resources(self.speed(actor))
+                # A bound actor may spend its action escaping and then use its remaining movement.
+                allowance = movement_allowance(self.state, actor) if self.effect_on(actor, "web") else self.speed(actor)
+                self.actors[actor]["resources"] = _new_resources(allowance)
             self.death_save(actor)
+            self.burning_web_damage(actor)
+            self.web_entry(actor)
 
     def wait(self, actor, args):
         self.keys(args, "seconds")
@@ -765,6 +871,11 @@ class _Turn:
 
     def explore_seconds(self, seconds, *, refresh=True):
         previous_tick = self.state["clock_sec"] // 6
+        until = self.state["clock_sec"] + seconds
+        for actor, row in self.actors.items():
+            cell = row.get("pos")
+            if cell is not None and (fire := burning_web_at(self.state, cell)) and fire["expires_at_sec"] <= until:
+                self.burning_web_damage(actor)
         self.advance_clock(seconds)
         ticks = self.state["clock_sec"] // 6 - previous_tick
         if ticks and encounter.status(self.state) != "paused":
@@ -782,6 +893,7 @@ class _Turn:
     def advance_clock(self, seconds):
         self.state["clock_sec"] += seconds
         self.expire_oil()
+        self.expire_burning_web()
         for effect_id, effect in list(self.effects.items()):
             if effect["kind"] != "oil" and effect.get("expires_at_sec", self.state["clock_sec"] + 1) <= self.state["clock_sec"]:
                 self.remove_effect(effect_id, "expired")
@@ -833,6 +945,8 @@ class _Turn:
                     passive = 10 + self.modifier(other, "wis")
                     if "perception" in row.get("skill_proficiencies", ()):
                         passive += self.proficiency(other)
+                if position(origin) in self.grid.lightly_obscured:
+                    passive -= 5
                 if passive >= effect["detection_dc"]:
                     self.remove_effect(effect_id, "detected")
                     break
@@ -841,7 +955,7 @@ class _Turn:
         effect = self.effects.pop(effect_id, None)
         if effect is None:
             return
-        if effect["kind"] == "grease":
+        if effect["kind"] in ("grease", "web"):
             self.grid = tactical_grid(self.state)
         owner = effect["owner"]
         if self.actors[owner].get("concentration") == effect_id:
@@ -886,26 +1000,15 @@ class _Turn:
         summary = "灵体武器消散了。" if summon.get("kind") == "spiritual_weapon" else ""
         self.event("summon_ended", summon["owner"], reason=reason, summon_id=summon_id, summary=summary)
 
-    def rest_eligible(self, actor):
-        self.able(actor)
-        require(self.state["mode"] == "exploration", "rest_requires_exploration")
-        row = self.actors[actor]
-        origin = row.get("pos")
-        for other, target in self.actors.items():
-            if actor == other or target.get("team") != "hostile" or self.conditions(other) & {"dead", "unconscious"}:
-                continue
-            near = (origin is not None and target.get("pos") is not None
-                    and distance_ft(origin, target["pos"]) <= 30 and self.grid.has_clear_path(origin, target["pos"]))
-            same_zone = row.get("zone") is not None and row["zone"] == target.get("zone")
-            require(not (same_zone or near), "unsafe_rest")
-        patch = self.oil_at(origin) if origin is not None else None
-        require(not patch or "ignited_by" not in patch, "unsafe_rest")
+    def rest_eligible(self, actor, *, short=True):
+        reason = rest_refusal(self.state, self.grid, actor, short=short)
+        require(reason is None, reason)
 
     def short_rest(self, actor, args):
         self.keys(args, "hit_dice", "recover_slots")
         self.rest_eligible(actor)
         dice = args.get("hit_dice")
-        if dice is not None:
+        if "hit_dice" in args:
             require(type(dice) is int and 0 <= dice <= self.hit_dice_left(actor), "invalid_hit_dice")
         recovery = self.arcane_recovery_plan(actor, args["recover_slots"]) if "recover_slots" in args else {}
         self.explore_seconds(3600)
@@ -941,19 +1044,16 @@ class _Turn:
         return plan
 
     def hit_dice_left(self, actor):
-        row = self.actors[actor]
-        return row.get("hit_dice", row.get("max_hit_dice", row.get("level", 1))) if self.hit_die(actor) else 0
-
-    def hit_die(self, actor):
-        row = self.actors[actor]
-        return row.get("hit_die", {"法师": 6, "牧师": 8, "游荡者": 8, "战士": 10}.get(row.get("class_name")))
+        dice = hit_dice_view(self.actors[actor])
+        return dice["current"] if dice else 0
 
     def spend_hit_die(self, actor):
         row = self.actors[actor]
-        require(row["hp"] < row["max_hp"] and self.hit_dice_left(actor) > 0, "no_hit_die_needed")
-        row["hit_dice"] = self.hit_dice_left(actor) - 1
-        roll = self.dice.dice(f"1d{self.hit_die(actor)}{self.modifier(actor, 'con'):+d}")
-        self.heal(actor, actor, max(1, roll.total), [roll])
+        dice = hit_dice_view(row)
+        require(row["hp"] < row["max_hp"] and dice and dice["current"] > 0, "no_hit_die_needed")
+        row["hit_dice"] = dice["current"] - 1
+        roll = self.dice.dice(f"1d{dice['die']}{self.modifier(actor, 'con'):+d}")
+        self.heal(actor, actor, max(1, roll.total), [roll], kind="short_rest_healing")
 
     def rest_choice(self, actor):
         row = self.actors[actor]
@@ -1056,7 +1156,7 @@ class _Turn:
 
     def long_rest(self, actor, args):
         self.keys(args)
-        self.rest_eligible(actor)
+        self.rest_eligible(actor, short=False)
         row = self.actors[actor]
         last = row.get("last_long_rest_at_sec")
         require(last is None or self.state["clock_sec"] - last >= 16 * 3600, "long_rest_cooldown")
@@ -1066,8 +1166,8 @@ class _Turn:
         row["max_hp"] = row.get("normal_max_hp", row["max_hp"])
         row["hp"] = row["max_hp"]
         row["temp_hp"] = 0
-        if self.hit_die(actor):
-            row["hit_dice"] = row.get("max_hit_dice", row.get("level", 1))
+        if dice := hit_dice_view(row):
+            row["hit_dice"] = dice["max"]
         if "normal_abilities" in row:
             row["abilities"] = deepcopy(row["normal_abilities"])
         slots = row.get("max_slots")
@@ -1188,6 +1288,90 @@ class _Turn:
             door["locked"] = False
             self.event("object_unlock", actor, object_id=door["id"], summary=f"{self.name(actor)}打开了{door['name']}的锁。")
 
+    def skill_modifier(self, actor, ability, skill):
+        proficient = skill in self.actors[actor].get("skill_proficiencies", ())
+        return self.modifier(actor, ability) + (self.proficiency(actor) if proficient else 0)
+
+    def mundane_action(self, actor):
+        reason = mundane_action_refusal(self.state, actor)
+        require(reason is None, reason)
+        if self.combat():
+            self.spend(actor, "action")
+
+    def search(self, actor, args):
+        self.keys(args)
+        self.mundane_action(actor)
+        ability, skill = max((("wis", "perception"), ("int", "investigation")),
+                             key=lambda pair: self.skill_modifier(actor, *pair))
+        row = self.actors[actor]
+        origin = row.get("pos")
+        impaired = bool(self.conditions(actor) & {"poisoned", "frightened"})
+        lightly_obscured = origin is not None and position(origin) in self.grid.lightly_obscured
+        _, total, rolls = self.test_roll(actor, self.skill_modifier(actor, ability, skill),
+                                         disadvantage=impaired or skill == "perception" and lightly_obscured)
+        found = []
+        for key, trap in sorted(self.state.get("traps", {}).items()):
+            if (trap.get("armed") and not trap.get("discovered") and total >= trap["discover_dc"]
+                    and visible_cell(self.state, self.grid, actor, trap["pos"])
+                    and distance_ft(origin, trap["pos"]) <= 30
+                    and self.cell_known_to_player(trap["pos"])):
+                trap["discovered"] = True
+                found.append((key, trap))
+        self.event("search_check", actor, rolls=rolls, ability=ability, skill=skill, total=total, success=bool(found),
+                   summary=f"{self.name(actor)}仔细搜查了周围。" if found else "你仔细搜查一番，没有发现异常。")
+        for key, trap in found:
+            self.event("trap_discovered", actor, trap_id=key, pos=trap["pos"], name=trap["name"],
+                       summary=f"{self.name(actor)}发现了{trap['name']}。")
+        if not self.combat():
+            self.explore_seconds(6)
+
+    def disarm_trap(self, actor, args):
+        self.keys(args, "target")
+        key = args.get("target")
+        trap = self.state.get("traps", {}).get(key) if isinstance(key, str) else None
+        reason = trap_disarm_refusal(self.state, self.grid, actor, trap)
+        require(reason is None, reason)
+        self.mundane_action(actor)
+        proficient = "thieves_tools" in self.actors[actor].get("tool_proficiencies", ())
+        modifier = self.modifier(actor, "dex") + (self.proficiency(actor) if proficient else 0)
+        _, total, rolls = self.test_roll(actor, modifier,
+                                         disadvantage=bool(self.conditions(actor) & {"poisoned", "frightened"}))
+        dc = trap["disarm_dc"]
+        success = total >= dc
+        self.event("disarm_trap", actor, rolls=rolls, trap_id=key, dc=dc, total=total, success=success)
+        if success:
+            trap["armed"] = False
+        summary = f"{self.name(actor)}解除了{trap['name']}。" if success else f"{self.name(actor)}未能解除{trap['name']}。"
+        self.event("trap_disarmed" if success else "trap_disarm_failed", actor, trap_id=key, summary=summary)
+        if not self.combat():
+            self.explore_seconds(6)
+
+    def cell_known_to_player(self, cell):
+        player = self.state.get("player_id")
+        return player is None or visible_cell(self.state, self.grid, player, cell)
+
+    def trap_trigger(self, actor):
+        row = self.actors[actor]
+        cell = row["pos"]
+        triggered = False
+        for key, trap in sorted(self.state.get("traps", {}).items()):
+            if (not trap.get("armed") or list(trap["pos"]) != cell or not encounter.in_play(row)
+                    or "dead" in self.conditions(actor)):
+                continue
+            triggered = True
+            trap["armed"] = False
+            reveal = actor == self.state.get("player_id") or self.cell_known_to_player(cell) and self.visible(actor)
+            if reveal:
+                trap["discovered"] = True
+            self.event("trap_triggered", actor, trap_id=key, pos=cell, public=reveal,
+                       summary=f"{self.name(actor)}触发了{trap['name']}。")
+            saved = self.saving_throw(actor, "dex", trap["save_dc"], kind="trap_save", trap_id=key, public=reveal)
+            roll = self.dice.dice(trap["damage"])
+            amount = roll.total // 2 if saved else roll.total
+            if amount:
+                self.damage(None, actor, amount, trap["damage_type"], rolls=[roll])
+        return triggered
+
     def oil_at(self, cell):
         x, y = position(cell)
         return self.effects.get(f"oil:{x},{y}")
@@ -1245,6 +1429,7 @@ class _Turn:
             patch["expires_at_turn_end"] = self.state["turn_id"] + 2 * len(self.state["encounter"]["order"])
         self.mark_hostility(actor, [person for person, row in self.actors.items() if row["pos"] == patch["pos"]])
         self.event("oil_ignited", actor, pos=patch["pos"], summary="地上的灯油燃了起来。")
+        self.ignite_web(patch["pos"])
 
     def expire_oil(self, *, at_turn_end=False):
         for key, patch in list(self.effects.items()):
@@ -1311,6 +1496,138 @@ class _Turn:
         if not success and "prone" not in self.conditions(actor) and "prone" not in row.get("condition_immunities", ()):
             row["conditions"] = [*row["conditions"], "prone"]
             self.event("condition_applied", actor, condition="prone", summary=f"{self.name(actor)}滑倒了。")
+
+    def cast_web(self, actor, spell, slot, anchor, dc):
+        cells = web_footprint(self.grid, self.actors[actor]["pos"], anchor, spell.range_ft)
+        require(cells, "invalid_web_anchor")
+        self.spend_spell(actor, "web", spell, slot)
+        web_id = self.add_effect("web", actor, [], concentration=True, duration_sec=spell.duration_sec,
+                                 cells=[list(cell) for cell in cells], condition="restrained", save_dc=dc,
+                                 checked_on={}, burning={})
+        web = self.effects[web_id]
+        self.grid = tactical_grid(self.state)
+        self.event("web_created", actor, summary="粘稠的蛛网铺展开来。")
+        for cell in cells:
+            patch = self.oil_at(cell)
+            if patch and "ignited_by" in patch:
+                self.ignite_web(cell)
+        affected = [person for person, row in self.actors.items() if row.get("pos") in web["cells"]
+                    and encounter.in_play(row) and "dead" not in self.conditions(person)]
+        self.mark_hostility(actor, affected)
+        for person in sorted(affected):
+            self.web_save(person, web, "cast")
+
+    def web_save(self, actor, web, trigger):
+        turn = self.state["turn_id"]
+        if (actor in web["targets"] or web["checked_on"].get(actor) == turn
+                or "restrained" in self.actors[actor].get("condition_immunities", ())):
+            return
+        web["checked_on"][actor] = turn
+        if not self.saving_throw(actor, "dex", web["save_dc"], kind="web_save", trigger=trigger):
+            web["targets"].append(actor)
+            self.event("web_restrained", actor, summary=f"{self.name(actor)}被蛛网束缚了。")
+
+    def web_entry(self, actor, before=None):
+        row = self.actors[actor]
+        if row.get("pos") is None or not encounter.in_play(row) or "dead" in self.conditions(actor):
+            return
+        for web in webs_at(self.state, row["pos"]):
+            if before is None or list(before) not in web["cells"]:
+                self.web_save(actor, web, "start" if before is None else "enter")
+
+    def web_release(self, actor, web, reason):
+        web["targets"].remove(actor)
+        self.event("web_released", actor, reason=reason, summary=f"{self.name(actor)}解除了蛛网束缚。")
+
+    def refresh_web_targets(self):
+        for web in self.effects.values():
+            if web["kind"] != "web":
+                continue
+            for actor in list(web["targets"]):
+                if self.actors[actor]["pos"] not in web["cells"]:
+                    self.web_release(actor, web, "left_web")
+
+    def escape_web(self, actor, args):
+        self.keys(args)
+        key = effect_key(self.state, actor, "web")
+        require(key is not None, "not_restrained_by_web")
+        self.mundane_action(actor)
+        web = self.effects[key]
+        dc = web["save_dc"]
+        _, total, rolls = self.test_roll(actor, self.skill_modifier(actor, "str", "athletics"),
+                                         disadvantage=bool(self.conditions(actor) & {"poisoned", "frightened"}))
+        success = total >= dc
+        outcome = "挣脱了蛛网" if success else "未能挣脱蛛网"
+        self.event("web_escape", actor, rolls=rolls, dc=dc, ability="str", skill="athletics", total=total,
+                   success=success, summary=f"{self.name(actor)}{outcome}。")
+        if success:
+            web["targets"].remove(actor)
+        if not self.combat():
+            self.explore_seconds(6)
+
+    def ignite_web(self, cell):
+        x, y = position(cell)
+        key = f"{x},{y}"
+        fire = burning_web_at(self.state, cell)
+        ignited = False
+        for web in webs_at(self.state, cell):
+            if key in web["burning"]:
+                continue
+            if fire is None:
+                fire = {"pos": list(cell), "expires_at_sec": self.state["clock_sec"] + 6, "damaged": []}
+                if self.combat():
+                    fire["expires_at_turn_end"] = self.state["turn_id"] + len(self.state["encounter"]["order"])
+            web["burning"][key] = deepcopy(fire)
+            ignited = True
+        if ignited:
+            self.event("web_ignited", pos=list(cell), public=self.cell_known_to_player(cell),
+                       summary="一格蛛网燃烧起来了。")
+
+    def burning_web_damage(self, actor):
+        row = self.actors[actor]
+        cell = row.get("pos")
+        if cell is None or "dead" in self.conditions(actor):
+            return
+        fire = burning_web_at(self.state, cell)
+        if fire is None or actor in fire["damaged"]:
+            return
+        x, y = position(cell)
+        for web in webs_at(self.state, cell):
+            if burning := web["burning"].get(f"{x},{y}"):
+                burning["damaged"].append(actor)
+        roll = self.dice.dice("2d4")
+        self.damage(None, actor, roll.total, "fire", rolls=[roll])
+
+    def expire_burning_web(self, *, at_turn_end=False):
+        burned = set()
+        for effect_id, web in list(self.effects.items()):
+            if web["kind"] != "web":
+                continue
+            for key, fire in list(web["burning"].items()):
+                if self.combat() and "expires_at_turn_end" in fire:
+                    expired = at_turn_end and self.state["turn_id"] >= fire["expires_at_turn_end"]
+                else:
+                    expired = self.state["clock_sec"] >= fire["expires_at_sec"]
+                if expired:
+                    web["cells"].remove(fire["pos"])
+                    del web["burning"][key]
+                    burned.add(position(fire["pos"]))
+            if not web["cells"]:
+                self.remove_effect(effect_id, "burned")
+        if burned:
+            self.grid = tactical_grid(self.state)
+            self.refresh_web_targets()
+            for cell in sorted(burned):
+                self.event("web_burned", pos=list(cell), public=self.cell_known_to_player(cell),
+                           summary="燃烧的蛛网化为了灰烬。")
+
+    def enter_ground(self, actor, before, *, trigger_trap=True):
+        triggered = trigger_trap and self.trap_trigger(actor)
+        self.oil_hazard(actor)
+        if encounter.in_play(self.actors[actor]) and "dead" not in self.conditions(actor):
+            self.grease_entry(actor, before=before)
+            self.web_entry(actor, before=before)
+        return triggered
 
     def maneuver(self, actor, args):
         self.keys(args, "maneuver", "bonus")
@@ -1496,6 +1813,7 @@ class _Turn:
         if target:
             self.place_actor(target, before)
         self.refresh_grapples()
+        self.refresh_web_targets()
         self.refresh_hidden()
         if exploration:
             self.explore_seconds(ceil(6 * cost / speed))
@@ -1505,20 +1823,19 @@ class _Turn:
         self.event("moved", actor, from_pos=list(before), to_pos=list(after), cost_ft=cost,
                    summary=f"{self.name(actor)}移到 {after}。")
         self.expire_hand()
-        self.oil_hazard(actor)
-        self.grease_entry(actor, before=before)
+        triggered = self.enter_ground(actor, before)
         if target:
             self.event("grapple_dragged", actor, target, from_pos=list(trailing), to_pos=list(before),
                        summary=f"{self.name(actor)}把{self.name(target)}拖到了 {before}。")
-            self.oil_hazard(target)
-            if encounter.in_play(self.actors[target]) and "dead" not in self.conditions(target):
-                self.grease_entry(target, before=trailing)
+            triggered = self.enter_ground(target, trailing) or triggered
             self.refresh_grapples()
         if module := _optional_rules("minor_illusion"):
             module.on_move(self, actor)
         if self.enter_encounter_zone(actor):
             if len(path) > 1:
                 self.event("move_stopped", actor, pos=list(after), summary="遭遇战打断了余下的移动。")
+            return None
+        if triggered:
             return None
         return {**frame, "path": path[1:], "processed": []}
 
@@ -1761,12 +2078,11 @@ class _Turn:
             return
         self.place_actor(target, dest)
         self.refresh_grapples()
+        self.refresh_web_targets()
         self.refresh_hidden()
         self.event("shove_pushed", actor, target, from_pos=list(before), to_pos=list(dest),
                    summary=f"{self.name(actor)}将{self.name(target)}推退至 {dest}。")
-        self.oil_hazard(target)
-        if encounter.in_play(row) and "dead" not in self.conditions(target):
-            self.grease_entry(target, before=before)
+        self.enter_ground(target, before)
 
     def ac(self, actor, cover=0):
         return self.actors[actor]["ac"] + cover + (5 if self.effect_on(actor, "shield") else 0)
@@ -1851,6 +2167,8 @@ class _Turn:
             amount += roll.total
         amount += self.sneak_attack(actor, target, profile, mode, critical)
         self.damage(actor, target, amount, profile["damage_type"], rolls=rolls, critical=critical)
+        if profile.get("spell_id") in ("fire_bolt", "scorching_ray"):
+            self.ignite_web(self.actors[target]["pos"])
         if profile.get("spell_id") == "scorching_ray":
             patch = self.oil_at(self.actors[target]["pos"])
             if patch is not None:
@@ -1952,7 +2270,7 @@ class _Turn:
             if not self.saving_throw(target, "con", dc, kind="concentration_save"):
                 self.end_concentration(target, "damage")
 
-    def heal(self, actor, target, amount, rolls=()):
+    def heal(self, actor, target, amount, rolls=(), *, kind="healed"):
         row = self.actors[target]
         before = row["hp"]
         row["hp"] = min(row["max_hp"], before + max(0, amount))
@@ -1960,7 +2278,7 @@ class _Turn:
             for flag in ("death_successes", "death_failures", "stable"):
                 row.pop(flag, None)
         actual = row["hp"] - before
-        self.event("healed", actor, target, rolls=rolls, amount=actual, hp_after=row["hp"],
+        self.event(kind, actor, target, rolls=rolls, amount=actual, hp_after=row["hp"],
                    summary=f"{self.name(target)}恢复了 {actual} 点生命值。")
 
     def death_save(self, actor):
@@ -2038,10 +2356,11 @@ class _Turn:
                 and "blinded" not in self.conditions(actor) and "invisible" not in self.conditions(target)), "unseen_target")
 
     def cast_spell(self, actor, args):
-        self.keys(args, "spell_id", "slot_level", "target", "targets", "pos")
+        self.keys(args, "spell_id", "slot_level", "target", "targets", "pos", "surface")
         if self.combat():
             self.active(actor)
         spell_id = args.get("spell_id")
+        require("surface" not in args or spell_id == "fire_bolt" and "pos" in args, "unexpected_arguments")
         spell = self.rules.spells.get(spell_id)
         require(spell is not None and spell.executable, "spell_not_executable")
         require(spell.cost != "reaction", "reaction_trigger_required")
@@ -2057,16 +2376,12 @@ class _Turn:
             require("target" not in args and "targets" not in args, "invalid_targets")
             self.cast_grease(actor, spell, slot, position(args.get("pos")), dc)
             return
-        if spell_id == "fire_bolt" and "pos" in args:
+        if spell_id == "web":
             require("target" not in args and "targets" not in args, "invalid_targets")
-            dest = position(args["pos"])
-            patch = self.oil_at(dest)
-            require(patch is not None and "ignited_by" not in patch, "no_unlit_oil")
-            origin = self.actors[actor]["pos"]
-            require(distance_ft(origin, dest) <= spell.range_ft and self.grid.has_clear_path(origin, dest),
-                    "unreachable_oil")
-            self.spend_spell(actor, spell_id, spell, slot)
-            self.ignite_oil(actor, patch)
+            self.cast_web(actor, spell, slot, position(args.get("pos")), dc)
+            return
+        if spell_id == "fire_bolt" and "pos" in args:
+            self.fire_bolt_surface(actor, spell, slot, spell_attack, args)
             return
         if spell_id == "misty_step":
             require("target" not in args and "targets" not in args, "invalid_targets")
@@ -2082,8 +2397,8 @@ class _Turn:
             self.event("teleported", actor, from_pos=origin, to_pos=list(dest),
                        summary=f"{self.name(actor)}传送到 {dest}。")
             self.expire_hand()
-            self.oil_hazard(actor)
-            self.grease_entry(actor, before=position(origin))
+            self.refresh_web_targets()
+            self.enter_ground(actor, position(origin), trigger_trap=False)
             if module := _optional_rules("minor_illusion"):
                 module.on_move(self, actor)
             self.enter_encounter_zone(actor)
@@ -2158,6 +2473,39 @@ class _Turn:
             if len(targets) == 1:
                 targets *= count
             self.resume({"kind": "missiles", "actor": actor, "targets": targets, "offered": []})
+
+    def fire_bolt_surface(self, actor, spell, slot, bonus, args):
+        require("target" not in args and "targets" not in args, "invalid_targets")
+        surface = args.get("surface")
+        require("surface" not in args or surface in ("oil", "web"), "invalid_surface")
+        dest = position(args["pos"])
+        patch = self.oil_at(dest)
+        if surface != "web" and patch is not None and "ignited_by" not in patch:
+            origin = self.actors[actor]["pos"]
+            require(distance_ft(origin, dest) <= spell.range_ft and self.grid.has_clear_path(origin, dest),
+                    "unreachable_oil")
+            require(surface is None or visible_cell(self.state, self.grid, actor, dest), "unreachable_oil")
+            self.spend_spell(actor, "fire_bolt", spell, slot)
+            self.ignite_oil(actor, patch)
+            return
+        require(surface != "oil", "no_unlit_oil")
+        eligible = web_ignitable(self.state, self.grid, actor, dest, spell.range_ft)
+        require(eligible, "no_unlit_web" if surface == "web" else "no_unlit_oil")
+        self.spend_spell(actor, "fire_bolt", spell, slot)
+        aim = effect_key(self.state, actor, "steady_aim")
+        conditions = self.conditions(actor)
+        natural, total, rolls = self.test_roll(
+            actor, bonus, advantage=aim is not None or "invisible" in conditions, bless=True,
+            disadvantage=bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
+        )
+        if aim is not None:
+            self.remove_effect(aim, "attack_roll")
+        hit = natural == 20 or natural != 1 and total >= 10
+        self.event("attack_hit" if hit else "attack_missed", actor, rolls=rolls, total=total, target_ac=10,
+                   pos=list(dest), surface="web",
+                   summary=f"{self.name(actor)}的火焰箭{'命中了蛛网' if hit else '没有击中蛛网'}。")
+        if hit:
+            self.ignite_web(dest)
 
     def spiritual_target(self, actor, args):
         if "target" not in args:

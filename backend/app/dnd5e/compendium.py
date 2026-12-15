@@ -45,6 +45,7 @@ SPELLS = {
     "hold_person": Spell("Hold Person", "定身术", 2, "action", 60, True, True, 60, "VSM"),
     "magic_missile": Spell("Magic Missile", "魔法飞弹", 1, "action", 120, True, components="VS"),
     "sacred_flame": Spell("Sacred Flame", "圣火术", 0, "action", 60, True, components="VS"),
+    "web": Spell("Web", "蛛网术", 2, "action", 60, True, True, 3600, "VSM"),
     "spiritual_weapon": Spell("Spiritual Weapon", "灵体武器", 2, "bonus", 60, True, True, 60, "VS"),
     "scorching_ray": Spell("Scorching Ray", "灼热射线", 2, "action", 120, True, components="VS"),
     "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
