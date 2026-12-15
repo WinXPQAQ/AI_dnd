@@ -82,6 +82,13 @@ _OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的�
 _DRINK = r"(?:喝下?|饮用|饮下?|服用|服下)"
 _SHOVE = r"(?:推倒|推退|推开|推进|推入|推到|推至|推撞|击退)"
 _RAY = r"(?:灼热射线|scorching_?ray)"
+_TRAP = r"(?:机械)?(?:绊索(?:陷阱)?|陷阱)"
+_SEARCH = re.compile(
+    rf"{_ACTION_LEAD}(?:仔细|认真|小心)?(?:搜索|搜查|搜寻|排查|检查|调查|寻找|察觉)(?:一下)?"
+    rf"(?:(?:周围|四周|附近|周边|这里|地面)(?:的?(?:隐藏的?)?{_TRAP})?|(?:隐藏的?)?{_TRAP})"
+)
+_SHORT_REST = r"(?:短休息?|短暂休息)(?:[一1]小时)?(?:一下|一次)?"
+_REST_LEAD = r"(?:我|在这里|在此|原地|就地|现在|进行|来|想|先|要|一次|一下|休整)*"
 CONTROLS = {"dnd5e_end_turn": "end_turn"}
 
 
@@ -199,10 +206,11 @@ def _normalize_enemy_refs(text):
     return compact
 
 
-def _grease_clause(clause, location):
+def _area_clause(clause, location):
     """Accept one complete location, either a literal point or a bound creature's square."""
     lead = r"(?:我|现在|先|再|请|直接|立刻|尝试|帮我)*"
-    cast = rf"(?:使用|用|施放|释放|施展|施法|放|把|将)?(?:升环)?(?:{_N}环)?(?:油腻术|grease)"
+    level = rf"(?:(?:升环(?:到|至)?)?{_N}环(?:法术位)?(?:施放|施展|的)?)?"
+    cast = rf"(?:使用|用|施放|释放|施展|施法|放|把|将)?{level}(?:油腻术|grease|蛛网术|web)"
     aim = r"(?:施放在|释放在|放在|放到|覆盖|选点|在|向|对|往|到)?"
     return bool(re.fullmatch(rf"{lead}(?:{cast}{aim}{location}|{aim}{location}{cast})", clause, re.IGNORECASE))
 
@@ -215,8 +223,8 @@ def _spell_creature_clause(clause, spell):
     # After binding names and locations, require the creature to occupy the
     # direct target slot. Equipment and environmental nouns have no implicit owner target.
     target = _ENEMY_LABEL
-    if spell == "油腻术":
-        return _grease_clause(clause, rf"{target}的?脚下")
+    if spell in ("油腻术", "蛛网术"):
+        return _area_clause(clause, rf"{target}的?脚下")
     if spell == "火焰箭":
         target += r"(?:脚下的?(?:灯油|油迹|油渍|油洼|油面)|身上的?灯油)?"
     cast = rf"(?:使用|用|施放|释放|施展)?(?:升环)?(?:{_N}环)?{re.escape(spell)}"
@@ -292,6 +300,7 @@ _LOOK_QUERY = re.compile(
     r"|(?:我|自己)(?:现在|当前|目前)?在(?:哪(?:里|儿|一格|个位置|个区域)?|什么(?:地方|位置))"
 )
 _ACTION_MIX = re.compile(
+    r"短休|生命骰|搜索|搜查|解除|拆除|蛛网|绊索|陷阱|"
     rf"{_SHOVE}|{_DRINK}|{_RAY}|{_WRESTLE}|{_AIM}|{_SPIRIT}|"
     r"攻击|施放|施展|使用|打开|解锁|拨动|拉动|扳动|拿起|取走|放下|泼洒|点燃|进入回合|退出回合|结束回合|休息|移动|走到|前往"
 )
@@ -315,6 +324,7 @@ def _spell_ids(text, rules):
 # A conjunction can describe one stimulus ("木箱并发出声音") or multiple objects.
 # Split it only when the right side starts a separate action. Keep the tail verbatim.
 _NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|拉动|拨动|走|移动|前往|进入|放下|结束回合|观察|环顾"
+                r"|短休|短暂休息|(?:仔细)?(?:搜索|搜查|搜寻)|解除|拆除|蛛网术"
                 rf"|{_SHOVE}|{_DRINK}|{_RAY}|(?:把|将).{{1,32}}?{_SHOVE}"
                 rf"|{_WRESTLE}|{_AIM}|{_SPIRIT}|召唤|指挥|操控"
                 rf"|{_MANEUVER_WORDS}|撬|解锁|射击|偷袭"
@@ -338,6 +348,14 @@ def split_clauses(text: str) -> tuple[str, str | None]:
     for match in _BOUNDARY.finditer(text, lead.end() if lead else 0):
         head = text[:match.start()].rstrip().rstrip("，,")
         tail = text[match.end():].strip().lstrip("，,").strip()
+        # A requested die count, even an invalid one, belongs to this rest.
+        if match[0].startswith(("并", "再")) and re.search("短休|短暂休息", re.sub(r"\s+", "", head)):
+            # Check only the next phrase. A later rest cannot supply this
+            # one's arguments. Skip a leading 再 in 并再用….
+            phrase = re.sub(r"\s+", "", tail)
+            boundary = _BOUNDARY.search(phrase, 1)
+            if re.search("生命骰|奥术回想", phrase[:boundary.start()] if boundary else phrase):
+                continue
         # Moving the spiritual weapon and making its attack is ONE bonus
         # action. Keep even an invalid attack attached so it can't become
         # an unintended move-only or cast-only command.
@@ -360,8 +378,7 @@ class TargetRef:
     creature_kind: str | None = None
     nearest: bool = False
     direct: bool = False
-    # Ground effects may bind to a creature or a point. Only igniting lamp oil
-    # accepts a visible patch, and never as a fallback for an unbound actor.
+    # Only lamp oil accepts an implicit patch, never as a fallback for an unbound actor.
     ground: str | None = None
 
 
@@ -389,6 +406,7 @@ class ParsedIntent:
     ray_targets: tuple[TargetRef, ...] = ()
     drag: bool = False
     path: tuple[tuple[int, int], ...] = ()
+    hit_dice: int | None = None
 
 
 def _lockpick_ref(compact, state):
@@ -494,10 +512,10 @@ def _turn_undead_ref(compact, state):
 def _ground_reference(text, action, spell_id):
     compact = re.sub(r"\s+", "", text).rstrip("。！!，,")
     coord = rf"\({_POINT.pattern}\)|{_POINT.pattern}"
-    if spell_id == "grease":
+    if spell_id in ("grease", "web"):
         offset = rf"(?:向|往|朝)?[东西南北左右上下](?:方|边)?{_N}(?:格|步|英尺|尺)"
         loc = rf"(?:(?:坐标)?(?:{coord}|\[{_POINT.pattern}\])|我(?:的)?脚下|自己脚下|原地|{offset})"
-        return "point" if _grease_clause(compact, loc) else "actor"
+        return "point" if _area_clause(compact, loc) else "actor"
     if action == "pour":
         loc = rf"(?:{coord}|(?:我(?:的)?)?脚[下边]|原地|地面|地上|地板)"
         if re.fullmatch(rf"(?:我|现在|先|再|请|把|将|用)*(?:我的|随身)?(?:灯油瓶?|油瓶)"
@@ -546,11 +564,61 @@ def _target(text, state, action, spell_id, rules):
 
 
 _TERRAIN = {
+    "trap": _TRAP,
+    "web": r"蛛网(?:术)?(?:的?区域|范围)?",
     "burning_oil": r"(?:正在)?燃烧(?:中)?的?灯油|着火的?灯油|灯油火区|火区",
     "grease": r"油腻术(?:的?区域|范围)?",
     "shallow_water": r"浅水(?:区|区域)?",
 }
 _CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
+
+
+def _short_rest_args(compact):
+    """Never turn a malformed resource request into an unqualified hour of rest."""
+    join = r"(?:时|期间)?,?(?:并且?)?(?:立即|立刻|再)?"
+    dice = rf"(?:消耗|耗费|使用|用掉|用|花费?|掷出?)(?P<dice>{_N}|零)(?:枚|个|颗)?生命骰"
+    recover = (r"(?:使用|用|发动|启动|开启)?奥术回想(?:恢复|回复|回补)?"
+               r"(?:(?P<count>[一二两12])个)?(?P<level>[一二12])环(?:法术位|位)?")
+    for first, second in ((dice, recover), (recover, dice)):
+        if match := re.fullmatch(rf"{_REST_LEAD}在?{_SHORT_REST}(?:{join}{first})?(?:{join}{second})?", compact):
+            break
+    else:
+        return {"action": "choose_slot"} if "奥术回想" in compact else {}
+    args = {"action": "short_rest"}
+    if match["dice"]:
+        args["hit_dice"] = _number(match["dice"])
+    if match["level"]:
+        args["recover_slots"] = (_number(match["level"]),) * _number(match["count"] or "一")
+    return args
+
+
+def _disarm_ref(compact, state):
+    """Bind a complete name or coordinate. Never index undiscovered aliases."""
+    tools = r"(?:(?:使用|用|拿出|拿)?(?:我的|随身的?)?盗贼工具(?:来)?)?"
+    verb = r"(?:解除|拆除|拆解|排除)"
+    match = (re.fullmatch(rf"{_ACTION_LEAD}{tools}{verb}(.+)", compact)
+             or re.fullmatch(rf"{_ACTION_LEAD}{tools}(?:把|将)(.+?){verb}", compact))
+    if not match:
+        return TargetRef()
+    label = match[1]
+    coords = ()
+    if cell := re.fullmatch(rf"(?:位于|在)?(?P<point>{_CELL})(?:处|上)?的?(?P<label>.*)", label):
+        coords = (tuple(map(int, _POINT.search(cell["point"]).groups())),)
+        label = cell["label"]
+    if label in ("陷阱", "绊索", "绊索陷阱", "机械绊索陷阱") or (not label and coords):
+        return TargetRef(coords=coords, direct=True)
+    known = {k: t for k, t in state.get("traps", {}).items() if t.get("discovered") is True}
+    names = _label_index(known).get(label, ())
+    return TargetRef(names=tuple(names), coords=coords, direct=bool(names))
+
+
+def _web_fire(compact):
+    cast = r"(?:用|使用|施放|释放|施展)?火焰箭"
+    aim = r"(?:点燃|引燃|攻击|打向|射向|打)"
+    web = rf"(?:在|位于)?{_CELL}(?:处|上)?的?蛛网(?:术)?"
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:{cast}{aim}{web}|(?:对|向|朝){web}{cast})", compact):
+        return tuple(map(int, _POINT.search(compact).groups()))
+    return None
 
 
 def _hand_drop_args(compact, state):
@@ -800,6 +868,22 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if re.fullmatch(r"(?:我|请|现在)*(?:结束|跳过|完成)(?:我的|本|这|当前)?(?:个)?回合|过回合", text):
         return intent("end_turn")
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if re.search("短休|短暂休息|生命骰|奥术回想", compact):
+        return intent(**_short_rest_args(compact))
+    if _SEARCH.fullmatch(compact) or re.fullmatch(rf"{_ACTION_LEAD}(?:仔细)?(?:搜索|搜查)", compact):
+        return intent("search")
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:用力)?(?:挣脱|摆脱)蛛网(?:术)?(?:的?束缚)?", compact):
+        return intent("escape_web")
+    if re.fullmatch(rf"{_ACTION_LEAD}挣脱(?:束缚)?", compact):
+        actor = state.get("player_id", "pc")
+        bindings = {e["kind"] for e in state["effects"].values() if actor in e.get("targets", ())}
+        if "web" in bindings:
+            return intent() if "grapple" in bindings else intent("escape_web")
+    if "火焰箭" in compact and "蛛网" in compact:
+        point = _web_fire(compact)
+        if point:
+            return intent("cast_spell", spell_id="fire_bolt", point=point, target=TargetRef(ground="web"))
+        return intent()
     if re.fullmatch(r"(?:我|请|现在|先)*(?:恢复回合制|继续战斗|回到回合制)", compact):
         return intent("enter_turn_based")
     if re.fullmatch(r"(?:我|先|现在)*(?:起身|站起来|爬起来)", compact):
@@ -834,6 +918,25 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
             return intent() if door else intent("shove", **args)
         if not door:
             return intent()
+    if re.search("解除(?!专注)|拆除|拆解|排除", compact):
+        return intent("disarm_trap", target=_disarm_ref(compact, state))
+    if re.search("搜索|搜查|搜寻|陷阱|绊索", compact):
+        return intent()
+    # After explicit ignition, escape and shove, a Web reference must
+    # bind one complete cast. Never let a mixed clause start initiative.
+    if re.search("蛛网|web", compact, re.IGNORECASE):
+        if _spell_ids(text, rules) != ["web"] or _EXCLUSION.search(compact):
+            return intent()
+        ref = _target(text, state, "cast_spell", "web", rules)
+        slot = re.search(rf"({_N})环", compact)
+        level = _number(slot[1]) if slot else 2
+        if not 2 <= level <= 9 or len(ref.coords) > 1:
+            return intent()
+        if ref.ground == "actor" and not ref.direct:
+            return intent()
+        origin = state["actors"][state.get("player_id", "pc")]["pos"]
+        point = ref.coords[0] if ref.coords else _relative_point(compact, origin)
+        return intent("cast_spell", spell_id="web", slot_level=level, target=ref, point=point)
     if "撬" in compact or ("盗贼工具" in compact and re.search("开|锁", compact)):
         ref = _lockpick_ref(compact, state)
         return intent("interact_object", verb="unlock", item_id="thieves_tools", target=ref) if ref.direct else intent()
@@ -848,25 +951,12 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
             return intent(kind)
     if re.search("恢复探索|返回探索|回到探索|切换到探索|切回探索|进入探索模式", text):
         return intent("exit_turn_based")
-    if re.fullmatch(r"(?:我|在这里|在此|原地|就地|现在|进行|来|想|先|要|一次|一下|休整)*"
-                    r"(?:(?:短休息?|短暂休息)(?:[一1]小时)?|(?:长休息?|长时间休息)(?:[八8]小时)?)(?:一下|一次)?", text):
-        return intent("short_rest" if "短" in text else "long_rest")
+    if re.fullmatch(rf"{_REST_LEAD}(?:长休息?|长时间休息)(?:[八8]小时)?(?:一下|一次)?", text):
+        return intent("long_rest")
     if match := re.fullmatch(rf"(?:我|原地|先)*(?:等|等待|等候|静候|等上)\s*({_N})\s*(秒钟?|分钟)", text):
         return intent("wait", seconds=_number(match[1]) * (60 if match[2] == "分钟" else 1))
     if re.search("放弃专注|结束专注|解除专注|停止专注", text):
         return intent("end_concentration")
-    # Recovery is an opt-in part of a short rest. Neither the hour spent nor
-    # the chosen spell slots can be inferred from a feature name alone.
-    if "奥术回想" in text:
-        match = re.fullmatch(
-            r"(?:我|现在|就地|原地|进行|在)*(?:短休息?|短暂休息)(?:时|期间)?,?(?:并且?)?"
-            r"(?:使用|用|发动|启动)?奥术回想(?:恢复|回复|回补)?"
-            r"(?:([一二两12])个)?([一二12])环(?:法术位|位)?", re.sub(r"\s+", "", text),
-        )
-        if not match:
-            return intent("choose_slot")
-        count, level = match.groups()
-        return intent("short_rest", recover_slots=(_number(level),) * _number(count or "一"))
     if re.search("研究|调查|触碰|摸|碰触|检查", text) and re.search("幻[象像影]|影像|声音", text):
         return intent("interact_illusion", verb="touch" if re.search("触|摸", text) else "study")
 

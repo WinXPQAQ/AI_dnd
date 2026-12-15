@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import replace
 from time import monotonic
 
-from . import adjudicator, kernel, mage_hand, minor_illusion, projection
+from . import adjudicator, encounter, kernel, mage_hand, minor_illusion, projection
 from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
@@ -80,6 +80,8 @@ def _terrain_cells(turn, actor, terrain):
     previews each explicit landing square before we require a unique one.
     """
     scene = projection.project_tactical_map(turn.state, actor, turn.grid)
+    if terrain == "trap":
+        return {position(t["pos"]) for t in scene["tokens"] if t["kind"] == "trap" and t["armed"]}
     if terrain == "shallow_water":
         # The live grid also marks Grease as difficult terrain.
         water = set(map(position, turn.state["grid"].get("difficult", ())))
@@ -141,23 +143,30 @@ def _spell_args(turn, actor, intent, target, dest):
     args = {"spell_id": spell_id}
     if turn.rules.spells[spell_id].level and intent.slot_level is not None:
         args["slot_level"] = intent.slot_level
-    if spell_id in ("grease", "guiding_bolt"):
-        args.setdefault("slot_level", 1)
+    if spell_id in ("grease", "guiding_bolt", "web"):
+        args.setdefault("slot_level", turn.rules.spells[spell_id].level)
     if intent.target.ground:
         origin = turn.actors[actor]["pos"]
         if "blinded" in turn.conditions(actor):
             return
         if intent.target.ground == "actor" and target:
             point = turn.actors[target]["pos"]
-        elif intent.target.ground == "point":
+        elif intent.target.ground in ("point", "web"):
             point = intent.point
         elif intent.target.ground == "patch":
             point = unique([e["pos"] for e in turn.effects.values() if e["kind"] == "oil" and e.get("pos")
                             and "ignited_by" not in e and turn.grid.can_see(origin, e["pos"])])
         else:
             return
-        if point is not None:
-            yield {**args, "pos": list(point)}
+        if point is None:
+            return
+        if spell_id == "fire_bolt" and "web" in turn.rules.spells:
+            args["surface"] = "web" if intent.target.ground == "web" else "oil"
+        elif intent.target.ground == "web":
+            return
+        if spell_id in ("web", "fire_bolt") and not turn.grid.can_see(origin, point):
+            return
+        yield {**args, "pos": list(point)}
     elif spell_id in ("fireball", "misty_step"):
         if dest is not None:
             yield {**args, "pos": dest}
@@ -273,10 +282,27 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     if action is None or action == "look":
         return
-    if action == "short_rest" and intent.recover_slots:
-        yield command(action, recover_slots=list(intent.recover_slots))
+    if action == "short_rest":
+        args = {}
+        if intent.hit_dice is not None:
+            args["hit_dice"] = intent.hit_dice
+        if intent.recover_slots:
+            args["recover_slots"] = list(intent.recover_slots)
+        yield command(action, **args)
         return
-    if action in ("end_turn", "enter_turn_based", "exit_turn_based", "short_rest", "long_rest", "end_concentration"):
+    if action == "disarm_trap":
+        ref = intent.target
+        if not ref.direct:
+            return
+        scene = projection.project_tactical_map(state, actor, turn.grid)
+        matches = [t["id"] for t in scene["tokens"] if t["kind"] == "trap" and t["armed"]
+                   and (not ref.names or t["id"] in ref.names)
+                   and (not ref.coords or position(t["pos"]) in ref.coords)]
+        if key := unique(matches):
+            yield command(action, target=key)
+        return
+    if action in ("end_turn", "enter_turn_based", "exit_turn_based", "long_rest", "end_concentration",
+                  "search", "escape_web"):
         yield command(action)
         return
     if action == "wait":
@@ -518,6 +544,13 @@ def _surroundings(state, rules):
         parts.append("可见门扉：" + "、".join(doors) + "。")
     if items:
         parts.append("可见物件：" + "、".join(items) + "。")
+    if state.get("traps"):
+        scene = projection.project_tactical_map(state, actor, turn.grid, rules)
+        for token in scene["tokens"]:
+            if token["kind"] == "trap":
+                x, y = token["pos"]
+                status = "仍可触发" if token["armed"] else "已失效"
+                parts.append(f"{token['label']}（{x},{y}）{status}。")
 
     # Reachable zones computed strictly via TacticalGrid (respects walls & closed/locked doors)
     occupied = turn.occupied(actor)
@@ -567,6 +600,14 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    # A paused encounter is still live. Even beyond the local danger
+    # radius, a visible hostile prevents offering the hour to the DM.
+    if intent.action == "short_rest" and (state.get("encounter") is not None or any(
+        key != actor and "dead" not in scene.conditions(key)
+        and kernel.actor_visible(state, scene.grid, actor, key)
+        for key in encounter.living_hostiles(state, scene.actors)
+    )):
+        return (), "unsafe_rest"
     reason = "no_choice"
     grants = []
     for cmd in _propose(scene, actor, intent):
@@ -657,8 +698,11 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "bonus_spent"
         elif reason in ("no_choice", "cannot_unlock") and intent.item_id == "thieves_tools":
             reason = "lockpick_unavailable"
-        elif reason == "no_choice" and intent.action == "cast_spell" and intent.spell_id == "grease":
-            reason = "grease_anchor"
+        elif reason == "no_choice" and intent.action == "cast_spell" and intent.spell_id in ("grease", "web"):
+            reason = f"{intent.spell_id}_anchor"
+        elif reason == "no_choice" and intent.spell_id == "fire_bolt" and intent.target.ground in ("point", "web"):
+            # Unseen squares and empty squares must give the same answer.
+            reason = "no_unlit_web" if intent.target.ground == "web" else "no_unlit_oil"
         elif reason == "no_choice" and intent.spell_id in SUPPORT_SPELLS:
             reason = "invalid_beneficiary"
         elif reason == "no_choice" and intent.action == "use_feature":
@@ -717,12 +761,19 @@ _FEEDBACK = {
     "observed_hide": "这里还不能隐匿。请借助遮蔽或掩护，先避开所有敌人的视线。",
     "grease_anchor": "请为油腻术指定一个坐标，或点明要施放在哪个可见敌人的脚下。",
     "invalid_grease_anchor": "这里不能作为油腻术的起点，请重新选格。",
+    "web_anchor": "请为蛛网术指定一个可见坐标，或点明要施放在哪个可见敌人的脚下。",
+    "invalid_web_anchor": "这里无法铺开蛛网，请重新选格。",
+    "not_restrained_by_web": "你没有被蛛网束缚，无需挣脱。",
+    "no_unlit_web": "那里没有可点燃的蛛网。",
+    "invalid_hit_dice": "请指定生命骰的枚数，不能超过剩余数量。",
+    "invalid_arcane_recovery": "请核对要恢复的法术位数量和环阶。",
+    "arcane_recovery_unavailable": "你现在无法使用奥术回想。",
     "cannot_stand": "当前无法起身，请检查倒地状态和剩余移动力。",
     "feature_unavailable": "当前无法使用这项职业特性。",
     "turn_undead_unavailable": "驱散需要可用的动作、引导神力，以及 30 英尺内可见的不死生物。",
     "invalid_beneficiary": "请指明施法对象，例如「自己」或一名可见同伴的姓名。",
     "choose_slot": "请明确短休及要恢复的法术位，例如「短休时用奥术回想恢复一个二环位」。",
-    "pending_decision": "先处理当前反应，再继续行动。",
+    "pending_decision": "请先完成当前选择，再继续行动。",
     "stale_snapshot": "局面已经变化，请刷新后再试。",
     "dm_unavailable": "裁判暂时没有回应，这一步尚未执行。",
     "invalid_proposal": "裁判未能确认这一步，行动尚未执行。",
@@ -783,7 +834,8 @@ def _story_facts(result):
     compact = bool(result.state.get("encounters")) or any(
         event.public is True and (
             event.kind in ("undead_fortitude_save", "shove_save", "potion_used",
-                           "grapple_save", "escape_grapple", "grapple_dragged")
+                           "grapple_save", "escape_grapple", "grapple_dragged",
+                           "web_save", "trap_save", "search_check", "short_rest_healing")
             or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
         )
         for event in result.events
@@ -798,8 +850,9 @@ def _story_facts(result):
             finished = True
             continue
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
-                                "turn_undead_save", "undead_fortitude_save"):
-            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱)?豁免)", lambda m: _SAVE_NAMES[m[1]], summary)
+                                "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save"):
+            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|蛛网|陷阱)?豁免)",
+                             lambda m: _SAVE_NAMES[m[1]], summary)
         if kind == "damage":
             subject, sep, _ = summary.partition("受到")
             damaged_name = subject if sep else ""
@@ -828,6 +881,12 @@ def _story_facts(result):
             lines[-1] = summary.replace("打开了", "用盗贼工具撬开了", 1)
         elif kind == "healed" and actor == target and previous == ("potion_used", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "饮下了")
+        elif kind == "short_rest_healing" and previous == ("short_rest", actor, None):
+            lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
+        elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
+            lines[-1] = _join_fact(lines[-1], summary, "仔细搜查")
+        elif kind == "damage" and previous and previous[:2] == ("trap_save", target):
+            lines[-1] = _join_fact(lines[-1], summary, "的敏捷")
         elif kind == "shove_save" and summary.endswith("豁免成功。"):
             lines.append(summary.removesuffix("。") + "，抵住了推撞。")
         elif kind == "grapple_save" and summary.endswith("豁免成功。"):
@@ -895,6 +954,8 @@ def _feedback(result, *, structured=False):
         return " ".join(facts)
     if result.status == "pending":
         if result.pending and result.pending.kind == "decision":
+            if any(option.command_kind == "short_rest_hit_die" for option in result.pending.options):
+                return "短休中，你可以花一枚生命骰恢复体力，也可以结束短休。"
             return "还有一项选择待确认，请先做决定。"
         return "眼前的动作还没结算，请选择反应。"
     if result.status == "rejected":
