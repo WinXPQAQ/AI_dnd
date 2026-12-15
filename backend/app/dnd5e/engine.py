@@ -399,18 +399,6 @@ def _fallback_dnd_view(state: dict[str, Any]) -> dict[str, Any]:
             "conditions": list(actor.get("conditions", ())),
         })
     summons = []
-    for tid, trap in (state.get("traps") or {}).items():
-        if not isinstance(trap, dict) or not trap.get("discovered") or not trap.get("pos"):
-            continue
-        tpos = (int(trap["pos"][0]), int(trap["pos"][1]))
-        if tpos in visible_set:
-            tokens.append({
-                "id": tid,
-                "pos": [tpos[0], tpos[1]],
-                "kind": "trap",
-                "label": str(trap.get("name") or tid),
-                "armed": bool(trap.get("armed", True)),
-            })
     for sid, sdata in (state.get("summons") or {}).items():
         if sdata.get("owner") != "pc":
             continue

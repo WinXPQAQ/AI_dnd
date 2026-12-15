@@ -678,6 +678,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     if (dnd.can_short_rest && shortRestBenefit) {
       chips.push({ label: '短休恢复', text: '短休', kind: 'item' });
     }
+    const searchChip: SuggestedAction | null = canWeaponAct
+      ? { label: '仔细搜查周围', text: '仔细搜查周围', kind: 'inspect' }
+      : null;
     const canEnterTb =
       dnd.can_enter_turn_based !== undefined
         ? dnd.can_enter_turn_based
@@ -686,6 +689,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     if (canEnterTb) {
       return [
         ...chips.slice(0, 4),
+        ...(searchChip ? [searchChip] : []),
         {
           label: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
           text: dnd.encounter_status === 'paused' ? '恢复回合制' : '进入回合制',
@@ -693,7 +697,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         },
       ];
     }
-    return chips.slice(0, 5);
+    return [...chips.slice(0, 4), ...(searchChip ? [searchChip] : [])];
   }
 
   if (Array.isArray(world.action_options) && world.action_options.length > 0) {
