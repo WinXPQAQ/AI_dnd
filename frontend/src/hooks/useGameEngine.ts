@@ -15,8 +15,18 @@ import type {
   TurnActionInput,
   TurnDiffSummary,
   TurnTraceV1,
+  WorldView,
 } from '../types';
 import { computeTurnDiff } from '../utils/worldDiff';
+
+// StoryTranscript groups passages by player entry index. In D&D 5e, read-only look
+// and rejected turns add a transcript entry without incrementing server turn_counter,
+// so diff banners must key off the player entry index to stay anchored to their turn.
+function resolveDiffIndex(world: WorldView, entries: DialogueLine[], committedTurn: number): number {
+  return world.mode === 'dnd5e'
+    ? entries.filter((line) => line.kind === 'player').length
+    : committedTurn;
+}
 
 function createRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -308,7 +318,8 @@ export function useGameEngine() {
             event.changes,
           );
           if (diff) {
-            setTurnDiffs((prev) => ({ ...prev, [event.turn_counter!]: diff }));
+            const index = resolveDiffIndex(event.world_view, committedEntries, event.turn_counter);
+            setTurnDiffs((prev) => ({ ...prev, [index]: diff }));
           }
 
           if (event.trace) {
@@ -402,7 +413,10 @@ export function useGameEngine() {
         ) {
           if (saved.world_view) {
             const diff = computeTurnDiff(saved.turn_counter, prevWorld, saved.world_view, null);
-            if (diff) setTurnDiffs((prev) => ({ ...prev, [saved.turn_counter]: diff }));
+            if (diff) {
+              const index = resolveDiffIndex(saved.world_view, saved.entries, saved.turn_counter);
+              setTurnDiffs((prev) => ({ ...prev, [index]: diff }));
+            }
           }
           retry.current = null;
           return true;

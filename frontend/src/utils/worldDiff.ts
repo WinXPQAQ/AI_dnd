@@ -178,9 +178,12 @@ export function computeDndEncounterDiffBadges(
 
   const prevDone = p.completed_encounters_count ?? 0;
   const nextDone = n.completed_encounters_count ?? 0;
+  // Switching from a paused encounter directly into a new active encounter increments
+  // completed_encounters_count in the same commit; only report clear when the current
+  // projected encounter status is actually 'ended'.
   if (
-    (n.encounter_status === 'ended' && p.encounter_status !== 'ended') ||
-    nextDone > prevDone
+    n.encounter_status === 'ended' &&
+    (p.encounter_status !== 'ended' || nextDone > prevDone)
   ) {
     badges.push({
       kind: 'upgrade',
