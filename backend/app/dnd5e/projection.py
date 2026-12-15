@@ -21,7 +21,7 @@ _ROLL_LABELS = {
     "initiative": "先攻", "attack_hit": "攻击", "attack_missed": "攻击",
     "saving_throw": "豁免", "concentration_save": "专注豁免", "ability_check": "属性检定",
     "damage": "伤害", "healed": "治疗", "death_save": "死亡豁免", "short_rest_healing": "生命骰",
-    "grease_save": "油腻术豁免",
+    "grease_save": "油腻术豁免", "turn_undead_save": "驱散不死豁免",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
     "hand_pull": "法师之手检定",
 }
