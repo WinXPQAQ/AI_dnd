@@ -31,6 +31,13 @@ def advance(turn):
         command = (companion_command(turn, actor)
                    if actor == "ally" and encounter.companion(turn.state) is not None else next_command(turn, actor))
         turn.execute(command)
+        # A last hit can end initiative immediately. Clear the threshold before
+        # settling, using the same movement budget and opportunity reactions.
+        if (actor == "ally" and command.kind in ("attack", "cast_spell") and not turn.state["pending"]
+                and encounter.companion(turn.state) is not None and turn.visible(actor)
+                and not turn.actors[actor]["resources"]["action"]):
+            if step := _door_aid(turn, actor, turn.state["player_id"]):
+                turn.execute(step)
         turn.settle_encounters()
     from .kernel import IllegalCommand
     raise IllegalCommand("monster_turn_did_not_settle")
@@ -153,11 +160,7 @@ def next_command(turn, actor):
     attacks = turn.attack_profiles(actor)
     melee = next((key for key, profile in attacks.items() if "reach_ft" in profile), None)
     ranged = next((key for key, profile in attacks.items() if "range_ft" in profile), None)
-    occupied = turn.occupied(actor)
-    if party_mode:
-        occupied = {position(other["pos"]) for key, other in turn.actors.items()
-                    if key != actor and other.get("pos") is not None and not other.get("dead")
-                    and actor_visible(state, turn.grid, actor, key)}
+    occupied = _known_occupants(turn, actor)
     reach = attacks[melee]["reach_ft"] if melee else 5
     clear = sees_player and turn.grid.has_clear_path(origin, goal)
     allowance = resources["movement_ft"] if turn.speed(actor) else 0
@@ -182,6 +185,17 @@ def next_command(turn, actor):
             if resources["bonus"]:
                 return Command("combat_maneuver", actor, {"maneuver": "disengage", "bonus": True})
     return end
+
+
+def _known_occupants(turn, actor):
+    """Route approach and retreat from the same actor's perception."""
+    from .kernel import actor_visible
+
+    if encounter.companion(turn.state) is None:
+        return turn.occupied(actor)
+    return {position(other["pos"]) for key, other in turn.actors.items()
+            if key != actor and other.get("pos") is not None and not other.get("dead")
+            and actor_visible(turn.state, turn.grid, actor, key)}
 
 
 def _party_target(turn, actor):
@@ -288,7 +302,8 @@ def follow_path(turn, prior):
             or not actor_visible(state, turn.grid, player, "ally")):
         return []
     goal = turn.actors[player]["pos"]
-    anchors = state.get("meta", {}).get("companion_follow_anchors", {})
+    meta = state.get("meta")
+    anchors = meta.get("companion_follow_anchors", {}) if isinstance(meta, dict) else {}
     anchor_for = {(6, 5): "side_door", (7, 5): "side_room", (5, 7): "north_door", (5, 8): "final_room"}
     anchor = anchors.get(anchor_for.get(position(goal)))
     preferred = [position(anchor)] if anchor is not None else []
@@ -296,7 +311,10 @@ def follow_path(turn, prior):
     if (standing in preferred or (not preferred and distance_ft(standing, goal) == 5
                                   and turn.grid.step_cost_ft(standing, goal) is not None)):
         return []
-    preferred.append(position(prior))
+    # Do not cross the player to trade one adjacent tile for another
+    # when a doorway's recommended anchor has not been checked yet.
+    if distance_ft(standing, goal) > 5 or not turn.grid.has_clear_path(standing, goal):
+        preferred.append(position(prior))
     return _companion_route(turn, goal, turn.speed("ally"), prefer=preferred)
 
 
@@ -335,6 +353,35 @@ def rescue_command(turn, actor, patient):
     return None
 
 
+def _door_aid(turn, actor, patient):
+    """An open threshold may be the only place to reach a fallen teammate.
+    Reserve both steps and leave the door clear if movement is still possible.
+    """
+    row, target = turn.actors[actor], turn.actors[patient]
+    if (not turn.combat() or target["hp"] or not row["hp"] or not turn.speed(actor)
+            or not target.get("pos") or "dead" in turn.conditions(patient)):
+        return None
+    origin, goal = position(row["pos"]), position(target["pos"])
+    doors = {position(cell) for edge in turn.state["grid"].get("edges", ())
+             if edge.get("kind") == "door" and not edge.get("closed") for cell in edge["cells"]}
+    trail = _safe_party_cells(turn) - {goal}
+    remaining = row["resources"]["movement_ft"]
+    if origin in doors and row.get("moved_turn") == turn.state["turn_id"]:
+        for cell in sorted(trail - doors):
+            cost = turn.step_cost(actor, origin, cell)
+            if cost and cost <= remaining:
+                return Command("move", actor, {"path": [list(cell)]})
+    elif (row["resources"]["action"] and row.get("moved_turn") != turn.state["turn_id"]
+          and origin in trail - doors and distance_ft(origin, goal) > 5):
+        for cell in sorted(doors & trail):
+            if distance_ft(cell, goal) != 5 or not turn.grid.has_clear_path(cell, goal):
+                continue
+            there, back = turn.step_cost(actor, origin, cell), turn.step_cost(actor, cell, origin)
+            if there and back and there + back <= remaining:
+                return Command("move", actor, {"path": [list(cell)]})
+    return None
+
+
 def companion_command(turn, actor):
     from .kernel import (
         _NO_ACTION, actor_visible, help_refusal, spell_available, vicious_mockery_target_refusal,
@@ -362,7 +409,10 @@ def companion_command(turn, actor):
         if command := _support_cast(turn, actor, player, ("shield_of_faith",)):
             return command
     if not row["resources"]["action"]:
-        return end
+        return _door_aid(turn, actor, player) or end
+    if turn.actors[player]["hp"] == 0 and not turn.actors[player].get("stable"):
+        if command := _door_aid(turn, actor, player):
+            return command
     origin = row["pos"]
     targets = sorted((other for other in encounter.living_hostiles(state, state["encounter"]["order"])
                       if _can_target(turn, actor, other) and "dead" not in turn.conditions(other)
@@ -394,7 +444,7 @@ def companion_command(turn, actor):
     if targets and turn.speed(actor):
         if path := _companion_route(turn, turn.actors[targets[0]]["pos"], row["resources"]["movement_ft"]):
             return Command("move", actor, {"path": path})
-    return end
+    return _door_aid(turn, actor, player) or end
 
 
 def _can_target(turn, actor, target):
@@ -418,7 +468,7 @@ def _flee(turn, actor, caster):
         return None
 
     origin, source = position(row["pos"]), position(caster_pos)
-    occupied = turn.occupied(actor)
+    occupied = _known_occupants(turn, actor)
     allowance = row["resources"]["movement_ft"]
     costs, previous = {origin: 0}, {}
     queue = [(0, origin)]

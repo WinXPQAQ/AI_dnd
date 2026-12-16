@@ -69,7 +69,7 @@ def _visible_objects(turn, actor):
 
 
 def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
-    """Resolve all constraints against one identity before checking visibility."""
+    """Match all constraints to one identity, without counting unobserved party-mode occupants."""
     if not ref.direct or any(len(keys) > 1 for keys in (ref.names, ref.coords, ref.zones)):
         return None
     pc = turn.actors[actor]
@@ -80,6 +80,7 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
         and (not ref.creature_kind or ref.creature_kind in row.get("name", ""))
         and (not ref.coords or tuple(row.get("pos") or ()) in ref.coords)
         and (not ref.zones or row.get("zone") in ref.zones)
+        and (not turn.state.get("companion_id") or not row.get("hidden") and turn.visible(key))
     }
     if (ref.names or ref.coords or ref.zones) and len(enemies) != 1:
         return None

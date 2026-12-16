@@ -1533,6 +1533,9 @@ class _Turn:
         if self.combat() or not self.state.get("encounters") or actor != self.state.get("player_id"):
             return
         hostile = encounter.hostile_roster(self.state, targets)
+        if encounter.companion(self.state) is not None:
+            # An unseen target can make an area save, but it cannot open public initiative.
+            hostile = [target for target in hostile if self.visible(target)]
         if hostile:
             marked = self.state.setdefault("hostile_opener", {"actor": actor, "targets": []})
             marked["targets"] = sorted(set(marked["targets"]).union(hostile))
@@ -1662,8 +1665,16 @@ class _Turn:
         from .monster_ai import rescue_command
 
         party = (actor, "ally")
-        disengaged = [other for other, row in self.actors.items() if row.get("ai_stood_down_for") == actor]
-        self.explore_seconds(6)
+        # Resolve a single exploration interval. A burning floor or active
+        # beam must not be skipped when the patient is already stable.
+        for member in party:
+            self.resume(self.moonbeam_entries({member: None}, None, end=True))
+            if self.state.get("pending"):
+                return
+            self.oil_hazard(member)
+        self.explore_seconds(6, rescue=True)
+        for member in party:
+            self.ember_hazard(member)
         command = rescue_command(self, "ally", actor)
         if command is not None and command.kind == "move":
             self.resume({"kind": "move", "actor": "ally", "path": command.args["path"], "processed": [],
@@ -1675,9 +1686,17 @@ class _Turn:
             self.death_save(member)
         if self.actors[actor]["hp"] != 0 or "dead" in self.conditions(actor):
             return
-        survivors = [member for member in party if "dead" not in self.conditions(member)]
+        # A lost companion's injuries or wake time cannot change the public clock.
+        survivors = [member for member in party if self.visible(member) and "dead" not in self.conditions(member)]
+        if self.state.get("encounter") or self.state.get("hostile_opener") or self.state.get("pending"):
+            return
+        # As in solo exploration, dormant automated foes stand down after
+        # stabilization. Never mark an encounter cleared or bypass a live turn.
+        disengaged = [key for key, row in self.actors.items() if row.get("ai_stood_down_for") == actor
+                      or self.state.get("auto_monsters") and row.get("ai")]
         if all(self.actors[member]["hp"] > 0 or self.actors[member].get("stable") for member in survivors) and all(
-            rest_site_refusal(self.state, self.grid, member, disengaged=disengaged) is None for member in survivors
+            rest_site_refusal(self.state, self.grid, member, disengaged=disengaged) is None
+            and not self.moonbeam_entries({member: None}, None, end=True) for member in survivors
         ):
             downed = [member for member in survivors if self.actors[member]["hp"] == 0]
             for member in downed:
@@ -1780,6 +1799,8 @@ class _Turn:
         self.keys(args, "seconds")
         seconds = args.get("seconds")
         require(self.state["mode"] == "exploration" and type(seconds) is int and 0 < seconds <= 86400, "invalid_wait")
+        if encounter.companion(self.state) is not None:
+            require(self.actors[actor]["hp"] > 0, "incapacitated")
         self.explore_seconds(seconds)
         self.event("time_advanced", actor, seconds=seconds)
 
@@ -1801,14 +1822,25 @@ class _Turn:
         hours = self.roller(actor).dice("1d4").total
         self.actors[actor]["stable_recover_at_sec"] = self.state["clock_sec"] + 3600 * hours
 
-    def explore_seconds(self, seconds, *, refresh=True):
+    def explore_seconds(self, seconds, *, refresh=True, rescue=False):
         previous_tick = self.state["clock_sec"] // 6
         until = self.state["clock_sec"] + seconds
         for actor, row in self.actors.items():
             cell = row.get("pos")
             if cell is not None and (fire := burning_web_at(self.state, cell)) and fire["expires_at_sec"] <= until:
                 self.burning_web_damage(actor)
-        self.advance_clock(seconds)
+        # A long wait, march or rest cannot freeze a dying companion. In
+        # explicit rescue the companion acts before the two death saves.
+        ally = encounter.companion(self.state)
+        if ally is not None and not rescue and not self.state.get("encounter"):
+            tick = (previous_tick + 1) * 6
+            while (tick <= until and ally["hp"] == 0 and ally.get("death_saves")
+                   and not ally.get("stable") and "dead" not in self.conditions("ally")):
+                self.advance_clock(tick - self.state["clock_sec"])
+                self.death_save("ally")
+                tick += 6
+        if not seconds or self.state["clock_sec"] < until:
+            self.advance_clock(until - self.state["clock_sec"])
         ticks = self.state["clock_sec"] // 6 - previous_tick
         if ticks and encounter.status(self.state) != "paused":
             # An actual exploration interval can start a fresh action window. A
@@ -2726,7 +2758,7 @@ class _Turn:
             self.event("trap_triggered", actor, trap_id=key, pos=cell, public=reveal,
                        summary=f"{self.name(actor)}触发了{trap['name']}。")
             saved = self.saving_throw(actor, "dex", trap["save_dc"], kind="trap_save", trap_id=key, public=reveal)
-            roll = self.dice.dice(trap["damage"])
+            roll = self.roller(actor, private=not reveal).dice(trap["damage"])
             amount = roll.total // 2 if saved else roll.total
             if amount:
                 self.damage(None, actor, amount, trap["damage_type"], rolls=[roll])
@@ -3021,7 +3053,7 @@ class _Turn:
         for web in webs_at(self.state, cell):
             if burning := web["burning"].get(f"{x},{y}"):
                 burning["damaged"].append(actor)
-        roll = self.dice.dice("2d4")
+        roll = self.roller(actor).dice("2d4")
         self.damage(None, actor, roll.total, "fire", rolls=[roll])
 
     def expire_burning_web(self, *, at_turn_end=False):
@@ -3064,7 +3096,7 @@ class _Turn:
         if "dead" in self.conditions(actor) or row.get("ember_damage_turn") == self.state["turn_id"]:
             return
         row["ember_damage_turn"] = self.state["turn_id"]
-        roll = self.dice.dice("1d4")
+        roll = self.roller(actor).dice("1d4")
         self.damage(None, actor, roll.total, "fire", rolls=[roll], kind="ember_damage")
 
     def enter_ground(self, actor, before, *, trigger_trap=True):
@@ -3183,12 +3215,14 @@ class _Turn:
         target = self.effects[grapple]["targets"][0] if grapple else None
         trailing = position(self.actors[target]["pos"]) if target else None
         occupied = self.occupied(actor, also_exclude=target)
-        if encounter.companion(self.state) is not None and not target:
+        if encounter.companion(self.state) is not None:
             viewer = self.state.get("player_id") if self.actors[actor].get("team") == "party" else actor
             occupied = {position(row["pos"]) for key, row in self.actors.items()
-                        if key != actor and row.get("pos") is not None and not row.get("dead")
+                        if key not in (actor, target) and row.get("pos") is not None and not row.get("dead")
                         and actor_visible(self.state, self.grid, viewer, key)}
-        friends = self.friendly_cells(actor) if not target else set()
+        # A hidden friend must not reject a destination during preview. The stepper
+        # still checks real occupancy before entering or stopping on any square.
+        friends = self.friendly_cells(actor) & occupied if not target else set()
         blocked = occupied - friends
         surcharge = self.drag_cost(actor, target) if target else 0
         if "path" in args:
@@ -4007,7 +4041,7 @@ class _Turn:
             and not self.conditions(other) & _NO_ACTION
             and row.get("pos") is not None and distance_ft(origin, row["pos"]) <= 5
             and actor_visible(self.state, self.grid, other, actor)
-            and (actor != "ally" or encounter.companion(self.state) is None or self.visible(other))
+            and (not companion_mode or self.visible(other))
             and (not thrown or self.is_enemy(actor, other) and actor_visible(self.state, self.grid, actor, other))
             for other, row in self.actors.items()
         )

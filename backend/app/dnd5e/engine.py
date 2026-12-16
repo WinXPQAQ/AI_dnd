@@ -633,7 +633,9 @@ class Dnd5eEngine:
                     edge["aliases"] = deepcopy(seed_edge["aliases"])
         seed_meta = self.dnd_seed.get("meta") or {}
         if "objective_spec" in seed_meta and "objective_spec" not in (self.state.get("meta") or {}):
-            self.state.setdefault("meta", {})["objective_spec"] = deepcopy(seed_meta["objective_spec"])
+            if self.state.get("meta") is None:
+                self.state["meta"] = {}
+            self.state["meta"]["objective_spec"] = deepcopy(seed_meta["objective_spec"])
         if self.dnd_seed.get("encounters") and not self.state.get("encounters"):
             self.state["encounters"] = deepcopy(self.dnd_seed["encounters"])
         if self.dnd_seed.get("victory") and not self.state.get("victory"):
