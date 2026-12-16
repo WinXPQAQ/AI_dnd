@@ -328,6 +328,8 @@
 .rangerBadge,
 .warlockBadge,
 .monkBadge,
+.sorcererBadge,
+.sorcererActiveBadge,
 .deathSaveBadge,
 .stableBadge {
   display: inline-flex;
@@ -364,6 +366,20 @@
   border: 1px solid rgba(98, 224, 214, 0.6);
   color: #b8f7f0;
   font-weight: 600;
+}
+
+.sorcererBadge {
+  background: rgba(214, 72, 118, 0.24);
+  border: 1px solid rgba(244, 132, 168, 0.6);
+  color: #ffd0e0;
+  font-weight: 600;
+}
+
+.sorcererActiveBadge {
+  background: linear-gradient(90deg, rgba(224, 72, 92, 0.34), rgba(235, 148, 56, 0.32));
+  border: 1px solid rgba(252, 186, 114, 0.78);
+  color: #fff0d4;
+  font-weight: 700;
 }
 
 .deathSaveBadge {

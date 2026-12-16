@@ -92,7 +92,12 @@ export function DndStatusHud({
   const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
   const hasTacticalMap = Boolean(tactical_map && tactical_map.cells && tactical_map.cells.length > 0);
   const visibleFeatures = Array.isArray(features)
-    ? features.filter((feat) => !(dnd.focus_points && feat.id === 'monks_focus'))
+    ? features.filter(
+        (feat) =>
+          !(dnd.focus_points && feat.id === 'monks_focus') &&
+          !(dnd.sorcery_points && feat.id === 'sorcery_points') &&
+          !(dnd.innate_sorcery && feat.id === 'innate_sorcery'),
+      )
     : [];
 
   return (
@@ -249,17 +254,30 @@ export function DndStatusHud({
               本回已耗环位
             </span>
           )}
+          {economy.quickened_used_this_turn && !economy.leveled_slot_used_this_turn && (
+            <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已用瞬发超魔，不可再施放 1 环及以上法术">
+              本回已瞬发
+            </span>
+          )}
         </div>
 
         {slotLevels.length > 0 && (
           <div className={styles.slotsGroup} aria-label="法术位">
             {slotLevels.map((lvl) => {
               const tier = spell_slots[lvl];
+              const created = dnd.created_spell_slots?.[lvl] ?? 0;
+              const dotCount = Math.max(tier.max, tier.current);
               return (
-                <span key={lvl} className={styles.slotTier} title={`${lvl} 环法术位：${tier.current}/${tier.max}`}>
-                  <span className={styles.slotLvl}>{lvl}环</span>
+                <span
+                  key={lvl}
+                  className={styles.slotTier}
+                  title={`${lvl} 环法术位：${tier.current}/${tier.max}${created > 0 ? `（含 ${created} 个魔力之源临时位）` : ''}`}
+                >
+                  <span className={styles.slotLvl}>
+                    {lvl}环{created > 0 ? `+${created}` : ''}
+                  </span>
                   <span className={styles.slotDots} aria-hidden="true">
-                    {Array.from({ length: tier.max }).map((_, i) => (
+                    {Array.from({ length: dotCount }).map((_, i) => (
                       <i
                         key={i}
                         className={i < tier.current ? styles.dotFull : styles.dotEmpty}
@@ -316,6 +334,8 @@ export function DndStatusHud({
         dnd.hex_target ||
         dnd.can_move_hex ||
         dnd.focus_points ||
+        dnd.innate_sorcery ||
+        dnd.sorcery_points ||
         dnd.death_save_tally ||
         dnd.stable) && (
         <div className={styles.effectsRow}>
@@ -349,6 +369,32 @@ export function DndStatusHud({
             >
               <Hand size={11} aria-hidden="true" />
               专注点 {dnd.focus_points.current}/{dnd.focus_points.max}
+            </span>
+          )}
+          {dnd.innate_sorcery && (
+            <span
+              className={dnd.innate_sorcery.active ? styles.sorcererActiveBadge : styles.sorcererBadge}
+              data-testid="dnd-innate-sorcery-badge"
+              title={
+                dnd.innate_sorcery.active
+                  ? `天生魔力已激活：术士法术豁免 DC +1，术士法术攻击检定享有优势（剩余 ${dnd.innate_sorcery.remaining_sec} 秒，非专注；剩余次数 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max}）`
+                  : `天生魔力：剩余 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max} 次（长休恢复，开启后 60 秒内术士法术 DC+1 且法术攻击优势）`
+              }
+            >
+              <Flame size={11} aria-hidden="true" />
+              {dnd.innate_sorcery.active
+                ? `天生魔力中（DC+1·优势 · ${dnd.innate_sorcery.remaining_sec}s）`
+                : `天生魔力 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max}`}
+            </span>
+          )}
+          {dnd.sorcery_points && (
+            <span
+              className={styles.sorcererBadge}
+              data-testid="dnd-sorcery-points-badge"
+              title={`魔力之源术法点：${dnd.sorcery_points.current}/${dnd.sorcery_points.max}（长休恢复全部，支持位点互换与瞬发/极效超魔）`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              术法点 {dnd.sorcery_points.current}/{dnd.sorcery_points.max}
             </span>
           )}
           {dnd.pact_magic && (

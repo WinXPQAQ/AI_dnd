@@ -1584,6 +1584,130 @@
         },
         "conditions": []
       }
+    },
+    "sorcerer": {
+      "id": "sorcerer",
+      "name": "苏绯烟",
+      "class_name": "术士",
+      "summary": "3 级术士 · 龙族血脉与超魔爆发（龙族韧性无甲 AC 15 / HP 23 / 1环×4·2环×2 / 天生魔力 DC+1 与法术攻击优势 / 术法点 3/3 槽点互换 / 超魔瞬发·极效 / 15ft 锥形燃烧之手 / 灼热射线）",
+      "actor": {
+        "id": "pc",
+        "name": "苏绯烟",
+        "faction": "party",
+        "class_id": "sorcerer",
+        "class_name": "术士",
+        "hit_die": 6,
+        "level": 3,
+        "zone": "cellar_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "armor_category": "none",
+        "hp": 23,
+        "max_hp": 23,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "con",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "deception",
+          "intimidation",
+          "persuasion"
+        ],
+        "traits": [
+          "innate_sorcery",
+          "font_of_magic",
+          "metamagic_quickened",
+          "metamagic_heightened",
+          "draconic_resilience"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "fire_bolt",
+            "mage_hand",
+            "minor_illusion"
+          ],
+          "prepared": [
+            "burning_hands",
+            "shield",
+            "magic_missile",
+            "scorching_ray",
+            "hold_person",
+            "misty_step"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          },
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {
+          "innate_sorcery": {
+            "name": "天生魔力",
+            "uses": 2,
+            "max_uses": 2,
+            "recharge": "long_rest"
+          },
+          "sorcery_points": {
+            "name": "术法点",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": []
+      }
     }
   }
 }

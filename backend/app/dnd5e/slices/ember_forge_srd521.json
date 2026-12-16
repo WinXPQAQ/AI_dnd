@@ -1728,6 +1728,131 @@
         "conditions": []
       },
       "opening_scene": "灼热的炭火气息从玄武岩拱廊深处涌出，残破的矮人锻造大厅余烬未熄，两座矮人锻砧与石矮墙（3,3）（3,5）矗立在厅中可作半身掩护，东侧地面（4,5）（4,6）还散落着暗红发烫的炽热炉渣。\n\n你是沈青锋，一名 3 级散打宗武僧，无甲无盾（无甲防御 AC 16，移速 40ft，生命值 24/24），此刻站在余烬锻厅（2,4）。你拥有 3 点短休全额恢复的专注点（专注豁免 DC 13，武艺骰 1d6），精通「武艺」附赠徒手打击、「疾风连击」配散打三技法（扰乱/推击 15ft/击倒）、「坚毅防御」「疾步如风」与「拨挡攻击」（反应减伤 1d10+6 并可零伤反制），随身携带着木棍、短剑与一瓶随身灯油。\n\n前方 10 英尺处（4,4），一名披挂重甲的大地精战士正紧盯你的动向。北侧是风箱铁栅栏与上锁的炉心重铁门，东侧是一扇未上锁的偏室铁木门。\n\n你可以用自由中文行动——例如借 40ft 高速切入近战，用「疾风连击」第一击击倒、第二击推击 15 英尺将其轰入炽热炉渣，受击时以「拨挡攻击」卸力并零伤反制强敌，清场后「短休」回满专注点再战炉心秘库。"
+    },
+    "sorcerer": {
+      "id": "sorcerer",
+      "name": "苏绯烟",
+      "class_name": "术士",
+      "summary": "3 级术士 · 龙族血脉与超魔爆发（龙族韧性无甲 AC 15 / HP 23 / 1环×4·2环×2 / 天生魔力 DC+1 与法术攻击优势 / 术法点 3/3 槽点互换 / 超魔瞬发·极效 / 15ft 锥形燃烧之手 / 灼热射线）",
+      "actor": {
+        "id": "pc",
+        "name": "苏绯烟",
+        "faction": "party",
+        "class_id": "sorcerer",
+        "class_name": "术士",
+        "hit_die": 6,
+        "level": 3,
+        "zone": "forge_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "armor_category": "none",
+        "hp": 23,
+        "max_hp": 23,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "con",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "deception",
+          "intimidation",
+          "persuasion"
+        ],
+        "traits": [
+          "innate_sorcery",
+          "font_of_magic",
+          "metamagic_quickened",
+          "metamagic_heightened",
+          "draconic_resilience"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "fire_bolt",
+            "mage_hand",
+            "minor_illusion"
+          ],
+          "prepared": [
+            "burning_hands",
+            "shield",
+            "magic_missile",
+            "scorching_ray",
+            "hold_person",
+            "misty_step"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          },
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {
+          "innate_sorcery": {
+            "name": "天生魔力",
+            "uses": 2,
+            "max_uses": 2,
+            "recharge": "long_rest"
+          },
+          "sorcery_points": {
+            "name": "术法点",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": []
+      },
+      "opening_scene": "灼热的炭火气息从玄武岩拱廊深处涌出，残破的矮人锻造大厅余烬未熄，两座矮人锻砧与石矮墙（3,3）（3,5）矗立在厅中可作半身掩护，东侧地面（4,5）（4,6）还散落着暗红发烫的炽热炉渣。\n\n你是苏绯烟，一名 3 级龙族血脉术士（龙族韧性无甲 AC 15，生命值 23/23），此刻站在余烬锻厅（2,4）。你握有 1 环位×4、2 环位×2（基础 DC 13，攻击 +5）、3 点术法点（魔力之源槽点互换）与 2 次「天生魔力」（DC 14 与法术攻击优势），精通超魔「瞬发法术」「极效法术」，备妥「燃烧之手」「护盾术」「魔法飞弹」「灼热射线」「定身术」「迷踪步」及「火焰箭」「法师之手」「次级幻象」，随身携带着匕首、木棍与一瓶随身灯油。\n\n前方 10 英尺处（4,4），一名披挂重甲的大地精战士正紧盯你的动向。北侧是风箱铁栅栏与上锁的炉心重铁门，东侧是一扇未上锁的偏室铁木门。\n\n你可以用自由中文行动——例如先「开启天生魔力」，再「向东施放燃烧之手」覆盖锻厅前线、用「极效燃烧之手」压制重甲守卫敏捷豁免或「瞬发火焰箭」高频输出，并用「护盾术」化解强敌反击。"
     }
   }
 }

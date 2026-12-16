@@ -125,6 +125,13 @@
   color: #b4f5ee;
 }
 
+.sorcererPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(224, 78, 126, 0.28);
+  color: #ffd0e2;
+}
+
 .target {
   color: #d9b66b;
 }

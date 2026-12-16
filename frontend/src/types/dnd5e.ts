@@ -25,6 +25,10 @@ export interface DndRollRecord {
   open_hand?: boolean;
   deflect_attacks?: boolean;
   deflect_redirect?: boolean;
+  innate_sorcery?: boolean;
+  metamagic_quickened?: boolean;
+  metamagic_heightened?: boolean;
+  burning_hands?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -41,6 +45,7 @@ export interface DndActionEconomy {
   movement_remaining_ft: number;
   movement_max_ft?: number;
   leveled_slot_used_this_turn?: boolean;
+  quickened_used_this_turn?: boolean;
 }
 
 export interface DndConcentration {
@@ -194,6 +199,7 @@ export interface DndTacticalToken {
   hand_liftable?: boolean;
   spirit_attack_ok?: boolean;
   trap_disarm_ok?: boolean;
+  burning_hands_ok?: boolean;
 }
 
 export interface DndTacticalArea {
@@ -275,6 +281,20 @@ export interface Dnd5eView {
   can_patient_defense_focus?: boolean;
   can_step_of_the_wind?: boolean;
   can_step_of_the_wind_focus?: boolean;
+  innate_sorcery?: {
+    current: number;
+    max: number;
+    active: boolean;
+    remaining_sec: number;
+  } | null;
+  sorcery_points?: { current: number; max: number } | null;
+  created_spell_slots?: Record<string, number>;
+  spell_attack_advantage?: boolean;
+  can_innate_sorcery?: boolean;
+  can_create_spell_slot_levels?: number[];
+  can_convert_spell_slot_levels?: number[];
+  can_quicken_spell?: boolean;
+  can_heighten_spell?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

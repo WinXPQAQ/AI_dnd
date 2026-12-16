@@ -11,6 +11,7 @@ import {
   hasLegalShovePushCell,
   isGrateCell,
   lowestAvailableSlot,
+  lowestAvailableSlotNoAutoWait,
   oilAt,
   tracksTurnEconomy,
 } from '../../utils/suggestedActions';
@@ -181,6 +182,17 @@ function buildTileActions(
     const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (canMagicAct) {
+      if (prepared.some((s) => s.includes('燃烧之手')) && slot1 !== null && hostile.burning_hands_ok) {
+        chips.push({ label: `${p1}燃烧之手`, command: `朝${hostile.label}施放${p1}燃烧之手` });
+        const slot1Strict = lowestAvailableSlotNoAutoWait(dnd, 1);
+        if (dnd?.can_heighten_spell && dnd.economy.action && slot1Strict !== null) {
+          const p1s = slot1Strict > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Strict] ?? `${slot1Strict}环`) : '';
+          chips.push({
+            label: `极效${p1s}燃烧之手`,
+            command: `朝${hostile.label}施放极效${p1s}燃烧之手，指定${hostile.label}`,
+          });
+        }
+      }
       if (cantrips.some((s) => s.includes('魔能爆')) && distFt <= 120) {
         chips.push({ label: '魔能爆', command: `对${hostile.label}施放魔能爆` });
         chips.push({ label: '斥力魔能爆', command: `用斥力魔能爆击退${hostile.label}` });
@@ -296,6 +308,20 @@ function buildTileActions(
         }
       }
     }
+    if (
+      dnd?.can_quicken_spell &&
+      !dnd.economy.leveled_slot_used_this_turn &&
+      !dnd.economy.quickened_used_this_turn
+    ) {
+      const slot1Strict = lowestAvailableSlotNoAutoWait(dnd, 1);
+      if (prepared.some((s) => s.includes('燃烧之手')) && slot1Strict !== null && hostile.burning_hands_ok) {
+        const p1s = slot1Strict > 1 ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot1Strict] ?? `${slot1Strict}环`) : '';
+        chips.push({ label: `瞬发${p1s}燃烧之手`, command: `朝${hostile.label}瞬发${p1s}燃烧之手` });
+      }
+      if (cantrips.some((s) => s.includes('火焰箭')) && distFt <= 120) {
+        chips.push({ label: '瞬发火焰箭', command: `瞬发火焰箭攻击${hostile.label}` });
+      }
+    }
     if (inCombat && distFt <= 5) {
       if (dnd?.can_martial_arts_bonus) {
         chips.push({ label: '附赠徒手打击', command: `附赠徒手打击${hostile.label}` });
@@ -371,6 +397,21 @@ function buildTileActions(
     }
     if (dnd?.can_end_rage) {
       chips.push({ label: '结束狂暴', command: '结束狂暴' });
+    }
+    if (dnd?.can_innate_sorcery) {
+      chips.push({ label: '开启天生魔力', command: '开启天生魔力' });
+    }
+    if (dnd?.can_create_spell_slot_levels?.includes(1)) {
+      chips.push({ label: '2术法点造1环位', command: '消耗2点术法点创造1环法术位' });
+    }
+    if (dnd?.can_create_spell_slot_levels?.includes(2)) {
+      chips.push({ label: '3术法点造2环位', command: '消耗3点术法点创造2环法术位' });
+    }
+    if (dnd?.can_convert_spell_slot_levels?.includes(1)) {
+      chips.push({ label: '1环位转1术法点', command: '将1环法术位转为术法点' });
+    }
+    if (dnd?.can_convert_spell_slot_levels?.includes(2)) {
+      chips.push({ label: '2环位转2术法点', command: '将2环法术位转为术法点' });
     }
     if (inCombat) {
       if (dnd?.can_patient_defense) {

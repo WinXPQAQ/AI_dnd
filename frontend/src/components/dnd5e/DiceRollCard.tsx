@@ -139,6 +139,26 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     反制偏转
                   </span>
                 )}
+                {roll.innate_sorcery && (
+                  <span className={styles.sorcererPill} data-testid="dnd-roll-innate-sorcery">
+                    天生魔力
+                  </span>
+                )}
+                {roll.metamagic_quickened && (
+                  <span className={styles.sorcererPill} data-testid="dnd-roll-quickened">
+                    瞬发
+                  </span>
+                )}
+                {roll.metamagic_heightened && (
+                  <span className={styles.sorcererPill} data-testid="dnd-roll-heightened">
+                    极效
+                  </span>
+                )}
+                {roll.burning_hands && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-burning-hands">
+                    燃烧之手
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

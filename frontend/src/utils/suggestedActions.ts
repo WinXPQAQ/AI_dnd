@@ -24,7 +24,19 @@ export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number
   if (!dnd) return null;
   // Exploration auto-waits only after the main action has been spent.
   const canAutoWait = !tracksTurnEconomy(dnd) && !dnd.economy.action;
-  if (dnd.economy.leveled_slot_used_this_turn && !canAutoWait) return null;
+  if ((dnd.economy.leveled_slot_used_this_turn || dnd.economy.quickened_used_this_turn) && !canAutoWait) {
+    return null;
+  }
+  const levels = Object.entries(dnd.spell_slots)
+    .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
+    .map(([lvl]) => Number(lvl))
+    .sort((a, b) => a - b);
+  return levels[0] ?? null;
+}
+
+export function lowestAvailableSlotNoAutoWait(dnd: Dnd5eView | undefined, minLevel: number): number | null {
+  if (!dnd) return null;
+  if (dnd.economy.leveled_slot_used_this_turn || dnd.economy.quickened_used_this_turn) return null;
   const levels = Object.entries(dnd.spell_slots)
     .filter(([lvl, tier]) => Number(lvl) >= minLevel && (tier?.current ?? 0) > 0)
     .map(([lvl]) => Number(lvl))
@@ -274,15 +286,19 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const isRanger = dnd.actor.class_name === '游侠';
     const isWarlock = dnd.actor.class_name === '邪术师';
     const isMonk = dnd.actor.class_name === '武僧';
-    const isWizard = !isWarlock && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
+    const isSorcerer = dnd.actor.class_name === '术士';
+    const isWizard =
+      !isWarlock && !isSorcerer && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       !isPaladin &&
       !isRanger &&
       !isWarlock &&
       !isMonk &&
+      !isSorcerer &&
       (cantrips.some((s) => s.includes('圣火')) ||
         prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
+    const hasBurningHands = prepared.some((s) => s.includes('燃烧之手'));
     const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
     const hasHealingPotion = world.inventory.some(
       (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
@@ -359,6 +375,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: '开启狂暴', text: '开启狂暴', kind: 'upgrade' });
       } else if (dnd.can_extend_rage && dnd.rage_maintained === false) {
         chips.push({ label: '维持狂暴', text: '维持狂暴', kind: 'upgrade' });
+      }
+      if (isSorcerer && dnd.can_innate_sorcery && !dnd.innate_sorcery?.active) {
+        chips.push({ label: '开启天生魔力', text: '开启天生魔力', kind: 'upgrade' });
       }
       if (dnd.can_lay_on_hands_cure) {
         chips.push({ label: '圣手解毒', text: '用圣手治疗解毒', kind: 'item' });
@@ -476,6 +495,51 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               const [fx, fy] = hostileTok.pos;
               chips.push({ label: `${p1}云雾术 → (${fx},${fy})`, text: `在(${fx},${fy})施放${p1}云雾术`, kind: 'item' });
             }
+          }
+        } else if (isSorcerer) {
+          if (canMagicAct) {
+            if (hasBurningHands && hasSlot1 && hostileTok?.burning_hands_ok) {
+              chips.push({
+                label: `${p1}燃烧之手 → ${hostile.name}`,
+                text: `朝${hostile.name}施放${p1}燃烧之手`,
+                kind: 'item',
+              });
+            }
+            if (hasScorchingRay && hostileRangeFt <= 120) {
+              chips.push({
+                label: `${p2}灼热射线 → ${hostile.name}`,
+                text: `用${p2}灼热射线攻击${hostile.name}`,
+                kind: 'item',
+              });
+            }
+            if (hasSlot1 && prepared.some((s) => s.includes('魔法飞弹')) && hostileRangeFt <= 120) {
+              chips.push({
+                label: `${p1}魔法飞弹 → ${hostile.name}`,
+                text: `用${p1}魔法飞弹攻击${hostile.name}`,
+                kind: 'item',
+              });
+            }
+            if (cantrips.some((s) => s.includes('火焰箭')) && hostileRangeFt <= 120) {
+              chips.push({
+                label: `火焰箭 → ${hostile.name}`,
+                text: `用火焰箭攻击${hostile.name}`,
+                kind: 'item',
+              });
+            }
+          }
+          if (
+            dnd.can_quicken_spell &&
+            !dnd.economy.leveled_slot_used_this_turn &&
+            !dnd.economy.quickened_used_this_turn &&
+            cantrips.some((s) => s.includes('火焰箭')) &&
+            hostileRangeFt <= 120 &&
+            chips.length < 4
+          ) {
+            chips.push({
+              label: `瞬发火焰箭 → ${hostile.name}`,
+              text: `瞬发火焰箭攻击${hostile.name}`,
+              kind: 'item',
+            });
           }
         } else if (isWarlock) {
           if (canMagicAct) {
@@ -611,6 +675,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (dnd.can_ready && !hostile) {
         if (isWizard) {
           chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
+        } else if (isSorcerer && cantrips.some((s) => s.includes('火焰箭'))) {
+          chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
         } else if (isWarlock && cantrips.some((s) => s.includes('魔能爆'))) {
           chips.push({ label: '预备魔能爆', text: '预备魔能爆，有敌人现身就施放', kind: 'item' });
         } else if (isCleric) {
@@ -622,6 +688,25 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             label: `预备${primaryMelee.name}`,
             text: `预备${primaryMelee.name}攻击，有敌人靠近就挥砍`,
             kind: 'combat_attack',
+          });
+        }
+      }
+      if (isSorcerer) {
+        if (dnd.can_create_spell_slot_levels?.includes(1) && !hasSlot1 && chips.length < 4) {
+          chips.push({
+            label: '术法点造1环位',
+            text: '消耗2点术法点创造1环法术位',
+            kind: 'upgrade',
+          });
+        } else if (
+          dnd.can_convert_spell_slot_levels?.includes(1) &&
+          (dnd.sorcery_points?.current ?? 0) < 2 &&
+          chips.length < 4
+        ) {
+          chips.push({
+            label: '1环位转术法点',
+            text: '将1环法术位转为术法点',
+            kind: 'upgrade',
           });
         }
       }
@@ -769,7 +854,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    const canAttack = isWizard || isCleric || isWarlock ? canMagicAct : canWeaponAct;
+    const canAttack = isWizard || isCleric || isWarlock || isSorcerer ? canMagicAct : canWeaponAct;
     const firstVisibleHostile = canAttack ? visibleHostiles[0] : undefined;
     const sideDoorName = sideClosedDoor?.name || '木门';
 
@@ -831,6 +916,63 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           text: `用火焰箭攻击${firstVisibleHostile.label}`,
           kind: 'item',
         });
+      }
+    } else if (isSorcerer) {
+      if (dnd.can_innate_sorcery && !dnd.innate_sorcery?.active && visibleHostiles.length > 0) {
+        chips.push({ label: '开启天生魔力', text: '开启天生魔力', kind: 'upgrade' });
+      }
+      if (canMagicAct && !hand && cantrips.some((s) => s.includes('法师之手'))) {
+        if (sideClosedDoor) {
+          chips.push({
+            label: `法师之手推开${sideDoorName}`,
+            text: `用法师之手推开${sideDoorName}`,
+            kind: 'item',
+          });
+        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `用法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
+      } else if (canMagicAct && hand?.holding) {
+        chips.push({
+          label: `法师之手放下${hand.holding}`,
+          text: `让法师之手把${hand.holding}放在我脚下`,
+          kind: 'item',
+        });
+      } else if (canMagicAct && hand) {
+        if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
+          chips.push({
+            label: `法师之手取${visibleKeyTok.label}`,
+            text: `让法师之手拿起${visibleKeyTok.label}`,
+            kind: 'item',
+          });
+        }
+        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `让法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
+      }
+      if (firstVisibleHostile) {
+        if (hasBurningHands && hasSlot1 && firstVisibleHostile.burning_hands_ok) {
+          chips.push({
+            label: `${p1}燃烧之手 → ${firstVisibleHostile.label}`,
+            text: `朝${firstVisibleHostile.label}施放${p1}燃烧之手`,
+            kind: 'item',
+          });
+        } else if (cantrips.some((s) => s.includes('火焰箭'))) {
+          chips.push({
+            label: `火焰箭 → ${firstVisibleHostile.label}`,
+            text: `用火焰箭攻击${firstVisibleHostile.label}`,
+            kind: 'item',
+          });
+        }
       }
     } else if (isWarlock) {
       const firstHexHostile = visibleHostiles[0];
