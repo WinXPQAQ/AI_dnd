@@ -1,0 +1,3195 @@
+{
+  "engine": "dnd5e",
+  "ruleset_id": "srd-5.2.1",
+  "compendium_revision": "srd-5.2.1-m1",
+  "variant_id": "pure",
+  "meta": {
+    "slice_id": "ashen_crypt_srd521",
+    "title": "黯骨圣陵 · SRD 5.2.1 Tier-2 史诗模组",
+    "summary": "幽暗古陵中，食尸鬼携麻痹利爪据守骨柱前厅，黯骨尸妖领主更在主墓室以生命汲取与死灵长剑守护黯骨王冠。支持 3→4→5 级 Tier-2 跃升、战友 4 级同行成长、非同调 +1 盾牌与三环《灵体守卫》/《火球术》。",
+    "level_range": [
+      1,
+      5
+    ],
+    "theme": "ember_road",
+    "m22_rules": true,
+    "milestone_encounter_id": "crypt_vanguard",
+    "m23_rules": true,
+    "level5_door_id": "crypt_seal_door",
+    "m24_rules": true,
+    "objective_spec": {
+      "victory_label": "已取得黯骨王冠，黯骨圣陵通关",
+      "door_id": "crypt_seal_door",
+      "sanctum_zone": "ashen_sanctum",
+      "first_encounter_id": "crypt_vanguard",
+      "second_encounter_id": "sanctum_wight",
+      "guardian_ids": [
+        "crypt_wight"
+      ],
+      "relic_id": "ashen_crown",
+      "stages": {
+        "defeat_guardian": {
+          "id": "defeat_sanctum_wight",
+          "label": "击败黯骨主墓室的黯骨尸妖领主"
+        },
+        "claim_relic": {
+          "id": "claim_ashen_crown",
+          "label": "在黯骨主墓室石台取走黯骨王冠"
+        },
+        "open_door": {
+          "id": "open_crypt_seal_door",
+          "label": "圣陵封印门已解锁，可在前厅升至 5 级整备后推门进入黯骨主墓室"
+        },
+        "unlock_door": {
+          "id": "unlock_crypt_seal_door",
+          "label": "骨柱前厅已清场，拨动封印石闸拉杆或用圣陵青铜钥匙解锁圣陵封印门"
+        },
+        "unlock_door_thieves": {
+          "id": "unlock_crypt_seal_door",
+          "label": "骨柱前厅已清场，拨动封印石闸拉杆、用圣陵青铜钥匙或盗贼工具撬开圣陵封印门"
+        },
+        "initial": {
+          "id": "clear_crypt_vanguard",
+          "label": "清剿骨柱前厅的亡灵先锋，点亮东墓盆并设法开启北侧圣陵封印门"
+        }
+      }
+    },
+    "duo_overrides": {
+      "replace_actors": {
+        "crypt_skeleton": {
+          "id": "crypt_ghoul_b",
+          "ai": "ghoul",
+          "name": "食尸鬼乙",
+          "aliases": [
+            "食尸鬼乙",
+            "东侧食尸鬼",
+            "第二只食尸鬼",
+            "食尸鬼"
+          ],
+          "faction": "hostile",
+          "creature_type": "undead",
+          "alignment": "chaotic_evil",
+          "cr": "1",
+          "xp": 200,
+          "zone": "bone_nave",
+          "pos": [
+            10,
+            6
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 12,
+          "hp": 22,
+          "max_hp": 22,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "initiative_bonus": 2,
+          "darkvision_ft": 60,
+          "abilities": {
+            "str": 13,
+            "dex": 15,
+            "con": 10,
+            "int": 7,
+            "wis": 10,
+            "cha": 6
+          },
+          "saving_throw_proficiencies": [],
+          "immunities": [
+            "poison"
+          ],
+          "condition_immunities": [
+            "charmed",
+            "exhaustion",
+            "poisoned"
+          ],
+          "traits": [
+            "ghoul_multiattack",
+            "ghoul_claw_paralysis"
+          ],
+          "weapons": [
+            {
+              "id": "ghoul_bite",
+              "name": "啃咬",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "extra_damage_dice": "1d6",
+              "extra_damage_type": "necrotic",
+              "reach_ft": 5
+            },
+            {
+              "id": "ghoul_claw",
+              "name": "利爪",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "paralysis_dc": 10
+            }
+          ],
+          "conditions": []
+        }
+      },
+      "sanctum_extra_actors": {
+        "sanctum_skeleton": {
+          "id": "sanctum_skeleton",
+          "ai": "skeleton",
+          "name": "墓室骸骨卫士",
+          "aliases": [
+            "墓室骷髅",
+            "骸骨卫士",
+            "骷髅卫士",
+            "骷髅",
+            "骸骨"
+          ],
+          "faction": "hostile",
+          "creature_type": "undead",
+          "alignment": "lawful_evil",
+          "cr": "1/4",
+          "xp": 50,
+          "zone": "ashen_sanctum",
+          "pos": [
+            6,
+            11
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "hp": 13,
+          "max_hp": 13,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "darkvision_ft": 60,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 15,
+            "int": 6,
+            "wis": 8,
+            "cha": 5
+          },
+          "vulnerabilities": [
+            "bludgeoning"
+          ],
+          "immunities": [
+            "poison"
+          ],
+          "condition_immunities": [
+            "exhaustion",
+            "poisoned"
+          ],
+          "weapons": [
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5
+            },
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "range_ft": [
+                80,
+                320
+              ]
+            }
+          ],
+          "conditions": []
+        }
+      },
+      "extra_guardian_ids": [
+        "sanctum_skeleton"
+      ],
+      "duo_defeat_guardian_label": "击败黯骨主墓室的黯骨尸妖领主与骸骨卫士"
+    },
+    "companion_follow_anchors": [
+      {
+        "pc": [
+          6,
+          1
+        ],
+        "ally": [
+          5,
+          1
+        ]
+      },
+      {
+        "pc": [
+          3,
+          5
+        ],
+        "ally": [
+          4,
+          5
+        ]
+      },
+      {
+        "pc": [
+          2,
+          5
+        ],
+        "ally": [
+          4,
+          5
+        ]
+      },
+      {
+        "pc": [
+          1,
+          5
+        ],
+        "ally": [
+          2,
+          5
+        ]
+      },
+      {
+        "pc": [
+          4,
+          5
+        ],
+        "ally": [
+          5,
+          5
+        ]
+      },
+      {
+        "pc": [
+          8,
+          8
+        ],
+        "ally": [
+          8,
+          7
+        ]
+      },
+      {
+        "pc": [
+          8,
+          9
+        ],
+        "ally": [
+          8,
+          7
+        ]
+      },
+      {
+        "pc": [
+          8,
+          10
+        ],
+        "ally": [
+          8,
+          9
+        ]
+      },
+      {
+        "pc": [
+          8,
+          7
+        ],
+        "ally": [
+          7,
+          6
+        ]
+      }
+    ]
+  },
+  "clock_sec": 0,
+  "auto_monsters": true,
+  "mode": "exploration",
+  "zones": {
+    "crypt_steps": {
+      "name": "石阶墓门",
+      "aliases": [
+        "墓门",
+        "石阶",
+        "入口石阶",
+        "前阶"
+      ],
+      "scene": "冷白月光洒在古老的石阶墓门上，北侧敞开的拱门通往阴冷幽暗的骨柱前厅。",
+      "ambience": "夜风穿过石拱发出低呜，墓厅深处隐约传来指骨刮石与炭火轻响。",
+      "light": "bright",
+      "bounds": [
+        [
+          4,
+          0
+        ],
+        [
+          7,
+          2
+        ]
+      ],
+      "connections": [
+        "bone_nave"
+      ]
+    },
+    "bone_nave": {
+      "name": "骨柱前厅",
+      "aliases": [
+        "前厅",
+        "骨厅",
+        "骨柱大厅",
+        "大厅"
+      ],
+      "scene": "雕满骷髅浮雕的骨柱前厅立着两根半身掩护石柱（5,5）（9,5），地面散落着大片碎骨残砖（6,6）（7,6）。西墓盆（6,4）炭火正旺，东墓盆（9,6）已熄灭，石柱（9,5）以东沉在重重黑暗之中；西侧是紧闭的西藏器室木门（3,5），北侧是上锁的圣陵封印门（8,8）。",
+      "ambience": "干枯骨屑与冷冽墓风混在火盆微光里，石柱后阴影浮动。",
+      "light": "dark",
+      "bounds": [
+        [
+          3,
+          3
+        ],
+        [
+          11,
+          8
+        ]
+      ],
+      "connections": [
+        "crypt_steps",
+        "west_reliquary",
+        "ashen_sanctum"
+      ]
+    },
+    "west_reliquary": {
+      "name": "西侧藏器室",
+      "aliases": [
+        "藏器室",
+        "西藏器室",
+        "西侧偏室",
+        "祭器室",
+        "补给室"
+      ],
+      "scene": "狭小的石砌藏器室透着幽冷微光，石架与供案上放着圣陵青铜钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）与藏室灯油壶（0,5），兵器架旁搭着防护斗篷（0,6）、搁着幸运石（1,7），还并排倚着一柄 +1 钉头锤（0,7）与一面铭文闪耀的 +1 盾牌（1,5）。",
+      "ambience": "陈旧青铜与干没药的气息静静沉在石架间。",
+      "light": "dim",
+      "bounds": [
+        [
+          0,
+          4
+        ],
+        [
+          2,
+          7
+        ]
+      ],
+      "connections": [
+        "bone_nave"
+      ]
+    },
+    "ashen_sanctum": {
+      "name": "黯骨主墓室",
+      "aliases": [
+        "主墓室",
+        "圣陵主室",
+        "墓室",
+        "王陵主室",
+        "圣坛"
+      ],
+      "scene": "宽阔的黯骨主墓室冷若冰窖，中央墓室火盆（8,11）跃动着幽暗火焰，照见祭台上的黯骨王冠（7,12）与深处披甲执剑、双目燃着死灵寒光的黯骨尸妖领主，东北深角仍沉在浓重暗影之中。",
+      "ambience": "令人窒息的死灵寒意自王座石台漫开，仿佛随时能抽干生者血气。",
+      "light": "dark",
+      "bounds": [
+        [
+          5,
+          9
+        ],
+        [
+          11,
+          13
+        ]
+      ],
+      "connections": [
+        "bone_nave"
+      ]
+    }
+  },
+  "grid": {
+    "cell_ft": 5,
+    "walls": [],
+    "blocked_cells": [
+      [
+        3,
+        3
+      ],
+      [
+        3,
+        4
+      ],
+      [
+        3,
+        6
+      ],
+      [
+        3,
+        7
+      ],
+      [
+        3,
+        8
+      ],
+      [
+        4,
+        8
+      ],
+      [
+        5,
+        8
+      ],
+      [
+        6,
+        8
+      ],
+      [
+        7,
+        8
+      ],
+      [
+        9,
+        8
+      ],
+      [
+        10,
+        8
+      ],
+      [
+        11,
+        8
+      ],
+      [
+        2,
+        4
+      ],
+      [
+        2,
+        6
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        4,
+        6
+      ],
+      [
+        7,
+        7
+      ],
+      [
+        9,
+        7
+      ],
+      [
+        7,
+        9
+      ],
+      [
+        9,
+        9
+      ]
+    ],
+    "difficult": [
+      [
+        6,
+        6
+      ],
+      [
+        7,
+        6
+      ]
+    ],
+    "obscured": [],
+    "lighting": {
+      "enabled": true,
+      "default_light": "dark",
+      "zone_light": {
+        "crypt_steps": "bright",
+        "bone_nave": "dark",
+        "west_reliquary": "dim",
+        "ashen_sanctum": "dark"
+      },
+      "min_light_cells": [
+        {
+          "pos": [
+            6,
+            4
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            9,
+            6
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            8,
+            11
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            3,
+            5
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            4,
+            5
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            2,
+            5
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            8,
+            8
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            8,
+            7
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            8,
+            9
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            5,
+            3
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            6,
+            3
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            5,
+            5
+          ],
+          "light": "dim"
+        },
+        {
+          "pos": [
+            8,
+            10
+          ],
+          "light": "dim"
+        }
+      ]
+    },
+    "edges": [
+      {
+        "id": "reliquary_door",
+        "kind": "door",
+        "name": "西藏器室木门",
+        "aliases": [
+          "藏器室木门",
+          "藏器室门",
+          "西侧木门",
+          "西门",
+          "木门"
+        ],
+        "between_zones": [
+          "bone_nave",
+          "west_reliquary"
+        ],
+        "cells": [
+          [
+            3,
+            5
+          ]
+        ],
+        "closed": true,
+        "locked": false,
+        "blocks_movement_when_closed": true,
+        "blocks_sight_when_closed": true,
+        "total_cover_when_closed": true
+      },
+      {
+        "id": "crypt_seal_door",
+        "kind": "door",
+        "name": "圣陵封印门",
+        "aliases": [
+          "封印门",
+          "圣陵石门",
+          "主墓室门",
+          "北侧封印门",
+          "北门",
+          "石门"
+        ],
+        "between_zones": [
+          "bone_nave",
+          "ashen_sanctum"
+        ],
+        "cells": [
+          [
+            8,
+            8
+          ]
+        ],
+        "closed": true,
+        "locked": true,
+        "lockpick_dc": 15,
+        "unlock_by": [
+          "crypt_key",
+          "seal_lever"
+        ],
+        "blocks_movement_when_closed": true,
+        "blocks_sight_when_closed": true,
+        "total_cover_when_closed": true
+      }
+    ],
+    "cover": [
+      {
+        "pos": [
+          5,
+          5
+        ],
+        "bonus": 2
+      },
+      {
+        "pos": [
+          9,
+          5
+        ],
+        "bonus": 2
+      }
+    ],
+    "hazards": []
+  },
+  "actors": {
+    "pc": {
+      "id": "pc",
+      "name": "林岚",
+      "faction": "party",
+      "class_name": "法师",
+      "hit_die": 6,
+      "level": 3,
+      "zone": "crypt_steps",
+      "pos": [
+        6,
+        1
+      ],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 12,
+      "hp": 20,
+      "max_hp": 20,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "abilities": {
+        "str": 8,
+        "dex": 14,
+        "con": 14,
+        "int": 16,
+        "wis": 12,
+        "cha": 10
+      },
+      "saving_throw_proficiencies": [
+        "int",
+        "wis"
+      ],
+      "skill_proficiencies": [
+        "arcana",
+        "investigation",
+        "perception",
+        "stealth"
+      ],
+      "spellcasting": {
+        "ability": "int",
+        "save_dc": 13,
+        "attack_bonus": 5,
+        "slots": {
+          "1": 4,
+          "2": 2
+        },
+        "max_slots": {
+          "1": 4,
+          "2": 2
+        },
+        "cantrips": [
+          "fire_bolt",
+          "mage_hand",
+          "minor_illusion"
+        ],
+        "prepared": [
+          "shield",
+          "magic_missile",
+          "grease",
+          "hold_person",
+          "misty_step",
+          "scorching_ray",
+          "web",
+          "fog_cloud",
+          "longstrider"
+        ],
+        "concentration": null
+      },
+      "weapons": [
+        {
+          "id": "quarterstaff",
+          "name": "橡木短棍",
+          "attack_bonus": 1,
+          "damage_dice": "1d6",
+          "damage_mod": -1,
+          "damage_type": "bludgeoning",
+          "reach_ft": 5,
+          "range_ft": null
+        },
+        {
+          "id": "dagger",
+          "name": "匕首",
+          "attack_bonus": 4,
+          "damage_dice": "1d4",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "reach_ft": 5,
+          "range_ft": [
+            20,
+            60
+          ]
+        }
+      ],
+      "features": {
+        "arcane_recovery": {
+          "name": "奥术回想",
+          "uses": 1,
+          "max_uses": 1,
+          "recharge": "long_rest",
+          "max_slot_level_sum": 2
+        }
+      },
+      "conditions": [],
+      "weapon_counts": {
+        "dagger": 1
+      },
+      "creature_type": "humanoid",
+      "alignment": "neutral",
+      "ancestry": "human"
+    },
+    "crypt_ghoul_a": {
+      "id": "crypt_ghoul_a",
+      "ai": "ghoul",
+      "name": "食尸鬼甲",
+      "aliases": [
+        "食尸鬼甲",
+        "西侧食尸鬼",
+        "第一只食尸鬼",
+        "食尸鬼"
+      ],
+      "faction": "hostile",
+      "creature_type": "undead",
+      "alignment": "chaotic_evil",
+      "cr": "1",
+      "xp": 200,
+      "zone": "bone_nave",
+      "pos": [
+        7,
+        4
+      ],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 12,
+      "hp": 22,
+      "max_hp": 22,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "initiative_bonus": 2,
+      "darkvision_ft": 60,
+      "abilities": {
+        "str": 13,
+        "dex": 15,
+        "con": 10,
+        "int": 7,
+        "wis": 10,
+        "cha": 6
+      },
+      "saving_throw_proficiencies": [],
+      "immunities": [
+        "poison"
+      ],
+      "condition_immunities": [
+        "charmed",
+        "exhaustion",
+        "poisoned"
+      ],
+      "traits": [
+        "ghoul_multiattack",
+        "ghoul_claw_paralysis"
+      ],
+      "weapons": [
+        {
+          "id": "ghoul_bite",
+          "name": "啃咬",
+          "attack_bonus": 4,
+          "damage_dice": "1d6",
+          "damage_mod": 2,
+          "damage_type": "piercing",
+          "extra_damage_dice": "1d6",
+          "extra_damage_type": "necrotic",
+          "reach_ft": 5
+        },
+        {
+          "id": "ghoul_claw",
+          "name": "利爪",
+          "attack_bonus": 4,
+          "damage_dice": "1d4",
+          "damage_mod": 2,
+          "damage_type": "slashing",
+          "reach_ft": 5,
+          "paralysis_dc": 10
+        }
+      ],
+      "conditions": []
+    },
+    "crypt_skeleton": {
+      "id": "crypt_skeleton",
+      "ai": "skeleton",
+      "name": "前厅骸骨卫士",
+      "aliases": [
+        "骸骨卫士",
+        "骷髅卫士",
+        "前厅骷髅",
+        "骷髅",
+        "骸骨"
+      ],
+      "faction": "hostile",
+      "creature_type": "undead",
+      "alignment": "lawful_evil",
+      "cr": "1/4",
+      "xp": 50,
+      "zone": "bone_nave",
+      "pos": [
+        10,
+        6
+      ],
+      "speed_ft": 30,
+      "reach_ft": 5,
+      "ac": 14,
+      "hp": 13,
+      "max_hp": 13,
+      "temp_hp": 0,
+      "proficiency_bonus": 2,
+      "darkvision_ft": 60,
+      "abilities": {
+        "str": 10,
+        "dex": 16,
+        "con": 15,
+        "int": 6,
+        "wis": 8,
+        "cha": 5
+      },
+      "vulnerabilities": [
+        "bludgeoning"
+      ],
+      "immunities": [
+        "poison"
+      ],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
+      "weapons": [
+        {
+          "id": "shortsword",
+          "name": "短剑",
+          "attack_bonus": 5,
+          "damage_dice": "1d6",
+          "damage_mod": 3,
+          "damage_type": "piercing",
+          "reach_ft": 5
+        },
+        {
+          "id": "shortbow",
+          "name": "短弓",
+          "attack_bonus": 5,
+          "damage_dice": "1d6",
+          "damage_mod": 3,
+          "damage_type": "piercing",
+          "range_ft": [
+            80,
+            320
+          ]
+        }
+      ],
+      "conditions": []
+    }
+  },
+  "objects": {
+    "west_crypt_brazier": {
+      "id": "west_crypt_brazier",
+      "kind": "brazier",
+      "name": "西墓盆",
+      "aliases": [
+        "西侧墓盆",
+        "前厅西火盆",
+        "西火盆",
+        "火盆甲",
+        "入口火盆",
+        "火盆"
+      ],
+      "holder": "bone_nave",
+      "zone": "bone_nave",
+      "pos": [
+        6,
+        4
+      ],
+      "weight_lb": 40.0,
+      "magical": false,
+      "fixed": true,
+      "flammable": true,
+      "ac": 12,
+      "lit": true,
+      "bright_ft": 10,
+      "dim_extra_ft": 5,
+      "worn_by": null
+    },
+    "east_crypt_brazier": {
+      "id": "east_crypt_brazier",
+      "kind": "brazier",
+      "name": "东墓盆",
+      "aliases": [
+        "东侧墓盆",
+        "前厅东火盆",
+        "东火盆",
+        "火盆乙",
+        "熄灭火盆"
+      ],
+      "holder": "bone_nave",
+      "zone": "bone_nave",
+      "pos": [
+        9,
+        6
+      ],
+      "weight_lb": 40.0,
+      "magical": false,
+      "fixed": true,
+      "flammable": true,
+      "ac": 12,
+      "lit": false,
+      "bright_ft": 10,
+      "dim_extra_ft": 5,
+      "worn_by": null
+    },
+    "sanctum_crypt_brazier": {
+      "id": "sanctum_crypt_brazier",
+      "kind": "brazier",
+      "name": "墓室火盆",
+      "aliases": [
+        "主墓室火盆",
+        "圣陵火盆",
+        "祭台火盆"
+      ],
+      "holder": "ashen_sanctum",
+      "zone": "ashen_sanctum",
+      "pos": [
+        8,
+        11
+      ],
+      "weight_lb": 40.0,
+      "magical": false,
+      "fixed": true,
+      "flammable": true,
+      "ac": 12,
+      "lit": true,
+      "bright_ft": 10,
+      "dim_extra_ft": 5,
+      "worn_by": null
+    },
+    "tinderbox_pc": {
+      "id": "tinderbox_pc",
+      "equipment_id": "tinderbox",
+      "name": "火绒盒",
+      "aliases": [
+        "火绒",
+        "火石",
+        "火折子"
+      ],
+      "holder": "pc",
+      "zone": "crypt_steps",
+      "pos": [
+        6,
+        1
+      ],
+      "weight_lb": 1.0,
+      "magical": false,
+      "worn_by": "pc"
+    },
+    "oil_flask_pc": {
+      "id": "oil_flask_pc",
+      "equipment_id": "oil_flask",
+      "name": "随身灯油瓶",
+      "aliases": [
+        "随身灯油",
+        "油瓶"
+      ],
+      "holder": "pc",
+      "zone": "crypt_steps",
+      "pos": [
+        6,
+        1
+      ],
+      "weight_lb": 1.0,
+      "magical": false,
+      "flammable": true,
+      "worn_by": "pc"
+    },
+    "crypt_key": {
+      "id": "crypt_key",
+      "name": "圣陵青铜钥匙",
+      "aliases": [
+        "青铜钥匙",
+        "圣陵钥匙",
+        "封印钥匙",
+        "藏器室钥匙",
+        "钥匙"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        1,
+        6
+      ],
+      "weight_lb": 0.5,
+      "magical": false,
+      "worn_by": null,
+      "unlocks": "crypt_seal_door"
+    },
+    "healing_potion": {
+      "id": "healing_potion",
+      "equipment_id": "potion_of_healing",
+      "name": "治疗药水",
+      "aliases": [
+        "治疗药水",
+        "红药水",
+        "药水",
+        "生命药水"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        1,
+        4
+      ],
+      "weight_lb": 0.5,
+      "magical": true,
+      "worn_by": null
+    },
+    "reliquary_oil": {
+      "id": "reliquary_oil",
+      "equipment_id": "oil_flask",
+      "name": "藏室灯油壶",
+      "aliases": [
+        "灯油壶",
+        "油壶",
+        "藏室灯油",
+        "灯油"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        0,
+        5
+      ],
+      "weight_lb": 1.0,
+      "magical": false,
+      "flammable": true,
+      "worn_by": null
+    },
+    "seal_lever": {
+      "id": "seal_lever",
+      "name": "封印石闸拉杆",
+      "aliases": [
+        "石闸拉杆",
+        "东侧拉杆",
+        "封印拉杆",
+        "拉杆",
+        "机关"
+      ],
+      "holder": "bone_nave",
+      "zone": "bone_nave",
+      "pos": [
+        10,
+        5
+      ],
+      "kind": "mechanism",
+      "weight_lb": 4.0,
+      "magical": false,
+      "toggled": false,
+      "controls": "crypt_seal_door"
+    },
+    "ashen_crown": {
+      "id": "ashen_crown",
+      "name": "黯骨王冠",
+      "aliases": [
+        "王冠",
+        "黯骨圣冠",
+        "圣陵王冠",
+        "圣物"
+      ],
+      "holder": "ashen_sanctum",
+      "zone": "ashen_sanctum",
+      "pos": [
+        7,
+        12
+      ],
+      "weight_lb": 2.0,
+      "magical": true,
+      "worn_by": null
+    },
+    "greater_healing_potion": {
+      "id": "greater_healing_potion",
+      "equipment_id": "potion_of_greater_healing",
+      "name": "强效治疗药水",
+      "aliases": [
+        "强效治疗药水",
+        "强效红药水",
+        "高级治疗药水",
+        "强效药水"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        0,
+        4
+      ],
+      "weight_lb": 0.5,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "worn_by": null
+    },
+    "cloak_of_protection": {
+      "id": "cloak_of_protection",
+      "equipment_id": "cloak_of_protection",
+      "name": "防护斗篷",
+      "aliases": [
+        "防护斗篷",
+        "保护斗篷",
+        "魔法斗篷",
+        "斗篷"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        0,
+        6
+      ],
+      "weight_lb": 1.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": true,
+      "wearable": true,
+      "attuned_to": null,
+      "worn_by": null
+    },
+    "stone_of_good_luck": {
+      "id": "stone_of_good_luck",
+      "equipment_id": "stone_of_good_luck",
+      "name": "幸运石",
+      "aliases": [
+        "幸运石",
+        "好运石",
+        "幸运玛瑙",
+        "护运石"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        1,
+        7
+      ],
+      "weight_lb": 0.1,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": true,
+      "wearable": false,
+      "attuned_to": null,
+      "worn_by": null
+    },
+    "mace_plus_1": {
+      "id": "mace_plus_1",
+      "equipment_id": "mace_plus_1",
+      "weapon_id": "mace",
+      "name": "+1 钉头锤",
+      "aliases": [
+        "+1 钉头锤",
+        "+1钉头锤",
+        "加一钉头锤",
+        "魔法钉头锤"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        0,
+        7
+      ],
+      "weight_lb": 4.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "attack_bonus_mod": 1,
+      "damage_bonus_mod": 1,
+      "worn_by": null
+    },
+    "shield_plus_1": {
+      "id": "shield_plus_1",
+      "equipment_id": "shield_plus_1",
+      "name": "+1 盾牌",
+      "aliases": [
+        "+1 盾牌",
+        "+1盾牌",
+        "加一盾牌",
+        "魔法盾牌",
+        "+1 盾",
+        "+1盾"
+      ],
+      "holder": "west_reliquary",
+      "zone": "west_reliquary",
+      "pos": [
+        1,
+        5
+      ],
+      "weight_lb": 6.0,
+      "magical": true,
+      "shield": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "wearable": true,
+      "ac_bonus_total": 3,
+      "ac_bonus_mod": 1,
+      "worn_by": null
+    }
+  },
+  "encounters": {
+    "crypt_vanguard": {
+      "id": "crypt_vanguard",
+      "label": "骨柱前厅遭遇战",
+      "default": true,
+      "trigger_zones": [
+        "bone_nave",
+        "west_reliquary"
+      ],
+      "roster": [
+        "pc",
+        "crypt_ghoul_a",
+        "crypt_skeleton"
+      ]
+    },
+    "sanctum_wight": {
+      "id": "sanctum_wight",
+      "label": "黯骨主墓室 · 黯骨尸妖领主遭遇战",
+      "trigger_on_enter_zone": "ashen_sanctum",
+      "roster": [
+        "pc",
+        "crypt_wight"
+      ],
+      "spawn_actors": {
+        "crypt_wight": {
+          "id": "crypt_wight",
+          "ai": "wight",
+          "name": "黯骨尸妖领主",
+          "aliases": [
+            "尸妖领主",
+            "黯骨尸妖",
+            "尸妖",
+            "领主",
+            "首领"
+          ],
+          "faction": "hostile",
+          "creature_type": "undead",
+          "alignment": "neutral_evil",
+          "cr": "3",
+          "xp": 700,
+          "zone": "ashen_sanctum",
+          "pos": [
+            9,
+            12
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "hp": 82,
+          "max_hp": 82,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "initiative_bonus": 4,
+          "darkvision_ft": 60,
+          "abilities": {
+            "str": 15,
+            "dex": 14,
+            "con": 16,
+            "int": 10,
+            "wis": 13,
+            "cha": 15
+          },
+          "saving_throw_proficiencies": [],
+          "skill_proficiencies": [
+            "perception",
+            "stealth"
+          ],
+          "resistances": [
+            "necrotic"
+          ],
+          "immunities": [
+            "poison"
+          ],
+          "condition_immunities": [
+            "exhaustion",
+            "poisoned"
+          ],
+          "traits": [
+            "sunlight_sensitivity",
+            "wight_multiattack",
+            "life_drain"
+          ],
+          "life_drain": {
+            "range_ft": 5,
+            "save_ability": "con",
+            "save_dc": 13,
+            "damage_dice": "1d8",
+            "damage_mod": 2,
+            "damage_type": "necrotic"
+          },
+          "weapons": [
+            {
+              "id": "necrotic_longsword",
+              "name": "死灵长剑",
+              "attack_bonus": 4,
+              "damage_dice": "1d8",
+              "damage_mod": 2,
+              "damage_type": "slashing",
+              "extra_damage_dice": "1d8",
+              "extra_damage_type": "necrotic",
+              "reach_ft": 5
+            },
+            {
+              "id": "necrotic_longbow",
+              "name": "死灵长弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d8",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "extra_damage_dice": "1d8",
+              "extra_damage_type": "necrotic",
+              "range_ft": [
+                150,
+                600
+              ]
+            }
+          ],
+          "conditions": []
+        }
+      }
+    }
+  },
+  "traps": {
+    "bone_snare": {
+      "id": "bone_snare",
+      "name": "骨针陷阱",
+      "aliases": [
+        "骨针",
+        "骨刺陷阱",
+        "地刺陷阱",
+        "陷阱"
+      ],
+      "zone": "bone_nave",
+      "pos": [
+        5,
+        7
+      ],
+      "armed": true,
+      "discovered": false,
+      "discover_dc": 12,
+      "disarm_dc": 12,
+      "save_dc": 13,
+      "damage": "1d6",
+      "damage_type": "piercing"
+    }
+  },
+  "victory": {
+    "id": "ashen_crypt_relic_secured",
+    "relic_object_id": "ashen_crown",
+    "require_encounter_cleared": "sanctum_wight",
+    "title": "黯骨王冠重归尘土",
+    "text": "黯骨尸妖领主在最后一声低沉哀嚎中化作散落的古甲与灰烬，你从主墓室石台上取下黯骨王冠，圣陵深处肆虐的死灵寒潮终于彻底平息。",
+    "scene": "墓室火盆的微光映着沉重的青铜黯骨王冠，寒意渐散，你可以从容携王冠离开黯骨圣陵。"
+  },
+  "character_presets": {
+    "wizard": {
+      "id": "wizard",
+      "name": "林岚",
+      "class_name": "法师",
+      "summary": "3 级法师 · 控场与爆发兼备（云雾术 / 大步奔行 / 灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）",
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是林岚，一名 3 级法师，此刻站在石阶墓门（6,1），随身带着橡木短棍、匕首、火绒盒与随身灯油瓶，法术书里备妥了戏法（火焰箭、法师之手、次级幻象）与法术（护盾术、魔法飞弹、油腻术、定身术、迷踪步、灼热射线、蛛网术、云雾术、大步奔行）。\n\n你可以用自由中文行动——例如施放「火焰箭」远程点燃东墓盆（9,6）驱散暗影、借石柱掩护施放「灼热射线」或「蛛网术」，清场后推开西藏器室木门寻找圣陵青铜钥匙与魔法补给，再升至五级迎战黯骨尸妖领主。"
+    },
+    "fighter": {
+      "id": "fighter",
+      "name": "沈岳",
+      "class_name": "战士",
+      "summary": "3 级战士 · 高甲前排与爆发斩杀（重甲 AC 16 / HP 28 / 长剑长弓 / 回气×2 / 动作如潮）",
+      "actor": {
+        "id": "pc",
+        "name": "沈岳",
+        "faction": "party",
+        "class_id": "fighter",
+        "class_name": "战士",
+        "hit_die": 10,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 16,
+        "hp": 28,
+        "max_hp": 28,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 16,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "con"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "perception",
+          "intimidation",
+          "survival"
+        ],
+        "weapons": [
+          {
+            "id": "longsword",
+            "name": "长剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d8",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "longbow",
+            "name": "长弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d8",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              150,
+              600
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "second_wind": {
+            "name": "回气",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          },
+          "action_surge": {
+            "name": "动作如潮",
+            "uses": 1,
+            "max_uses": 1,
+            "recharge": "short_rest"
+          }
+        },
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是沈岳，一名 3 级战士（重甲 AC 16 / HP 28），此刻站在石阶墓门（6,1），身佩长剑、手斧与长弓，腰间挂着火绒盒与随身灯油瓶，掌握「回气」「动作如潮」与近战擒抱推击技法。\n\n你可以用自由中文行动——例如拔剑上前迎击食尸鬼、善用回气与动作如潮，清场后推开西藏器室木门取得「+1 盾牌」或「+1 钉头锤」，升至五级以额外攻击正面压制尸妖领主。"
+    },
+    "cleric": {
+      "id": "cleric",
+      "name": "陆明薇",
+      "class_name": "牧师",
+      "summary": "3 级牧师 · 圣光支援与净化防线（重甲持盾 AC 18 / 虔诚护盾 / 次级复原术 / 灵体武器 / 圣火术 / 曳光弹 / 驱散不死）",
+      "actor": {
+        "id": "pc",
+        "name": "陆明薇",
+        "faction": "party",
+        "class_id": "cleric",
+        "class_name": "牧师",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 18,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 14,
+          "dex": 10,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 12
+        },
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "insight",
+          "medicine",
+          "religion",
+          "perception"
+        ],
+        "spellcasting": {
+          "ability": "wis",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "sacred_flame"
+          ],
+          "prepared": [
+            "bless",
+            "cure_wounds",
+            "healing_word",
+            "guiding_bolt",
+            "spiritual_weapon",
+            "shield_of_faith",
+            "lesser_restoration"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "mace",
+            "name": "钉头锤",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "channel_divinity": {
+            "name": "引导神力",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是陆明薇，一名 3 级牧师（链甲盾牌 AC 18 / HP 24），此刻站在石阶墓门（6,1），手持战锤与圣徽，随身带着火绒盒与灯油瓶，备妥「圣火术」「曳光弹」「祝福术」「疗伤术」「治疗真言」「虔诚护盾」「灵体武器」「次级复原术」与引导神力。\n\n你可以用自由中文行动——例如施放「圣火术」或挥锤迎击食尸鬼、用「次级复原术」解除麻痹，清场并升至五级后更可开启三环「灵体守卫」光耀环绕，携「+1 盾牌」深入主墓室直面尸妖领主。"
+    },
+    "rogue": {
+      "id": "rogue",
+      "name": "谢无咎",
+      "class_name": "游荡者",
+      "summary": "3 级游荡者 · 隐匿偷袭与稳瞄撬锁（镶钉皮甲 AC 15 / 灵巧动作 / 稳瞄 / 偷袭 +2d6 / 盗贼工具）",
+      "starting_objects": {
+        "thieves_tools": {
+          "id": "thieves_tools",
+          "equipment_id": "thieves_tools",
+          "name": "盗贼工具",
+          "holder": "pc",
+          "zone": "crypt_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "weight_lb": 1.0,
+          "magical": false,
+          "worn_by": "pc"
+        }
+      },
+      "actor": {
+        "id": "pc",
+        "name": "谢无咎",
+        "faction": "party",
+        "class_id": "rogue",
+        "class_name": "游荡者",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 14,
+          "int": 12,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "int"
+        ],
+        "skill_proficiencies": [
+          "stealth",
+          "sleight_of_hand",
+          "acrobatics",
+          "perception"
+        ],
+        "tool_proficiencies": [
+          "thieves_tools"
+        ],
+        "traits": [
+          "cunning_action",
+          "sneak_attack",
+          "steady_aim"
+        ],
+        "weapons": [
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          },
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "features": {},
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是谢无咎，一名 3 级游荡者（皮甲 AC 15 / HP 24），此刻站在石阶墓门（6,1），携有短剑、短弓、匕首、盗贼工具、火绒盒与灯油瓶，精通「灵巧动作」「稳瞄」与 2d6「偷袭」。\n\n你可以用自由中文行动——例如借石柱躲藏触发偷袭、以盗贼工具解除前厅骨针陷阱或撬开圣陵封印门，升至五级后以「直觉闪避」化解尸妖领主的猛攻。"
+    },
+    "barbarian": {
+      "id": "barbarian",
+      "name": "霍震山",
+      "class_name": "野蛮人",
+      "summary": "3 级野蛮人 · 狂暴抗性与鲁莽猛攻（无甲防御 AC 15 / HP 35 / 巨斧 / 手斧×2 投掷 / 狂暴×3 / 狂乱 +2d6 / 危险感知）",
+      "actor": {
+        "id": "pc",
+        "name": "霍震山",
+        "faction": "party",
+        "class_id": "barbarian",
+        "class_name": "野蛮人",
+        "hit_die": 12,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 35,
+        "max_hp": 35,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 16,
+          "dex": 14,
+          "con": 16,
+          "int": 8,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "con"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "perception",
+          "intimidation",
+          "survival"
+        ],
+        "traits": [
+          "reckless_attack",
+          "danger_sense",
+          "frenzy"
+        ],
+        "weapons": [
+          {
+            "id": "greataxe",
+            "name": "巨斧",
+            "attack_bonus": 5,
+            "damage_dice": "1d12",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "handaxe",
+            "name": "手斧",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "weapon_counts": {
+          "handaxe": 2
+        },
+        "features": {
+          "rage": {
+            "name": "狂暴",
+            "uses": 3,
+            "max_uses": 3,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是霍震山，一名 3 级狂战士野蛮人（无甲防御 AC 15 / HP 35），此刻站在石阶墓门（6,1），手提巨斧与两柄手斧，随身备有火绒盒与灯油瓶，掌握「狂暴」「鲁莽攻击」「狂乱」与「危险感知」。\n\n你可以用自由中文行动——例如开启狂暴硬撼食尸鬼、以鲁莽攻击破敌，升至五级解锁额外攻击后与尸妖领主展开正面对决。"
+    },
+    "paladin": {
+      "id": "paladin",
+      "name": "裴承曜",
+      "class_name": "圣武士",
+      "summary": "3 级圣武士 · 奉献誓言与圣光斩杀（重甲持盾 AC 18 / HP 28 / 长剑 / 标枪×2 投掷 / 至圣斩 / 圣手治疗池 15 / 圣化武器 / 虔诚护盾）",
+      "actor": {
+        "id": "pc",
+        "name": "裴承曜",
+        "faction": "party",
+        "class_id": "paladin",
+        "class_name": "圣武士",
+        "hit_die": 10,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 18,
+        "hp": 28,
+        "max_hp": 28,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 16,
+          "dex": 10,
+          "con": 14,
+          "int": 8,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "insight",
+          "intimidation",
+          "persuasion"
+        ],
+        "traits": [
+          "paladins_smite",
+          "sacred_weapon"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 3
+          },
+          "max_slots": {
+            "1": 3
+          },
+          "cantrips": [],
+          "prepared": [
+            "divine_smite",
+            "shield_of_faith",
+            "bless",
+            "cure_wounds"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "longsword",
+            "name": "长剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d8",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "javelin",
+            "name": "标枪",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              30,
+              120
+            ]
+          }
+        ],
+        "weapon_counts": {
+          "javelin": 2
+        },
+        "features": {
+          "channel_divinity": {
+            "name": "引导神力",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          },
+          "lay_on_hands": {
+            "name": "圣手治疗池",
+            "uses": 15,
+            "max_uses": 15,
+            "recharge": "long_rest"
+          },
+          "paladins_smite": {
+            "name": "免费至圣斩",
+            "uses": 1,
+            "max_uses": 1,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是裴承曜，一名 3 级奉献誓言圣武士（链甲盾牌 AC 18 / HP 28），此刻站在石阶墓门（6,1），佩长剑与三支标枪，随身携带火绒盒与灯油瓶，掌握「圣手治疗（15 点）」「至圣斩」「圣化武器」「虔诚护盾」「祝福术」与「次级复原术」。\n\n你可以用自由中文行动——例如以圣化武器与至圣斩的光耀之力重创亡灵、用圣手池救急，前往西藏器室换装「+1 盾牌」并升至五级迎战尸妖领主。"
+    },
+    "ranger": {
+      "id": "ranger",
+      "name": "顾长风",
+      "class_name": "游侠",
+      "summary": "3 级游侠 · 猎人远程狙击与自然控场（镶钉皮甲 AC 15 / HP 28 / 长弓+箭术 / 短剑 / 匕首投掷 / 宿敌免费猎人印记 / 巨像杀手 / 纠缠术 / 大步奔行）",
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是顾长风，一名 3 级猎人游侠（鳞甲 AC 15 / HP 28），此刻站在石阶墓门（6,1），背负长弓与短剑，携有火绒盒与灯油瓶，备妥「猎人印记」「巨像杀手」「大步奔行」「纠缠术」与「疗伤术」。\n\n你可以用自由中文行动——例如标记食尸鬼远程射杀、借大步奔行拉开距离，升至五级解锁额外攻击与二环法术迎击主墓室亡灵首领。",
+      "actor": {
+        "id": "pc",
+        "name": "顾长风",
+        "faction": "party",
+        "class_id": "ranger",
+        "class_name": "游侠",
+        "hit_die": 10,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 28,
+        "max_hp": 28,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 12,
+          "dex": 16,
+          "con": 14,
+          "int": 10,
+          "wis": 14,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "dex"
+        ],
+        "skill_proficiencies": [
+          "perception",
+          "stealth",
+          "survival"
+        ],
+        "traits": [
+          "archery",
+          "colossus_slayer"
+        ],
+        "spellcasting": {
+          "ability": "wis",
+          "save_dc": 12,
+          "attack_bonus": 4,
+          "slots": {
+            "1": 3
+          },
+          "max_slots": {
+            "1": 3
+          },
+          "cantrips": [],
+          "prepared": [
+            "hunters_mark",
+            "entangle",
+            "longstrider",
+            "cure_wounds",
+            "fog_cloud"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "longbow",
+            "name": "长弓",
+            "attack_bonus": 5,
+            "damage_dice": "1d8",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              150,
+              600
+            ]
+          },
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {
+          "favored_enemy": {
+            "name": "宿敌（猎人印记）",
+            "uses": 2,
+            "max_uses": 2,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      }
+    },
+    "warlock": {
+      "id": "warlock",
+      "name": "江寒鸦",
+      "class_name": "邪术师",
+      "summary": "3 级邪术师 · 邪魔宗主短休契约与斥力控场（镶钉皮甲 AC 14 / HP 24 / 契约 2 环位×2 短休全回 / 魔能爆+苦痛+斥力击退 / 黑暗赐福 +6 临时HP / 脆弱诅咒 / 炼狱叱喝 / 灼热射线）",
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是江寒鸦，一名 3 级邪魔宗主邪术师（皮甲 AC 14 / HP 24），此刻站在石阶墓门（6,1），握着魔杖与匕首，携有火绒盒与灯油瓶，掌握「魔能爆」「斥力魔能爆」「脆弱诅咒」「炼狱叱喝」「迷踪步」与 2 环契约魔法。\n\n你可以用自由中文行动——例如以「魔能爆」与「脆弱诅咒」远程压制亡灵，升至五级解锁双束魔能爆与三环契约位，在主墓室从容应对尸妖领主。",
+      "actor": {
+        "id": "pc",
+        "name": "江寒鸦",
+        "faction": "party",
+        "class_id": "warlock",
+        "class_name": "邪术师",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 12,
+          "wis": 10,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "intimidation"
+        ],
+        "traits": [
+          "pact_magic",
+          "agonizing_blast",
+          "repelling_blast",
+          "dark_ones_blessing"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "2": 2
+          },
+          "max_slots": {
+            "2": 2
+          },
+          "cantrips": [
+            "eldritch_blast",
+            "mage_hand"
+          ],
+          "prepared": [
+            "hex",
+            "hellish_rebuke",
+            "misty_step",
+            "hold_person",
+            "scorching_ray"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          },
+          {
+            "id": "quarterstaff",
+            "name": "橡木短棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {},
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      }
+    },
+    "monk": {
+      "id": "monk",
+      "name": "沈青锋",
+      "class_name": "武僧",
+      "summary": "3 级武僧 · 散打宗高速机动与拨挡反制（无甲防御 AC 16 / 移速 40ft / HP 24 / 专注点 3/3 短休全回 / 武艺附赠徒手 1d6+3 / 疾风连击附带扰乱·推击15ft·击倒 / 坚毅防御 / 疾步如风 / 拨挡攻击减伤 1d10+6 与零伤反制）",
+      "actor": {
+        "id": "pc",
+        "name": "沈青锋",
+        "faction": "party",
+        "class_id": "monk",
+        "class_name": "武僧",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 16,
+        "armor_category": "none",
+        "shield": false,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "dex"
+        ],
+        "skill_proficiencies": [
+          "acrobatics",
+          "insight",
+          "perception",
+          "stealth"
+        ],
+        "traits": [
+          "unarmored_defense",
+          "unarmored_movement",
+          "martial_arts",
+          "monks_focus",
+          "deflect_attacks",
+          "open_hand_technique"
+        ],
+        "weapons": [
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          }
+        ],
+        "features": {
+          "monks_focus": {
+            "name": "武僧专注点",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "short_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是沈青锋，一名 3 级散打宗武僧（无甲防御 AC 16 / HP 24 / 移速 40ft），此刻站在石阶墓门（6,1），持橡木短棍与匕首，携有火绒盒与灯油瓶，掌握 3 点专注点、「疾风连击」「散打技法」「坚毅防御」「疾步如风」与「拨挡攻击」。\n\n你可以用自由中文行动——例如借高机动抢占先机、用疾风连击与拨挡攻击拆解食尸鬼攻势，升至五级以额外攻击与「震慑击」锁死尸妖领主。"
+    },
+    "sorcerer": {
+      "id": "sorcerer",
+      "name": "苏绯烟",
+      "class_name": "术士",
+      "summary": "3 级术士 · 龙族血脉与超魔爆发（龙族韧性无甲 AC 15 / HP 23 / 1环×4·2环×2 / 天生魔力 DC+1 与法术攻击优势 / 术法点 3/3 槽点互换 / 超魔瞬发·极效 / 15ft 锥形燃烧之手 / 灼热射线）",
+      "actor": {
+        "id": "pc",
+        "name": "苏绯烟",
+        "faction": "party",
+        "class_id": "sorcerer",
+        "class_name": "术士",
+        "hit_die": 6,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "armor_category": "none",
+        "hp": 23,
+        "max_hp": 23,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "con",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "deception",
+          "intimidation",
+          "persuasion"
+        ],
+        "traits": [
+          "innate_sorcery",
+          "font_of_magic",
+          "metamagic_quickened",
+          "metamagic_heightened",
+          "draconic_resilience"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "fire_bolt",
+            "mage_hand",
+            "minor_illusion"
+          ],
+          "prepared": [
+            "burning_hands",
+            "shield",
+            "magic_missile",
+            "scorching_ray",
+            "hold_person",
+            "misty_step"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          },
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {
+          "innate_sorcery": {
+            "name": "天生魔力",
+            "uses": 2,
+            "max_uses": 2,
+            "recharge": "long_rest"
+          },
+          "sorcery_points": {
+            "name": "术法点",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是苏绯烟，一名 3 级龙族血脉术士（龙鳞护体 AC 15 / HP 23），此刻站在石阶墓门（6,1），携匕首、火绒盒与灯油瓶，备妥「火焰箭」「燃烧之手」「魔法飞弹」「护盾术」「灼热射线」「迷踪步」，并掌握「天生魔力」与「瞬发/极效超魔」。\n\n你可以用自由中文行动——例如开启天生魔力并以瞬发/极效超魔压制食尸鬼，升至五级解锁三环「火球术」清场并直面尸妖领主。"
+    },
+    "bard": {
+      "id": "bard",
+      "name": "白疏影",
+      "class_name": "吟游诗人",
+      "summary": "3 级吟游诗人 · 逸闻学院控场与嘲弄反制（镶钉皮甲 AC 14 / HP 24 / 1环×4·2环×2 / 诗人激励 d6×3 尖刻嘲弄双段反应窗 / 万事通技能半熟练+1 / 恶言相加 1d6 / 治疗真言 / 妖火显形 / 粉碎音波 3d8）",
+      "actor": {
+        "id": "pc",
+        "name": "白疏影",
+        "faction": "party",
+        "class_id": "bard",
+        "class_name": "吟游诗人",
+        "subclass": "college_of_lore",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "armor_category": "light",
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "perception",
+          "stealth",
+          "persuasion",
+          "performance",
+          "arcana",
+          "insight"
+        ],
+        "skill_expertise": [
+          "perception",
+          "stealth"
+        ],
+        "traits": [
+          "jack_of_all_trades",
+          "bardic_inspiration",
+          "cutting_words",
+          "expertise"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "vicious_mockery",
+            "mage_hand"
+          ],
+          "prepared": [
+            "healing_word",
+            "faerie_fire",
+            "longstrider",
+            "shatter",
+            "hold_person",
+            "lesser_restoration"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 2
+        },
+        "features": {
+          "bardic_inspiration": {
+            "name": "诗人激励",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是白疏影，一名 3 级逸闻学院吟游诗人（镶钉皮甲 AC 14 / HP 24），此刻站在石阶墓门（6,1），持细剑、匕首、鲁特琴、火绒盒与灯油瓶，掌握「万事通」、3 枚 d6 诗人激励（支持「尖刻嘲弄」双段反应与附赠授予盟友激励骰）以及「恶言相加」「治疗真言」「妖火」「粉碎音波」。\n\n你可以用自由中文行动——例如施放「恶言相加」「妖火」压制食尸鬼、用「尖刻嘲弄」护己护友，以「次级复原术」化解麻痹并升至五级进军主墓室。"
+    },
+    "druid": {
+      "id": "druid",
+      "name": "林青萝",
+      "class_name": "德鲁伊",
+      "summary": "3 级德鲁伊 · 大地结社(极地)与荒野形态（守卫者鳞甲持盾 AC 18 / HP 24 / 1环×4·2环×2 / 荒野形态×2(狼·巨狼蛛 +3 临时HP) / 大地之助 2d6 黯蚀+自疗 / 橡棍术 1d8+3 / 星辰微光 / 冷冻射线 / 雷鸣波 10ft 推退 / 月华之光 2d10）",
+      "actor": {
+        "id": "pc",
+        "name": "林青萝",
+        "faction": "party",
+        "class_id": "druid",
+        "class_name": "德鲁伊",
+        "subclass": "circle_of_the_land",
+        "land_type": "polar",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 18,
+        "armor_category": "medium",
+        "shield": true,
+        "stealth_disadvantage": true,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "int",
+          "wis"
+        ],
+        "skill_proficiencies": [
+          "nature",
+          "perception",
+          "survival",
+          "insight"
+        ],
+        "traits": [
+          "primal_order_warden",
+          "wild_shape",
+          "circle_of_the_land",
+          "land_polar",
+          "lands_aid"
+        ],
+        "spellcasting": {
+          "ability": "wis",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "shillelagh",
+            "starry_wisp",
+            "ray_of_frost"
+          ],
+          "prepared": [
+            "entangle",
+            "healing_word",
+            "longstrider",
+            "thunderwave",
+            "moonbeam",
+            "lesser_restoration",
+            "fog_cloud",
+            "hold_person"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 2,
+            "damage_dice": "1d6",
+            "damage_mod": 0,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {
+          "wild_shape": {
+            "name": "荒野形态",
+            "uses": 2,
+            "max_uses": 2,
+            "recharge": "long_rest",
+            "short_rest_recover": 1
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
+      },
+      "opening_scene": "残月洒下冷白幽光，照在石阶墓门青灰的石砖上。北面石拱通往阴森的骨柱前厅——西墓盆（6,4）正燃着幽橘炭火，映出厅中半身掩护石柱（5,5）与前方 15 英尺处伏低身躯、指甲乌黑的食尸鬼甲（7,4）；碎骨遍地（6,6）（7,6）行路崎岖，东墓盆（9,6）已熄灭，石柱（9,5）以东的前厅深处沉在黑暗之中。西侧是紧闭的西藏器室木门（3,5），北端则是铭刻亡灵封印的圣陵封印门（8,8），传闻黯骨尸妖领主正守着黯骨王冠蛰伏在主墓室深处。\n\n你是林青萝，一名 3 级大地结社（极地）德鲁伊（AC 18 / HP 24），此刻站在石阶墓门（6,1），持木棍、盾牌、火绒盒与灯油瓶，掌握「荒野形态」（狼 / 巨狼蛛，均具 60ft 黑暗视觉，巨狼蛛更有 10ft 盲视穿透黑暗与浓雾）、「大地之助」以及「橡棍术」「星辰微光」「冷冻射线」「雷鸣波」「月华之光」。\n\n你可以用自由中文行动——例如施放「纠缠术」「月华之光」或化身荒野形态迎击亡灵，前往西藏器室换装「+1 盾牌」，升至五级迎战尸妖领主。"
+    }
+  },
+  "companion_presets": {
+    "fighter": {
+      "id": "fighter",
+      "name": "顾砚",
+      "class_name": "战士",
+      "role_label": "铁卫前排",
+      "summary": "3 级铁卫战士 · AC 16 / HP 28 / 长剑+长弓 / 回气×2·动作如潮；前排扛线、贴敌激活队友偷袭与狼形集群战术，并可近身稳定濒死主角。",
+      "actor": {
+        "id": "ally",
+        "name": "顾砚",
+        "faction": "party",
+        "class_id": "fighter",
+        "class_name": "战士",
+        "hit_die": 10,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          5,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 16,
+        "hp": 28,
+        "max_hp": 28,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 16,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "str",
+          "con"
+        ],
+        "skill_proficiencies": [
+          "athletics",
+          "perception",
+          "intimidation",
+          "survival"
+        ],
+        "weapons": [
+          {
+            "id": "longsword",
+            "name": "长剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d8",
+            "damage_mod": 3,
+            "damage_type": "slashing",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "longbow",
+            "name": "长弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d8",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              150,
+              600
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "second_wind": {
+            "name": "回气",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          },
+          "action_surge": {
+            "name": "动作如潮",
+            "uses": 1,
+            "max_uses": 1,
+            "recharge": "short_rest"
+          }
+        },
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      }
+    },
+    "cleric": {
+      "id": "cleric",
+      "name": "沈清和",
+      "class_name": "牧师",
+      "role_label": "援护治疗",
+      "summary": "3 级援护牧师 · AC 18 / HP 24 / 1环×4·2环×2 / 疗伤术·治疗真言·虔诚护盾·次级复原术·圣火术 / 医药 +5；专注急救拉起与前线援护。",
+      "actor": {
+        "id": "ally",
+        "name": "沈清和",
+        "faction": "party",
+        "class_id": "cleric",
+        "class_name": "牧师",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          5,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 18,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 14,
+          "dex": 10,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 12
+        },
+        "saving_throw_proficiencies": [
+          "wis",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "insight",
+          "medicine",
+          "religion",
+          "perception"
+        ],
+        "spellcasting": {
+          "ability": "wis",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "sacred_flame"
+          ],
+          "prepared": [
+            "bless",
+            "cure_wounds",
+            "healing_word",
+            "guiding_bolt",
+            "spiritual_weapon",
+            "shield_of_faith",
+            "lesser_restoration"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "mace",
+            "name": "钉头锤",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "channel_divinity": {
+            "name": "引导神力",
+            "uses": 2,
+            "max_uses": 2,
+            "short_rest_recover": 1,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
+      }
+    },
+    "rogue": {
+      "id": "rogue",
+      "name": "夜雀",
+      "class_name": "游荡者",
+      "role_label": "贴敌偷袭",
+      "summary": "3 级盗贼游荡者 · AC 15 / HP 24 / 短剑+短弓+匕首×2 / 偷袭 +2d6·灵巧动作；配合主角贴敌或协助干扰打出高频精准爆发。",
+      "actor": {
+        "id": "ally",
+        "name": "夜雀",
+        "faction": "party",
+        "class_id": "rogue",
+        "class_name": "游荡者",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          5,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 15,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 16,
+          "con": 14,
+          "int": 12,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "int"
+        ],
+        "skill_proficiencies": [
+          "stealth",
+          "sleight_of_hand",
+          "acrobatics",
+          "perception"
+        ],
+        "tool_proficiencies": [
+          "thieves_tools"
+        ],
+        "traits": [
+          "cunning_action",
+          "sneak_attack",
+          "steady_aim"
+        ],
+        "weapons": [
+          {
+            "id": "shortsword",
+            "name": "短剑",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": null,
+            "finesse": true
+          },
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 5,
+            "damage_dice": "1d6",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 5,
+            "damage_dice": "1d4",
+            "damage_mod": 3,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "features": {},
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      },
+      "starting_objects": {
+        "thieves_tools_ally": {
+          "id": "thieves_tools_ally",
+          "equipment_id": "thieves_tools",
+          "name": "盗贼工具",
+          "holder": "ally",
+          "zone": "crypt_steps",
+          "pos": [
+            5,
+            1
+          ],
+          "weight_lb": 1.0,
+          "magical": false,
+          "worn_by": "ally"
+        }
+      }
+    },
+    "bard": {
+      "id": "bard",
+      "name": "江弦",
+      "class_name": "吟游诗人",
+      "role_label": "控场急救",
+      "summary": "3 级逸闻吟游诗人 · AC 14 / HP 24 / 1环×4·2环×2 / 恶言相加·治疗真言·妖火显形·大步奔行·次级复原术；远程压制与附赠急救。",
+      "actor": {
+        "id": "ally",
+        "name": "江弦",
+        "faction": "party",
+        "class_id": "bard",
+        "class_name": "吟游诗人",
+        "subclass": "college_of_lore",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "crypt_steps",
+        "pos": [
+          5,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "armor_category": "light",
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "perception",
+          "stealth",
+          "persuasion",
+          "performance",
+          "arcana",
+          "insight"
+        ],
+        "skill_expertise": [
+          "perception",
+          "stealth"
+        ],
+        "traits": [
+          "jack_of_all_trades",
+          "bardic_inspiration",
+          "cutting_words",
+          "expertise"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "vicious_mockery",
+            "mage_hand"
+          ],
+          "prepared": [
+            "healing_word",
+            "faerie_fire",
+            "longstrider",
+            "shatter",
+            "hold_person",
+            "lesser_restoration"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 2
+        },
+        "features": {
+          "bardic_inspiration": {
+            "name": "诗人激励",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": [],
+        "creature_type": "humanoid",
+        "alignment": "neutral",
+        "ancestry": "human"
+      }
+    }
+  }
+}

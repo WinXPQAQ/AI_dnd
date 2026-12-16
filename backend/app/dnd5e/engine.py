@@ -194,7 +194,7 @@ def _fallback_tactical_map(state: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(eff, dict):
             continue
         kind = eff.get("kind")
-        if kind not in ("grease", "oil", "burning_oil", "web", "burning_web", "fog_cloud"):
+        if kind not in ("grease", "oil", "burning_oil", "web", "burning_web", "fog_cloud", "spirit_guardians"):
             continue
         raw_cells = eff.get("cells") or ([eff["pos"]] if eff.get("pos") else [])
         clipped = sorted({
@@ -526,7 +526,7 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage", "alert_initiative_swap",
-            "stunning_strike", "uncanny_dodge",
+            "stunning_strike", "uncanny_dodge", "counterspell",
         )
         or str(opt.get("option_id", "")) in (
             "pass_ready", "pass_rebuke", "pass_deflect", "pass_redirect",
@@ -534,11 +534,13 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
             "swap_initiative", "keep_initiative",
             "stunning_strike", "pass_stunning_strike",
             "uncanny_dodge", "pass_uncanny_dodge",
+            "counterspell", "pass_counterspell",
         )
         or str(opt.get("option_id", "")).startswith((
             "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "pass_cutting_words", "swap_initiative", "keep_initiative",
             "stunning_strike", "pass_stunning_strike", "uncanny_dodge", "pass_uncanny_dodge",
+            "counterspell", "pass_counterspell",
         ))
         for opt in options
     )
@@ -678,10 +680,10 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
-        # M22/M23 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
-        # meta.m23_rules, level5_door_id, or M22/M23 magic loot (greater_healing_potion /
-        # cloak_of_protection / stone_of_good_luck / mace_plus_1) onto existing saves. Legacy saves
-        # remain byte-for-byte compatible unless the player explicitly commits a level_up command.
+        # M22/M23/M24 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
+        # meta.m23_rules, level5_door_id, meta.m24_rules, alignment/ancestry/base_shield, or M22/M23/M24
+        # magic loot (greater_healing_potion / cloak_of_protection / stone_of_good_luck / mace_plus_1 /
+        # shield_plus_1) onto existing saves. Legacy saves remain byte-for-byte compatible.
         seed_traps = self.dnd_seed.get("traps") or {}
         if seed_traps:
             existing_traps = self.state.setdefault("traps", {})
@@ -761,12 +763,55 @@ class Dnd5eEngine:
                         idx = enc["roster"].index("pc") + 1 if "pc" in enc["roster"] else 0
                         enc["roster"].insert(idx, "ally")
                 seed["companion_id"] = self.companion_id
+                duo_overrides = (seed.get("meta") or {}).get("duo_overrides")
+                if isinstance(duo_overrides, dict):
+                    replace_actors = duo_overrides.get("replace_actors")
+                    if isinstance(replace_actors, dict):
+                        actors_map = seed.setdefault("actors", {})
+                        for old_aid, new_actor in replace_actors.items():
+                            if not isinstance(new_actor, dict) or not new_actor.get("id"):
+                                continue
+                            new_aid = str(new_actor["id"])
+                            actors_map.pop(old_aid, None)
+                            actors_map[new_aid] = deepcopy(new_actor)
+                            for enc in (seed.get("encounters") or {}).values():
+                                if isinstance(enc, dict) and isinstance(enc.get("roster"), list):
+                                    enc["roster"] = [new_aid if x == old_aid else x for x in enc["roster"]]
+                    sanctum_extras = duo_overrides.get("sanctum_extra_actors")
+                    obj_spec = (seed.get("meta") or {}).get("objective_spec")
+                    second_enc_id = obj_spec.get("second_encounter_id") if isinstance(obj_spec, dict) else None
+                    if isinstance(sanctum_extras, dict) and second_enc_id:
+                        second_enc = (seed.get("encounters") or {}).get(second_enc_id)
+                        if isinstance(second_enc, dict):
+                            spawns = second_enc.setdefault("spawn_actors", {})
+                            roster = second_enc.setdefault("roster", [])
+                            for extra_aid, extra_actor in sanctum_extras.items():
+                                if isinstance(extra_actor, dict):
+                                    spawns[extra_aid] = deepcopy(extra_actor)
+                                    if extra_aid not in roster:
+                                        roster.append(extra_aid)
+                    extra_guards = duo_overrides.get("extra_guardian_ids")
+                    if isinstance(obj_spec, dict) and isinstance(extra_guards, list):
+                        guards = list(obj_spec.get("guardian_ids") or [])
+                        for gid in extra_guards:
+                            if gid not in guards:
+                                guards.append(gid)
+                        obj_spec["guardian_ids"] = guards
+                    duo_label = duo_overrides.get("duo_defeat_guardian_label")
+                    if isinstance(obj_spec, dict) and isinstance(duo_label, str) and duo_label.strip():
+                        stages = obj_spec.setdefault("stages", {})
+                        if isinstance(stages.get("defeat_guardian"), dict):
+                            stages["defeat_guardian"]["label"] = duo_label.strip()
                 if isinstance(opening, str) and opening.strip():
                     role_txt = comp.get("role_label") or ally_actor.get("class_name") or "战友"
                     ax, ay = ally_actor["pos"][0], ally_actor["pos"][1]
                     opening = (
                         f"{opening}\n\n同行战友「{ally_actor['name']}」（{role_txt}）正守在你身侧 ({ax},{ay})，随时准备与你并肩作战。"
                     )
+        if isinstance((seed.get("meta") or {}).get("duo_overrides"), dict):
+            if seed is self.dnd_seed:
+                seed = deepcopy(self.dnd_seed)
+            seed["meta"].pop("duo_overrides", None)
         return seed, opening
 
     def _load_or_init(self) -> None:
@@ -850,7 +895,11 @@ class Dnd5eEngine:
                 "status": (
                     ("濒死（稳定）" if actor.get("stable") else f"濒死（0/{actor.get('max_hp', 0)}）")
                     if actor.get("hp", 0) <= 0
-                    else f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}"
+                    else (
+                        f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}（上限-{int(actor.get('max_hp_reduction') or 0)}）"
+                        if int(actor.get("max_hp_reduction") or 0) > 0
+                        else f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}"
+                    )
                 ),
             }
             for aid, actor in self.state.get("actors", {}).items()
@@ -867,6 +916,8 @@ class Dnd5eEngine:
                 return "需同调"
             if obj.get("magical") and obj.get("weapon_id") and obj.get("attack_bonus_mod"):
                 return f"魔法 +{obj['attack_bonus_mod']}"
+            if obj.get("magical") and obj.get("shield"):
+                return "已装备·AC+3" if obj.get("worn_by") == "pc" else "魔法盾牌·未装备"
             return f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""
 
         inventory = [

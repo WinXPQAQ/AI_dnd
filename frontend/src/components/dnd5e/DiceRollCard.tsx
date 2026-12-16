@@ -321,6 +321,26 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     魔法 +1
                   </span>
                 )}
+                {roll.counterspell && (
+                  <span className={styles.warlockPill} data-testid="dnd-roll-counterspell">
+                    反制法术
+                  </span>
+                )}
+                {roll.spirit_guardians && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-spirit-guardians">
+                    灵体守卫
+                  </span>
+                )}
+                {roll.life_drain && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-life-drain">
+                    生命汲取
+                  </span>
+                )}
+                {roll.ghoul_paralysis && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-ghoul-paralysis">
+                    食尸鬼麻痹
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

@@ -178,7 +178,14 @@ export function DndStatusHud({
         </div>
 
         <div className={styles.vitals}>
-          <div className={styles.hpWrap} title={`生命值 ${actor.hp}/${actor.max_hp}`}>
+          <div
+            className={styles.hpWrap}
+            title={
+              (actor.max_hp_reduction ?? 0) > 0
+                ? `生命值 ${actor.hp}/${actor.max_hp}（原上限 ${actor.normal_max_hp ?? actor.max_hp + (actor.max_hp_reduction ?? 0)}，生命汲取削减 -${actor.max_hp_reduction}，完成长休恢复）`
+                : `生命值 ${actor.hp}/${actor.max_hp}`
+            }
+          >
             <Heart size={12} className={styles.hpIcon} aria-hidden="true" />
             <div className={styles.hpTrack}>
               <div className={styles.hpFill} style={{ width: `${hpPct}%` }} />
@@ -188,6 +195,15 @@ export function DndStatusHud({
               {actor.temp_hp ? ` (+${actor.temp_hp})` : ''}
             </span>
           </div>
+          {(actor.max_hp_reduction ?? 0) > 0 && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-hp-reduction"
+              title={`生命上限削减 -${actor.max_hp_reduction}（原上限 ${actor.normal_max_hp ?? actor.max_hp + (actor.max_hp_reduction ?? 0)}，完成长休后恢复）`}
+            >
+              上限-{actor.max_hp_reduction}（长休复原）
+            </span>
+          )}
 
           <span className={styles.statBadge} title="护甲等级 AC">
             <Shield size={12} aria-hidden="true" />
@@ -442,6 +458,11 @@ export function DndStatusHud({
             <span className={styles.companionRole}>
               {dnd.companion.role_label || dnd.companion.class_name}
             </span>
+            {dnd.companion.visible && typeof dnd.companion.level === 'number' && (
+              <span className={styles.companionRole} data-testid="dnd-companion-level">
+                Lv.{dnd.companion.level}
+              </span>
+            )}
           </span>
           {dnd.companion.dead ? (
             <span className={styles.companionDead} data-testid="dnd-companion-dead">
@@ -463,10 +484,24 @@ export function DndStatusHud({
                     dnd.companion.hp <= 0 ? styles.companionDownBadge : styles.companionHp
                   }
                   data-testid="dnd-companion-hp"
+                  title={
+                    (dnd.companion.max_hp_reduction ?? 0) > 0
+                      ? `生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}（原上限 ${dnd.companion.normal_max_hp ?? dnd.companion.max_hp + (dnd.companion.max_hp_reduction ?? 0)}，生命汲取 -${dnd.companion.max_hp_reduction}，长休恢复）`
+                      : undefined
+                  }
                 >
                   <Heart size={11} aria-hidden="true" />
                   {dnd.companion.hp}/{dnd.companion.max_hp}
                   {(dnd.companion.temp_hp ?? 0) > 0 ? ` (+${dnd.companion.temp_hp})` : ''}
+                </span>
+              )}
+              {(dnd.companion.max_hp_reduction ?? 0) > 0 && (
+                <span
+                  className={styles.companionDownBadge}
+                  data-testid="dnd-companion-hp-reduction"
+                  title={`战友生命上限削减 -${dnd.companion.max_hp_reduction}，完成长休恢复`}
+                >
+                  上限-{dnd.companion.max_hp_reduction}
                 </span>
               )}
               {typeof dnd.companion.ac === 'number' && (
@@ -577,6 +612,7 @@ export function DndStatusHud({
         dnd.wild_shape_form ||
         dnd.shillelagh ||
         dnd.moonbeam ||
+        dnd.spirit_guardians ||
         dnd.death_save_tally ||
         dnd.stable ||
         dnd.attunement ||
@@ -724,6 +760,16 @@ export function DndStatusHud({
             >
               <Moon size={11} aria-hidden="true" />
               月华 ({dnd.moonbeam.pos[0]},{dnd.moonbeam.pos[1]}) · {dnd.moonbeam.remaining_sec}s
+            </span>
+          )}
+          {dnd.spirit_guardians && (
+            <span
+              className={styles.radiantBadge}
+              data-testid="dnd-spirit-guardians-badge"
+              title={`灵体守卫 15ft 随身散发（剩余 ${dnd.spirit_guardians.remaining_sec} 秒，专注；敌方移速减半，${dnd.spirit_guardians.dice ?? '3d8'} ${dnd.spirit_guardians.damage_type === 'necrotic' ? '黯蚀' : '光耀'}${dnd.spirit_guardians.excluded_names?.length ? `，保护：${dnd.spirit_guardians.excluded_names.join('、')}` : ''}）`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              灵体守卫({dnd.spirit_guardians.dice ?? '3d8'}) · {dnd.spirit_guardians.remaining_sec}s
             </span>
           )}
           {dnd.pact_magic && (
@@ -981,6 +1027,37 @@ export function DndStatusHud({
                     ))}
               </div>
             )}
+            {dnd.magic_items &&
+              dnd.magic_items.some((it) => it.shield || it.can_equip || it.can_unequip) && (
+                <div className={styles.sheetLine} data-testid="dnd-sheet-shield-row">
+                  <span className={styles.sheetKey}>魔法护具</span>
+                  <span>
+                    {dnd.magic_items
+                      .filter((it) => it.shield || it.can_equip || it.can_unequip)
+                      .map((it) => `${it.name}（${it.worn ? '已装备' : '未装备'}${it.summary ? ` · ${it.summary}` : ''}）`)
+                      .join(' · ')}
+                  </span>
+                  {onPrefillCommand &&
+                    dnd.magic_items
+                      .filter((it) => it.can_equip || it.can_unequip)
+                      .map((it) => (
+                        <button
+                          key={it.id}
+                          type="button"
+                          className={styles.levelUpBtn}
+                          disabled={busy || Boolean(dnd.pending) || defeated}
+                          data-testid={`dnd-sheet-${it.can_unequip ? 'unequip' : 'equip'}-${it.id}`}
+                          onClick={() =>
+                            onPrefillCommand(
+                              it.can_unequip ? `卸下${it.name}` : `装备${it.name}`,
+                            )
+                          }
+                        >
+                          {it.can_unequip ? `卸下${it.name}` : `装备${it.name}`}
+                        </button>
+                      ))}
+                </div>
+              )}
             {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
               <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
                 <span className={styles.sheetKey}>进阶</span>

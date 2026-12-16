@@ -33,19 +33,21 @@ export function PendingReactionBanner({
       <div className={styles.head}>
         <span className={styles.badge}>
           <ShieldAlert size={14} aria-hidden="true" />
-          {pending.options.some((o) => o.command_kind === 'alert_initiative_swap')
-            ? '警觉先攻交换 · ALERT'
-            : pending.options.some((o) => o.command_kind === 'stunning_strike')
-              ? '震慑击 · STUNNING STRIKE'
-              : pending.options.some((o) => o.command_kind === 'uncanny_dodge')
-                ? '直觉闪避 · UNCANNY DODGE'
-                : pending.options.some((o) => o.command_kind.startsWith('cutting_words'))
-                  ? '尖刻嘲弄 · CUTTING WORDS'
-                  : pending.kind === 'reaction'
-                    ? '反应窗口 · REACTION'
-                    : pending.options.some((o) => o.command_kind === 'divine_smite')
-                      ? '至圣斩决策 · DIVINE SMITE'
-                      : '待决选择'}
+          {pending.options.some((o) => o.command_kind === 'counterspell')
+            ? '反制法术 · COUNTERSPELL'
+            : pending.options.some((o) => o.command_kind === 'alert_initiative_swap')
+              ? '警觉先攻交换 · ALERT'
+              : pending.options.some((o) => o.command_kind === 'stunning_strike')
+                ? '震慑击 · STUNNING STRIKE'
+                : pending.options.some((o) => o.command_kind === 'uncanny_dodge')
+                  ? '直觉闪避 · UNCANNY DODGE'
+                  : pending.options.some((o) => o.command_kind.startsWith('cutting_words'))
+                    ? '尖刻嘲弄 · CUTTING WORDS'
+                    : pending.kind === 'reaction'
+                      ? '反应窗口 · REACTION'
+                      : pending.options.some((o) => o.command_kind === 'divine_smite')
+                        ? '至圣斩决策 · DIVINE SMITE'
+                        : '待决选择'}
         </span>
         <span className={styles.hint}>请先结清本窗口再继续其他行动</span>
       </div>

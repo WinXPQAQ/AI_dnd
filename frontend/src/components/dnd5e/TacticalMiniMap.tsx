@@ -98,6 +98,7 @@ const DISPEL_NAMES = {
   web: '蛛网术',
   fog_cloud: '云雾术',
   moonbeam: '月华之光',
+  spirit_guardians: '灵体守卫',
   grease: '油腻术',
   entangle: '纠缠术',
   spiritual_weapon: '灵体武器',
@@ -880,19 +881,20 @@ function buildTileActions(
     const title = `${label} (${x},${y}) · ${distFt}ft`;
     const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
     const relicId = dnd?.objective?.relic_id;
-    const watchLever = objectsAtCell.some((item) => item.id === 'gate_lever');
+    const watchLever = objectsAtCell.some((item) => item.id === 'gate_lever' || item.id === 'seal_lever');
     const unlocked = ['open_door', 'claim_relic', 'defeat_guardian'].includes(dnd?.objective?.kind ?? '');
     let sawMechanism = false;
     let sawBrazier: DndTacticalToken | null = null;
     let addedMove = false;
     for (const item of objectsAtCell) {
-      const isBrazier = item.object_kind === 'brazier' || /火盆|炭盆/.test(item.label);
+      const isBrazier = item.object_kind === 'brazier' || /火盆|炭盆|墓盆/.test(item.label);
       const isMechanism =
         item.id === 'portcullis_lever' || item.id === 'bell_rope' || /拉杆|钟绳|机关/.test(item.label);
       const isRelic =
         item.id === 'sealed_scroll' ||
         item.id === 'bronze_chime' ||
         item.id === 'frost_relic' ||
+        item.id === 'ashen_crown' ||
         (Boolean(relicId) && item.id === relicId);
       if (isBrazier) {
         sawBrazier = item;
@@ -912,7 +914,7 @@ function buildTileActions(
         }
       } else if (isMechanism) {
         sawMechanism = true;
-        if (item.id === 'gate_lever') {
+        if (item.id === 'gate_lever' || item.id === 'seal_lever') {
           if (unlocked) continue;
           if (distFt > 5 && canMoveHere && !addedMove) {
             chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
@@ -1228,9 +1230,11 @@ export function TacticalMiniMap({
                           ? styles.areaEntangle
                           : area.kind === 'moonbeam'
                             ? styles.areaMoonbeam
-                            : area.kind === 'oil'
-                              ? styles.areaOil
-                              : styles.areaGrease;
+                            : area.kind === 'spirit_guardians'
+                              ? styles.areaSpiritGuardians
+                              : area.kind === 'oil'
+                                ? styles.areaOil
+                                : styles.areaGrease;
               const areaName =
                 area.kind === 'burning_oil'
                   ? '燃烧灯油'
@@ -1244,9 +1248,11 @@ export function TacticalMiniMap({
                           ? '纠缠术（困难地形·力量豁免束缚·不可燃）'
                           : area.kind === 'moonbeam'
                             ? '月华之光（5ft 光柱·体质豁免 2d10 光耀）'
-                            : area.kind === 'oil'
-                              ? '地面灯油'
-                              : '油腻术（困难地形·不可燃）';
+                            : area.kind === 'spirit_guardians'
+                              ? '灵体守卫（15ft 散发·敌方移速减半·感知豁免 3d8）'
+                              : area.kind === 'oil'
+                                ? '地面灯油'
+                                : '油腻术（困难地形·不可燃）';
               return (
                 <rect
                   key={`a-${idx}-${x}-${y}`}
@@ -1530,6 +1536,11 @@ export function TacticalMiniMap({
               <i className={styles.legMoonbeam} />月华
             </>
           )}
+          {map.areas.some((a) => a.kind === 'spirit_guardians') && (
+            <>
+              <i className={styles.legSpiritGuardians} />灵体守卫
+            </>
+          )}
           {livingTokens.some((t) => t.kind === 'trap') && (
             <>
               <i className={styles.legTrap} />陷阱
@@ -1550,7 +1561,7 @@ export function TacticalMiniMap({
               <i className={styles.legIce} />冰面
             </>
           )}
-          {livingTokens.some((t) => t.kind === 'object' && (t.object_kind === 'brazier' || /火盆|炭盆/.test(t.label))) && (
+          {livingTokens.some((t) => t.kind === 'object' && (t.object_kind === 'brazier' || /火盆|炭盆|墓盆/.test(t.label))) && (
             <>
               <i className={styles.legBrazier} />火盆
             </>

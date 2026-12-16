@@ -1132,6 +1132,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'upgrade',
         });
       }
+      if (dnd.can_spirit_guardians && !dnd.spirit_guardians && chips.length < 4) {
+        chips.push({
+          label: '施放灵体守卫',
+          text: '施放灵体守卫',
+          kind: 'upgrade',
+        });
+      }
       const lightableBrazierCombat = mapTokens.find(
         (t) => t.kind === 'object' && (t.light_ok || t.fire_bolt_light_ok),
       );
@@ -1174,7 +1181,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const sideClosedDoor = closedUnlockedDoors.find((b) => b.id !== sanctumDoorId);
     const sanctumConn = world.location.connections.find((c) => c.id === sanctumZoneId);
     const sideConn = world.location.connections.find(
-      (c) => c.id === 'guard_alcove' || c.id === 'bell_vestry' || c.id === 'west_apothecary',
+      (c) =>
+        c.id === 'guard_alcove' ||
+        c.id === 'bell_vestry' ||
+        c.id === 'west_apothecary' ||
+        c.id === 'west_reliquary',
     );
     const mechanismTok = mapTokens.find(
       (t) =>
@@ -1189,7 +1200,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           t.id === 'sealed_scroll' ||
           t.id === 'bronze_chime' ||
           t.id === 'ember_sigil' ||
-          t.id === 'frost_relic'),
+          t.id === 'frost_relic' ||
+          t.id === 'ashen_crown'),
     );
     const lockedDoorName =
       lockedDoor?.name ||
@@ -1199,7 +1211,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           ? '炉心重铁门'
           : sanctumDoorId === 'north_door'
             ? '祭坛霜铁门'
-            : '祭坛石门');
+            : sanctumDoorId === 'crypt_seal_door'
+              ? '圣陵封印门'
+              : '祭坛石门');
     const mainDoorName = mainClosedDoor?.name || lockedDoorName;
     const lockedDoorCell = lockedDoor ? barrierTargetCell(lockedDoor) : null;
     const nearLockedDoor = Boolean(lockedDoorCell && distFtTo(lockedDoorCell) <= 5);
@@ -1693,7 +1707,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             text: `用盗贼工具撬开${lockedDoorName}`,
             kind: 'item',
           });
-        } else if (lockedDoor?.id === 'north_door') {
+        } else if (lockedDoor?.id === 'north_door' || lockedDoor?.id === 'crypt_seal_door') {
           suggestApproach(lockedDoor.pos, lockedDoorName);
         } else if (
           lockedDoor &&
@@ -1833,6 +1847,29 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         });
       }
     }
+    const equippableShield = (dnd.magic_items ?? []).find((it) => it.can_equip);
+    if (!inWildShape && equippableShield) {
+      chips.push({
+        label: `装备${equippableShield.name}`,
+        text: `装备${equippableShield.name}`,
+        kind: 'upgrade',
+      });
+    }
+    const unequippableShield = (dnd.magic_items ?? []).find((it) => it.can_unequip);
+    if (!inWildShape && unequippableShield) {
+      chips.push({
+        label: `卸下${unequippableShield.name}`,
+        text: `卸下${unequippableShield.name}`,
+        kind: 'item',
+      });
+    }
+    if (!inWildShape && dnd.can_spirit_guardians && !dnd.spirit_guardians) {
+      chips.push({
+        label: '施放灵体守卫',
+        text: '施放灵体守卫',
+        kind: 'upgrade',
+      });
+    }
     if (!inWildShape && hasGreaterHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
       chips.push({ label: '喝强效药水', text: '喝下强效治疗药水', kind: 'item' });
     }
@@ -1859,6 +1896,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         (t.id === 'cloak_of_protection' ||
           t.id === 'stone_of_good_luck' ||
           t.id === 'mace_plus_1' ||
+          t.id === 'shield_plus_1' ||
           t.requires_attunement) &&
         distFtTo(t.pos) <= 5,
     );

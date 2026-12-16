@@ -37,7 +37,8 @@
     "m22_rules": true,
     "milestone_encounter_id": "cellar_scouts",
     "m23_rules": true,
-    "level5_door_id": "vault_door"
+    "level5_door_id": "vault_door",
+    "m24_rules": true
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -393,7 +394,9 @@
       "conditions": [],
       "weapon_counts": {
         "dagger": 1
-      }
+      },
+      "alignment": "neutral",
+      "ancestry": "human"
     },
     "goblin_1": {
       "id": "goblin_1",
@@ -869,7 +872,9 @@
         "conditions": [],
         "weapon_counts": {
           "dagger": 1
-        }
+        },
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "cleric": {
@@ -978,7 +983,10 @@
         "conditions": [],
         "weapon_counts": {
           "dagger": 1
-        }
+        },
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
       }
     },
     "rogue": {
@@ -1092,7 +1100,9 @@
         "conditions": [],
         "weapon_counts": {
           "dagger": 1
-        }
+        },
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "barbarian": {
@@ -1180,7 +1190,9 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "paladin": {
@@ -1298,7 +1310,10 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
       }
     },
     "ranger": {
@@ -1418,7 +1433,9 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "warlock": {
@@ -1521,7 +1538,9 @@
           "dagger": 1
         },
         "features": {},
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "monk": {
@@ -1608,7 +1627,9 @@
             "recharge": "short_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "sorcerer": {
@@ -1732,7 +1753,9 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "bard": {
@@ -1858,7 +1881,9 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "druid": {
@@ -1983,7 +2008,10 @@
             "short_rest_recover": 1
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
       }
     }
   },
@@ -2088,7 +2116,9 @@
         "conditions": [],
         "weapon_counts": {
           "dagger": 1
-        }
+        },
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     },
     "cleric": {
@@ -2198,7 +2228,10 @@
         "conditions": [],
         "weapon_counts": {
           "dagger": 1
-        }
+        },
+        "alignment": "neutral",
+        "ancestry": "human",
+        "base_shield": true
       }
     },
     "rogue": {
@@ -2297,7 +2330,9 @@
         "conditions": [],
         "weapon_counts": {
           "dagger": 1
-        }
+        },
+        "alignment": "neutral",
+        "ancestry": "human"
       },
       "starting_objects": {
         "thieves_tools_ally": {
@@ -2440,7 +2475,9 @@
             "recharge": "long_rest"
           }
         },
-        "conditions": []
+        "conditions": [],
+        "alignment": "neutral",
+        "ancestry": "human"
       }
     }
   }

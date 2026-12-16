@@ -63,6 +63,10 @@ export interface DndRollRecord {
   uncanny_dodge?: boolean;
   sear_undead?: boolean;
   magical_weapon?: boolean;
+  counterspell?: boolean;
+  spirit_guardians?: boolean;
+  life_drain?: boolean;
+  ghoul_paralysis?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -138,6 +142,8 @@ export interface DndActorSheet {
   level: number;
   hp: number;
   max_hp: number;
+  normal_max_hp?: number;
+  max_hp_reduction?: number;
   temp_hp?: number;
   ac: number;
   spell_save_dc?: number | null;
@@ -294,6 +300,7 @@ export interface DndCompanionView {
   name: string;
   class_id: string;
   class_name: string;
+  level?: number;
   role_label?: string;
   visible: boolean;
   dead?: boolean;
@@ -304,6 +311,8 @@ export interface DndCompanionView {
   zone_name?: string;
   hp?: number;
   max_hp?: number;
+  normal_max_hp?: number;
+  max_hp_reduction?: number;
   temp_hp?: number;
   ac?: number;
   speed_ft?: number;
@@ -315,7 +324,17 @@ export interface DndCompanionView {
 }
 
 export interface DndTacticalArea {
-  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | 'entangle' | 'moonbeam' | string;
+  kind:
+    | 'grease'
+    | 'oil'
+    | 'burning_oil'
+    | 'web'
+    | 'burning_web'
+    | 'fog_cloud'
+    | 'entangle'
+    | 'moonbeam'
+    | 'spirit_guardians'
+    | string;
   cells: [number, number][];
   remaining_sec?: number;
   effect_id?: string;
@@ -378,6 +397,9 @@ export interface DndMagicItemView {
   can_unattune: boolean;
   can_drink?: boolean;
   can_feed_ally?: boolean;
+  shield?: boolean;
+  can_equip?: boolean;
+  can_unequip?: boolean;
   weapon_id?: string;
   weapon_instance_id?: string;
   summary: string;
@@ -487,6 +509,13 @@ export interface Dnd5eView {
   shillelagh?: { weapon_id: string; weapon_name?: string; remaining_sec: number } | null;
   can_shillelagh?: boolean;
   moonbeam?: { pos: [number, number]; remaining_sec: number; can_move: boolean } | null;
+  spirit_guardians?: {
+    remaining_sec: number;
+    damage_type?: 'radiant' | 'necrotic' | string;
+    dice?: string;
+    excluded_names?: string[];
+  } | null;
+  can_spirit_guardians?: boolean;
   companion?: DndCompanionView | null;
   companion_stance?: DndCompanionStance | string;
   can_change_companion_stance?: boolean;
