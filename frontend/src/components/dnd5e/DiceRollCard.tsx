@@ -378,17 +378,19 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 )}
                 {(roll.weapon_mastery || roll.mastery_label) && (
                   <span className={styles.monkPill} data-testid="dnd-roll-weapon-mastery">
-                    {roll.mastery_label ||
-                      ({
-                        sap: '精通·削弱',
-                        vex: '精通·扰乱',
-                        slow: '精通·减速',
-                        topple: '精通·绊倒',
-                        graze: '精通·擦伤',
-                        cleave: '精通·顺劈',
-                        nick: '精通·迅击',
-                      }[roll.weapon_mastery ?? ''] ??
-                        `精通·${roll.weapon_mastery}`)}
+                    {roll.mastery_label
+                      ? roll.mastery_label.startsWith('精通')
+                        ? roll.mastery_label
+                        : `精通·${roll.mastery_label}`
+                      : ({
+                          sap: '精通·削弱',
+                          vex: '精通·扰乱',
+                          slow: '精通·减速',
+                          topple: '精通·绊倒',
+                          graze: '精通·擦伤',
+                          cleave: '精通·顺劈',
+                          nick: '精通·迅击',
+                        }[roll.weapon_mastery ?? ''] ?? `精通·${roll.weapon_mastery}`)}
                   </span>
                 )}
                 {roll.cleave && !roll.weapon_mastery && !roll.mastery_label && (

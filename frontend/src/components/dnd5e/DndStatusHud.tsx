@@ -1305,12 +1305,13 @@ export function DndStatusHud({
                       const dmg = w.damage_dice ? `${w.name}(${w.damage_dice})` : w.name;
                       const mag = w.magical && !w.name.includes('+1') ? '[魔法+1]' : '';
                       const qty = typeof w.quantity === 'number' ? `×${w.quantity}` : '';
+                      const reach = typeof w.reach_ft === 'number' && w.reach_ft > 5 ? `[触及${w.reach_ft}ft]` : '';
                       const thr =
                         typeof w.thrown_range_ft === 'number'
                           ? `[投掷${w.thrown_range_ft}/${w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft]`
                           : '';
                       const mst = w.mastered && w.mastery_name ? `[精通:${w.mastery_name}]` : '';
-                      return `${dmg}${mag}${qty}${thr}${mst}`;
+                      return `${dmg}${mag}${qty}${reach}${thr}${mst}`;
                     })
                     .join(' · ')}
                 </span>

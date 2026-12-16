@@ -385,10 +385,14 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       (item) => item.id === 'greater_healing_potion' || item.name.includes('强效治疗药水'),
     );
     const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
+    const magicLongsword = weapons.find((w) => w.instance_id === 'longsword_plus_1' && isAvailableWeapon(w));
+    const magicLongbow = weapons.find((w) => w.instance_id === 'longbow_plus_1' && isAvailableWeapon(w));
+    const glaiveWeapon = weapons.find((w) => w.id === 'glaive' && !w.magical && isAvailableWeapon(w));
     const primaryMelee =
       (isMonk
         ? weapons.find((w) => ['quarterstaff', 'shortsword'].includes(w.id) && isAvailableWeapon(w))
         : undefined) ??
+      magicLongsword ??
       weapons.find(
         (w) =>
           ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
@@ -952,7 +956,20 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               });
             }
           }
-          if (hasLongbow && (!inMelee || chips.length < 2)) {
+          if (!inMelee && glaiveWeapon && hostileDist <= (glaiveWeapon.reach_ft ?? 10)) {
+            chips.push({
+              label: `${glaiveWeapon.name}(${glaiveWeapon.reach_ft ?? 10}ft) → ${hostile.name}`,
+              text: `用${glaiveWeapon.name}攻击${hostile.name}`,
+              kind: 'combat_attack',
+            });
+          }
+          if (magicLongbow && (!inMelee || chips.length < 2)) {
+            chips.push({
+              label: `${magicLongbow.name}射击 → ${hostile.name}`,
+              text: `用${magicLongbow.name}射击${hostile.name}`,
+              kind: 'combat_attack',
+            });
+          } else if (hasLongbow && (!inMelee || chips.length < 2)) {
             chips.push({
               label: `长弓射击 → ${hostile.name}`,
               text: `用长弓射击${hostile.name}`,
@@ -1174,12 +1191,30 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'combat_attack',
         });
       }
-      if (dnd.can_nick && hasteTarget && distFtTo(hasteTarget.pos) <= 5 && chips.length < 4) {
-        chips.push({
-          label: `匕首迅击 → ${hasteTarget.label}`,
-          text: `用匕首迅击${hasteTarget.label}`,
-          kind: 'combat_attack',
-        });
+      if (dnd.can_nick && hasteTarget) {
+        const nickDist = distFtTo(hasteTarget.pos);
+        if (nickDist <= 5) {
+          chips.unshift({
+            label: `匕首迅击 → ${hasteTarget.label}`,
+            text: `用匕首迅击${hasteTarget.label}`,
+            kind: 'combat_attack',
+          });
+        } else if (nickDist <= 60 && chips.length < 4) {
+          chips.push({
+            label: `投掷匕首迅击 → ${hasteTarget.label}`,
+            text: `投掷匕首迅击${hasteTarget.label}`,
+            kind: 'combat_attack',
+          });
+        }
+      } else if (dnd.can_light_offhand && hasteTarget && distFtTo(hasteTarget.pos) <= 5 && chips.length < 4) {
+        const offLight = weapons.find((w) => !w.instance_id && w.light && isAvailableWeapon(w));
+        if (offLight) {
+          chips.push({
+            label: `${offLight.name}副手 → ${hasteTarget.label}`,
+            text: `用${offLight.name}副手攻击${hasteTarget.label}`,
+            kind: 'combat_attack',
+          });
+        }
       }
       const usableWandCombat = (dnd.magic_items ?? []).find(
         (it) => it.wand && it.can_use_wand && (it.charges ?? 0) >= 1,
@@ -1827,6 +1862,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           chips.push({
             label: `${primaryMelee.name}攻击${firstVisibleHostile.label}`,
             text: `用${primaryMelee.name}攻击${firstVisibleHostile.label}`,
+            kind: 'combat_attack',
+          });
+        } else if (magicLongbow && dFt <= 150) {
+          chips.push({
+            label: `${magicLongbow.name}射击${firstVisibleHostile.label}`,
+            text: `用${magicLongbow.name}射击${firstVisibleHostile.label}`,
             kind: 'combat_attack',
           });
         } else if (hasLongbow && dFt <= 150) {

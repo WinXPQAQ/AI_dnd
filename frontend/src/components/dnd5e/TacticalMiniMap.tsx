@@ -307,8 +307,18 @@ function buildTileActions(
     if (dnd?.economy.haste_action && distFt <= 5 && !inWildShape) {
       chips.push({ label: '加速动作攻击', command: `用加速动作攻击${hostile.label}` });
     }
-    if (dnd?.can_nick && distFt <= 5 && !inWildShape) {
-      chips.push({ label: '匕首迅击', command: `用匕首迅击${hostile.label}` });
+    if (!inWildShape && dnd?.can_nick) {
+      if (distFt <= 5) {
+        chips.push({ label: '匕首迅击', command: `用匕首迅击${hostile.label}` });
+      } else if (distFt <= 60) {
+        chips.push({ label: '投掷匕首迅击', command: `投掷匕首迅击${hostile.label}` });
+      }
+    } else if (!inWildShape && dnd?.can_light_offhand && distFt <= 5) {
+      for (const lw of weapons) {
+        if (!lw.instance_id && lw.light && isAvailableWeapon(lw)) {
+          chips.push({ label: `${lw.name}副手攻击`, command: `用${lw.name}副手攻击${hostile.label}` });
+        }
+      }
     }
     const usableWand = (dnd?.magic_items ?? []).find(
       (it) => it.wand && it.can_use_wand && (it.charges ?? 0) >= 1,
@@ -475,11 +485,16 @@ function buildTileActions(
           (dnd?.actor.class_name === '吟游诗人'
             ? weapons.find((w) => w.id === 'dagger' && isAvailableWeapon(w))
             : weapons.find(isAvailableWeapon));
-        const magicMace = weapons.find((w) => w.magical && isAvailableWeapon(w));
-        if (magicMace && distFt <= 5 && magicMace.name !== melee?.name) {
-          chips.push({ label: `${magicMace.name}攻击`, command: `用${magicMace.name}攻击${hostile.label}` });
+        const magicMelees = weapons.filter(
+          (w) => w.magical && w.id !== 'longbow' && w.id !== 'shortbow' && isAvailableWeapon(w),
+        );
+        for (const mw of magicMelees) {
+          const mwReach = mw.reach_ft ?? 5;
+          if (distFt <= mwReach && mw.name !== melee?.name) {
+            chips.push({ label: `${mw.name}攻击`, command: `用${mw.name}攻击${hostile.label}` });
+          }
         }
-        if (melee && distFt <= 5) {
+        if (melee && distFt <= (melee.reach_ft ?? 5)) {
           if (isDruid && dnd?.shillelagh && melee.id === 'quarterstaff') {
             chips.push({ label: '橡棍术(力场)', command: `用橡棍术力场攻击${hostile.label}` });
             chips.push({ label: '橡棍术(钝击)', command: `用橡棍术钝击攻击${hostile.label}` });
@@ -500,6 +515,30 @@ function buildTileActions(
             chips.push({ label: `鲁莽${melee.name}`, command: recklessCmd });
           }
         }
+        const glaive = weapons.find((w) => w.id === 'glaive' && !w.magical && isAvailableWeapon(w));
+        if (glaive && distFt <= (glaive.reach_ft ?? 10) && melee?.id !== 'glaive') {
+          chips.push({
+            label: distFt > 5 ? `${glaive.name}攻击(${glaive.reach_ft ?? 10}ft)` : `${glaive.name}攻击`,
+            command: `用${glaive.name}攻击${hostile.label}`,
+          });
+        }
+        for (const extraMastered of weapons) {
+          if (
+            extraMastered.mastered &&
+            !extraMastered.magical &&
+            extraMastered.id !== melee?.id &&
+            extraMastered.id !== 'glaive' &&
+            extraMastered.id !== 'longbow' &&
+            extraMastered.id !== 'shortbow' &&
+            isAvailableWeapon(extraMastered) &&
+            distFt <= (extraMastered.reach_ft ?? 5)
+          ) {
+            chips.push({
+              label: `${extraMastered.name}攻击${extraMastered.mastery_name ? `(${extraMastered.mastery_name})` : ''}`,
+              command: `用${extraMastered.name}攻击${hostile.label}`,
+            });
+          }
+        }
         if (distFt <= 5) {
           if (!hostile.prone) {
             chips.push({ label: '推倒', command: `推倒${hostile.label}` });
@@ -511,9 +550,15 @@ function buildTileActions(
             chips.push({ label: '擒抱', command: `擒抱${hostile.label}` });
           }
         }
-        if (weapons.some((w) => w.id === 'longbow')) {
+        const magicBows = weapons.filter(
+          (w) => w.magical && (w.id === 'longbow' || w.id === 'shortbow') && isAvailableWeapon(w),
+        );
+        for (const mb of magicBows) {
+          chips.push({ label: `${mb.name}射击`, command: `用${mb.name}射击${hostile.label}` });
+        }
+        if (weapons.some((w) => w.id === 'longbow' && !w.magical)) {
           chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
-        } else if (weapons.some((w) => w.id === 'shortbow')) {
+        } else if (weapons.some((w) => w.id === 'shortbow' && !w.magical)) {
           chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
         }
         for (const tw of thrownWeapons) {

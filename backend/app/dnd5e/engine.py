@@ -519,8 +519,7 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
         return None
-    pid = str(pending.get("pending_id", ""))
-    options = pending.get("options", ())
+    options = [opt for opt in (pending.get("options") or ()) if isinstance(opt, dict)]
     meta = state.get("meta") or {}
     strict_meta = meta.get("m26_rules") is True or meta.get("m27_rules") is True
     is_cleave = any(
@@ -529,8 +528,13 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         or str(opt.get("option_id", "")).startswith(("cleave", "pass_cleave"))
         for opt in options
     )
-    if (strict_meta or is_cleave) and (not pid or pending.get("responder_id", "pc") != "pc"):
+    raw_pid = pending.get("pending_id")
+    raw_resp = pending.get("responder_id")
+    if (strict_meta or is_cleave) and (
+        type(raw_pid) is not str or not raw_pid.strip() or raw_resp != "pc"
+    ):
         return None
+    pid = raw_pid if type(raw_pid) is str else str(raw_pid or "")
     lighting_enabled = bool(((state.get("grid") or {}).get("lighting") or {}).get("enabled"))
     strict_window = strict_meta or is_cleave or bool(state.get("companion_id")) or lighting_enabled or any(
         str(opt.get("command_kind", "")) in (
@@ -555,7 +559,13 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         for opt in options
     )
     for opt in options:
-        oid = str(opt.get("option_id", ""))
+        raw_oid = opt.get("option_id")
+        if strict_meta or is_cleave:
+            if type(raw_oid) is not str or not raw_oid.strip():
+                continue
+            oid = raw_oid
+        else:
+            oid = str(raw_oid or "")
         if action_id == f"dnd5e_pending:{pid}:{oid}":
             return pid, oid, str(opt.get("label") or oid)
         if not strict_window and action_id == oid:
