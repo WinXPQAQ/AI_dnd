@@ -1003,7 +1003,7 @@ def from_seed(seed, rules=DEFAULT_RULES):
         role = seed.get("companion_presets", {}).get(companion_id, {}).get("role_label")
         if role and "ally" in actors:
             state["actors"]["ally"]["role_label"] = role
-    else:
+    elif isinstance(state["meta"], dict):
         state["meta"].pop("companion_follow_anchors", None)
     if "traps" in seed:
         state["traps"] = deepcopy(seed["traps"])
