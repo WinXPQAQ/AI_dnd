@@ -920,6 +920,25 @@ export function DndStatusHud({
                         .join(' · ')
                     : '暂无已同调物品'}
                 </span>
+                {onPrefillCommand &&
+                  (dnd.magic_items ?? [])
+                    .filter((it) => it.can_attune || it.can_unattune)
+                    .map((it) => (
+                      <button
+                        key={it.id}
+                        type="button"
+                        className={styles.levelUpBtn}
+                        disabled={busy || Boolean(dnd.pending) || defeated}
+                        data-testid={`dnd-sheet-${it.can_unattune ? 'unattune' : 'attune'}-${it.id}`}
+                        onClick={() =>
+                          onPrefillCommand(
+                            it.can_unattune ? `短休并解除同调${it.name}` : `短休并同调${it.name}`,
+                          )
+                        }
+                      >
+                        {it.can_unattune ? `解除同调${it.name}` : `同调${it.name}`}
+                      </button>
+                    ))}
               </div>
             )}
             {dnd.progression?.notes && dnd.progression.notes.length > 0 && (

@@ -1803,13 +1803,25 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         kind: 'upgrade',
       });
     }
-    const attunableHeld = (dnd.magic_items ?? []).find((it) => it.can_attune);
-    if (!inWildShape && attunableHeld) {
-      chips.push({
-        label: `短休同调${attunableHeld.name}`,
-        text: `短休并同调${attunableHeld.name}`,
-        kind: 'upgrade',
-      });
+    const attunableHeld = (dnd.magic_items ?? []).filter((it) => it.can_attune);
+    for (const item of attunableHeld.slice(0, 2)) {
+      if (!inWildShape) {
+        chips.push({
+          label: `短休同调${item.name}`,
+          text: `短休并同调${item.name}`,
+          kind: 'upgrade',
+        });
+      }
+    }
+    const unattunableHeld = (dnd.magic_items ?? []).filter((it) => it.can_unattune);
+    for (const item of unattunableHeld.slice(0, 2)) {
+      if (!inWildShape) {
+        chips.push({
+          label: `解除同调${item.name}`,
+          text: `短休并解除同调${item.name}`,
+          kind: 'item',
+        });
+      }
     }
     if (!inWildShape && hasGreaterHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
       chips.push({ label: '喝强效药水', text: '喝下强效治疗药水', kind: 'item' });

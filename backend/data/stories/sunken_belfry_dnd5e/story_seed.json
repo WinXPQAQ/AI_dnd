@@ -29,7 +29,7 @@
       "summary": "暴雨漫灌江畔废弃钟楼，积水困难地形与江雾重度遮蔽交错，溺水僵尸（不死韧性）与骸骨哨兵把守着钟座密室中的镇钟铃。",
       "level_range": [
         1,
-        3
+        4
       ],
       "theme": "ember_road",
       "objective_spec": {
@@ -90,7 +90,9 @@
           5,
           9
         ]
-      }
+      },
+      "m22_rules": true,
+      "milestone_encounter_id": "belfry_undead"
     },
     "clock_sec": 0,
     "auto_monsters": true,
