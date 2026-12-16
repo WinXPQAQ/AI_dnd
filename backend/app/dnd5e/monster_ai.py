@@ -470,7 +470,7 @@ def companion_command(turn, actor):
     if command := rescue_command(turn, actor, player):
         return command
     if (m24_enabled(state) and turn.actors[player]["hp"] > 0 and "paralyzed" in turn.conditions(player)
-            and turn.visible(player)):
+            and actor_visible(state, turn.grid, actor, player)):
         if command := _support_cast(turn, actor, player, ("lesser_restoration",), condition="paralyzed"):
             return command
     if turn.stand_cost(actor) is not None:

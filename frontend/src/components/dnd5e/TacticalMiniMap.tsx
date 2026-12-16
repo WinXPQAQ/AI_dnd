@@ -1249,7 +1249,7 @@ export function TacticalMiniMap({
                           : area.kind === 'moonbeam'
                             ? '月华之光（5ft 光柱·体质豁免 2d10 光耀）'
                             : area.kind === 'spirit_guardians'
-                              ? '灵体守卫（15ft 散发·敌方移速减半·感知豁免 3d8）'
+                              ? `灵体守卫（15ft 散发·敌方移速减半·感知豁免 ${dnd?.spirit_guardians?.dice ?? '3d8'}）`
                               : area.kind === 'oil'
                                 ? '地面灯油'
                                 : '油腻术（困难地形·不可燃）';

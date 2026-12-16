@@ -1954,13 +1954,14 @@ class _Turn:
 
     def start_first_turn(self, actor):
         order = self.state["encounter"]["order"]
-        # A sorcerer who wins initiative keeps the opener's casting limits.
+        # An opener who wins initiative keeps their casting limits.
         # Another creature's first turn must allow the opener to react.
         # A pulse during exploration belongs to the opener. An enemy that
         # wins initiative gets its own entry/end-of-turn allowance.
         if order[0] != actor and (
                 self.state["turn_id"] in (self.actors[actor].get("quickened_turn"),
                                           self.actors[actor].get("leveled_cast_turn"))
+                or (m24_enabled(self.state) and self.actors[actor].get("slot_turn") == self.state["turn_id"])
                 or owned_effect(self.state, actor, "moonbeam")
                 or owned_effect(self.state, actor, "spirit_guardians")):
             self.state["turn_id"] += 1
@@ -2024,12 +2025,19 @@ class _Turn:
         alive = encounter.undefeated_hostiles(self.state, current["roster"])
         self.end_encounter(actor, "retreated" if alive else "cleared")
 
-    def enter_authored_encounter(self, actor, template_id):
-        template = self.state["encounters"][template_id]
-        for person, row in template.get("spawn_actors", {}).items():
+    def spawn_encounter_actors(self, template_id):
+        for person, row in self.state["encounters"][template_id].get("spawn_actors", {}).items():
             if person not in self.actors:
                 self.actors[person] = _initialize_actor(_authored_actor(row))
+
+    def enter_authored_encounter(self, actor, template_id):
+        template = self.state["encounters"][template_id]
+        self.spawn_encounter_actors(template_id)
         roster = template["roster"]
+        # An aura can mark this encounter on the very step that opens it.
+        if m24_enabled(self.state) and (marked := self.state.get("hostile_opener")) and (
+                marked["actor"] == actor and set(marked["targets"]).intersection(roster)):
+            del self.state["hostile_opener"]
         require(actor in roster and all(person in self.actors for person in roster)
                 and encounter.hostile_roster(self.state, roster), "invalid_encounter_roster")
         alive = encounter.living_hostiles(self.state, roster)
@@ -4423,6 +4431,15 @@ class _Turn:
         entries = {actor: before}
         if target:
             entries[target] = trailing
+        return self.arrival_entries(actor, entries, follow)
+
+    def arrival_entries(self, actor, entries, follow):
+        # The landing and its newly encountered creatures share one aura
+        # footprint, visibility snapshot and damage roll, before initiative.
+        if (actor == self.state.get("player_id") and m24_enabled(self.state)
+                and owned_effect(self.state, actor, "spirit_guardians")
+                and (template_id := encounter.zone_template(self.state, actor))):
+            self.spawn_encounter_actors(template_id)
         return self.moving_area_entries(entries, follow)
 
     def finish_pass_through(self, frame):
@@ -5751,7 +5768,7 @@ class _Turn:
 
     def offer_redirect(self, actor, reach, damage_types, after):
         focus = monk_focus(self.actors[actor])
-        if focus is None or focus["uses"] < 1:
+        if focus is None or focus["uses"] < 1 or self.conditions(actor) & _NO_ACTION:
             return after
         options = []
         for target in self.actors:
@@ -7149,7 +7166,7 @@ class _Turn:
                 module.on_move(self, actor)
             arrival = {"kind": "move_arrival", "actor": actor, "halt": False, "after": None}
             follow = {"kind": "ready_reactions", "candidates": candidates, "after": arrival}
-            self.resume(self.moving_area_entries({actor: position(origin)}, follow))
+            self.resume(self.arrival_entries(actor, {actor: position(origin)}, follow))
             return
         if spell_id == "fireball":
             require("target" not in args and "targets" not in args, "invalid_targets")
@@ -7736,7 +7753,7 @@ class _Turn:
                 fields += {
                     "life_drain_save": ("dc", "success", "life_drain"),
                     "max_hp_reduced": ("amount", "max_hp", "life_drain"),
-                    "damage": ("life_drain", "spirit_guardians", "half", "amount", "damage_type"),
+                    "damage": ("life_drain", "spirit_guardians", "half", "amount", "damage_type", "absorbed"),
                     "ghoul_paralysis_save": ("dc", "success", "ghoul_paralysis"),
                     "counterspell_save": ("dc", "success", "counterspell", "cast_id"),
                     "counterspell_resolved": ("blocked", "spell_id", "cast_id"),

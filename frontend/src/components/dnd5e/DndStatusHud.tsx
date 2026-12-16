@@ -97,6 +97,12 @@ export function DndStatusHud({
     ready_action,
   } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
+  // The HUD sees the reduced cap, not the source of a hidden attack.
+  const reduction = actor.max_hp_reduction ?? 0;
+  const originalMaxHp = actor.normal_max_hp ?? actor.max_hp + reduction;
+  const dead = actor.max_hp === 0 || conditions.some((condition) => condition.id === 'dead');
+  const lossLabel = actor.max_hp === 0 ? '上限归零' : `上限-${reduction}`;
+  const lossTitle = `生命${lossLabel}（原上限 ${originalMaxHp}，${dead ? '已死亡' : '完成长休后恢复'}）`;
   const staffDie = actor.weapons?.find((w) => w.id === dnd.shillelagh?.weapon_id)?.damage_dice;
   const staffDamage = `${staffDie ?? '1d8'}${actor.abilities ? abilityMod(actor.abilities.wis) : ''}`;
   const staffAttack = typeof actor.spell_attack_bonus === 'number'
@@ -181,8 +187,8 @@ export function DndStatusHud({
           <div
             className={styles.hpWrap}
             title={
-              (actor.max_hp_reduction ?? 0) > 0
-                ? `生命值 ${actor.hp}/${actor.max_hp}（原上限 ${actor.normal_max_hp ?? actor.max_hp + (actor.max_hp_reduction ?? 0)}，生命汲取削减 -${actor.max_hp_reduction}，完成长休恢复）`
+              reduction > 0
+                ? `生命值 ${actor.hp}/${actor.max_hp} · ${lossTitle}`
                 : `生命值 ${actor.hp}/${actor.max_hp}`
             }
           >
@@ -195,13 +201,13 @@ export function DndStatusHud({
               {actor.temp_hp ? ` (+${actor.temp_hp})` : ''}
             </span>
           </div>
-          {(actor.max_hp_reduction ?? 0) > 0 && (
+          {reduction > 0 && (
             <span
               className={styles.rageBadge}
               data-testid="dnd-hp-reduction"
-              title={`生命上限削减 -${actor.max_hp_reduction}（原上限 ${actor.normal_max_hp ?? actor.max_hp + (actor.max_hp_reduction ?? 0)}，完成长休后恢复）`}
+              title={lossTitle}
             >
-              上限-{actor.max_hp_reduction}（长休复原）
+              {lossLabel}（{dead ? '已死亡' : '长休复原'}）
             </span>
           )}
 
@@ -486,7 +492,7 @@ export function DndStatusHud({
                   data-testid="dnd-companion-hp"
                   title={
                     (dnd.companion.max_hp_reduction ?? 0) > 0
-                      ? `生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}（原上限 ${dnd.companion.normal_max_hp ?? dnd.companion.max_hp + (dnd.companion.max_hp_reduction ?? 0)}，生命汲取 -${dnd.companion.max_hp_reduction}，长休恢复）`
+                      ? `生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}（原上限 ${dnd.companion.normal_max_hp ?? dnd.companion.max_hp + (dnd.companion.max_hp_reduction ?? 0)}，上限削减 -${dnd.companion.max_hp_reduction}，长休恢复）`
                       : undefined
                   }
                 >

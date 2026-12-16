@@ -572,7 +572,7 @@ _READY_FACTS = {
 }
 
 
-def _tactical_summary(event, summary, *, party=False):
+def _tactical_summary(event, summary, *, party=False, deaths=()):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
@@ -606,7 +606,8 @@ def _tactical_summary(event, summary, *, party=False):
         loss, maximum = event.payload.get("amount"), event.payload.get("max_hp")
         if type(loss) is int and loss > 0 and type(maximum) is int and maximum >= 0:
             # An anonymous public loss carries no information about its source.
-            recovery = "，完成长休后恢复" if maximum else ""
+            target = event.target_id or event.actor_id
+            recovery = "，完成长休后恢复" if maximum and target not in deaths else ""
             return f"{summary.removesuffix('。')}（降低 {loss} 点{recovery}）。"
     if event.kind == "vicious_mockery_consumed":
         return summary.replace("用掉了恶言相加的下击劣势", "这次攻击受到恶言相加的劣势影响")
@@ -829,6 +830,11 @@ def _narration_events(result: Resolution):
             e for e in result.events if (disclosed(e) or e.public is True and e.kind in _SHARED_ROLLS)
             and not (type(e.payload.get("event_id")) is int and e.payload["event_id"] < 0)
         ))
+    # A second strike can kill a drained creature in this same public batch.
+    # Never infer its fate from the private roster or a later visibility change.
+    deaths = {e.actor_id for e in result.events if e.public is True and (
+        e.kind == "died" or e.kind == "death_save" and e.payload.get("dead") is True
+    )}
     batches = groupby(_cast_events(result), key=disclosed)
     facts = (fact for visible, batch in batches if visible for fact in _group_summaries(batch))
     for event, summary in facts:
@@ -872,7 +878,7 @@ def _narration_events(result: Resolution):
                      "spirit_guardians": "灵体守卫"}.get(event.payload.get("effect"))
             if spell:
                 summary = f"你结束了对{spell}的专注。"
-        summary = _tactical_summary(event, summary, party=party)
+        summary = _tactical_summary(event, summary, party=party, deaths=deaths)
         if lighting:
             summary = _lighting_summary(event, summary)
         if (summary and event.kind == "damage"
