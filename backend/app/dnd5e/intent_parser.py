@@ -76,8 +76,22 @@ _BARD_FEATURE = re.compile(
     r"(?P<cutting_words>尖刻嘲弄|cutting_?words)|(?P<bardic_inspiration>诗人激励|bardic_?inspiration)"
     r"|万事通|jack_?of_?all_?trades", re.IGNORECASE,
 )
+_SHAPE = r"(?:荒野形态|野性变身|wild_?shape)"
+_RESURGENCE = re.compile(r"荒野复苏|wild_?resurgence", re.IGNORECASE)
+_AID = r"(?:大地之助|land['’]?s_?aid)"
+_SHILLELAGH = r"(?:橡棍术?|shillelagh)"
+_WISP = r"(?:星辰微光|星光微曳|starry_?wisp)"
+_FROST = r"(?:冷冻射线|冰冻射线|ray_?of_?frost)"
+_WAVE = r"(?:雷鸣波|thunderwave)"
+_MOON = r"(?:月华(?:之光|光柱|术)?|月光柱|moonbeam)"
+_CHANGE_FORM = r"(?:化身[为成]?|变身[为成]?|变成|变为|切换[为到])"
+_DRUID = re.compile(
+    rf"{_SHAPE}|{_RESURGENCE.pattern}|{_AID}|{_SHILLELAGH}|{_WISP}|{_FROST}|{_WAVE}|{_MOON}"
+    rf"|荒野(?:次数|变身|伙伴)|兽形|恢复人形|变回人形|{_CHANGE_FORM}(?:巨狼蛛|狼)"
+    r"|狼(?:蛛)?(?:撕|噬)?咬|wolf_?bite|wolf_?spider_?bite|力场|钝击|尖刺生长|spike_?growth", re.IGNORECASE,
+)
 SUPPORT_SPELLS = frozenset({"bless", "healing_word", "cure_wounds"})
-READY_CANTRIPS = ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery")
+READY_CANTRIPS = ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery", "starry_wisp", "ray_of_frost")
 _FEATURES = {
     "second_wind": r"(?:回气|重振精神|second_?wind)(?:恢复生命值|疗伤|自疗)?",
     "action_surge": r"(?:动作如潮|action_?surge)",
@@ -464,6 +478,22 @@ def _bard_extension(first, tail, connector):
     ) or re.match(r"(?:再)?(?:给|为|对|向|在)", fragment) and not re.search(_NEXT_ACTION, fragment))
 
 
+def _druid_extension(first, tail, connector):
+    """Keep an attached heal, damage choice, form or area restriction on its command."""
+    if not tail or not _DRUID.search(first + tail):
+        return False
+    boundary = _BOUNDARY.search(tail, 1)
+    fragment = normalize("NFKC", tail[:boundary.start()] if boundary else tail)
+    if connector.startswith("并"):
+        return bool(_DRUID.search(first + fragment))
+    if re.match(r"[朝向往]?[东西南北](?:方|边)?(?:施放|施展|释放|走|移动|前往|攻击)", fragment):
+        return False
+    return bool(_DRUID.search(first) and re.match(
+        rf"(?:再|改为|改用)?(?:指定|选择|目标|追加|还有|治疗|自疗|恢复自己|击退|推退|"
+        rf"免费|消耗|花费|升环|(?:用|使用)?{_N}环|力场|钝击|{_CELL}|[朝向往]?[东西南北])", fragment,
+    ))
+
+
 def split_clauses(text: str) -> tuple[str, str | None]:
     """Normalize only the executable human clause. Control IDs stay byte-exact."""
     normalized = _normalize(text)
@@ -481,7 +511,8 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         # The attack and its consecration, or the condition to remove, form
         # one instruction. A malformed modifier must not authorize the prefix.
         first, next_part = (re.sub(r"\s+", "", part) for part in (head, tail))
-        if _sorcerer_extension(first, next_part, match[0]) or _bard_extension(first, next_part, match[0]):
+        if (_sorcerer_extension(first, next_part, match[0]) or _bard_extension(first, next_part, match[0])
+                or _druid_extension(first, next_part, match[0])):
             continue
         # A second strike, technique or payment belongs to the same grant.
         # Even an invalid qualifier must not leave an executable cheaper prefix.
@@ -556,10 +587,15 @@ def bard_clause(text: str) -> bool:
     return bool(_BARD_SPELL.search(compact) or _BARD_FEATURE.search(compact))
 
 
+def mentions_druid(text: str) -> bool:
+    return bool(_DRUID.search(re.sub(r"\s+", "", normalize("NFKC", text))))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
-                and not monk_clause(clause) and not sorcerer_clause(clause) and not bard_clause(clause))
+                and not monk_clause(clause) and not sorcerer_clause(clause) and not bard_clause(clause)
+                and not mentions_druid(clause))
 
 
 @dataclass(frozen=True)
@@ -621,6 +657,11 @@ class ParsedIntent:
     metamagic: str | None = None
     heightened_target: TargetRef | None = None
     direction: str | None = None
+    form_id: str | None = None
+    damage_type: str | None = None
+    shillelagh: bool = False
+    damage_targets: tuple[TargetRef, ...] = ()
+    heal_self: bool = False
 
 
 def _ready_args(compact, state, rules):
@@ -635,7 +676,9 @@ def _ready_args(compact, state, rules):
     for key in READY_CANTRIPS:
         spell = rules.spells.get(key)
         if ((spell and label == spell.zh) or (key == "eldritch_blast" and re.fullmatch(_BLAST, label, re.IGNORECASE))
-                or (key == "vicious_mockery" and re.fullmatch(_MOCKERY, label, re.IGNORECASE))):
+                or (key == "vicious_mockery" and re.fullmatch(_MOCKERY, label, re.IGNORECASE))
+                or (key == "starry_wisp" and re.fullmatch(_WISP, label, re.IGNORECASE))
+                or (key == "ray_of_frost" and re.fullmatch(_FROST, label, re.IGNORECASE))):
             if near or key not in pc.get("spells", ()) or match["attack"] == "射击":
                 return {}
             if response not in (None, "攻击", "反击", "施放", "释放") and not (
@@ -957,6 +1000,21 @@ def _area_point_args(compact, spell, *, base=1):
     return {"action": "cast_spell", "slot_level": level, "point": (int(x), int(y))}
 
 
+def _target_cantrip(compact, state, rules, key, pattern):
+    """An exact creature slot. No spell levels, coordinates or fallback target."""
+    args = {"spell_id": key}
+    if "环" in compact or _POINT.search(compact):
+        return args
+    cast = rf"(?:使用|用|施放|施展|释放)?(?:戏法)?{pattern}"
+    aim = r"(?:向|对着?|朝着?|瞄准)"
+    match = (re.fullmatch(rf"{_ACTION_LEAD}{aim}(.+?),?{cast}", compact, re.IGNORECASE)
+             or re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:攻击|打击|打向|打|{aim})?(.+)", compact, re.IGNORECASE))
+    if not match:
+        return args
+    target = _target(match[1], state, "weapon_target", None, rules)
+    return dict(args, action="cast_spell", target=target) if target.direct else args
+
+
 def _bard_args(compact, state, rules):
     """Bind one spell, its complete target and its explicit or base level."""
     compact = re.sub(rf"《({_BARD_SPELL.pattern})》", r"\1", compact, flags=re.IGNORECASE)
@@ -970,17 +1028,7 @@ def _bard_args(compact, state, rules):
     if _DENY.search(compact) or _EXCLUSION.search(compact) or len(_BARD_SPELL.findall(compact)) != 1:
         return {}
     if re.search(_MOCKERY, compact, re.IGNORECASE):
-        args = {"spell_id": "vicious_mockery"}
-        if "环" in compact or _POINT.search(compact):
-            return args
-        cast = rf"(?:使用|用|施放|施展|释放)?(?:戏法)?{_MOCKERY}"
-        aim = r"(?:向|对着?|朝着?|瞄准)"
-        match = (re.fullmatch(rf"{_ACTION_LEAD}{aim}(.+?),?{cast}", compact, re.IGNORECASE)
-                 or re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:攻击|打击|打向|打|{aim})?(.+)", compact, re.IGNORECASE))
-        if not match:
-            return args
-        target = _target(match[1], state, "vicious_mockery", None, rules)
-        return dict(args, action="cast_spell", target=target) if target.direct else args
+        return _target_cantrip(compact, state, rules, "vicious_mockery", _MOCKERY)
     levels = re.findall(rf"({_N})环", compact)
     if any(level not in ("1", "2", "一", "二", "两") for level in levels):
         return {}
@@ -993,6 +1041,106 @@ def _bard_args(compact, state, rules):
     if re.search(_FAERIE_FIRE, compact, re.IGNORECASE):
         return dict(_area_point_args(compact, _FAERIE_FIRE), spell_id="faerie_fire")
     return dict(_area_point_args(compact, _SHATTER, base=2), spell_id="shatter")
+
+
+def _lands_aid_args(compact, state, rules):
+    """Bind damage and healing independently, never infer an extra recipient."""
+    args = {"feature_id": "lands_aid"}
+    point = rf"(?:在|向|对)?{_CELL}"
+    cast = rf"(?:使用|用|发动|施展|施放|释放)?{_AID}"
+    match = re.fullmatch(rf"{_ACTION_LEAD}(?:{point}{cast}|{cast}{point}),?(?P<targets>.+)", compact, re.IGNORECASE)
+    if not match or len(_POINT.findall(compact)) != 1:
+        return args
+    text = match["targets"]
+    heal = r"(?:治疗|治愈|医治)(?:我自己|自己|自身|我)|自疗"
+    if re.fullmatch(heal, text):
+        targets, self_heal = (), True
+    elif attack := re.fullmatch(rf"(?:攻击|打击|伤害)(.+?)(,?(?:并且?|同时|和)(?:{heal}))?", text):
+        labels = re.split(r"、|,|和|与|以及|及", attack[1])
+        targets = tuple(_target(label, state, "weapon_target", None, rules) for label in labels)
+        if not all(ref.direct for ref in targets) or len(set(targets)) != len(targets):
+            return args
+        self_heal = bool(attack[2])
+    else:
+        return args
+    return dict(args, action="use_feature", point=tuple(map(int, _POINT.search(compact).groups())),
+                damage_targets=targets, heal_self=self_heal)
+
+
+def _druid_attack(compact, state, rules):
+    """A natural attack or an explicitly typed staff strike cannot turn into another weapon."""
+    imbued = bool(re.search(_SHILLELAGH, compact, re.IGNORECASE))
+    staff = _SHILLELAGH if imbued else rf"(?:{_WEAPONS['quarterstaff']})"
+    bite = r"(?P<beast>巨狼蛛|狼)(?:噬咬|撕咬|咬[击向]?)"
+    strike = rf"(?:{bite}|{staff}(?P<damage>力场|钝击)?(?:伤害)?)(?:攻击|打击|敲击|击打|打)?"
+    match = re.fullmatch(rf"{_ACTION_LEAD}(?:使用|用)?{strike}(?P<label>.+)", compact, re.IGNORECASE)
+    if not match or _POINT.search(compact):
+        return {}
+    target = _target(match["label"], state, "weapon_target", None, rules)
+    # Retain the same requested attack for unknown and unseen targets. The
+    # refusal must not disclose whether the target exists behind a wall.
+    args = {"action": "attack" if target.direct else None, "target": target}
+    if match["beast"]:
+        weapon = "wolf_bite" if match["beast"] == "狼" else "giant_wolf_spider_bite"
+        return dict(args, weapons=(weapon,))
+    return dict(args, weapons=("quarterstaff",), shillelagh=imbued,
+                damage_type="bludgeoning" if match["damage"] == "钝击" else "force")
+
+
+def _druid_args(compact, state, rules):
+    compact = re.sub(rf"《({_WISP}|{_FROST}|{_SHILLELAGH}|{_WAVE}|{_MOON}|{_AID})》", r"\1", compact, flags=re.IGNORECASE)
+    if _RESURGENCE.search(compact) or (re.search(rf"{_SHAPE}|荒野次数|兽形", compact, re.IGNORECASE)
+                                     and re.search(r"法术位|槽位|环位|[一二两12]环", compact)):
+        return {"feature_id": "wild_resurgence"}
+    if re.fullmatch(rf"{_BONUS_LEAD}(?:(?:解除|结束|退出|取消)(?:{_SHAPE}|兽形)|恢复人形|变回人形)", compact, re.IGNORECASE):
+        return {"action": "use_feature", "feature_id": "end_wild_shape"}
+    if re.fullmatch(
+        rf"{_ACTION_LEAD}(?:结束|停止|解除|放弃|取消)(?:(?:对)?{_MOON}(?:的?专注)?|专注[:]?{_MOON})", compact, re.IGNORECASE,
+    ):
+        return {"action": "end_concentration", "spell_id": "moonbeam"}
+    if "预备" in compact:
+        return _ready_args(compact, state, rules)
+    if _DENY.search(compact) or _EXCLUSION.search(compact):
+        return {}
+    shape = rf"(?:使用|用|发动|开启)?(?:{_SHAPE}|荒野变身)"
+    if match := re.fullmatch(
+        rf"{_BONUS_LEAD}(?:{shape}[:,]?{_CHANGE_FORM}?|{_CHANGE_FORM})(狼|巨狼蛛)(?:形态)?", compact, re.IGNORECASE,
+    ):
+        form = "wolf" if match[1] == "狼" else "giant_wolf_spider"
+        return {"action": "use_feature", "feature_id": "wild_shape", "form_id": form}
+    if re.search(_AID, compact, re.IGNORECASE):
+        return _lands_aid_args(compact, state, rules)
+    if re.search(_MOON, compact, re.IGNORECASE):
+        move = rf"(?:(?:把|将)?{_MOON}(?:移动|移|挪)|(?:移动|挪动){_MOON})"
+        if re.fullmatch(rf"{_ACTION_LEAD}{move}(?:到|至|向)?{_CELL}", compact, re.IGNORECASE):
+            return {"action": "move_moonbeam", "spell_id": "moonbeam",
+                    "point": tuple(map(int, _POINT.search(compact).groups()))}
+        return dict(_area_point_args(compact, _MOON, base=2), spell_id="moonbeam")
+    if re.search(_WAVE, compact, re.IGNORECASE):
+        args = {"spell_id": "thunderwave"}
+        slot = r"(?:升环(?:到|至)?)?[一二两12]环(?:法术位)?"
+        cast = rf"(?:施放|释放|施展|使用|用)?(?:{slot}(?:施放|施展)?)?{_WAVE}"
+        aim = r"(?:向|朝|往)?[东西南北](?:方|边)?"
+        if re.fullmatch(rf"{_ACTION_LEAD}(?:(?:(?:用|使用)?{slot})?{aim}{cast}|{cast}{aim})", compact, re.IGNORECASE):
+            if len(re.findall("[一二两12]环", compact)) > 1 or "升" in compact and not re.search("[二两2]环", compact):
+                return args
+            return dict(args, action="cast_spell", direction=_CONE_DIRECTIONS[re.search("[东西南北]", compact)[0]],
+                        slot_level=2 if re.search("[二两2]环", compact) else 1)
+        return args
+    for key, pattern in (("starry_wisp", _WISP), ("ray_of_frost", _FROST)):
+        if re.search(pattern, compact, re.IGNORECASE):
+            return _target_cantrip(compact, state, rules, key, pattern)
+    if re.search(_SHILLELAGH, compact, re.IGNORECASE):
+        staff = rf"(?:{_WEAPONS['quarterstaff']})"
+        cast = rf"(?:施放|释放|施展|使用|用)?{_SHILLELAGH}"
+        if re.fullmatch(
+            rf"{_BONUS_LEAD}(?:(?:对|给|为){staff}{cast}|{cast}(?:(?:加持|施放在|在){staff}上?)?)", compact, re.IGNORECASE,
+        ):
+            return {"action": "cast_spell", "spell_id": "shillelagh", "weapons": ("quarterstaff",)}
+        return _druid_attack(compact, state, rules) or {"spell_id": "shillelagh"}
+    if re.search(rf"{_SHAPE}|荒野变身|兽形", compact, re.IGNORECASE):
+        return {"feature_id": "wild_shape"}
+    return _druid_attack(compact, state, rules)
 
 
 def _mark_args(compact, state, rules, *, spell_id="hunters_mark"):
@@ -1754,6 +1902,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     compact = re.sub(r"\s+", "", text).rstrip("!。")
     if feature := _BARD_FEATURE.search(compact):
         return intent(feature_id=feature.lastgroup)
+    if _DRUID.search(compact):
+        return intent(**_druid_args(compact, state, rules))
     if _BARD_SPELL.search(compact):
         return intent(**_bard_args(compact, state, rules))
     if _SORCERER.search(compact):
