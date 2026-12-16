@@ -3787,7 +3787,14 @@ class _Turn:
             obj["closed"] = False
             summary = f"{self.name(actor)}打开了{obj['name']}。"
         elif m25_enabled(self.state) and action == "close":
-            require(door is not None and not obj["closed"] and position(dest) not in self.occupied(None), "cannot_close")
+            require(door is not None and not obj["closed"], "cannot_close")
+            threshold = set(map(position, door["cells"]))
+            # Authorization can only use doorway occupants the actor can see.
+            occupied = any(row.get("pos") is not None and position(row["pos"]) in threshold
+                           and "dead" not in self.conditions(person)
+                           and actor_visible(self.state, self.grid, actor, person)
+                           for person, row in self.actors.items())
+            require(not occupied, "cannot_close")
             obj["closed"] = True
             summary = f"{self.name(actor)}关上了{obj['name']}。"
         elif action == "unlock":
