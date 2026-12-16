@@ -458,11 +458,37 @@ def _normalize(text):
     return "" if normalized.startswith("dnd5e_") else normalized
 
 
+M25_SPELLS = {
+    "hypnotic_pattern": r"(?:催眠图纹|hypnotic_?pattern)",
+    "haste": r"(?:加速术|haste)",
+    "revivify": r"(?:回生术|revivify)",
+}
+_HASTE_SOURCE = r"加速术?的?(?:额外)?动作"
+_M25 = re.compile(
+    r"(?P<cunning_strike>诡诈打击|cunning_?strike)"
+    rf"|(?P<haste_action>{_HASTE_SOURCE}|haste_?action|action_source)"
+    r"|(?P<shake_awake>摇醒|shake_?awake)"
+    r"|(?P<tactical_shift>战术转移|tactical_?shift|shift_to|回气|重振精神|second_?wind)"
+    r"|(?P<ring>戒指|ring_?of_?protection)|"
+    + "|".join(f"(?P<{key}>{label})" for key, label in M25_SPELLS.items()), re.IGNORECASE,
+)
+
+
+def m25_clause(state, text):
+    """Inspect the whole order before look/control dispatch or splitting off a tail."""
+    if (state.get("meta") or {}).get("m25_rules") is True:
+        match = _M25.search(re.sub(r"\s+", "", normalize("NFKC", text)))
+        return match.lastgroup if match else None
+    return None
+
+
 def _spell_ids(text, rules):
+    # New spells have their own exact grammar. The shared rules catalogue
+    # must not change old saves' generic verb detection or clause boundaries.
     return [key for key, spell in rules.spells.items()
-            if spell.zh in text or key in text or spell.name.casefold() in text.casefold()
+            if key not in M25_SPELLS and (spell.zh in text or key in text or spell.name.casefold() in text.casefold()
             or key == "mage_hand" and "法术之手" in text
-            or key == "minor_illusion" and re.search(r"(?:用|施放|施展|释放)幻象(?:制造|造出|变出)", text)]
+            or key == "minor_illusion" and re.search(r"(?:用|施放|施展|释放)幻象(?:制造|造出|变出)", text))]
 
 
 # A conjunction can describe one stimulus ("木箱并发出声音") or multiple objects.
@@ -772,6 +798,7 @@ class ParsedIntent:
     beams: tuple[tuple[TargetRef, int], ...] = ()
     dispel_area: str | None = None
     excluded_actor_ids: tuple[str, ...] = ()
+    action_source: str | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -1159,6 +1186,101 @@ def _m24_args(compact, subject, state, rules):
         return {}
     excluded = ("pc", "ally") if state.get("companion_id") else ("pc",)
     return {"action": "cast_spell", "spell_id": "spirit_guardians", "slot_level": level, "excluded_actor_ids": excluded}
+
+
+def _m25_spell_args(compact, spell_id, state):
+    """Only one literal square or one party member. Never infer a second selector."""
+    name = M25_SPELLS[spell_id]
+    spell = rf"(?:{name}|《{name}》)"
+    if spell_id != "revivify" and re.fullmatch(
+            rf"{_ACTION_LEAD}(?:结束|停止|解除|取消|放弃)(?:对)?{spell}(?:的?专注)?", compact, re.IGNORECASE):
+        return {"action": "end_concentration", "spell_id": spell_id}
+    suffix = _SLOT_SUFFIX if _pact_default(state, None) else r"(?:法术位|位)?"
+    slot = rf"(?:升环(?:到|至)?)?(?P<level>[三四五六七八九3-9])环{suffix}"
+    cast = rf"(?:施放|施展|释放|使用|用)?(?:{slot}(?:的|施放|施展|释放)?)?{spell}"
+    if spell_id == "hypnotic_pattern":
+        aim, label = r"(?:在|向|对|往|到)", _CELL
+    else:
+        aim = r"(?:对|为|向|给)"
+        label = _ally_label(state)
+        if spell_id == "haste":
+            label = rf"(?:自己|我自己|自身|本人|我|pc|{label})"
+    target = rf"{aim}(?P<label>{label})"
+    match = (re.fullmatch(rf"{_ACTION_LEAD}(?:用|使用){slot}{target},?(?:施放|施展|释放){spell}", compact, re.IGNORECASE)
+             or re.fullmatch(rf"{_ACTION_LEAD}{target},?{cast}", compact, re.IGNORECASE)
+             or re.fullmatch(rf"{_ACTION_LEAD}{cast}[:,]?{target}", compact, re.IGNORECASE))
+    if not match:
+        return {}
+    args = {"action": "cast_spell", "spell_id": spell_id, "slot_level": _number(match["level"] or "3")}
+    if spell_id == "hypnotic_pattern":
+        return dict(args, point=tuple(map(int, _POINT.search(match["label"]).groups())))
+    key = "ally" if re.fullmatch(_ally_label(state), match["label"], re.IGNORECASE) else "pc"
+    return dict(args, target=TargetRef(names=(key,), direct=True))
+
+
+def _haste_action_args(body, state, rules):
+    """Parse only the restricted action. Do not recursively run the general command parser."""
+    if re.search(r"附赠|主动作|普通动作|动作如潮|灵巧动作|反应|预备|连击", body):
+        return {}
+    for verb, pattern in (("dash", _DASH), ("disengage", _DISENGAGE), ("hide", _HIDE)):
+        if re.fullmatch(rf"(?:{pattern})(?:动作)?", body):
+            return {"action": "combat_maneuver", "verb": verb}
+    if _BRAZIER.search(body):
+        args = _brazier_args(body, state)
+        return args if args.get("action") == "interact_object" else {}
+    if match := re.fullmatch(r"(?:(?P<equip>穿戴|装备|举起|戴上)|(?P<unequip>卸下|取下|收起))(?:普通)?盾牌", body):
+        return {"action": "interact_object", "verb": match.lastgroup, "target": TargetRef(names=("shield",), direct=True)}
+    for verb, op in (("open", _ACTIONS["open"]), ("close", "关闭|关上|关"), ("pull", _ACTIONS["pull"])):
+        if match := re.fullmatch(rf"(?:{op})(.+)", body):
+            label = match[1]
+            keys = () if label == "门" and verb != "pull" else _label_index(object_rows(state)).get(label)
+            if keys is not None:
+                return {"action": "interact_object", "verb": verb, "target": TargetRef(names=tuple(keys), direct=True)}
+    if _QUALIFIED_MACE.search(body):
+        args = _mace_args(body, state, rules)
+    else:
+        args = _weapon_args(body, state, rules)
+    if args.get("action") == "attack" and not any(args.get(k) for k in ("reckless", "sacred_weapon", "sacred_radiant")):
+        return args
+    return {}
+
+
+def _m25_args(compact, subject, state, rules):
+    if subject in M25_SPELLS:
+        return _m25_spell_args(compact, subject, state)
+    if _DENY.search(compact):
+        return {}
+    if subject == "haste_action":
+        match = re.fullmatch(rf"{_ACTION_LEAD}(?:使用|用|消耗)?{_HASTE_SOURCE}[:,]?(?:来|进行|执行)?(.+)", compact)
+        if match and (args := _haste_action_args(match[1], state, rules)):
+            return dict(args, action_source="haste")
+    elif subject == "shake_awake":
+        match = re.fullmatch(rf"{_ACTION_LEAD}(?:(?:用|使用)?主动作)?摇醒(.+)", compact)
+        if match:
+            target = (TargetRef(names=("ally",), direct=True) if re.fullmatch(_ally_label(state), match[1])
+                      else _named_creature(match[1], state))
+            if target and target.names != ("pc",):
+                return {"action": "shake_awake", "target": target}
+    elif subject == "tactical_shift":
+        match = re.fullmatch(
+            rf"{_BONUS_LEAD}(?:使用|用|开启|启动|发动|激活)?(?:战士特性)?{_FEATURES['second_wind']}"
+            rf"(?:,?(?:并且?)?战术转移(?:到|至)({_CELL}))?", compact, re.IGNORECASE)
+        if match:
+            args = {"action": "use_feature", "feature_id": "second_wind"}
+            if match[1]:
+                args["point"] = tuple(map(int, _POINT.search(match[1]).groups()))
+            return args
+    elif subject == "ring":
+        if "同调" in compact:
+            args = _attunement_args(compact, state)
+            if args and args["target"].names == ("ring_of_protection",):
+                return args
+        elif not _HAND_REFERENCE.search(compact) and not re.search(r"法[术师]之手|mage_?hand", compact, re.IGNORECASE):
+            ref, _ = _interaction_ref(compact, state, "take")
+            if "ring_of_protection" in ref.names:
+                return {"action": "interact_object", "verb": "take", "target": ref}
+    # Includes Cunning Strike. Only an authenticated host button can select it.
+    return {}
 
 
 def _tier_spell_args(compact, state, rules):
@@ -2459,6 +2581,10 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
     if state.get("pending"):
         return ParsedIntent(text, None, "control")
+    if subject := m25_clause(state, text):
+        text = _normalize(text)
+        compact = re.sub(r"\s+", "", text).rstrip("!。")
+        return ParsedIntent(text, None, **_m25_args(compact, subject, state, rules))
     text, tail = split_clauses(text, companion=bool(state.get("companion_id")))
 
     def intent(action=None, **parts):
