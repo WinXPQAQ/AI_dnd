@@ -151,7 +151,7 @@ EQUIPMENT = {
 }
 
 SHIELD_TRAINED_CLASSES = frozenset({"fighter", "paladin", "ranger", "cleric", "druid", "barbarian"})
-TWO_HANDED_WEAPONS = frozenset({"greataxe", "longbow", "shortbow"})
+TWO_HANDED_WEAPONS = frozenset({"glaive", "greataxe", "longbow", "shortbow"})
 
 M22_MAGIC_ITEMS = frozenset({"potion_of_greater_healing", "cloak_of_protection", "stone_of_good_luck"})
 
@@ -235,6 +235,33 @@ WEAPONS = {
     "longbow": {"name": "长弓", "range_ft": 150, "long_range_ft": 600, "damage": "1d8",
                 "damage_type": "piercing", "ability": "dex"},
 }
+
+WEAPON_MASTERY = {
+    "dagger": "nick", "glaive": "graze", "greataxe": "cleave", "handaxe": "vex",
+    "javelin": "slow", "longbow": "slow", "longsword": "sap", "mace": "sap",
+    "quarterstaff": "topple", "shortbow": "vex", "shortsword": "vex",
+}
+WEAPON_NAMES = {
+    "dagger": "匕首", "glaive": "长柄刀", "greataxe": "巨斧", "handaxe": "手斧",
+    "javelin": "标枪", "longbow": "长弓", "longsword": "长剑", "mace": "钉头锤",
+    "quarterstaff": "短棍", "shortbow": "短弓", "shortsword": "短剑",
+}
+MASTERY_NAMES = {
+    "cleave": "顺劈", "graze": "擦伤", "nick": "迅击", "sap": "削弱",
+    "slow": "减速", "topple": "绊倒", "vex": "扰乱",
+}
+LIGHT_WEAPONS = frozenset({"dagger", "handaxe", "shortsword"})
+HEAVY_WEAPONS = {"glaive": "str", "greataxe": "str", "longbow": "dex"}
+SIMPLE_WEAPONS = frozenset({"dagger", "handaxe", "javelin", "mace", "quarterstaff", "shortbow"})
+MASTERY_DEFAULTS = {
+    "fighter": ("longsword", "longbow", "dagger"),
+    "barbarian": ("greataxe", "handaxe"),
+    "paladin": ("longsword", "javelin"),
+    "ranger": ("longbow", "shortsword"),
+    "rogue": ("shortsword", "dagger"),
+}
+MASTERY_LEVEL_FOUR = {"fighter": "glaive", "barbarian": "quarterstaff"}
+M27_MAGIC_WEAPONS = {"longsword_plus_1": "longsword", "longbow_plus_1": "longbow"}
 
 # The implemented weapons that are simple melee or light martial melee.
 MONK_WEAPONS = frozenset({"dagger", "handaxe", "javelin", "mace", "quarterstaff", "shortsword"})

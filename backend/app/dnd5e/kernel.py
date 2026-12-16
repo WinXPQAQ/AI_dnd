@@ -21,7 +21,8 @@ from . import encounter
 from .compendium import (
     CLASSES, DEFAULT_RULES, EXTRA_ATTACK_CLASSES, LEVEL_FIVE_SPELLS, LEVEL_FOUR_FEATS, LEVEL_FOUR_POOL_GAINS, LEVEL_FOUR_SPELLS,
     M24_LEVEL_FIVE_SPELLS, M25_LEVEL_FIVE_SPELLS, M26_LEVEL_FIVE_SPELLS, MONK_WEAPONS, PRIMARY_ABILITIES, SHIELD_TRAINED_CLASSES, SORCERER_SPELLS,
-    TWO_HANDED_WEAPONS, WILD_SHAPE_FORMS, full_caster_slots,
+    TWO_HANDED_WEAPONS, WILD_SHAPE_FORMS, full_caster_slots, HEAVY_WEAPONS, LIGHT_WEAPONS,
+    M27_MAGIC_WEAPONS, MASTERY_DEFAULTS, MASTERY_LEVEL_FOUR, SIMPLE_WEAPONS, WEAPON_MASTERY, WEAPON_NAMES,
 )
 from .dice import Roller, SeededRng
 from .grid import COMPASS_DIRECTIONS, TacticalGrid, distance_ft, position
@@ -38,6 +39,10 @@ _NO_MOVEMENT = _NO_ACTION - {"incapacitated", "stunned"} | {"grappled", "restrai
 _FAILED_PHYSICAL_SAVES = {"paralyzed", "petrified", "stunned", "unconscious"}
 _LESSER_RESTORATION_CONDITIONS = {"blinded", "deafened", "paralyzed", "poisoned"}
 _RESTORED_CONDITION_NAMES = {"blinded": "目盲", "deafened": "耳聋", "paralyzed": "麻痹", "poisoned": "中毒"}
+_LIGHT_ATTACK_SOURCES = ("light", "nick")
+_MASTERY_EFFECTS = {"weapon_sap", "weapon_vex", "weapon_slow"}
+_M27_ATTACK_FACTS = ("weapon_id", "weapon_instance_id", "weapon_name", "mastery", "attack_id",
+                     "parent_attack_id", "action_source", "strike_index", "cleave", "nick", "light_offhand")
 SPIRITUAL_WEAPON_MOVE_FT = 20
 _SIZE_RANK = {size: rank for rank, size in enumerate(("tiny", "small", "medium", "large", "huge", "gargantuan"))}
 _MONK_BONUS_FEATURES = ("martial_arts", "flurry_of_blows", "patient_defense", "step_of_the_wind")
@@ -100,7 +105,7 @@ def lighting_enabled(state):
 
 
 def private_visibility(state):
-    return (lighting_enabled(state) or encounter.companion(state) is not None or m26_enabled(state)
+    return (lighting_enabled(state) or encounter.companion(state) is not None or m26_enabled(state) or m27_enabled(state)
             or m23_enabled(state) and state["actors"].get(state.get("player_id"), {}).get("level", 1) >= 5)
 
 
@@ -644,6 +649,120 @@ def m26_enabled(state):
     return (state.get("meta") or {}).get("m26_rules") is True
 
 
+def m27_enabled(state):
+    return (state.get("meta") or {}).get("m27_rules") is True
+
+
+def two_handed_weapon(state, weapon):
+    return weapon in TWO_HANDED_WEAPONS and (weapon != "glaive" or m27_enabled(state))
+
+
+def weapon_proficient(row, weapon):
+    class_id = advancement_class(row)
+    return (weapon in SIMPLE_WEAPONS or class_id in ("fighter", "barbarian", "paladin", "ranger")
+            and weapon in WEAPON_MASTERY or class_id in ("monk", "rogue") and weapon in LIGHT_WEAPONS
+            or weapon in row.get("weapon_proficiencies", ()))
+
+
+def weapon_mastery_cap(state, actor):
+    if not m27_enabled(state) or actor != state.get("player_id"):
+        return 0
+    row = state["actors"][actor]
+    class_id = advancement_class(row)
+    return len(MASTERY_DEFAULTS.get(class_id, ())) + int(
+        class_id in MASTERY_LEVEL_FOUR and row.get("level", 1) >= 4
+    )
+
+
+def mastery_weapon_eligible(row, weapon):
+    class_id = advancement_class(row)
+    if class_id == "rogue":
+        return weapon in SIMPLE_WEAPONS or weapon == "shortsword"
+    return (weapon in WEAPON_MASTERY and weapon_proficient(row, weapon)
+            and (class_id != "barbarian" or weapon not in ("shortbow", "longbow")))
+
+
+def mastery_for_weapon(state, actor, weapon_id):
+    if weapon_mastery_cap(state, actor):
+        row = state["actors"][actor]
+        if weapon_id in row.get("mastered_weapon_ids", ()) and mastery_weapon_eligible(row, weapon_id):
+            return WEAPON_MASTERY[weapon_id]
+    return None
+
+
+def mastery_swap_plan(state, actor, swaps):
+    cap = weapon_mastery_cap(state, actor)
+    require(cap, "mastery_unavailable")
+    row = state["actors"][actor]
+    current = row.get("mastered_weapon_ids", ())
+    limit = 1 if advancement_class(row) in MASTERY_LEVEL_FOUR else 2
+    require(isinstance(swaps, list) and 1 <= len(swaps) <= limit, "invalid_mastery_swaps")
+    changes = {}
+    for swap in swaps:
+        require(isinstance(swap, dict) and swap.keys() == {"from", "to"}, "invalid_mastery_swaps")
+        old, new = swap["from"], swap["to"]
+        require(isinstance(old, str) and isinstance(new, str) and old in current and old not in changes
+                and new not in current and new not in changes.values() and mastery_weapon_eligible(row, new),
+                "invalid_mastery_swaps")
+        changes[old] = new
+    result = [changes.get(weapon, weapon) for weapon in current]
+    require(len(result) == cap and len(set(result)) == cap, "invalid_mastery_swaps")
+    return result
+
+
+def _fill_weapon_mastery(state, actor):
+    cap = weapon_mastery_cap(state, actor)
+    if not cap:
+        return
+    row = state["actors"][actor]
+    class_id = advancement_class(row)
+    selected = row.setdefault("mastered_weapon_ids", list(MASTERY_DEFAULTS[class_id]))
+    candidates = (MASTERY_LEVEL_FOUR.get(class_id), *sorted(WEAPON_MASTERY))
+    selected.extend(weapon for weapon in candidates if len(selected) < cap
+                    and weapon is not None and weapon not in selected and mastery_weapon_eligible(row, weapon))
+
+
+def mastery_marks(state, kind, target, *, source=None):
+    if not m27_enabled(state):
+        return []
+    return [key for key, effect in state["effects"].items()
+            if effect["kind"] == kind and target in effect["targets"]
+            and (source is None or effect["owner"] == source)]
+
+
+def _light_trigger(state, actor, profile):
+    row = state["actors"][actor]
+    if row.get("light_trigger_turn") != state["turn_id"]:
+        return None
+    triggers = row.get("light_triggers", {})
+    weapon = profile["weapon_id"]
+    primary = triggers.get(weapon)
+    distinct = next((trigger for key, trigger in triggers.items() if key != weapon), None)
+    if distinct:
+        return distinct
+    if primary and weapon_quantity(row, weapon) > int(primary["held"]):
+        return primary
+    return None
+
+
+def light_attack_refusal(state, actor, profile, action_source):
+    row = state["actors"][actor]
+    if (not m27_enabled(state) or actor != state.get("player_id") or action_source not in _LIGHT_ATTACK_SOURCES
+            or state["mode"] != "turn_based" or not is_active(state, actor) or state.get("pending")
+            or state.get("ending") or conditions_for(state, actor) & _NO_ACTION
+            or row.get("light_attack_turn") == state["turn_id"]):
+        return "light_attack_unavailable"
+    if not profile or profile.get("weapon_id") not in LIGHT_WEAPONS or profile.get("weapon_instance_id"):
+        return "invalid_light_weapon"
+    if action_source == "nick" and mastery_for_weapon(state, actor, profile["weapon_id"]) != "nick":
+        return "nick_unavailable"
+    if action_source == "light" and not row["resources"]["bonus"]:
+        return "resource_spent"
+    if _light_trigger(state, actor, profile) is None:
+        return "light_attack_unavailable"
+    return None
+
+
 def active_area_effects(state, kind):
     return (effect for effect in state["effects"].values()
             if effect["kind"] == kind and effect["expires_at_sec"] > state["clock_sec"])
@@ -1095,6 +1214,11 @@ def dispel_effect_handle(state, grid, actor, effect_id, effect):
 
 def weapon_instance(state, actor, instance_id):
     item = state["objects"].get(instance_id) if isinstance(instance_id, str) else None
+    if m27_enabled(state) and item and (base := M27_MAGIC_WEAPONS.get(item.get("equipment_id"))):
+        if (item.get("weapon_id") == base and item.get("holder") == actor and not item.get("hidden")
+                and not item.get("spent") and not state["actors"][actor].get("wild_shape_form")):
+            return item
+        return None
     if (m23_enabled(state) and item and item.get("equipment_id") == "mace_plus_1"
             and item.get("weapon_id") == "mace" and item.get("holder") == actor
             and not item.get("hidden") and not item.get("spent") and not state["actors"][actor].get("wild_shape_form")):
@@ -1476,8 +1600,9 @@ def movement_allowance(state, actor):
     row = state["actors"][actor]
     stride = longstrider_effect(state, actor)
     slowed = effect_key(state, actor, "ray_of_frost") is not None
+    weapon_slowed = bool(mastery_marks(state, "weapon_slow", actor))
     speed = max(0, base_speed(row) + (stride["speed_bonus_ft"] if stride else 0)
-                - 5 * exhaustion_level(row) - 10 * slowed)
+                - 5 * exhaustion_level(row) - 10 * (slowed + weapon_slowed))
     if effect_key(state, actor, "stunning_strike_slow"):
         speed //= 2
     if m24_enabled(state) and any(effect["kind"] == "spirit_guardians" and actor in effect.get("covered", ())
@@ -1524,7 +1649,10 @@ def actor_visible(state, grid, viewer, actor):
     if m26_enabled(state) and _m26_hidden(state, actor):
         return False
     origin = state["actors"].get(viewer, {}).get("pos")
-    dest = state["actors"][actor].get("pos")
+    row = state["actors"][actor]
+    if m27_enabled(state) and row.get("hidden"):
+        return False
+    dest = row.get("pos")
     return (blindsight_reaches(state, grid, viewer, origin, dest)
             or dest is not None and "invisible" not in conditions_for(state, actor)
             and viewer in state["actors"] and visible_cell(state, grid, viewer, dest))
@@ -1745,6 +1873,12 @@ def from_seed(seed, rules=DEFAULT_RULES):
         state["meta"].pop("companion_follow_anchors", None)
     if "traps" in seed:
         state["traps"] = deepcopy(seed["traps"])
+    if m27_enabled(state):
+        actor = state["player_id"]
+        row = state["actors"][actor]
+        if (starter := MASTERY_LEVEL_FOUR.get(advancement_class(row))) and starter not in row.get("weapons", ()):
+            row.setdefault("weapons", []).append(starter)
+        _fill_weapon_mastery(state, actor)
     return state
 
 
@@ -1886,6 +2020,10 @@ class _Turn:
             # Its private sequence number must stay out of public history.
             if str(payload.get("cast_id", "")).startswith("cast:-"):
                 payload.pop("cast_id")
+            if m27_enabled(self.state):
+                for key in ("attack_id", "parent_attack_id"):
+                    if str(payload.get(key, "")).startswith("attack:-"):
+                        payload.pop(key)
             if "targets" in payload:
                 payload["targets"] = [person for person in payload["targets"]
                                       if person not in self.actors or self.visible(person)]
@@ -1929,8 +2067,11 @@ class _Turn:
         actor, args = command.actor_id, command.args
         require(isinstance(actor, str) and actor in self.actors, "unknown_actor")
         if "action_source" in args:
-            require(m25_enabled(self.state) and args["action_source"] == "haste"
-                    and command.kind in ("attack", "combat_maneuver", "interact_object"), "unexpected_arguments")
+            source = args["action_source"]
+            require(m25_enabled(self.state) and source == "haste"
+                    and command.kind in ("attack", "combat_maneuver", "interact_object")
+                    or m27_enabled(self.state) and source in _LIGHT_ATTACK_SOURCES and command.kind == "attack",
+                    "unexpected_arguments")
         if self.state["pending"] is not None:
             require(command.kind not in ("level_up", "attune_item", "unattune_item"), "pending_decision")
             require(command.kind == "respond", "pending_decision")
@@ -2728,6 +2869,9 @@ class _Turn:
         if phase == "end":
             self.actors[actor].pop("m24_dashes", None)
             self.actors[actor].pop("attack_action", None)
+            if m27_enabled(self.state):
+                self.actors[actor].pop("light_trigger_turn", None)
+                self.actors[actor].pop("light_triggers", None)
             self.actors[actor]["resources"].pop("extra_action", None)
             self.oil_hazard(actor)
             self.grease_entry(actor, trigger="turn_end")
@@ -2746,7 +2890,9 @@ class _Turn:
                     # The first initiative turn can reuse the action window of the opener.
                     if reset_resources or self.state["turn_id"] + 2 != effect["exploration_expiry_turn"]:
                         effect["turn_boundary"] = [actor, "end"]
-                elif effect["kind"] == "ray_of_frost" and effect["cast_turn"] == self.state["turn_id"]:
+                elif (effect["kind"] == "ray_of_frost" or effect["kind"] in _MASTERY_EFFECTS) and (
+                    effect["cast_turn"] == self.state["turn_id"]
+                ):
                     # Winning initiative can reuse the exploration opener's turn.
                     continue
                 else:
@@ -2832,7 +2978,8 @@ class _Turn:
             # paused encounter keeps its initiative phase and reaction resources.
             self.state["turn_id"] += ticks
             for effect_id, effect in list(self.effects.items()):
-                if (effect["kind"] in ("guiding_bolt", "vicious_mockery", "starry_wisp", "ray_of_frost")
+                if ((effect["kind"] in ("guiding_bolt", "vicious_mockery", "starry_wisp", "ray_of_frost")
+                     or effect["kind"] in _MASTERY_EFFECTS)
                         and effect["exploration_expiry_turn"] <= self.state["turn_id"]):
                     self.remove_effect(effect_id, "turn_boundary")
             if refresh:
@@ -3051,7 +3198,7 @@ class _Turn:
         if effect is None:
             return
         target = effect["targets"][0] if effect["kind"] in (
-            "longstrider", "ray_of_frost", "stunning_strike_slow", "haste"
+            "longstrider", "ray_of_frost", "stunning_strike_slow", "haste", "weapon_slow",
         ) else None
         before_speed = movement_allowance(self.state, target) if target is not None else 0
         speeds = self.guardian_speeds() if effect["kind"] == "spirit_guardians" else {}
@@ -3077,7 +3224,7 @@ class _Turn:
                 self.remove_summon(summon_id, reason)
         kind = effect["kind"]
         target = effect["targets"][0] if kind in ("guiding_bolt", "turn_undead", "grapple", "longstrider", "helped",
-                                                   "haste", "haste_lethargy", "aid") else None
+                                                   "haste", "haste_lethargy", "aid") or kind in _MASTERY_EFFECTS else None
         if kind == "hypnotic_pattern":
             if "pattern_parent" in effect:
                 target = effect["targets"][0]
@@ -3235,6 +3382,8 @@ class _Turn:
         for key, value in increases.items():
             row["abilities"][key] = row["abilities"].get(key, 10) + value
         self.update_level_four_modifiers(actor, before)
+        if m27_enabled(self.state) and not companion:
+            _fill_weapon_mastery(self.state, actor)
 
         if class_id in ("bard", "cleric", "druid", "sorcerer", "wizard"):
             maximum = row["max_slots"].get("2", 0)
@@ -3917,7 +4066,8 @@ class _Turn:
                    summary=f"{self.name(actor)}恢复了人形。")
 
     def long_rest(self, actor, args):
-        self.keys(args)
+        self.keys(args, *("mastery_swaps",) if m27_enabled(self.state) else ())
+        masteries = mastery_swap_plan(self.state, actor, args["mastery_swaps"]) if "mastery_swaps" in args else None
         self.rest_eligible(actor, short=False)
         row = self.actors[actor]
         last = row.get("last_long_rest_at_sec")
@@ -3935,6 +4085,10 @@ class _Turn:
             self.event("long_rest_interrupted", actor, summary=f"{self.name(actor)}的长休中断。", **details)
         else:
             self.apply_long_rest(actor)
+            if masteries is not None:
+                row["mastered_weapon_ids"] = masteries
+                self.event("weapon_mastery_changed", actor, mastered_weapon_ids=masteries,
+                           summary=f"{self.name(actor)}调整了武器精通。")
         if (companion and companion not in interrupted
                 and (not m24_enabled(self.state) or self.actors[companion]["hp"] > 0)
                 and (ally_last is None or self.state["clock_sec"] - 8 * 3600 - ally_last >= 16 * 3600)):
@@ -4104,6 +4258,10 @@ class _Turn:
                 row = self.actors[actor]
                 quantity = weapon_quantity(row, weapon_id)
                 row.setdefault("weapon_counts", {})[weapon_id] = quantity + 1
+                if m27_enabled(self.state) and obj.get("light_primary") == [actor, self.state["turn_id"]]:
+                    trigger = row.get("light_triggers", {}).get(weapon_id)
+                    if row.get("light_trigger_turn") == self.state["turn_id"] and trigger:
+                        trigger["held"] = True
                 del self.state["objects"][target]
             else:
                 obj.update(holder=actor, pos=None, zone=None)
@@ -5158,15 +5316,21 @@ class _Turn:
     def opportunity(self, reactor, profile, move):
         args = {"target": move["actor"]}
         instance = profile.get("weapon_instance_id")
+        frozen_weapon = {"weapon_id": profile["weapon_id"]} if instance and m27_enabled(self.state) else {}
         options = [PendingOption("opportunity_attack", "借机攻击", "attack",
-                                 {**args, **({"weapon_instance_id": instance} if instance else {})})]
+                                 {**args, **frozen_weapon, **({"weapon_instance_id": instance} if instance else {})})]
         if not instance and reactor == self.state.get("player_id"):
             dest = self.actors[move["actor"]]["pos"]
             for oid in self.state["objects"]:
                 item = weapon_instance(self.state, reactor, oid)
-                if item and distance_ft(self.actors[reactor]["pos"], dest) <= self.rules.weapons[item["weapon_id"]]["reach_ft"]:
+                if item is None:
+                    continue
+                weapon = item["weapon_id"]
+                frozen_weapon = {"weapon_id": weapon} if m27_enabled(self.state) else {}
+                reach = self.rules.weapons[weapon].get("reach_ft")
+                if reach is not None and distance_ft(self.actors[reactor]["pos"], dest) <= reach:
                     options.append(PendingOption(f"opportunity_attack:{oid}", f"用{item['name']}借机攻击", "attack",
-                                                 {**args, "weapon_instance_id": oid}))
+                                                 {**args, **frozen_weapon, "weapon_instance_id": oid}))
         options.append(PendingOption("pass", "放弃", "pass"))
         self.window("reaction", reactor, "是否发动借机攻击？", options,
                     {"kind": "opportunity", "move": move, "profile": profile})
@@ -5190,12 +5354,17 @@ class _Turn:
             if option["command_kind"] == "attack":
                 profile = frame["profile"]
                 if instance := option["args"].get("weapon_instance_id"):
-                    profile = self.weapon_attack_profile(actor, "mace", weapon_instance_id=instance)
-                    require(profile is not None, "weapon_unavailable")
+                    weapon = option["args"].get("weapon_id") if m27_enabled(self.state) else "mace"
+                    profile = self.weapon_attack_profile(actor, weapon, weapon_instance_id=instance)
+                    require(profile is not None and "reach_ft" in profile, "weapon_unavailable")
                 self.spend(actor, "reaction")
-                self.start_attack(actor, move["actor"], profile, after=move)
+                source = {"action_source": "opportunity"} if m27_enabled(self.state) else {}
+                self.start_attack(actor, move["actor"], {**profile, **source}, after=move)
             else:
                 self.resume(move)
+            return
+        if frame["kind"] == "cleave":
+            self.respond_cleave(actor, frame, option)
             return
         if frame["kind"] == "ready_response":
             self.respond_ready(actor, frame, choice)
@@ -5286,7 +5455,8 @@ class _Turn:
             strike_ability = self.weapon_ability(actor, ability)
             modifier = self.modifier(actor, strike_ability)
             spec["attack_bonus"] = modifier
-            if weapon == "unarmed" or weapon in row.get("weapon_proficiencies", ()):
+            if (weapon == "unarmed" or weapon in row.get("weapon_proficiencies", ())
+                    or m27_enabled(self.state) and weapon_proficient(row, weapon)):
                 spec["attack_bonus"] += self.proficiency(actor)
             spec["damage_modifier"] = modifier
             spec["attack_ability"] = strike_ability
@@ -5351,19 +5521,32 @@ class _Turn:
                 profile.update(damage=f"1d{10 if tier_two(self.state, actor, 'druid') else 8}{bonus:+d}",
                                attack_ability="wis", attack_bonus=self.proficiency(actor) + bonus,
                                damage_modifier=0, damage_type="force", shillelagh=True)
-        if m23_enabled(self.state):
+        if m23_enabled(self.state) or m27_enabled(self.state):
             for oid, obj in self.state["objects"].items():
                 if weapon_instance(self.state, actor, oid):
                     profiles[oid] = self.instance_attack_profile(actor, oid, obj)
         if shield_in_use(self.state, actor):
             profiles = {key: profile for key, profile in profiles.items()
-                        if profile.get("weapon_id") not in TWO_HANDED_WEAPONS}
+                        if not two_handed_weapon(self.state, profile.get("weapon_id"))}
         return profiles
 
     def instance_attack_profile(self, actor, oid, item):
         weapon = item["weapon_id"]
         profile = self.rules.weapons[weapon]
         die = martial_arts_die(self.actors[actor])
+        row = self.actors[actor]
+        if m27_enabled(self.state):
+            if weapon not in MONK_WEAPONS:
+                die = None
+            ability = self.weapon_ability(actor, "finesse" if die else profile["ability"])
+            mod = self.modifier(actor, ability)
+            bonus = self.proficiency(actor) if weapon_proficient(row, weapon) else 0
+            archery = 2 if "archery" in row.get("traits", ()) and "reach_ft" not in profile else 0
+            sides = int(profile["damage"][2:])
+            return {**profile, "weapon_id": weapon, "weapon_instance_id": oid, "name": item["name"],
+                    "attack_ability": ability, "attack_bonus": mod + bonus + archery + item["attack_bonus_mod"],
+                    "damage_modifier": mod + item["damage_bonus_mod"],
+                    **({"damage": f"1d{max(die, sides)}", "martial_arts": True} if die else {})}
         ability = self.weapon_ability(actor, "finesse" if die else profile["ability"])
         mod = self.modifier(actor, ability)
         return {**profile, "weapon_id": weapon, "weapon_instance_id": oid, "name": item["name"],
@@ -5377,7 +5560,8 @@ class _Turn:
     def weapon_attack_profile(self, actor, weapon, *, thrown=False, weapon_instance_id=None, action_source=None):
         if weapon_instance_id is not None:
             item = weapon_instance(self.state, actor, weapon_instance_id)
-            if item is None or item["weapon_id"] != weapon or thrown:
+            if (item is None or item["weapon_id"] != weapon or thrown or m27_enabled(self.state)
+                    and two_handed_weapon(self.state, weapon) and shield_in_use(self.state, actor)):
                 return None
             return self.instance_attack_profile(actor, weapon_instance_id, item)
 
@@ -5406,7 +5590,7 @@ class _Turn:
         self.able(actor)
         target = args.get("target")
         weapon = args.get("weapon_id", "unarmed")
-        require(not (isinstance(weapon, str) and weapon.split(":", 1)[0] in TWO_HANDED_WEAPONS
+        require(not (isinstance(weapon, str) and two_handed_weapon(self.state, weapon.split(":", 1)[0])
                      and shield_in_use(self.state, actor)), "two_handed_blocked_by_shield")
         require("weapon_instance_id" not in args or isinstance(args["weapon_instance_id"], str), "invalid_weapon_instance")
         profile = self.weapon_attack_profile(actor, weapon, thrown=thrown, weapon_instance_id=args.get("weapon_instance_id"),
@@ -5421,6 +5605,8 @@ class _Turn:
         if not self.combat():
             require(encounter.hostile_roster(self.state, [target]), "invalid_attack")
         self.attack_geometry(actor, target, profile)
+        if m27_enabled(self.state) and actor == self.state.get("player_id"):
+            require(_m26_target_visible(self.state, self.grid, actor, target), "unseen_target")
         if (profile.get("thrown") or reckless or sacred or radiant or self.grid.fog_cloud_cells
                 or self.grid.lighting_enabled or self.actors[actor].get("wild_shape_form")):
             require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
@@ -5437,8 +5623,19 @@ class _Turn:
         if action_source == "haste":
             self.spend_action(actor, action_source)
             profile = {**profile, "haste": True}
+        elif action_source in _LIGHT_ATTACK_SOURCES:
+            reason = light_attack_refusal(self.state, actor, profile, action_source)
+            require(reason is None, reason)
+            row = self.actors[actor]
+            parent = _light_trigger(self.state, actor, profile)
+            if action_source == "light":
+                self.spend(actor, "bonus")
+            row["light_attack_turn"] = self.state["turn_id"]
+            profile = self.supplemental_attack(profile, actor, action_source, parent["attack_id"])
         else:
             self.spend_attack(actor)
+        if m27_enabled(self.state):
+            profile = {**profile, "action_source": action_source or "attack"}
         if sacred:
             self.activate_sacred_weapon(actor, profile)
         if reckless:
@@ -5446,7 +5643,7 @@ class _Turn:
             frenzy = (rage["started_turn"] if rage is not None and "frenzy" in self.actors[actor].get("traits", ()) else None)
             self.add_effect("reckless_attack", actor, [actor], turn_boundary=[actor, "start"], frenzy_rage_turn=frenzy)
         self.mark_hostility(actor, [target])
-        remaining = 0 if action_source == "haste" else self.actors[actor].get("multiattack", 1) - 1
+        remaining = self.actors[actor].get("multiattack", 1) - 1 if action_source is None else 0
         after = {"kind": "multiattack", "actor": actor, "target": target, "profile": profile,
                  "remaining": remaining} if remaining > 0 else None
         if after is not None:
@@ -5542,7 +5739,7 @@ class _Turn:
     def ready(self, actor, args):
         self.keys(args, "trigger", "weapon_id", "spell_id", "thrown", "weapon_instance_id")
         weapon = args.get("weapon_id")
-        require(not (isinstance(weapon, str) and weapon.split(":", 1)[0] in TWO_HANDED_WEAPONS
+        require(not (isinstance(weapon, str) and two_handed_weapon(self.state, weapon.split(":", 1)[0])
                      and shield_in_use(self.state, actor)), "two_handed_blocked_by_shield")
         require("weapon_instance_id" not in args or "weapon_id" in args
                 and isinstance(args["weapon_instance_id"], str), "invalid_weapon_instance")
@@ -5668,7 +5865,8 @@ class _Turn:
                        "cast_id": action["cast_id"]}
         else:
             profile = self.fire_bolt_profile(actor, self.rules.spells["fire_bolt"])
-        self.start_attack(actor, target, {**profile, "ready_attack": True}, after=after)
+        source = {"action_source": "ready"} if m27_enabled(self.state) else {}
+        self.start_attack(actor, target, {**profile, **source, "ready_attack": True}, after=after)
 
     def attack_geometry(self, actor, target, profile, *, origin=None):
         self.able(actor)
@@ -5841,8 +6039,58 @@ class _Turn:
             options.append(PendingOption("pass_smite", "保留资源（不施放）", "divine_smite"))
         return options
 
+    def supplemental_attack(self, profile, actor, source, parent_id):
+        modifier = self.modifier(actor, profile["attack_ability"])
+        use_style = source in _LIGHT_ATTACK_SOURCES and "two_weapon_fighting" in self.actors[actor].get("traits", ())
+        reduction = 0 if use_style else max(0, modifier)
+        return {**profile, "damage_modifier": profile.get("damage_modifier", 0) - reduction,
+                "strike_index": 1, "action_source": source, "parent_attack_id": parent_id}
+
+    def weapon_attack_identity(self, actor, target, profile):
+        public = self.visible(actor) and self.visible(target)
+        key = "weapon_attack_seq" if public else "private_weapon_attack_seq"
+        count = self.state.get(key, 0) + (1 if public else -1)
+        self.state[key] = count
+        profile = {**profile, "attack_id": f"attack:{count}", "strike_index": profile.get("strike_index", 0),
+                   "action_source": profile.get("action_source", "attack"),
+                   "weapon_name": profile.get("name") or WEAPON_NAMES[profile["weapon_id"]]}
+        if mastery := mastery_for_weapon(self.state, actor, profile["weapon_id"]):
+            profile["mastery"] = mastery
+        source = profile["action_source"]
+        if source == "cleave":
+            profile["cleave"] = True
+        elif source == "nick":
+            profile["nick"] = True
+        elif source == "light":
+            profile["light_offhand"] = True
+        return profile
+
+    def prime_light_attack(self, actor, profile, quantity):
+        weapon = profile["weapon_id"]
+        if actor != self.state.get("player_id") or weapon not in LIGHT_WEAPONS or not self.combat():
+            return
+        row = self.actors[actor]
+        turn = self.state["turn_id"]
+        if profile["action_source"] == "attack" and self.current_actor() == actor:
+            if row.get("light_trigger_turn") != turn:
+                row.update(light_trigger_turn=turn, light_triggers={})
+            if weapon not in row["light_triggers"]:
+                row["light_triggers"][weapon] = {"held": True, "attack_id": profile["attack_id"]}
+                if profile.get("thrown"):
+                    row["light_triggers"][weapon]["held"] = False
+                    profile["light_primary_throw"] = True
+                    return
+        if profile.get("thrown") and quantity == 1 and row.get("light_trigger_turn") == turn:
+            trigger = row["light_triggers"].get(weapon)
+            if trigger and trigger["held"]:
+                trigger["held"] = False
+                profile["light_primary_throw"] = True
+
     def attack_frame(self, actor, target, profile, *, after=None, origin=None):
         distance, cover = self.attack_geometry(actor, target, profile, origin=origin)
+        if m27_enabled(self.state) and profile.get("weapon_id") in WEAPON_MASTERY and not profile.get("spell_id"):
+            profile = self.weapon_attack_identity(actor, target, profile)
+            self.prime_light_attack(actor, profile, weapon_quantity(self.actors[actor], profile["weapon_id"]))
         sacred = self.sacred_weapon_effect(actor, profile)
         sacred_bonus = self.effects[sacred]["attack_bonus"] if sacred else 0
         if sacred and profile.get("sacred_radiant"):
@@ -5901,13 +6149,17 @@ class _Turn:
         pack = bool(pack and self.adjacent_ally(actor, target))
         stun_advantage = [key for key, effect in self.effects.items() if effect["kind"] == "stunning_strike_advantage"
                           and target in effect["targets"]]
-        advantage = (stun_advantage or help_effect is not None or mark is not None or aim is not None or reckless or innate
+        sap = mastery_marks(self.state, "weapon_sap", actor)
+        vex = mastery_marks(self.state, "weapon_vex", target, source=actor)
+        heavy = HEAVY_WEAPONS.get(profile.get("weapon_id")) if m27_enabled(self.state) else None
+        advantage = (vex or stun_advantage or help_effect is not None or mark is not None or aim is not None or reckless or innate
                      or self.effect_on(target, "faerie_fire") and actor_visible(self.state, self.grid, actor, target)
                      or bool(defender & {"paralyzed", "petrified", "restrained", "stunned", "unconscious"})
                      or "blinded" in defender and not blind_sensed
                      or pack
                      or "prone" in defender and distance <= 5 or "invisible" in attacker and not blind_sensed or not seen)
-        disadvantage = (mockery is not None or self.sunlight_sensitive(actor)
+        disadvantage = (sap or heavy and self.actors[actor]["abilities"].get(heavy, 10) < 13
+                        or mockery is not None or self.sunlight_sensitive(actor)
                         or bool(attacker & {"poisoned", "prone", "restrained", "frightened"})
                         or not blind_sensing and ("blinded" in attacker or "invisible" in defender)
                         or "prone" in defender and distance > 5 or not seeing
@@ -5919,6 +6171,8 @@ class _Turn:
                                                disadvantage=disadvantage, bless=True,
                                                private=protected_view and (anonymous or not self.visible(target)))
         self.mark_attack_roll(actor)
+        for key in (*sap, *vex):
+            self.remove_effect(key, "attack_roll", public=not anonymous and self.visible(target))
         for key in stun_advantage:
             self.remove_effect(key, "attack_roll", public=not anonymous)
         if help_effect is not None:
@@ -6016,6 +6270,8 @@ class _Turn:
             details["ready_attack"] = True
         if profile.get("haste"):
             details["haste"] = True
+        if m27_enabled(self.state):
+            details.update({key: profile[key] for key in _M27_ATTACK_FACTS if key in profile})
         for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id",
                     "wild_shape", "shillelagh"):
             if key in profile:
@@ -6043,8 +6299,20 @@ class _Turn:
             self.event("attack_missed", actor, target, rolls=rolls, target_ac=target_ac, public=not anonymous, **details,
                        summary=f"{self.name(actor)}的{strike}落空。")
             if profile.get("thrown"):
-                self.land_weapon(actor, target, weapon_id, sacred=frame.get("sacred_weapon"), public=not anonymous)
+                self.land_weapon(actor, target, weapon_id, sacred=frame.get("sacred_weapon"), public=not anonymous,
+                                 light_primary=profile.get("light_primary_throw", False))
+            if profile.get("mastery") == "graze":
+                amount = self.modifier(actor, profile["attack_ability"])
+                if amount > 0:
+                    self.event("mastery_graze", actor, target, public=not anonymous, **details,
+                               amount=amount, summary=f"{self.name(actor)}的长柄刀擦伤了{self.name(target)}。")
+                    hurt = self.damage(actor, target, amount, profile["damage_type"], anonymous_source=anonymous,
+                                       **{**details, "mastery": "graze"})
+                    if hurt and not anonymous:
+                        return self.offer_rebuke(actor, target, frame["after"])
             return frame["after"]
+        if profile.get("mastery") == "cleave" and "cleave_candidates" not in frame:
+            self.freeze_cleave(frame)
         responder = frame.get("cutting_words_responder", target)
         if frame.get("cutting_words_stage") == "attack" and self.can_cutting_words(responder):
             if self.settled_events is None:
@@ -6151,6 +6419,11 @@ class _Turn:
             "wild_shape", "shillelagh", "savage_attacker", "magical_weapon", "weapon_instance_id", "beam_index", "beam_count",
             "haste", "cunning_strike",
         )}
+        if m27_enabled(self.state):
+            damage_details.update({key: details[key] for key in _M27_ATTACK_FACTS if key in details})
+            for key in ("cleave_candidates", "cleave_origin"):
+                if key in frame:
+                    after[key] = frame[key]
         if cunning in ("cunning_strike_trip", "cunning_strike_withdraw"):
             after["cunning_choice"] = cunning
             if "cunning_destination" in frame:
@@ -6201,6 +6474,8 @@ class _Turn:
                                  bonus_damage=bonus_damage, **details)
         if after and after.get("kind") == "attack_aftermath":
             self.apply_ghoul_claw(actor, target, after["profile"], anonymous=details.get("anonymous_source", False))
+            if after["profile"].get("mastery"):
+                after["dealt_weapon_damage"] = did_damage
         return self.offer_rebuke(actor, target, after) if did_damage and not details.get("anonymous_source") else after
 
     def apply_ghoul_claw(self, actor, target, profile, *, anonymous):
@@ -6433,11 +6708,121 @@ class _Turn:
         did_damage = self.damage(actor, target, roll.total, kind, rolls=[roll], deflect_redirect=True)
         return self.offer_rebuke(actor, target, after) if did_damage else after
 
+    def cleave_targets(self, actor, first, origin, profile, candidates):
+        viewer = self.state["player_id"]
+        source = self.actors[actor].get("pos")
+        reach = profile.get("reach_ft")
+        if source is None or reach is None:
+            return []
+        return [
+            person for person in sorted(candidates)
+            if person not in (actor, first) and encounter.in_play(self.actors[person])
+            and self.is_enemy(actor, person) and person not in self.actors[actor].get("charmed_by", ())
+            and (cell := self.actors[person].get("pos")) is not None
+            and distance_ft(origin, cell) <= 5 and distance_ft(source, cell) <= reach
+            and _m26_target_visible(self.state, self.grid, viewer, person)
+            and "invisible" not in self.conditions(person)
+            and actor_visible(self.state, self.grid, actor, person)
+            and self.grid.has_clear_path(source, cell)
+        ]
+
+    def freeze_cleave(self, frame):
+        actor, target, profile = frame["actor"], frame["target"], frame["profile"]
+        origin = self.actors[target]["pos"]
+        frame["cleave_candidates"] = []
+        if (actor != self.state.get("player_id") or profile.get("action_source") in ("haste", "cleave")
+                or "reach_ft" not in profile or frame.get("anonymous_source") or not self.visible(target)
+                or not _m26_target_visible(self.state, self.grid, actor, target)
+                or self.actors[actor].get("cleave_turn") == self.state["turn_id"]):
+            return
+        frame["cleave_origin"] = list(origin)
+        frame["cleave_candidates"] = self.cleave_targets(actor, target, origin, profile, self.actors)
+
+    def offer_cleave(self, frame):
+        if not frame.get("cleave_candidates"):
+            return False
+        actor, target, profile = frame["actor"], frame["target"], frame["profile"]
+        if self.conditions(actor) & _NO_ACTION:
+            return False
+        candidates = self.cleave_targets(actor, target, frame["cleave_origin"], profile, frame["cleave_candidates"])
+        if not candidates:
+            return False
+        self.settled_events = self.settled_events or []
+        options = [PendingOption(f"cleave:{i}", f"顺劈{self.name(person)}", "cleave", {"target": person})
+                   for i, person in enumerate(candidates)]
+        options.append(PendingOption("pass_cleave", "放弃顺劈", "cleave"))
+        self.window("decision", actor, "可用同一把武器顺劈另一目标。", options,
+                    {"kind": "cleave", "actor": actor, "target": target, "origin": frame["cleave_origin"],
+                     "candidates": candidates, "profile": profile, "after": frame["after"],
+                     "turn_id": self.state["turn_id"]})
+        return True
+
+    def respond_cleave(self, actor, frame, option):
+        require(m27_enabled(self.state) and actor == self.state.get("player_id") == frame["actor"]
+                and frame["turn_id"] == self.state["turn_id"], "invalid_pending_choice")
+        if option["option_id"] == "pass_cleave":
+            self.resume(frame["after"])
+            return
+        profile = frame["profile"]
+        target = option["args"].get("target")
+        weapon = self.weapon_attack_profile(actor, profile["weapon_id"],
+                                            weapon_instance_id=profile.get("weapon_instance_id"))
+        require(weapon and mastery_for_weapon(self.state, actor, profile["weapon_id"]) == "cleave"
+                and target in self.cleave_targets(actor, frame["target"], frame["origin"], profile, frame["candidates"])
+                and self.actors[actor].get("cleave_turn") != self.state["turn_id"], "cleave_unavailable")
+        self.able(actor)
+        self.actors[actor]["cleave_turn"] = self.state["turn_id"]
+        child = self.supplemental_attack(profile, actor, "cleave", profile["attack_id"])
+        for key in ("attack_id", "ready_attack"):
+            child.pop(key, None)
+        self.start_attack(actor, target, child, after=frame["after"])
+
+    def weapon_mastery_aftermath(self, frame):
+        actor, target, profile = frame["actor"], frame["target"], frame["profile"]
+        mastery = profile["mastery"]
+        if mastery not in ("sap", "vex", "slow", "topple") or not encounter.in_play(self.actors[target]):
+            return
+        if mastery in ("vex", "slow") and not frame.get("dealt_weapon_damage"):
+            return
+        public = not frame.get("anonymous_source") and self.visible(actor) and self.visible(target)
+        details = {key: profile[key] for key in _M27_ATTACK_FACTS if key in profile}
+        target_row = self.actors[target]
+        if mastery == "topple":
+            if "prone" in self.conditions(target) or "prone" in target_row.get("condition_immunities", ()):
+                return
+            dc = 8 + self.proficiency(actor) + self.modifier(actor, profile["attack_ability"])
+            if not self.saving_throw(target, "con", dc, source=actor, public=public, kind="mastery_topple_save", **details):
+                target_row["conditions"].append("prone")
+                self.event("mastery_topple", actor, target, public=public, **details,
+                           summary=f"{self.name(actor)}用短棍绊倒了{self.name(target)}。")
+            return
+        kind = f"weapon_{mastery}"
+        already = mastery_marks(self.state, kind, target, source=actor)
+        before_speed = movement_allowance(self.state, target) if mastery == "slow" else None
+        turn = self.state["turn_id"]
+        boundary = {"turn_boundary": [actor, "end" if mastery == "vex" else "start"], "cast_turn": turn,
+                    "exploration_expiry_turn": turn + (2 if mastery == "vex" else 1)}
+        if already:
+            self.effects[already[0]].update(**boundary, publicly_applied=public)
+        else:
+            self.add_effect(kind, actor, [target], event_target=target, public=public,
+                            publicly_applied=public, **boundary)
+        if mastery == "slow":
+            target_row["resources"]["movement_ft"] += movement_allowance(self.state, target) - before_speed
+        text = {"sap": "下一次攻击受到削弱", "vex": "受到扰乱", "slow": "被武器减速 10 尺"}[mastery]
+        self.event(f"mastery_{mastery}", actor, target, public=public, **details,
+                   summary=f"{self.name(target)}{text}。")
+
     def attack_aftermath(self, frame):
         actor, target, profile = frame["actor"], frame["target"], frame["profile"]
         if profile.get("thrown"):
             self.land_weapon(actor, target, profile["weapon_id"], sacred=frame.get("sacred_weapon"),
-                             public=not frame.get("anonymous_source"))
+                             public=not frame.get("anonymous_source"),
+                             light_primary=profile.get("light_primary_throw", False))
+        if profile.get("mastery"):
+            self.weapon_mastery_aftermath(frame)
+            if self.offer_cleave(frame):
+                return None
         if profile.get("spell_id") in ("fire_bolt", "scorching_ray"):
             self.ignite_web(self.actors[target]["pos"])
         if profile.get("spell_id") == "scorching_ray":
@@ -6555,7 +6940,7 @@ class _Turn:
             follow["area_ready"] = True
         return self.moving_area_entries({target: position(before)}, follow)
 
-    def land_weapon(self, actor, target, weapon_id, *, sacred=None, public=True):
+    def land_weapon(self, actor, target, weapon_id, *, sacred=None, public=True, light_primary=False):
         spec = self.rules.weapons[weapon_id]
         sequence = self.state.setdefault("thrown_weapon_seq", {})
         objects = self.state["objects"]
@@ -6571,6 +6956,8 @@ class _Turn:
         objects[key] = {"kind": "item", "weapon_id": weapon_id, "name": name,
                         "aliases": [spec["name"], f"地上的{spec['name']}"], "pos": pos,
                         "zone": zone, "holder": zone, "weight_lb": spec["weight_lb"]}
+        if light_primary:
+            objects[key]["light_primary"] = [actor, self.state["turn_id"]]
         self.event("weapon_landed", actor, public=public and self.cell_known_to_player(pos), weapon_id=weapon_id,
                    object_id=key, pos=pos, summary=f"{name}落在 {tuple(pos)}。")
         if sacred is not None:
@@ -6619,6 +7006,7 @@ class _Turn:
         row["sneak_attack_turn"] = self.state["turn_id"]
         self.event("sneak_attack", actor, target, rolls=[roll], public=not (anonymous and self.private_dice),
                    **({"cunning_strike": True} if cunning is not None else {}),
+                   **{key: profile[key] for key in _M27_ATTACK_FACTS if key in profile and profile.get("attack_id")},
                    raw_amount=roll.total,
                    damage_type=profile["damage_type"], critical=critical,
                    summary=f"{self.name(actor)}发动偷袭，额外掷出 {roll.total} 点伤害。")
@@ -8418,12 +8806,15 @@ class _Turn:
         conditions = self.conditions(actor)
         innate = (sorcerer_spell(self.actors[actor], "fire_bolt") and innate_sorcery_remaining(self.state, actor))
         mockery = effect_key(self.state, actor, "vicious_mockery")
+        sap = mastery_marks(self.state, "weapon_sap", actor)
         natural, total, rolls = self.test_roll(
             actor, bonus, advantage=aim is not None or "invisible" in conditions or innate, bless=True,
-            disadvantage=mockery is not None or bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
+            disadvantage=bool(sap) or mockery is not None or bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
         )
         self.mark_attack_roll(actor)
         self.consume_mockery(actor, mockery)
+        for key in sap:
+            self.remove_effect(key, "attack_roll")
         if aim is not None:
             self.remove_effect(aim, "attack_roll")
         cover = self.grid.cover_bonus(self.actors[actor]["pos"], dest)
@@ -8444,12 +8835,15 @@ class _Turn:
         mockery = effect_key(self.state, actor, "vicious_mockery")
         innate = (sorcerer_spell(self.actors[actor], "fire_bolt") and innate_sorcery_remaining(self.state, actor))
         conditions = self.conditions(actor)
+        sap = mastery_marks(self.state, "weapon_sap", actor)
         natural, total, rolls = self.test_roll(
             actor, bonus, advantage=aim is not None or "invisible" in conditions or innate, bless=True,
-            disadvantage=mockery is not None or bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
+            disadvantage=bool(sap) or mockery is not None or bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
         )
         self.mark_attack_roll(actor)
         self.consume_mockery(actor, mockery)
+        for key in sap:
+            self.remove_effect(key, "attack_roll")
         if aim is not None:
             self.remove_effect(aim, "attack_roll")
         ac = obj["ac"] + cover
@@ -8629,6 +9023,7 @@ class _Turn:
         companion_mode = encounter.companion(self.state) is not None
         m25 = m25_enabled(self.state)
         m26 = m26_enabled(self.state)
+        m27 = m27_enabled(self.state)
         completed = self.events[:self.pending_event_cutoff]
         # Preserve only the public shared result. The original dice have already been projected.
         shared_totals = {(e.payload["cast_id"], e.payload.get("pulse_id")): e.rolls[0].total for e in completed
@@ -8644,7 +9039,8 @@ class _Turn:
                                 or event.kind == "resource_spent" and event.payload.get("resource") == "haste_action")
             m26_fact = m26 and (event.kind in ("effect_started", "effect_ended") and effect in _M26_SPELLS
                                 or event.kind == "lightning_bolt_damage")
-            if not (event.summary or m25_fact or m26_fact):
+            m27_fact = m27 and (event.payload.get("attack_id") or effect in _MASTERY_EFFECTS)
+            if not (event.summary or m25_fact or m26_fact or m27_fact):
                 continue
             summary = {"kind": event.kind, "actor_id": event.actor_id,
                        "target_id": event.target_id, "summary": event.summary}
@@ -8738,6 +9134,9 @@ class _Turn:
                                "charges", "charges_left", "destroyed", "restored", "hp_after", "missile_count")
                 if event.payload.get("lightning_bolt"):
                     fields += ("cast_id", "lightning_bolt", "spell_id", "amount", "half", "damage_type", "hp_after")
+            if m27_fact:
+                fields += (*_M27_ATTACK_FACTS, "amount", "absorbed", "hp_after", "damage_type",
+                           "critical", "effect", "reason", "dc", "success")
             facts = {key: event.payload[key] for key in fields if key in event.payload}
             if facts.get("cunning_strike") and event.kind == "sneak_attack" and len(event.rolls) == 1:
                 facts["formula"] = event.rolls[0].formula

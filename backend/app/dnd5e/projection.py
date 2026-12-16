@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import encounter as encounters
 from .compendium import (
     DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, MONK_WEAPONS, PRIMARY_ABILITIES,
-    TWO_HANDED_WEAPONS, WILD_SHAPE_FORMS,
+    LIGHT_WEAPONS, M27_MAGIC_WEAPONS, MASTERY_NAMES, WEAPON_MASTERY, WEAPON_NAMES, WILD_SHAPE_FORMS,
 )
 from .grid import TacticalGrid, compass_direction, distance_ft, line_direction, position
 from .kernel import (
@@ -31,7 +31,8 @@ from .kernel import (
     m22_enabled, m24_enabled, potion_refusal, private_ally_initiative, shield_equip_refusal,
     spirit_guardians_cells, worn_shield, m25_enabled, haste_action_available, haste_target_refusal,
     hypnotic_pattern_anchor_ok, revivify_target_refusal, shake_awake_refusal, tactical_shift_refusal,
-    half_speed_paths, shield_in_use,
+    half_speed_paths, shield_in_use, m27_enabled, mastery_for_weapon, mastery_marks, light_attack_refusal,
+    two_handed_weapon, weapon_mastery_cap, _m26_target_visible,
     actor_silenced, aid_effect, aid_targets_refusal, m26_area_anchor_ok, m26_enabled, wand_instance, wand_refusal,
 )
 
@@ -46,6 +47,7 @@ _ROLL_LABELS = {
     "counterspell_save": "反制法术豁免", "spirit_guardians_save": "灵体守卫豁免",
     "spirit_guardians_damage": "灵体守卫伤害", "life_drain_save": "生命汲取豁免",
     "ghoul_paralysis_save": "食尸鬼麻痹豁免",
+    "mastery_topple_save": "武器绊倒豁免",
     "hypnotic_pattern_save": "催眠图纹豁免", "cunning_strike_save": "诡诈打击豁免",
     "lightning_bolt_damage": "闪电束伤害", "lightning_bolt_save": "闪电束豁免",
     "spike_growth_damage": "荆棘丛生伤害", "wand_exhaustion": "魔杖耗尽检定", "wand_recharged": "魔杖破晓回充",
@@ -409,6 +411,19 @@ def _m26_actor_fields(state, actor, *, include_silence=False, include_duration=T
     return fields
 
 
+def _m27_token_fields(state, actor, viewer):
+    if not m27_enabled(state):
+        return {}
+    statuses = {
+        "weapon_sap": "sapped", "weapon_slow": "weapon_slowed", "weapon_vex": "vexed",
+    }
+    return {field: True for kind, field in statuses.items() if any(
+        state["effects"][key].get("publicly_applied") for key in mastery_marks(
+            state, kind, actor, source=viewer if kind == "weapon_vex" else None
+        )
+    )}
+
+
 def _companion_fields(state, player_id, grid, rules):
     if (ally := encounters.companion(state)) is None:
         return {}
@@ -694,6 +709,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {}),
          **_m25_token_fields(state, player_id, grid, key, rules, ready=ready),
          **_m26_actor_fields(state, key, include_silence=True, include_duration=False),
+         **_m27_token_fields(state, key, player_id),
          **({"dispel_ok": dispel_target_ok(state, grid, player_id, key)} if dispel_available else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
@@ -703,6 +719,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     tokens.extend(
         {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key),
          "hand_liftable": ready and _hand_liftable(state, player_id, key, rules),
+         **({"object_kind": "magic_item", "equipment_id": row["equipment_id"], "requires_attunement": False}
+            if m27_enabled(state) and row.get("equipment_id") in M27_MAGIC_WEAPONS else {}),
          **({"object_kind": "magic_item", "equipment_id": "mace_plus_1", "requires_attunement": False}
             if m23_enabled(state) and row.get("equipment_id") == "mace_plus_1" else {}),
          **({"object_kind": "magic_item", "equipment_id": "wand_of_magic_missiles", "requires_attunement": False}
@@ -849,6 +867,11 @@ def _m22_fields(state, player, grid, rules):
         if m26_enabled(state) and tier_two(state, player):
             notes["ranger"] = ["五级新增二环法术沉默术、荆棘丛生与援助术。"]
             notes["paladin"] = ["五级新增二环法术援助术。"]
+        if m27_enabled(state) and class_id in ("fighter", "barbarian"):
+            cap = weapon_mastery_cap(state, player)
+            notes[class_id] = [f"可精通 {cap} 种武器，长休可换备 1 种。"]
+            if class_id == "fighter" and tier_two(state, player):
+                notes[class_id].append("回气时可以战术转移。")
         if class_id in notes:
             progression["notes"] = notes[class_id]
         fields["progression"] = progression
@@ -879,7 +902,8 @@ def _m22_fields(state, player, grid, rules):
             can_unattune=attunement_refusal(state, grid, player, oid, remove=True) is None,
         )
         if weapon:
-            item.update(weapon_id="mace", weapon_instance_id=oid, active=True, summary="武器命中和伤害各 +1。")
+            item.update(weapon_id=weapon["weapon_id"], weapon_instance_id=oid, active=True,
+                        summary="武器命中和伤害各 +1。")
         if shield:
             item.update(shield=True, active=bool(worn_shield(state, player)),
                         can_equip=shield_equip_refusal(state, player, oid, equip=True) is None,
@@ -969,13 +993,48 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     if actor.get("class_id") == "monk" and "unarmed" not in known_weapons:
         weapons.append({"id": "unarmed", "name": "徒手打击", "damage_type": "bludgeoning",
                         **({"damage_dice": f"1d{arts_die}"} if arts_die else {})})
-    if m23_enabled(state):
+    if m23_enabled(state) or m27_enabled(state):
         for oid in state["objects"]:
             if item := weapon_instance(state, player_id, oid):
-                weapons.append({"id": "mace", "instance_id": oid, "name": item["name"], "magical": True,
-                                "damage_dice": f"1d{arts_die or 6}", "damage_type": "bludgeoning"})
+                weapon_id = item["weapon_id"]
+                spec = rules.weapons[weapon_id]
+                dice = spec["damage"] if m27_enabled(state) and weapon_id not in MONK_WEAPONS else f"1d{arts_die or 6}"
+                weapons.append({"id": weapon_id, "instance_id": oid, "name": item["name"], "magical": True,
+                                "damage_dice": dice, "damage_type": spec["damage_type"]})
     if shield_in_use(state, player_id):
-        weapons = [weapon for weapon in weapons if weapon["id"].split(":", 1)[0] not in TWO_HANDED_WEAPONS]
+        weapons = [weapon for weapon in weapons if not two_handed_weapon(state, weapon["id"].split(":", 1)[0])]
+    mastery_fields = {}
+    offhand_economy = {}
+    if m27_enabled(state):
+        for weapon in weapons:
+            base = weapon["id"]
+            if mastery := WEAPON_MASTERY.get(base):
+                spec = rules.weapons[base]
+                if not weapon.get("instance_id") and base == "glaive":
+                    weapon["name"] = WEAPON_NAMES[base]
+                weapon.update(mastery=mastery, mastery_name=MASTERY_NAMES[mastery], light=base in LIGHT_WEAPONS,
+                              mastered=mastery_for_weapon(state, player_id, base) is not None)
+                if "reach_ft" in spec:
+                    weapon["reach_ft"] = spec["reach_ft"]
+        if cap := weapon_mastery_cap(state, player_id):
+            mastery_fields.update(weapon_mastery_cap=cap, weapon_masteries=[
+                {"weapon_id": base, "weapon_name": WEAPON_NAMES[base], "mastery": mastery,
+                 "mastery_name": MASTERY_NAMES[mastery]}
+                for base in actor.get("mastered_weapon_ids", ()) if (mastery := mastery_for_weapon(state, player_id, base))
+            ])
+        mastery_fields.update(_m27_token_fields(state, player_id, player_id))
+        targets = [key for key, row in state["actors"].items()
+                   if key != player_id and encounters.in_play(row) and _m26_target_visible(state, grid, player_id, key)
+                   and _m27_token_fields(state, key, player_id).get("vexed")]
+        if targets:
+            target = min(targets)
+            mastery_fields["vex_target"] = {"id": target, "name": state["actors"][target].get("name", target)}
+        for source, field, economy in (("nick", "can_nick", "nick_attack"),
+                                       ("light", "can_light_offhand", "light_offhand_attack")):
+            if any(light_attack_refusal(state, player_id, {"weapon_id": weapon["id"]}, source) is None
+                   for weapon in weapons if not weapon.get("instance_id")):
+                mastery_fields[field] = True
+                offhand_economy[economy] = True
     sheet["weapons"] = weapons
     initiative = []
     if encounter:
@@ -1171,6 +1230,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **_companion_fields(state, player_id, grid, rules),
         **m25_fields,
         **m26_fields,
+        **mastery_fields,
         **_m22_fields(state, player_id, grid, rules),
         **({"lighting_enabled": True} if grid.lighting_enabled else {}),
         **druid,
@@ -1270,6 +1330,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "economy": {
             "action": available and resources["action"], "bonus_action": available and resources["bonus"],
             "extra_action": available and resources.get("extra_action", False),
+            **offhand_economy,
             **({"haste_action": haste_action_available(state, player_id)}
                if m25_enabled(state) and effect_key(state, player_id, "haste") else {}),
             "reaction": available and resources["reaction"],
@@ -1319,6 +1380,8 @@ def project_rolls(events, player_id=None):
                 "modifier": roll.modifier, "total": roll.total, "mode": roll.mode,
             }
             if index == 0:
+                if (mastery := event.payload.get("mastery")) in MASTERY_NAMES:
+                    record.update(weapon_mastery=mastery, mastery_label=MASTERY_NAMES[mastery])
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
                              "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades",
                              "wild_shape", "shillelagh", "help", "pack_tactics", "savage_attacker", "greater_healing",
@@ -1326,7 +1389,8 @@ def project_rolls(events, player_id=None):
                              "stunning_strike", "uncanny_dodge", "sear_undead", "magical_weapon",
                              "counterspell", "spirit_guardians", "life_drain", "ghoul_paralysis",
                              "hypnotic_pattern", "haste", "cunning_strike", "ring_of_protection",
-                             "lightning_bolt", "spike_growth", "wand_of_magic_missiles"):
+                             "lightning_bolt", "spike_growth", "wand_of_magic_missiles",
+                             "cleave", "nick", "light_offhand"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):
