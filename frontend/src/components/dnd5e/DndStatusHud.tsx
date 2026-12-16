@@ -352,7 +352,9 @@ export function DndStatusHud({
             </strong>
             {dnd.level_up_info?.primary_ability_label && (
               <span className={styles.levelUpHint}>
-                主属性：{dnd.level_up_info.primary_ability_label}+2
+                {onPrefillCommand && actor.abilities && Object.values(actor.abilities).every(n => n % 2 === 0)
+                  ? '两项各 +1，调整值不变'
+                  : `主属性：${dnd.level_up_info.primary_ability_label}+2`}
               </span>
             )}
           </span>
@@ -539,10 +541,10 @@ export function DndStatusHud({
         dnd.moonbeam ||
         dnd.death_save_tally ||
         dnd.stable ||
-        (dnd.attunement && (dnd.attunement.used > 0 || dnd.attunement.items.length > 0)) ||
+        dnd.attunement ||
         (dnd.feats && dnd.feats.length > 0)) && (
         <div className={styles.effectsRow}>
-          {dnd.attunement && (dnd.attunement.used > 0 || dnd.attunement.items.length > 0) && (
+          {dnd.attunement && (
             <span
               className={styles.attuneBadge}
               data-testid="dnd-attunement-badge"

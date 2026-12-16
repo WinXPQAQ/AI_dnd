@@ -25,7 +25,7 @@ from .kernel import (
     received_inspiration, rescue_refusal, stabilize_refusal, support_target_refusal, visible_cell, visible_surface,
     known_footing, web_ignitable,
     advancement_class, attunement_refusal, attuned_item_active, attuned_items, level_four_hp_delta, level_up_refusal,
-    m22_enabled, potion_refusal,
+    m22_enabled, potion_refusal, private_ally_initiative,
 )
 
 _CONDITIONS_ZH = {
@@ -790,7 +790,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         swapping = (state.get("pending") or {}).get("continuation", {}).get("kind") == "alert_initiative_swap"
         active = None if swapping else encounter["order"][encounter["index"]]
         for other in encounter["order"]:
-            if not actor_visible(state, grid, player_id, other):
+            if private_ally_initiative(state, other) or not actor_visible(state, grid, player_id, other):
                 continue
             row = state["actors"][other]
             initiative.append({

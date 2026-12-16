@@ -37,6 +37,8 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
     <div className={styles.wrap} data-testid="dnd-dice-roll-list">
       {rolls.map((roll, idx) => {
         const badge = outcomeMeta(roll.outcome);
+        const groupSize = roll.kept?.length;
+        const twoGroups = roll.savage_attacker && groupSize > 0 && roll.rolls.length === groupSize * 2;
         const modeTag =
           roll.mode === 'advantage'
             ? '优势'
@@ -61,7 +63,7 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
             </span>
             <div className={styles.body}>
               <div className={styles.topLine}>
-                {roll.label && <span className={styles.label}>{roll.label}</span>}
+                {roll.label && <span className={styles.label}>{twoGroups ? '武器伤害骰' : roll.label}</span>}
                 <span className={styles.formula}>{roll.formula}</span>
                 {modeTag && <span className={styles.modePill}>{modeTag}</span>}
                 {roll.reckless && (
@@ -303,7 +305,9 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
               </div>
               <div className={styles.diceRow}>
                 <span className={styles.rolls}>
-                  [{roll.rolls.join(', ')}]
+                  {twoGroups
+                    ? `[${roll.rolls.slice(0, groupSize).join('+')}] 与 [${roll.rolls.slice(groupSize).join('+')}] 取高`
+                    : `[${roll.rolls.join(', ')}]`}
                   {formatMod(roll.modifier)}
                 </span>
                 <span className={styles.eq}>=</span>

@@ -737,6 +737,14 @@ def conditions_for(state, actor):
     return conditions
 
 
+def private_ally_initiative(state, actor):
+    # Alert can only disclose a conscious companion's initiative. Keep the
+    # actual combat order intact for saves and the companion's recovery.
+    return (actor == "ally" and m22_enabled(state)
+            and "alert" in state["actors"].get(state.get("player_id"), {}).get("feats", ())
+            and bool(conditions_for(state, actor) & _NO_ACTION))
+
+
 def exhaustion_level(row):
     return 0 if "exhaustion" in row.get("condition_immunities", ()) else row.get("exhaustion", 0)
 
@@ -1719,9 +1727,10 @@ class _Turn:
                 bonus += self.proficiency(person)
             disadvantage = (row.get("surprised", False) or "poisoned" in self.conditions(person)
                             or hex_check_disadvantage(self.state, person, "dex"))
-            _, total, rolls = self.test_roll(person, bonus, disadvantage=disadvantage)
+            private = private_ally_initiative(self.state, person)
+            _, total, rolls = self.test_roll(person, bonus, disadvantage=disadvantage, private=private)
             scores[person] = total
-            self.event("initiative", person, rolls=rolls, total=total,
+            self.event("initiative", person, rolls=rolls, total=total, public=not private,
                        **({"alert_feat": True} if has_alert else {}),
                        summary=f"{self.name(person)}的先攻为 {total}。")
         order = sorted(scores, key=lambda person: (-scores[person], person))
@@ -5454,9 +5463,11 @@ class _Turn:
         if (row["hp"] > 0 or not row.get("death_saves") or row.get("stable")
                 or "dead" in self.conditions(actor)):
             return
-        natural, total, rolls = self.test_roll(actor, len(save_item_details(self.state, actor)), bless=True)
+        # Capture the bonuses before a fatal save ends attunement or a natural 20 becomes a heal.
+        items = save_item_details(self.state, actor)
+        natural, total, rolls = self.test_roll(actor, len(items), bless=True)
         if natural == 20:
-            self.heal(actor, actor, 1, rolls=rolls)
+            self.heal(actor, actor, 1, rolls=rolls, **items)
             return
         inspiration = {}
         if natural != 1:
@@ -5474,7 +5485,7 @@ class _Turn:
             if encounter.solo_player(self.state, actor) or encounter.companion(self.state) is not None:
                 self.schedule_stable_recovery(actor)
         self.event("death_save", actor, rolls=rolls, success=result == "death_successes",
-                   stable=row.get("stable", False), dead=row.get("dead", False), **inspiration,
+                   stable=row.get("stable", False), dead=row.get("dead", False), **items, **inspiration,
                    summary=f"{self.name(actor)}进行了死亡豁免。")
 
     def can_cast(self, actor, spell_id, spell, slot):
