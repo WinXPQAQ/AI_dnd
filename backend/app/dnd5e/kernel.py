@@ -943,12 +943,20 @@ class _Turn:
         self.pending_event_cutoff = None
         self.illusion_metamagic = None
         self.studying_illusion = False
+        self.bard_area_active = False
 
     def event(self, kind, actor=None, target=None, summary="", *, rolls=(), public=True, **payload):
-        self.state["event_seq"] += 1
         public = public and all(self.visible(person) for person in (actor, target) if person in self.actors)
+        # Public effect, cast and pending IDs derive from event_seq. Keep private
+        # area saves, damage and their consequences out of that sequence.
+        if self.bard_area_active and not public:
+            event_id = self.state.get("private_area_seq", 0) - 1
+            self.state["private_area_seq"] = event_id
+        else:
+            self.state["event_seq"] += 1
+            event_id = self.state["event_seq"]
         self.events.append(AuthoritativeEvent(kind, actor, target, public, summary,
-                                            {"event_id": self.state["event_seq"], **payload}, tuple(rolls)))
+                                            {"event_id": event_id, **payload}, tuple(rolls)))
 
     def visible(self, actor):
         return actor_visible(self.state, self.grid, self.state.get("player_id"), actor)
@@ -3362,6 +3370,13 @@ class _Turn:
         if self.combat() and self.current_actor() == actor and "reckless_attack" in row.get("traits", ()):
             row["attack_roll_turn"] = self.state["turn_id"]
 
+    def consume_mockery(self, actor, mockery, *, anonymous=False):
+        if mockery is not None:
+            cast_id = self.effects[mockery]["cast_id"]
+            self.remove_effect(mockery, "attack_roll", public=not anonymous)
+            self.event("vicious_mockery_consumed", actor, public=not anonymous, cast_id=cast_id,
+                       spell_id="vicious_mockery", summary=f"{self.name(actor)}用掉了恶言相加的下击劣势。")
+
     def smite_options(self, actor, profile):
         spell = self.rules.spells.get("divine_smite")
         row = self.actors[actor]
@@ -3455,11 +3470,7 @@ class _Turn:
                        public=not (smite_pending or shield_pending or anonymous),
                        summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
         self.reveal(actor, "attack_roll", public=not anonymous)
-        if mockery is not None:
-            cast_id = self.effects[mockery]["cast_id"]
-            self.remove_effect(mockery, "attack_roll", public=not anonymous)
-            self.event("vicious_mockery_consumed", actor, public=not anonymous, cast_id=cast_id,
-                       spell_id="vicious_mockery", summary=f"{self.name(actor)}用掉了恶言相加的下击劣势。")
+        self.consume_mockery(actor, mockery, anonymous=anonymous)
         if mark is not None:
             self.remove_effect(mark, "attack_roll")
         if aim is not None:
@@ -3511,6 +3522,8 @@ class _Turn:
                 details[key] = profile[key]
         if frame.get("innate_sorcery"):
             details["innate_sorcery"] = True
+        if frame.get("cutting_words_stage") == "applied":
+            details["cutting_words_total"] = total
         strike = ("第一击" if profile["strike_index"] == 0 else "第二击") if profile.get("flurry_of_blows") else "攻击"
         rolls = [_roll_record(row) for row in frame.get("attack_rolls", ())]
         hit = natural == 20 or natural != 1 and total >= target_ac
@@ -3658,7 +3671,7 @@ class _Turn:
         roll, remaining = self.spend_cutting_words(actor)
         original = attack["total"]
         attack["total"] -= roll.total
-        attack.pop("cutting_words_stage", None)
+        attack["cutting_words_stage"] = "applied"
         hit = attack["natural"] == 20 or attack["total"] >= self.ac(actor, attack["cover"])
         outcome = "仍然命中" if hit else "改判未命中"
         self.event("cutting_words_attack", actor, attack["actor"], rolls=[roll], remaining=remaining,
@@ -4354,24 +4367,27 @@ class _Turn:
                                **self.bind_heightened(actor, options, targets, area=True), pos=list(point))
         context = self.spell_save_context(actor, spell_id, 8 + self.spellcasting(actor)[1], cast)
         known = {target for target in targets if self.visible(target)}
-        if spell_id == "faerie_fire":
-            self.cast_faerie_fire(actor, spell, footprint, targets, known, context)
-        else:
-            self.cast_shatter(actor, slot, footprint, targets, known, context)
+        self.bard_area_active = True
+        try:
+            if spell_id == "faerie_fire":
+                self.cast_faerie_fire(actor, spell, footprint, targets, known, context)
+            else:
+                self.cast_shatter(actor, slot, footprint, targets, known, context)
+        finally:
+            self.bard_area_active = False
 
     def cast_faerie_fire(self, actor, spell, footprint, targets, known, context):
+        # The caster sustains the spell even if nobody is outlined. Their
+        # concentration HUD must not disclose the result of an unseen save.
+        effect_id = self.add_effect("faerie_fire", actor, [], concentration=True,
+                                    duration_sec=spell.duration_sec, light_radius_ft=10,
+                                    cast_id=context["cast_id"])
         failed = []
         for target in targets:
             cover = footprint[position(self.actors[target]["pos"])]
             if not self.spell_save(target, "dex", context, kind="faerie_fire_save", source=actor,
                                    spell_id="faerie_fire", extra=cover, cover_bonus=cover):
                 failed.append(target)
-        if not failed:
-            self.mark_hostility(actor, sorted(known))
-            return
-        effect_id = self.add_effect("faerie_fire", actor, [], concentration=True,
-                                    duration_sec=spell.duration_sec, light_radius_ft=10,
-                                    cast_id=context["cast_id"])
         self.effects[effect_id]["targets"] = failed
         self.refresh_hidden()
         revealed = [target for target in failed if target not in known and self.visible(target)]
@@ -4715,11 +4731,13 @@ class _Turn:
         aim = effect_key(self.state, actor, "steady_aim")
         conditions = self.conditions(actor)
         innate = (sorcerer_spell(self.actors[actor], "fire_bolt") and innate_sorcery_remaining(self.state, actor))
+        mockery = effect_key(self.state, actor, "vicious_mockery")
         natural, total, rolls = self.test_roll(
             actor, bonus, advantage=aim is not None or "invisible" in conditions or innate, bless=True,
-            disadvantage=bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
+            disadvantage=mockery is not None or bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
         )
         self.mark_attack_roll(actor)
+        self.consume_mockery(actor, mockery)
         if aim is not None:
             self.remove_effect(aim, "attack_roll")
         cover = self.grid.cover_bonus(self.actors[actor]["pos"], dest)

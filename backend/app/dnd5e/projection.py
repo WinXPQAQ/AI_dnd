@@ -752,6 +752,8 @@ def project_rolls(events, player_id=None):
                     record[spell_id] = True
                 if event.kind in ("cutting_words_attack", "cutting_words_damage"):
                     record["cutting_words"] = True
+                if event.kind in ("attack_hit", "attack_missed") and "cutting_words_total" in event.payload:
+                    record["cutting_words_total"] = event.payload["cutting_words_total"]
                 if event.payload.get("innate_sorcery"):
                     record["innate_sorcery"] = True
                 if event.payload.get("metamagic") == "quickened":

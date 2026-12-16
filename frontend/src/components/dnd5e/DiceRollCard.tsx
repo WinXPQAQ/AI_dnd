@@ -203,6 +203,9 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 </span>
                 <span className={styles.eq}>=</span>
                 <strong className={styles.total}>{roll.total}</strong>
+                {typeof roll.cutting_words_total === 'number' && (
+                  <span className={styles.bardPill}>嘲弄后 {roll.cutting_words_total}</span>
+                )}
                 {badge && <span className={styles.outcome}>{badge.text}</span>}
               </div>
             </div>

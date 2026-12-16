@@ -503,6 +503,17 @@ def _sanitize_public_pending(pending: dict[str, Any] | None) -> dict[str, Any] |
     }
 
 
+def _sanitize_public_trace(trace: dict[str, Any]) -> None:
+    """Sanitize a copied trace. Roll cursors also count private saves."""
+    trace["events"] = [event for event in trace.get("events", ()) if event.get("public", True)]
+    for event in trace["events"]:
+        for roll in event.get("rolls", ()):
+            roll.pop("cursor_start", None)
+            roll.pop("cursor_end", None)
+    if "pending" in trace:
+        trace["pending"] = _sanitize_public_pending(trace["pending"])
+
+
 def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
     """Exact full-string match for pending reaction/decision options (strict prefix for smite/rebuke/deflect/cutting_words)."""
     pending = state.get("pending")
@@ -871,9 +882,7 @@ class Dnd5eEngine:
                 continue
             trace = deepcopy(record["trace"])
             if not include_details:
-                trace["events"] = [ev for ev in trace.get("events", ()) if ev.get("public", True)]
-                if "pending" in trace:
-                    trace["pending"] = _sanitize_public_pending(trace.get("pending"))
+                _sanitize_public_trace(trace)
             out.append(trace)
         return out
 
@@ -894,9 +903,7 @@ class Dnd5eEngine:
             raise ValueError("未找到对应回合记录。")
         trace = deepcopy(record.get("trace") or {})
         if not include_details:
-            trace["events"] = [ev for ev in trace.get("events", ()) if ev.get("public", True)]
-            if "pending" in trace:
-                trace["pending"] = _sanitize_public_pending(trace.get("pending"))
+            _sanitize_public_trace(trace)
         return {"turn": turn, "dry_run": True, "trace": trace}
 
     def _rolls_from_events(self, events) -> list[dict[str, Any]]:

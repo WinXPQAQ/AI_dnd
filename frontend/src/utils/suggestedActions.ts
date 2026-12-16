@@ -576,12 +576,28 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           }
         } else if (isBard) {
           if (canMagicAct) {
-            if (prepared.some((s) => s.includes('粉碎音波')) && hasSlot2 && hostileTok) {
+            if (prepared.some((s) => s.includes('粉碎音波')) && hasSlot2 && hostileTok && pcTok) {
+              // The 10ft radius spans at most two orthogonal edges, or either
+              // side of a diagonal. Check public walls as well as caster range.
+              const openEdge = (a: [number, number], b: [number, number]) => {
+                const sides = ORTHO_SIDES[`${b[0] - a[0]},${b[1] - a[1]}`];
+                return sides && !mapBarriers.some((bar) =>
+                  bar.kind === 'wall' &&
+                  ((bar.pos[0] === a[0] && bar.pos[1] === a[1] && bar.side === sides[0]) ||
+                    (bar.pos[0] === b[0] && bar.pos[1] === b[1] && bar.side === sides[1])),
+                );
+              };
               const safeShatterCell = mapCells.find((c) => {
                 if (!c.shatter_ok) return false;
                 const dEnemy = (c.pos[0] - hostileTok.pos[0]) ** 2 + (c.pos[1] - hostileTok.pos[1]) ** 2;
-                const dPc = pcTok ? (c.pos[0] - pcTok.pos[0]) ** 2 + (c.pos[1] - pcTok.pos[1]) ** 2 : 99;
-                return dEnemy <= 4 && dPc > 4;
+                const dPc = (c.pos[0] - pcTok.pos[0]) ** 2 + (c.pos[1] - pcTok.pos[1]) ** 2;
+                if (dEnemy > 4 || dPc <= 4) return false;
+                if (dEnemy <= 1) return dEnemy === 0 || openEdge(c.pos, hostileTok.pos);
+                // A foe halfway down the already-validated cast ray is reachable even in a doorway.
+                if (hostileTok.pos.every((n, i) => 2 * n === pcTok.pos[i] + c.pos[i])) return true;
+                return mapCells.some((mid) =>
+                  mid.shatter_ok && !mid.obscured && openEdge(c.pos, mid.pos) && openEdge(mid.pos, hostileTok.pos),
+                );
               });
               if (safeShatterCell) {
                 const [sx, sy] = safeShatterCell.pos;

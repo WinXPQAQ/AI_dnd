@@ -30,6 +30,7 @@ export interface DndRollRecord {
   metamagic_heightened?: boolean;
   burning_hands?: boolean;
   cutting_words?: boolean;
+  cutting_words_total?: number;
   vicious_mockery?: boolean;
   faerie_fire?: boolean;
   shatter?: boolean;
