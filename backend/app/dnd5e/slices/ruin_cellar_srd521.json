@@ -38,7 +38,8 @@
     "milestone_encounter_id": "cellar_scouts",
     "m23_rules": true,
     "level5_door_id": "vault_door",
-    "m24_rules": true
+    "m24_rules": true,
+    "m25_rules": true
   },
   "clock_sec": 0,
   "auto_monsters": true,

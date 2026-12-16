@@ -145,7 +145,8 @@
     "milestone_encounter_id": "watch_vanguard",
     "m23_rules": true,
     "level5_door_id": "north_door",
-    "m24_rules": true
+    "m24_rules": true,
+    "m25_rules": true
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -211,7 +212,7 @@
         "西侧偏室",
         "补给室"
       ],
-      "scene": "狭小避风的药房石窗透入清冷微光，木架与药案上放着哨塔霜铁钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）与药房灯油壶（0,5），木柜旁搭着防护斗篷（0,6）、搁着幸运石（1,7）并斜倚着一柄 +1 钉头锤（0,7）。",
+      "scene": "狭小避风的药房石窗透入清冷微光，木架与药案上放着哨塔霜铁钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）、药房灯油壶（0,5）与一枚温润泛光的守护戒指（1,5），木柜旁搭着防护斗篷（0,6）、搁着幸运石（1,7）并斜倚着一柄 +1 钉头锤（0,7）。",
       "ambience": "干草药与冷松脂的气息混在微凉的空气里。",
       "light": "dim",
       "bounds": [
@@ -1074,6 +1075,31 @@
       "attack_bonus_mod": 1,
       "damage_bonus_mod": 1,
       "worn_by": null
+    },
+    "ring_of_protection": {
+      "id": "ring_of_protection",
+      "equipment_id": "ring_of_protection",
+      "name": "守护戒指",
+      "aliases": [
+        "守护戒指",
+        "防护戒指",
+        "保护戒指",
+        "护佑戒指",
+        "戒指"
+      ],
+      "weight_lb": 0.05,
+      "magical": true,
+      "rarity": "rare",
+      "requires_attunement": true,
+      "wearable": true,
+      "attuned_to": null,
+      "worn_by": null,
+      "holder": "west_apothecary",
+      "zone": "west_apothecary",
+      "pos": [
+        1,
+        5
+      ]
     }
   },
   "encounters": {

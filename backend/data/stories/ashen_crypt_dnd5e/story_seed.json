@@ -322,7 +322,8 @@
             6
           ]
         }
-      ]
+      ],
+      "m25_rules": true
     },
     "clock_sec": 0,
     "auto_monsters": true,
@@ -389,7 +390,7 @@
           "祭器室",
           "补给室"
         ],
-        "scene": "狭小的石砌藏器室透着幽冷微光，石架与供案上放着圣陵青铜钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）与藏室灯油壶（0,5），兵器架旁搭着防护斗篷（0,6）、搁着幸运石（1,7），还并排倚着一柄 +1 钉头锤（0,7）与一面铭文闪耀的 +1 盾牌（1,5）。",
+        "scene": "狭小的石砌藏器室透着幽冷微光，石架与供案上放着圣陵青铜钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）与藏室灯油壶（0,5），兵器架旁搭着防护斗篷（0,6）、搁着幸运石（1,7）与一枚古铜守护戒指（2,7），还并排倚着一柄 +1 钉头锤（0,7）与一面铭文闪耀的 +1 盾牌（1,5）。",
         "ambience": "陈旧青铜与干没药的气息静静沉在石架间。",
         "light": "dim",
         "bounds": [
@@ -1314,6 +1315,31 @@
         "ac_bonus_total": 3,
         "ac_bonus_mod": 1,
         "worn_by": null
+      },
+      "ring_of_protection": {
+        "id": "ring_of_protection",
+        "equipment_id": "ring_of_protection",
+        "name": "守护戒指",
+        "aliases": [
+          "守护戒指",
+          "防护戒指",
+          "保护戒指",
+          "护佑戒指",
+          "戒指"
+        ],
+        "weight_lb": 0.05,
+        "magical": true,
+        "rarity": "rare",
+        "requires_attunement": true,
+        "wearable": true,
+        "attuned_to": null,
+        "worn_by": null,
+        "holder": "west_reliquary",
+        "zone": "west_reliquary",
+        "pos": [
+          2,
+          7
+        ]
       }
     },
     "encounters": {

@@ -341,6 +341,26 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     食尸鬼麻痹
                   </span>
                 )}
+                {roll.hypnotic_pattern && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-hypnotic-pattern">
+                    催眠图纹
+                  </span>
+                )}
+                {roll.haste && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-haste">
+                    加速术
+                  </span>
+                )}
+                {roll.cunning_strike && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-cunning-strike">
+                    诡诈打击
+                  </span>
+                )}
+                {roll.ring_of_protection && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-ring-of-protection">
+                    守护戒指 +1
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

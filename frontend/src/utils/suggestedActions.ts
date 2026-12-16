@@ -1139,6 +1139,39 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'upgrade',
         });
       }
+      if (dnd.can_haste && !dnd.hasted && !dnd.concentration && chips.length < 4) {
+        chips.push({
+          label: '给自己施放加速术',
+          text: '给自己施放加速术',
+          kind: 'upgrade',
+        });
+      }
+      const hasteTarget = visibleHostiles[0];
+      if (dnd.economy.haste_action && hasteTarget && distFtTo(hasteTarget.pos) <= 5 && chips.length < 4) {
+        chips.push({
+          label: `加速动作攻击 → ${hasteTarget.label}`,
+          text: `用加速动作攻击${hasteTarget.label}`,
+          kind: 'combat_attack',
+        });
+      }
+      if (dnd.companion?.visible && dnd.companion.can_shake_awake && chips.length < 4) {
+        chips.unshift({
+          label: `摇醒${dnd.companion.name}`,
+          text: `摇醒${dnd.companion.name}`,
+          kind: 'upgrade',
+        });
+      }
+      if (
+        dnd.companion?.dead &&
+        dnd.companion.visible &&
+        (dnd.companion.can_revivify || dnd.can_revivify_ally)
+      ) {
+        chips.unshift({
+          label: `回生术复活${dnd.companion.name}`,
+          text: `对${dnd.companion.name}施放回生术`,
+          kind: 'upgrade',
+        });
+      }
       const lightableBrazierCombat = mapTokens.find(
         (t) => t.kind === 'object' && (t.light_ok || t.fire_bolt_light_ok),
       );
@@ -1870,6 +1903,25 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         kind: 'upgrade',
       });
     }
+    if (
+      !inWildShape &&
+      dnd.companion?.dead &&
+      dnd.companion.visible &&
+      (dnd.companion.can_revivify || dnd.can_revivify_ally)
+    ) {
+      chips.unshift({
+        label: `回生术复活${dnd.companion.name}`,
+        text: `对${dnd.companion.name}施放回生术`,
+        kind: 'upgrade',
+      });
+    }
+    if (!inWildShape && dnd.companion?.visible && dnd.companion.can_shake_awake) {
+      chips.unshift({
+        label: `摇醒${dnd.companion.name}`,
+        text: `摇醒${dnd.companion.name}`,
+        kind: 'upgrade',
+      });
+    }
     if (!inWildShape && hasGreaterHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
       chips.push({ label: '喝强效药水', text: '喝下强效治疗药水', kind: 'item' });
     }
@@ -1895,6 +1947,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         t.kind === 'object' &&
         (t.id === 'cloak_of_protection' ||
           t.id === 'stone_of_good_luck' ||
+          t.id === 'ring_of_protection' ||
           t.id === 'mace_plus_1' ||
           t.id === 'shield_plus_1' ||
           t.requires_attunement) &&

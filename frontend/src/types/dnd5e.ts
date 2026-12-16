@@ -67,6 +67,10 @@ export interface DndRollRecord {
   spirit_guardians?: boolean;
   life_drain?: boolean;
   ghoul_paralysis?: boolean;
+  hypnotic_pattern?: boolean;
+  haste?: boolean;
+  cunning_strike?: boolean;
+  ring_of_protection?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -78,6 +82,7 @@ export interface DndSpellSlotTier {
 export interface DndActionEconomy {
   action: boolean;
   extra_action?: boolean;
+  haste_action?: boolean;
   attack_action_remaining?: number;
   bonus_action: boolean;
   reaction: boolean;
@@ -227,6 +232,8 @@ export interface DndTacticalCell {
   moonbeam_ok?: boolean;
   moonbeam_move_ok?: boolean;
   fireball_ok?: boolean;
+  hypnotic_pattern_ok?: boolean;
+  tactical_shift_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -290,6 +297,10 @@ export interface DndTacticalToken {
   can_grant_bardic_inspiration?: boolean;
   bardic_inspiration?: { die: number; remaining_sec: number } | null;
   dispel_ok?: boolean;
+  hypnotized?: boolean;
+  can_shake_awake?: boolean;
+  can_haste?: boolean;
+  can_revivify?: boolean;
 }
 
 export type DndCompanionStance = 'balanced' | 'guard' | 'aggressive';
@@ -321,6 +332,11 @@ export interface DndCompanionView {
   death_save_tally?: { successes: number; failures: number } | null;
   spell_slots?: Record<string, DndSpellSlotTier>;
   features?: DndFeatureBadge[];
+  hasted?: boolean;
+  haste_lethargy?: boolean;
+  charmed_hypnotic?: boolean;
+  can_revivify?: boolean;
+  can_shake_awake?: boolean;
 }
 
 export interface DndTacticalArea {
@@ -516,6 +532,12 @@ export interface Dnd5eView {
     excluded_names?: string[];
   } | null;
   can_spirit_guardians?: boolean;
+  hasted?: { remaining_sec: number; target_name?: string } | null;
+  haste_lethargy?: boolean;
+  can_haste?: boolean;
+  can_hypnotic_pattern?: boolean;
+  can_revivify_ally?: boolean;
+  can_tactical_shift?: boolean;
   companion?: DndCompanionView | null;
   companion_stance?: DndCompanionStance | string;
   can_change_companion_stance?: boolean;

@@ -526,7 +526,7 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage", "alert_initiative_swap",
-            "stunning_strike", "uncanny_dodge", "counterspell",
+            "stunning_strike", "uncanny_dodge", "counterspell", "cunning_strike",
         )
         or str(opt.get("option_id", "")) in (
             "pass_ready", "pass_rebuke", "pass_deflect", "pass_redirect",
@@ -540,7 +540,7 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
             "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "pass_cutting_words", "swap_initiative", "keep_initiative",
             "stunning_strike", "pass_stunning_strike", "uncanny_dodge", "pass_uncanny_dodge",
-            "counterspell", "pass_counterspell",
+            "counterspell", "pass_counterspell", "cunning_strike",
         ))
         for opt in options
     )
@@ -680,10 +680,11 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
-        # M22/M23/M24 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
-        # meta.m23_rules, level5_door_id, meta.m24_rules, alignment/ancestry/base_shield, or M22/M23/M24
-        # magic loot (greater_healing_potion / cloak_of_protection / stone_of_good_luck / mace_plus_1 /
-        # shield_plus_1) onto existing saves. Legacy saves remain byte-for-byte compatible.
+        # M22/M23/M24/M25 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
+        # meta.m23_rules, level5_door_id, meta.m24_rules, meta.m25_rules, alignment/ancestry/base_shield,
+        # died_at_sec, revivify_diamond, or M22/M23/M24/M25 magic loot (greater_healing_potion /
+        # cloak_of_protection / stone_of_good_luck / mace_plus_1 / shield_plus_1 / ring_of_protection)
+        # onto existing saves. Legacy saves remain byte-for-byte compatible.
         seed_traps = self.dnd_seed.get("traps") or {}
         if seed_traps:
             existing_traps = self.state.setdefault("traps", {})
@@ -918,6 +919,8 @@ class Dnd5eEngine:
                 return f"魔法 +{obj['attack_bonus_mod']}"
             if obj.get("magical") and obj.get("shield"):
                 return "已装备·AC+3" if obj.get("worn_by") == "pc" else "魔法盾牌·未装备"
+            if obj.get("equipment_id") == "revivify_diamond":
+                return "300gp 耗材"
             return f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""
 
         inventory = [
@@ -1120,6 +1123,7 @@ class Dnd5eEngine:
                     and self.state.get("mode") == "exploration"
                     and not self.state.get("encounter")
                     and not self.state.get("pending")
+                    and not (isinstance(resolution.trace, dict) and resolution.trace.get("no_auto_wait"))
                 ):
                     wait_cmd = Command(
                         "wait",

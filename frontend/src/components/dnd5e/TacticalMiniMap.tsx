@@ -248,6 +248,12 @@ function buildTileActions(
     if (!pc && !ally && cellInfo?.fireball_ok) {
       chips.push({ label: `施放${p3}火球术`, command: `在(${x},${y})施放${p3}火球术` });
     }
+    if (cellInfo?.hypnotic_pattern_ok && prepared.some((s) => s.includes('催眠图纹'))) {
+      chips.push({ label: `施放${p3}催眠图纹`, command: `在(${x},${y})施放${p3}催眠图纹` });
+    }
+  }
+  if (!pc && !ally && !hostile && cellInfo?.tactical_shift_ok && dnd?.can_tactical_shift) {
+    chips.push({ label: `回气战术转移(${x},${y})`, command: `回气并战术转移到(${x},${y})` });
   }
   const spellCount = chips.length;
 
@@ -620,6 +626,24 @@ function buildTileActions(
       chips.push({
         label: `${p3}解除魔法`,
         command: `对${ally.label}施放${p3}解除魔法`,
+      });
+    }
+    if (canMagicAct && ally.can_haste && slot3 !== null) {
+      chips.push({
+        label: `${p3}加速术`,
+        command: `对${ally.label}施放${p3}加速术`,
+      });
+    }
+    if (canMagicAct && ally.can_revivify && slot3 !== null) {
+      chips.push({
+        label: `${p3}回生术`,
+        command: `对${ally.label}施放${p3}回生术`,
+      });
+    }
+    if (canAct && ally.can_shake_awake) {
+      chips.push({
+        label: `摇醒${ally.label}`,
+        command: `摇醒${ally.label}`,
       });
     }
     if (!inWildShape && !ally.dead && (allyInjured || allyDown) && distFt <= 5 && (!inCombat || canBonusAct)) {

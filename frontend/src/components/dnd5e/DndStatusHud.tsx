@@ -283,6 +283,15 @@ export function DndStatusHud({
               额外动作
             </span>
           )}
+          {economy.haste_action && (
+            <span
+              className={`${styles.pip} ${styles.pipExtra}`}
+              title="加速术受限动作（SRD 5.2.1：仅限单次武器/徒手攻击、疾走、撤离、躲藏或 Utilize，不可施法）"
+              data-testid="dnd-haste-action-pip"
+            >
+              加速动作
+            </span>
+          )}
           {typeof economy.attack_action_remaining === 'number' && economy.attack_action_remaining > 0 && (
             <span
               className={`${styles.pip} ${styles.pipExtra}`}
@@ -471,8 +480,23 @@ export function DndStatusHud({
             )}
           </span>
           {dnd.companion.dead ? (
-            <span className={styles.companionDead} data-testid="dnd-companion-dead">
-              已阵亡
+            <span className={styles.companionStats}>
+              <span className={styles.companionDead} data-testid="dnd-companion-dead">
+                已阵亡
+              </span>
+              {dnd.companion.visible &&
+                (dnd.companion.can_revivify || dnd.can_revivify_ally) &&
+                onPrefillCommand && (
+                  <button
+                    type="button"
+                    className={styles.levelUpBtn}
+                    disabled={busy || Boolean(dnd.pending) || defeated}
+                    data-testid="dnd-companion-revivify"
+                    onClick={() => onPrefillCommand(`对${dnd.companion!.name}施放回生术`)}
+                  >
+                    回生术复活
+                  </button>
+                )}
             </span>
           ) : !dnd.companion.visible ? (
             <span
@@ -529,6 +553,44 @@ export function DndStatusHud({
                 <span className={styles.companionCond}>
                   {dnd.companion.conditions.join('·')}
                 </span>
+              )}
+              {dnd.companion.hasted && (
+                <span
+                  className={styles.companionInspBadge}
+                  data-testid="dnd-companion-hasted"
+                  title="加速术生效中：移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作"
+                >
+                  加速中
+                </span>
+              )}
+              {dnd.companion.haste_lethargy && (
+                <span
+                  className={styles.companionDownBadge}
+                  data-testid="dnd-companion-lethargy"
+                  title="加速术反噬：失能且速度归零直至下一回合结束"
+                >
+                  昏睡反噬
+                </span>
+              )}
+              {dnd.companion.charmed_hypnotic && (
+                <span
+                  className={styles.companionDownBadge}
+                  data-testid="dnd-companion-hypnotized"
+                  title="催眠图纹影响中：魅惑、失能且速度归零（受伤或他人用动作摇醒可解除）"
+                >
+                  催眠失能
+                </span>
+              )}
+              {dnd.companion.can_shake_awake && onPrefillCommand && (
+                <button
+                  type="button"
+                  className={styles.levelUpBtn}
+                  disabled={busy || Boolean(dnd.pending) || defeated}
+                  data-testid="dnd-companion-shake-awake"
+                  onClick={() => onPrefillCommand(`摇醒${dnd.companion!.name}`)}
+                >
+                  摇醒{dnd.companion.name}
+                </button>
               )}
               {dnd.companion.bardic_inspiration && (
                 <span
@@ -619,6 +681,8 @@ export function DndStatusHud({
         dnd.shillelagh ||
         dnd.moonbeam ||
         dnd.spirit_guardians ||
+        dnd.hasted ||
+        dnd.haste_lethargy ||
         dnd.death_save_tally ||
         dnd.stable ||
         dnd.attunement ||
@@ -776,6 +840,25 @@ export function DndStatusHud({
             >
               <Sparkles size={11} aria-hidden="true" />
               灵体守卫({dnd.spirit_guardians.dice ?? '3d8'}) · {dnd.spirit_guardians.remaining_sec}s
+            </span>
+          )}
+          {dnd.hasted && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-hasted-badge"
+              title={`加速术生效中（剩余 ${dnd.hasted.remaining_sec} 秒，移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作；结束时将陷入昏睡反噬至下回合末）`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              加速术 +2AC/×2速 · {dnd.hasted.remaining_sec}s
+            </span>
+          )}
+          {dnd.haste_lethargy && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-haste-lethargy-badge"
+              title="加速术反噬：失能且速度归零，无法移动或采取动作/附赠/反应直至你下一回合结束"
+            >
+              加速反噬 · 失能/0速
             </span>
           )}
           {dnd.pact_magic && (
