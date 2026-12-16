@@ -8,6 +8,7 @@ this reducer. Only this reducer can commit its rules and resource changes.
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -16,7 +17,7 @@ import json
 from math import ceil
 
 from . import encounter
-from .compendium import DEFAULT_RULES, MONK_WEAPONS, SORCERER_SPELLS, full_caster_slots
+from .compendium import DEFAULT_RULES, MONK_WEAPONS, SORCERER_SPELLS, WILD_SHAPE_FORMS, full_caster_slots
 from .dice import Roller
 from .grid import COMPASS_DIRECTIONS, TacticalGrid, distance_ft, position
 from .types import AuthoritativeEvent, Command, DiceRng, PendingOption, PendingWindow, Resolution, RngRoll
@@ -36,6 +37,9 @@ SPIRITUAL_WEAPON_MOVE_FT = 20
 _SIZE_RANK = {size: rank for rank, size in enumerate(("tiny", "small", "medium", "large", "huge", "gargantuan"))}
 _MONK_BONUS_FEATURES = ("martial_arts", "flurry_of_blows", "patient_defense", "step_of_the_wind")
 _SORCERER_FEATURES = ("innate_sorcery", "create_spell_slot", "convert_spell_slot")
+_DRUID_FEATURES = ("wild_shape", "end_wild_shape", "lands_aid")
+_DRUID_ATTACK_SPELLS = {"starry_wisp": "radiant", "ray_of_frost": "cold"}
+_DRUID_AREA_SPELLS = ("thunderwave", "moonbeam")
 _HEIGHTENABLE_SPELLS = frozenset({
     "burning_hands", "entangle", "faerie_fire", "fireball", "grease", "hold_person", "sacred_flame",
     "shatter", "vicious_mockery", "web",
@@ -129,6 +133,13 @@ def bard_area(grid, origin, anchor, spell_id, range_ft):
     if spell_id == "faerie_fire":
         return grid.square_cover(anchor, 20)
     return grid.circle_cells(anchor, 10)
+
+
+def druid_area(grid, origin, center, reach, radius):
+    require(origin is not None and center in grid.cells, "invalid_spell_point")
+    require(distance_ft(origin, center) <= reach, "out_of_range")
+    require(grid.has_clear_path(origin, center), "total_cover")
+    return grid.circle_cells(center, radius)
 
 
 def webs_at(state, cell):
@@ -326,6 +337,8 @@ def effect_conditions(effect, actor):
 
 
 def trap_disarm_refusal(state, grid, actor, trap):
+    if state["actors"][actor].get("wild_shape_form"):
+        return "wild_shape_equipment_unavailable"
     if not trap or not trap.get("discovered") or not trap.get("armed"):
         return "trap_unavailable"
     cell = trap["pos"]
@@ -419,7 +432,8 @@ def conditions_for(state, actor):
         if actor in effect["targets"]:
             conditions.update(effect_conditions(effect, actor))
     conditions.difference_update(row.get("condition_immunities", ()))
-    if "invisible" in conditions and effect_key(state, actor, "faerie_fire") is not None:
+    if "invisible" in conditions and any(effect_key(state, actor, light) is not None
+                                         for light in ("faerie_fire", "starry_wisp")):
         conditions.discard("invisible")
     if row["hp"] == 0:
         conditions.add("unconscious")
@@ -451,6 +465,52 @@ def bardic_inspiration(row):
 def bardic_die(row):
     level = row.get("level", 1)
     return 12 if level >= 15 else 10 if level >= 10 else 8 if level >= 5 else 6
+
+
+def wild_shape_uses(row):
+    return row.get("features", {}).get("wild_shape", {}) if row.get("class_id") == "druid" else {}
+
+
+def owned_effect(state, actor, kind):
+    return state["effects"].get(effect_key(state, actor, kind, owner=True))
+
+
+def druid_feature_refusal(state, grid, actor, feature):
+    row = state["actors"][actor]
+    if row.get("class_id") != "druid" or not wild_shape_uses(row):
+        return "feature_unavailable"
+    if not is_active(state, actor):
+        return "not_active_turn"
+    if conditions_for(state, actor) & _NO_ACTION:
+        return "incapacitated"
+    if feature == "lands_aid":
+        if "lands_aid" not in row.get("traits", ()):
+            return "feature_unavailable"
+        if not row["resources"]["action"]:
+            return "resource_spent"
+    elif not row["resources"]["bonus"]:
+        return "bonus_spent"
+    if feature == "end_wild_shape":
+        return None if row.get("wild_shape_form") else "wild_shape_inactive"
+    if wild_shape_uses(row)["uses"] < 1:
+        return "wild_shape_insufficient"
+    if feature == "wild_shape" and row.get("pos") is not None:
+        for effect in state["effects"].values():
+            if (effect["kind"] == "moonbeam" and actor in effect.get("shape_locked", ())
+                    and position(row["pos"]) in grid.circle_cells(effect["pos"], 5)):
+                return "moonbeam_shape_locked"
+    return None
+
+
+def moonbeam_move_available(state, actor, beam):
+    return bool(beam and beam["cast_turn"] < state["turn_id"] and is_active(state, actor)
+                and not conditions_for(state, actor) & _NO_ACTION
+                and state["actors"][actor]["resources"]["action"])
+
+
+def shillelagh_available(state, actor, spell):
+    row = state["actors"][actor]
+    return (weapon_quantity(row, "quarterstaff") > 0 and spell_available(state, actor, "shillelagh", spell, 0))
 
 
 def effect_key(state, actor, kind, *, owner=False):
@@ -612,7 +672,9 @@ def crawl_cost(state, actor):
 def movement_allowance(state, actor):
     row = state["actors"][actor]
     stride = longstrider_effect(state, actor)
-    speed = max(0, base_speed(row) + (stride["speed_bonus_ft"] if stride else 0) - 5 * exhaustion_level(row))
+    slowed = effect_key(state, actor, "ray_of_frost") is not None
+    speed = max(0, base_speed(row) + (stride["speed_bonus_ft"] if stride else 0)
+                - 5 * exhaustion_level(row) - 10 * slowed)
     return speed // 2 if row.get("dragging") and "prone" not in conditions_for(state, actor) else speed
 
 
@@ -943,13 +1005,22 @@ class _Turn:
         self.pending_event_cutoff = None
         self.illusion_metamagic = None
         self.studying_illusion = False
-        self.bard_area_active = False
+        self.private_area_active = False
+
+    @contextmanager
+    def area_events(self):
+        previous = self.private_area_active
+        self.private_area_active = True
+        try:
+            yield
+        finally:
+            self.private_area_active = previous
 
     def event(self, kind, actor=None, target=None, summary="", *, rolls=(), public=True, **payload):
         public = public and all(self.visible(person) for person in (actor, target) if person in self.actors)
         # Public effect, cast and pending IDs derive from event_seq. Keep private
         # area saves, damage and their consequences out of that sequence.
-        if self.bard_area_active and not public:
+        if self.private_area_active and not public:
             event_id = self.state.get("private_area_seq", 0) - 1
             self.state["private_area_seq"] = event_id
         else:
@@ -978,8 +1049,17 @@ class _Turn:
         require(isinstance(actor, str) and actor in self.actors, "unknown_actor")
         if self.state["pending"] is not None:
             require(command.kind == "respond", "pending_decision")
-            self.respond(actor, args)
+            if self.state["pending"]["continuation"].get("private_area"):
+                with self.area_events():
+                    self.respond(actor, args)
+            else:
+                self.respond(actor, args)
             return
+        if self.actors[actor].get("wild_shape_form"):
+            require(not (command.kind == "cast_spell" or command.kind == "ready" and "spell_id" in args),
+                    "wild_shape_cannot_cast")
+            require(command.kind not in ("interact_object", "use_oil", "disarm_trap"),
+                    "wild_shape_equipment_unavailable")
         if (command.kind == "cast_spell" and args.get("spell_id") == "mage_hand"
                 or command.kind == "command_summon" and str(args.get("summon_id", "")).startswith("mage_hand:")):
             casting = command.kind == "cast_spell"
@@ -1045,6 +1125,7 @@ class _Turn:
             "search": self.search, "disarm_trap": self.disarm_trap, "escape_web": self.escape_web,
             "move_hunters_mark": self.move_hunters_mark, "escape_entangle": self.escape_entangle,
             "move_hex": self.move_hex, "recover_consciousness": self.recover_consciousness,
+            "move_moonbeam": self.move_moonbeam,
         }
         handler = handlers.get(command.kind)
         require(handler is not None, "unsupported_command")
@@ -1099,11 +1180,11 @@ class _Turn:
             rolls.append(self.dice.dice("1d4"))
         return roll.kept[0], sum(r.total for r in rolls), rolls
 
-    def ability_check_roll(self, actor, ability, modifier):
+    def ability_check_roll(self, actor, ability, modifier, *, disadvantage=False):
         if self.studying_illusion:
             modifier = self.skill_modifier(actor, ability, "investigation")
         return self.test_roll(actor, modifier, advantage=ability == "str" and rage_state(self.state, actor) is not None,
-                              disadvantage=bool(self.conditions(actor) & {"poisoned", "frightened"})
+                              disadvantage=disadvantage or bool(self.conditions(actor) & {"poisoned", "frightened"})
                               or hex_check_disadvantage(self.state, actor, ability))
 
     def danger_sense(self, actor, ability):
@@ -1144,7 +1225,7 @@ class _Turn:
             context["heightened"] = True
         if kind == "burning_hands_save":
             context.update(cover_bonus=cover_bonus, heightened=heightened, half=success)
-        elif kind == "shatter_save":
+        elif kind in ("shatter_save", "lands_aid_save", "thunderwave_save", "moonbeam_save"):
             context["half"] = success
         if self.danger_sense(actor, ability):
             context["danger_sense"] = True
@@ -1176,7 +1257,9 @@ class _Turn:
         tool = check.get("tool")
         if not auto_fail:
             modifier = self.skill_modifier(actor, ability, skill, tool=tool)
-            _, value, rolls = self.ability_check_roll(actor, ability, modifier)
+            _, value, rolls = self.ability_check_roll(
+                actor, ability, modifier, disadvantage=skill == "stealth" and self.actors[actor].get("stealth_disadvantage"),
+            )
         success = value is not None and value >= check["dc"]
         self.event("ability_check", actor, rolls=rolls, ability=ability, dc=check["dc"], total=value, success=success,
                    **(self.jack_roll_details(actor, skill, tool=tool) if rolls else {}),
@@ -1260,6 +1343,9 @@ class _Turn:
                 # The current exploration window substitutes for the in-progress turn.
                 turns_left = 1 if effect["turn_boundary"][1] == "end" else 2
                 effect["exploration_expiry_turn"] = self.state["turn_id"] + turns_left
+            elif effect["kind"] in ("starry_wisp", "ray_of_frost"):
+                turns_left = 2 if effect["kind"] == "starry_wisp" and effect["cast_turn"] == self.state["turn_id"] else 1
+                effect["exploration_expiry_turn"] = self.state["turn_id"] + turns_left
             elif effect["kind"] == "rage":
                 effect["expires_at_sec"] = min(effect["expires_at_sec"], self.state["clock_sec"] + 6)
             elif effect["kind"] in ("shield", "dodge", "disengage", "help", "steady_aim", "steady_aim_lock", "ready",
@@ -1336,6 +1422,10 @@ class _Turn:
                     self.remove_effect(key, "heavy_armor")
             elif effect["kind"] == "fog_cloud" and self.state["grid"].get("strong_wind") is True:
                 self.remove_effect(key, "strong_wind")
+            elif effect["kind"] == "wild_shape" and self.conditions(effect["owner"]) & _NO_ACTION:
+                self.end_incapacitated_effects(effect["owner"])
+            elif effect["kind"] == "shillelagh" and not weapon_quantity(self.actors[effect["owner"]], effect["weapon_id"]):
+                self.remove_effect(key, "weapon_released")
         current = self.state.get("encounter")
         actor = self.state.get("player_id")
         if actor in self.actors and self.actors[actor].get("dead") and not self.state.get("ending"):
@@ -1379,6 +1469,11 @@ class _Turn:
 
     def advance_dying_player(self, actor):
         # Preserve turn-end hazards and run the normal start-of-turn death save once.
+        if self.end_turn_moonbeam(actor, dying=True):
+            return
+        self.finish_dying_turn(actor)
+
+    def finish_dying_turn(self, actor):
         self._turn_boundary(actor, "end")
         if "dead" not in self.conditions(actor):
             self.advance_clock(6)
@@ -1398,6 +1493,11 @@ class _Turn:
             self.advance_dying_player(actor)
             return
         self.active(actor)
+        if self.end_turn_moonbeam(actor, dying=False):
+            return
+        self.finish_turn(actor)
+
+    def finish_turn(self, actor):
         self._turn_boundary(actor, "end")
         self.settle_encounters()
         if not self.combat():
@@ -1433,8 +1533,14 @@ class _Turn:
                     # The first initiative turn can reuse the action window of the opener.
                     if reset_resources or self.state["turn_id"] + 2 != effect["exploration_expiry_turn"]:
                         effect["turn_boundary"] = [actor, "end"]
+                elif effect["kind"] == "ray_of_frost" and effect["cast_turn"] == self.state["turn_id"]:
+                    # Winning initiative can reuse the exploration opener's turn.
+                    continue
                 else:
                     self.remove_effect(effect_id, "turn_boundary")
+            elif (phase == "end" and effect["kind"] == "starry_wisp" and actor == effect["owner"]
+                  and self.state["turn_id"] > effect["cast_turn"]):
+                self.remove_effect(effect_id, "turn_boundary")
             elif phase == "end" and effect["kind"] == "hold_person" and actor in effect["targets"]:
                 if self.spell_save(actor, "wis", effect):
                     effect["targets"].remove(actor)
@@ -1490,7 +1596,7 @@ class _Turn:
             # paused encounter keeps its initiative phase and reaction resources.
             self.state["turn_id"] += ticks
             for effect_id, effect in list(self.effects.items()):
-                if (effect["kind"] in ("guiding_bolt", "vicious_mockery")
+                if (effect["kind"] in ("guiding_bolt", "vicious_mockery", "starry_wisp", "ray_of_frost")
                         and effect["exploration_expiry_turn"] <= self.state["turn_id"]):
                     self.remove_effect(effect_id, "turn_boundary")
             if refresh:
@@ -1518,7 +1624,11 @@ class _Turn:
 
     def add_effect(self, kind, actor, targets, *, concentration=False, duration_sec=None,
                    event_target=None, public=True, **details):
-        effect_id = f"{kind}:{actor}:{self.state['event_seq'] + 1}"
+        event_number = self.state["event_seq"] + 1
+        if self.private_area_active and (not public or not self.visible(actor)
+                                         or event_target in self.actors and not self.visible(event_target)):
+            event_number = self.state.get("private_area_seq", 0) - 1
+        effect_id = f"{kind}:{actor}:{event_number}"
         if concentration:
             self.actors[actor]["concentration"] = effect_id
         effect = {"kind": kind, "owner": actor, "targets": list(targets), "concentration": concentration, **details}
@@ -1551,7 +1661,7 @@ class _Turn:
                 seeing = "blinded" not in conditions and self.grid.can_see(row["pos"], origin)
                 if conditions & _NO_ACTION or not (sensing or seeing):
                     continue
-                if effect_key(self.state, actor, "faerie_fire") is not None:
+                if any(effect_key(self.state, actor, light) is not None for light in ("faerie_fire", "starry_wisp")):
                     self.remove_effect(effect_id, "detected")
                     break
                 passive = row.get("passive_perception")
@@ -1568,7 +1678,7 @@ class _Turn:
         effect = self.effects.get(effect_id)
         if effect is None:
             return
-        target = effect["targets"][0] if effect["kind"] == "longstrider" else None
+        target = effect["targets"][0] if effect["kind"] in ("longstrider", "ray_of_frost") else None
         before_speed = movement_allowance(self.state, target) if target is not None else 0
         del self.effects[effect_id]
         if target is not None:
@@ -1609,6 +1719,11 @@ class _Turn:
             self.event("sacred_weapon_ended", owner, reason=reason, weapon_id=effect["weapon_id"],
                        attack_bonus=effect["attack_bonus"], duration_sec=600,
                        summary=f"{effect['weapon_name']}的圣化效果结束了。")
+        elif kind == "wild_shape":
+            self.restore_wild_shape(owner, effect, reason)
+        elif kind == "shillelagh":
+            self.event("shillelagh_ended", owner, public=public, reason=reason, spell_id=kind,
+                       weapon_id=effect["weapon_id"], summary=f"{self.name(owner)}的橡棍术结束了。")
 
     def remove_condition(self, actor, target, condition, source_feature):
         row = self.actors[target]
@@ -1644,7 +1759,7 @@ class _Turn:
         self.refresh_grapples()
         self.end_concentration(actor, "incapacitated")
         for effect_id, effect in list(self.effects.items()):
-            if effect["kind"] in ("turn_undead", "ready", "rage") and effect["owner"] == actor:
+            if effect["kind"] in ("turn_undead", "ready", "rage", "wild_shape") and effect["owner"] == actor:
                 self.remove_effect(effect_id, "caster_incapacitated")
 
     def remove_summon(self, summon_id, reason):
@@ -1670,8 +1785,11 @@ class _Turn:
         row = self.actors[actor]
         focus = monk_focus(row)
         focus_before = focus["uses"] if focus is not None else 0
+        shapes = wild_shape_uses(row)
+        shapes_before = shapes.get("uses", 0)
         self.recharge(actor, "short_rest")
         self.event("short_rest", actor, seconds=3600, summary=f"{self.name(actor)}完成了短休。")
+        self.report_wild_shape_recovery(actor, shapes, shapes_before)
         if focus is not None and (restored := focus["uses"] - focus_before) > 0:
             self.event("focus_points_restored", actor, restored=restored, current=focus["uses"], max=focus["max_uses"],
                        summary=f"{self.name(actor)}恢复了 {restored} 点专注。")
@@ -1893,6 +2011,9 @@ class _Turn:
 
     def use_feature(self, actor, args):
         feature_id = args.get("feature_id")
+        if feature_id in _DRUID_FEATURES:
+            self.use_druid_feature(actor, feature_id, args)
+            return
         if feature_id in _SORCERER_FEATURES:
             self.use_sorcerer_feature(actor, feature_id, args)
             return
@@ -2017,6 +2138,71 @@ class _Turn:
         for target in failed:
             self.end_incapacitated_effects(target)
 
+    def report_wild_shape_recovery(self, actor, pool, before):
+        restored = pool.get("uses", 0) - before
+        if restored > 0:
+            self.event("wild_shape_restored", actor, restored=restored, current=pool["uses"], max=pool["max_uses"],
+                       summary=f"{self.name(actor)}恢复了 {restored} 次荒野形态。")
+
+    def use_druid_feature(self, actor, feature, args):
+        reason = druid_feature_refusal(self.state, self.grid, actor, feature)
+        require(reason is None, reason)
+        if feature == "lands_aid":
+            self.lands_aid(actor, args)
+            return
+        self.keys(args, "feature_id", *(("form_id",) if feature == "wild_shape" else ()))
+        if feature == "end_wild_shape":
+            self.spend(actor, "bonus")
+            self.remove_effect(effect_key(self.state, actor, "wild_shape", owner=True), "voluntary")
+            return
+        form_id = args.get("form_id")
+        require(isinstance(form_id, str) and form_id in WILD_SHAPE_FORMS, "invalid_wild_shape")
+        self.spend(actor, "bonus")
+        if previous := effect_key(self.state, actor, "wild_shape", owner=True):
+            self.remove_effect(previous, "new_form")
+        if staff := effect_key(self.state, actor, "shillelagh", owner=True):
+            self.remove_effect(staff, "weapon_merged")
+        row = self.actors[actor]
+        pool = wild_shape_uses(row)
+        pool["uses"] -= 1
+        form = WILD_SHAPE_FORMS[form_id]
+        fields = ("ac", "speed_ft", "darkvision_ft", "blindsight_ft", "reach_ft", "size", "armor_category",
+                  "shield", "shield_equipped", "stealth_disadvantage", "weapons", "attacks", "weapon_counts",
+                  "save_modifiers", "passive_perception", "multiattack", "initiative_bonus")
+        original = {key: row[key] for key in fields if key in row}
+        physical = {key: row["abilities"].get(key, 10) for key in form["abilities"]}
+        before = movement_allowance(self.state, actor)
+        row.update(wild_shape_form=form_id, size="medium", reach_ft=5,
+                   ac=form["ac"], speed_ft=form["speed_ft"], darkvision_ft=form["darkvision_ft"],
+                   blindsight_ft=form["blindsight_ft"], armor_category="none", shield=False,
+                   shield_equipped=False, stealth_disadvantage=False, weapons=[], weapon_counts={},
+                   attacks=[dict(form["attack"])], multiattack=1)
+        row["abilities"].update(form["abilities"])
+        if "initiative_bonus" in original:
+            row["initiative_bonus"] += self.modifier(actor, "dex") - (physical["dex"] - 10) // 2
+        row["save_modifiers"] = {key: value for key, value in row.get("save_modifiers", {}).items()
+                                 if key not in physical}
+        row["passive_perception"] = 10 + self.skill_modifier(actor, "wis", "perception")
+        row["resources"]["movement_ft"] += movement_allowance(self.state, actor) - before
+        row["temp_hp"] = max(row["temp_hp"], row["level"])
+        self.add_effect("wild_shape", actor, [actor], duration_sec=3600, form_id=form_id,
+                        original=original, physical=physical, restore_fields=list(fields))
+        self.event("wild_shape_started", actor, form_id=form_id, form_name=form["name"],
+                   current=pool["uses"], max=pool["max_uses"], duration_sec=3600, temp_hp=row["temp_hp"],
+                   summary=f"{self.name(actor)}化身为{form['name']}。")
+
+    def restore_wild_shape(self, actor, effect, reason):
+        row = self.actors[actor]
+        before = movement_allowance(self.state, actor)
+        for field in effect["restore_fields"]:
+            row.pop(field, None)
+        row.update(effect["original"])
+        row["abilities"].update(effect["physical"])
+        row.pop("wild_shape_form", None)
+        row["resources"]["movement_ft"] += movement_allowance(self.state, actor) - before
+        self.event("wild_shape_ended", actor, form_id=effect["form_id"], reason=reason, temp_hp=row["temp_hp"],
+                   summary=f"{self.name(actor)}恢复了人形。")
+
     def long_rest(self, actor, args):
         self.keys(args)
         self.rest_eligible(actor, short=False)
@@ -2048,8 +2234,11 @@ class _Turn:
         previous_points = points.get("uses", 0)
         inspiration = bardic_inspiration(row)
         previous_uses = inspiration.get("uses", 0)
+        shapes = wild_shape_uses(row)
+        shapes_before = shapes.get("uses", 0)
         self.recharge(actor, "long_rest")
         self.event("long_rest", actor, seconds=8 * 3600, summary=f"{self.name(actor)}完成了长休。")
+        self.report_wild_shape_recovery(actor, shapes, shapes_before)
         if (restored := points.get("uses", 0) - previous_points) > 0:
             self.event("sorcery_points_restored", actor, restored=restored, current=points["uses"],
                        max=points["max_uses"], summary=f"{self.name(actor)}恢复了 {restored} 点术法点。")
@@ -2196,10 +2385,13 @@ class _Turn:
         row = self.actors[actor]
         modifier = self.modifier(actor, ability)
         if skill in row.get("skill_proficiencies", ()):
-            return modifier + self.proficiency(actor) * (2 if skill in row.get("skill_expertise", ()) else 1)
-        if tool in row.get("tool_proficiencies", ()):
-            return modifier + self.proficiency(actor)
-        return modifier + self.jack_skill_bonus(actor, skill, tool=tool)
+            modifier += self.proficiency(actor) * (2 if skill in row.get("skill_expertise", ()) else 1)
+        elif tool in row.get("tool_proficiencies", ()):
+            modifier += self.proficiency(actor)
+        else:
+            modifier += self.jack_skill_bonus(actor, skill, tool=tool)
+        form = WILD_SHAPE_FORMS.get(row.get("wild_shape_form"), {})
+        return max(modifier, form.get("skills", {}).get(skill, modifier))
 
     def mundane_action(self, actor):
         reason = mundane_action_refusal(self.state, actor)
@@ -2673,7 +2865,8 @@ class _Turn:
             self.spend(actor, resource)
         modifier = self.skill_modifier(actor, "dex", "stealth")
         dc = 15
-        _, total, rolls = self.ability_check_roll(actor, "dex", modifier)
+        _, total, rolls = self.ability_check_roll(actor, "dex", modifier,
+                                                disadvantage=self.actors[actor].get("stealth_disadvantage", False))
         success = total >= dc
         if exploration:
             self.explore_seconds(6)
@@ -2831,7 +3024,11 @@ class _Turn:
             module.on_move(self, actor)
         follow = {"kind": "move_arrival", "actor": actor, "halt": triggered,
                   "after": {**frame, "path": path[1:], "processed": []}}
-        return self.ready_reactions({"kind": "ready_reactions", "candidates": candidates, "after": follow})
+        follow = {"kind": "ready_reactions", "candidates": candidates, "after": follow}
+        entries = {actor: before}
+        if target:
+            entries[target] = trailing
+        return self.moonbeam_entries(entries, follow)
 
     def finish_move_arrival(self, frame):
         actor = frame["actor"]
@@ -2850,6 +3047,10 @@ class _Turn:
             remember_player(self)
         row = self.actors[actor]
         row["pos"] = list(dest)
+        for effect in self.effects.values():
+            if (effect["kind"] == "moonbeam" and actor in effect.get("shape_locked", ())
+                    and position(dest) not in self.grid.circle_cells(effect["pos"], 5)):
+                effect["shape_locked"].remove(actor)
         for zone_id, zone in self.state["zones"].items():
             if "bounds" in zone and all(
                 lo <= coordinate <= hi for (lo, hi), coordinate in zip(zip(*zone["bounds"]), dest)
@@ -2868,6 +3069,16 @@ class _Turn:
                 frame = self.attack_aftermath(frame)
             elif kind == "repelling_blast":
                 frame = self.repelling_step(frame)
+            elif kind == "thunderwave_pushes":
+                frame = self.thunderwave_pushes(frame)
+            elif kind == "moonbeam_entries":
+                frame = self.next_moonbeam_entry(frame)
+            elif kind == "moonbeam_turn_end":
+                if frame["dying"]:
+                    self.finish_dying_turn(frame["actor"])
+                else:
+                    self.finish_turn(frame["actor"])
+                frame = None
             elif kind == "flurry_of_blows":
                 frame = self.flurry_strike(frame)
             elif kind == "rebuke_queue":
@@ -2877,7 +3088,11 @@ class _Turn:
             elif kind == "scorching_rays":
                 frame = self.scorching_rays(frame)
             elif kind == "ready_reactions":
-                frame = self.ready_reactions(frame)
+                if frame.get("area_ready"):
+                    with self.area_events():
+                        frame = self.ready_reactions(frame)
+                else:
+                    frame = self.ready_reactions(frame)
             elif kind == "move_arrival":
                 frame = self.finish_move_arrival(frame)
             elif kind == "multiattack":
@@ -2896,6 +3111,8 @@ class _Turn:
 
     def window(self, kind, responder, prompt, options, frame, rolls=None):
         window_id = f"{self.state['state_version'] + 1}:{self.state['event_seq'] + 1}"
+        if self.private_area_active:
+            frame = {**frame, "private_area": True}
         self.state["pending"] = PendingWindow(window_id, kind, responder, prompt, tuple(options),
                                               frame, rolls or {}).to_dict()
 
@@ -2968,6 +3185,11 @@ class _Turn:
 
     def attack_profiles(self, actor):
         row = self.actors[actor]
+        if form_id := row.get("wild_shape_form"):
+            form = WILD_SHAPE_FORMS[form_id]
+            attack = form["attack"]
+            return {attack["id"]: {**attack, "weapon_id": attack["id"], "wild_shape": True,
+                                   "wolf_topple": form_id == "wolf"}}
         profiles = {}
         held = list(row.get("weapons", () if row.get("attacks") else ("unarmed",)))
         held.extend(weapon for weapon, quantity in row.get("weapon_counts", {}).items()
@@ -3020,6 +3242,10 @@ class _Turn:
             profile = profiles[weapon_id]
             base = profile["weapon_id"]
             spec = self.rules.weapons.get(base, {})
+            if (row.get("class_id") == "druid" and base == "quarterstaff"
+                    and not weapon_quantity(row, base)):
+                del profiles[weapon_id]
+                continue
             if "archery" in row.get("traits", ()) and "range_ft" in spec and "reach_ft" not in spec:
                 profile["attack_bonus"] += 2
             if "thrown_range_ft" not in spec:
@@ -3032,6 +3258,12 @@ class _Turn:
                 ranged.pop("reach_ft", None)
                 profiles[ranged_id] = {**ranged, "thrown": True, "range_ft": spec["thrown_range_ft"],
                                        "long_range_ft": spec["thrown_long_range_ft"]}
+        if staff := owned_effect(self.state, actor, "shillelagh"):
+            profile = profiles.get(staff["weapon_id"])
+            if profile is not None and weapon_quantity(row, staff["weapon_id"]):
+                bonus = self.modifier(actor, "wis")
+                profile.update(damage="1d8", attack_ability="wis", attack_bonus=self.proficiency(actor) + bonus,
+                               damage_modifier=bonus, damage_type="force", shillelagh=True)
         return profiles
 
     def weapon_ability(self, actor, ability):
@@ -3049,7 +3281,7 @@ class _Turn:
         return profile if profile and (not thrown or profile.get("thrown")) else None
 
     def attack(self, actor, args):
-        self.keys(args, "target", "weapon_id", "thrown", "reckless", "sacred_weapon", "sacred_radiant")
+        self.keys(args, "target", "weapon_id", "thrown", "reckless", "sacred_weapon", "sacred_radiant", "damage_type")
         thrown, reckless = args.get("thrown", False), args.get("reckless", False)
         sacred, radiant = args.get("sacred_weapon", False), args.get("sacred_radiant", False)
         require(all(type(value) is bool for value in (thrown, reckless, sacred, radiant)), "invalid_attack")
@@ -3060,10 +3292,17 @@ class _Turn:
         weapon = args.get("weapon_id", "unarmed")
         profile = self.weapon_attack_profile(actor, weapon, thrown=thrown)
         require(isinstance(target, str) and target in self.actors and target != actor and profile, "invalid_attack")
+        if "damage_type" in args:
+            require(not thrown and weapon == "quarterstaff"
+                    and self.actors[actor].get("class_id") == "druid"
+                    and args["damage_type"] in ("force", "bludgeoning"), "invalid_damage_type")
+            require(args["damage_type"] == "bludgeoning" or profile.get("shillelagh"), "shillelagh_inactive")
+            profile["damage_type"] = args["damage_type"]
         if not self.combat():
             require(encounter.hostile_roster(self.state, [target]), "invalid_attack")
         self.attack_geometry(actor, target, profile)
-        if profile.get("thrown") or reckless or sacred or radiant or self.grid.fog_cloud_cells:
+        if (profile.get("thrown") or reckless or sacred or radiant or self.grid.fog_cloud_cells
+                or self.actors[actor].get("wild_shape_form")):
             require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
         if reckless:
             reason = reckless_refusal(self.state, actor)
@@ -3125,7 +3364,8 @@ class _Turn:
         if concentration:
             spell_id = args["spell_id"]
             require("thrown" not in args and trigger == "hostile_visible"
-                    and spell_id in ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery"), "invalid_ready")
+                    and spell_id in ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery",
+                                     *_DRUID_ATTACK_SPELLS), "invalid_ready")
             spell = self.rules.spells.get(spell_id)
             require(spell and spell.level == 0 and spell.cost == "action" and spell.executable, "invalid_ready")
             cast = self.spend_spell(actor, spell_id, spell, 0)
@@ -3142,7 +3382,7 @@ class _Turn:
             self.remove_effect(old, "replaced")
         condition = "敌入近战触发" if trigger == "hostile_enters_reach" else "敌入视野与射程触发"
         action = {**args, "label": f"预备{name}（{condition}）"}
-        if args.get("spell_id") == "vicious_mockery":
+        if args.get("spell_id") == "vicious_mockery" or args.get("spell_id") in _DRUID_ATTACK_SPELLS:
             action.update(cast)
         self.add_effect("ready", actor, [], concentration=concentration, turn_boundary=[actor, "start"], action=action)
         self.event("ready_set", actor, trigger=trigger, summary=f"{self.name(actor)}{action['label']}。")
@@ -3221,6 +3461,9 @@ class _Turn:
             profile = self.weapon_attack_profile(actor, action["weapon_id"], thrown=action.get("thrown", False))
         elif action["spell_id"] == "eldritch_blast":
             profile = self.eldritch_blast_profile(actor, self.rules.spells["eldritch_blast"])
+        elif (spell_id := action["spell_id"]) in _DRUID_ATTACK_SPELLS:
+            profile = {**self.druid_spell_attack_profile(actor, spell_id, self.rules.spells[spell_id]),
+                       "cast_id": action["cast_id"]}
         else:
             profile = self.fire_bolt_profile(actor, self.rules.spells["fire_bolt"])
         self.start_attack(actor, target, {**profile, "ready_attack": True}, after=after)
@@ -3357,7 +3600,8 @@ class _Turn:
         self.event("shove_pushed", actor, target, from_pos=list(before), to_pos=list(dest),
                    summary=f"{self.name(actor)}将{self.name(target)}推退至 {dest}。")
         self.enter_ground(target, before)
-        self.resume({"kind": "ready_reactions", "candidates": candidates, "after": None})
+        follow = {"kind": "ready_reactions", "candidates": candidates, "after": None}
+        self.resume(self.moonbeam_entries({target: before}, follow))
 
     def ac(self, actor, cover=0):
         return armor_class(self.state, actor) + cover
@@ -3438,11 +3682,13 @@ class _Turn:
                     or self.effect_on(target, "reckless_attack"))
         innate = (sorcerer_spell(self.actors[actor], profile.get("spell_id"))
                   and innate_sorcery_remaining(self.state, actor))
+        pack = ("pack_tactics" in self.actors[actor].get("traits", ())
+                or WILD_SHAPE_FORMS.get(self.actors[actor].get("wild_shape_form"), {}).get("pack_tactics"))
         advantage = (mark is not None or aim is not None or reckless or innate
                      or self.effect_on(target, "faerie_fire") and actor_visible(self.state, self.grid, actor, target)
                      or bool(defender & {"paralyzed", "petrified", "restrained", "stunned", "unconscious"})
                      or "blinded" in defender and not blind_sensed
-                     or "pack_tactics" in self.actors[actor].get("traits", ()) and self.adjacent_ally(actor, target)
+                     or pack and self.adjacent_ally(actor, target)
                      or "prone" in defender and distance <= 5 or "invisible" in attacker and not blind_sensed or not seen)
         disadvantage = (mockery is not None or bool(attacker & {"poisoned", "prone", "restrained", "frightened"})
                         or not blind_sensing and ("blinded" in attacker or "invisible" in defender)
@@ -3505,8 +3751,8 @@ class _Turn:
         target_ac = self.ac(target, frame["cover"])
         details = {"cover_bonus": frame["cover"]} if frame["cover"] else {}
         profile = frame["profile"]
-        if profile.get("spell_id") == "eldritch_blast":
-            details["spell_id"] = "eldritch_blast"
+        if profile.get("spell_id") in _DRUID_ATTACK_SPELLS or profile.get("spell_id") == "eldritch_blast":
+            details["spell_id"] = profile["spell_id"]
         if weapon_id := profile.get("weapon_id"):
             details["weapon_id"] = weapon_id
         if profile.get("thrown"):
@@ -3517,7 +3763,8 @@ class _Turn:
             details["sacred_weapon"] = True
         if profile.get("ready_attack"):
             details["ready_attack"] = True
-        for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id"):
+        for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id",
+                    "wild_shape", "shillelagh"):
             if key in profile:
                 details[key] = profile[key]
         if frame.get("innate_sorcery"):
@@ -3606,6 +3853,7 @@ class _Turn:
         packets = [(amount, profile["damage_type"], rolls), *bonus_damage]
         damage_details = {key: value for key, value in details.items() if key in (
             "spell_id", "martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id",
+            "wild_shape", "shillelagh",
         )}
         if anonymous:
             after["anonymous_source"] = True
@@ -3803,6 +4051,14 @@ class _Turn:
                             exploration_expiry_turn=self.state["turn_id"] + 2)
             self.event("guiding_bolt_marked", actor, target,
                        summary=f"{self.name(target)}身上亮起曳光，下一次针对其的攻击检定获得优势。")
+        if encounter.in_play(self.actors[target]) and "dead" not in self.conditions(target):
+            if profile.get("wolf_topple") and size_rank(self.actors[target]) <= _SIZE_RANK["medium"]:
+                row = self.actors[target]
+                if "prone" not in (self.conditions(target) | set(row.get("condition_immunities", ()))):
+                    row["conditions"].append("prone")
+                    self.event("wolf_bite_topple", actor, target, summary=f"{self.name(target)}被狼咬扑倒。")
+            if profile.get("spell_id") in _DRUID_ATTACK_SPELLS:
+                self.druid_attack_rider(actor, target, profile)
         if (profile.get("repel_ft") and not self.conditions(actor) & _NO_ACTION
                 and encounter.in_play(self.actors[target]) and "dead" not in self.conditions(target)
                 and size_rank(self.actors[target]) <= _SIZE_RANK["large"]):
@@ -3842,9 +4098,16 @@ class _Turn:
         return frame["after"]
 
     def repelling_step(self, frame):
+        if frame.get("thunderwave"):
+            with self.area_events():
+                return self.push_step(frame)
+        return self.push_step(frame)
+
+    def push_step(self, frame):
         actor, target = frame["actor"], frame["target"]
         before = self.actors[target]["pos"]
-        if (not frame["path"] or before != frame["from_pos"] or self.conditions(actor) & _NO_ACTION
+        if (not frame["path"] or before != frame["from_pos"]
+                or not frame.get("thunderwave") and self.conditions(actor) & _NO_ACTION
                 or not encounter.in_play(self.actors[target])
                 or "dead" in self.conditions(target)):
             return frame["after"]
@@ -3858,17 +4121,25 @@ class _Turn:
         self.refresh_web_targets()
         self.refresh_hidden()
         open_hand = frame.get("open_hand")
-        technique_name = "散打技法" if open_hand else "斥力魔爆"
-        self.event("open_hand_push" if open_hand else "repelling_blast", actor, target, distance_ft=5, to_pos=dest,
+        wave = frame.get("thunderwave")
+        kind = "open_hand_push" if open_hand else "thunderwave_push" if wave else "repelling_blast"
+        technique_name = "散打技法" if open_hand else "雷鸣波" if wave else "斥力魔爆"
+        self.event(kind, actor, target, distance_ft=5, to_pos=dest,
                    public=self.cell_known_to_player(dest), **({"from_pos": before} if before_known else {}),
                    **({"applied": True, **open_hand} if open_hand else {}),
+                   **(wave or {}),
                    summary=f"{self.name(target)}被{technique_name}推退 5 英尺。")
         self.expire_hand()
         self.enter_ground(target, position(before))
         if module := _optional_rules("minor_illusion"):
             module.on_move(self, target)
-        return {"kind": "ready_reactions", "candidates": candidates,
-                "after": {**frame, "path": remaining, "from_pos": dest}}
+        follow = {"kind": "ready_reactions", "candidates": candidates,
+                  "after": {**frame, "path": remaining, "from_pos": dest}}
+        if wave:
+            if not self.visible(target):
+                follow["candidates"] = []
+            follow["area_ready"] = True
+        return self.moonbeam_entries({target: position(before)}, follow)
 
     def land_weapon(self, actor, target, weapon_id, *, sacred=None, public=True):
         spec = self.rules.weapons[weapon_id]
@@ -4145,7 +4416,9 @@ class _Turn:
         cast = {}
         bard_spell = (spell_id in ("vicious_mockery", "faerie_fire", "shatter")
                       or spell_id == "healing_word" and self.actors[actor].get("class_id") == "bard")
-        grouped = bool(metamagic or spell_id == "burning_hands" or bard_spell)
+        grouped = bool(metamagic or spell_id == "burning_hands" or bard_spell
+                       or spell_id in _DRUID_AREA_SPELLS or spell_id in _DRUID_ATTACK_SPELLS
+                       or spell_id == "shillelagh")
         if self.settled_events is None and (grouped or sorcerer_spell(self.actors[actor], spell_id)):
             # An exploration opener can reach a Shield window during automatic initiative.
             self.settled_events = []
@@ -4234,9 +4507,15 @@ class _Turn:
     def rebuke_queue(self, frame):
         hits = frame["targets"]
         if not hits:
-            return None
+            return frame.get("after")
         target, *remaining = hits
-        return self.offer_rebuke(frame["source"], target, {**frame, "targets": remaining})
+        following = {**frame, "targets": remaining}
+        if frame.get("area_rebuke"):
+            if not self.visible(target):
+                return following
+            with self.area_events():
+                return self.offer_rebuke(frame["source"], target, following)
+        return self.offer_rebuke(frame["source"], target, following)
 
     def respond_rebuke(self, actor, frame, option):
         after = frame["after"]
@@ -4360,6 +4639,217 @@ class _Turn:
         return [target for target, row in sorted(self.actors.items())
                 if row.get("pos") is not None and position(row["pos"]) in cells and "dead" not in self.conditions(target)]
 
+    def lands_aid(self, actor, args):
+        self.keys(args, "feature_id", "pos", "damage_targets", "heal_target")
+        center = position(args.get("pos"))
+        origin = self.actors[actor].get("pos")
+        cells = druid_area(self.grid, origin, center, 60, 10)
+        targets = args.get("damage_targets")
+        heal = args.get("heal_target")
+        require(isinstance(targets, list) and all(isinstance(target, str) for target in targets)
+                and len(set(targets)) == len(targets) and "heal_target" in args and (targets or heal == actor),
+                "invalid_targets")
+        require(heal is None or heal == actor and position(origin) in cells, "invalid_heal_target")
+        legal = {target for target in self.spell_area_targets(cells)
+                 if actor_visible(self.state, self.grid, actor, target)}
+        require(set(targets) <= legal, "invalid_targets")
+        self.spend(actor, "action", magic=True)
+        pool = wild_shape_uses(self.actors[actor])
+        pool["uses"] -= 1
+        if self.settled_events is None:
+            self.settled_events = []
+        cast = {"cast_id": f"cast:{self.state['event_seq'] + 1}", "feature_id": "lands_aid"}
+        self.event("feature_used", actor, pos=list(center), current=pool["uses"], **cast,
+                   summary=f"{self.name(actor)}施展了大地之助。")
+        self.mark_hostility(actor, [target for target in targets if self.visible(target)])
+        context = self.spell_save_context(actor, "lands_aid", 8 + self.spellcasting(actor)[1], cast)
+        with self.area_events():
+            damaged, _ = self.druid_area_damage(actor, targets, "lands_aid", "2d6", "necrotic", context, cast)
+            if heal is not None:
+                roll = self.dice.dice("2d6")
+                self.heal(actor, heal, roll.total, [roll], kind="lands_aid_heal", **cast)
+        self.resume({"kind": "rebuke_queue", "source": actor, "targets": damaged, "area_rebuke": True})
+
+    def druid_area_damage(self, actor, targets, name, formula, damage_type, context, details, *, pulse_id=None):
+        if not targets:
+            return [], []
+        known = {target for target in targets if self.visible(target)}
+        if pulse_id is not None:
+            details = {**details, "pulse_id": pulse_id}
+        roll = self.dice.dice(formula)
+        self.event(f"{name}_damage", actor, rolls=[roll], public=bool(known), **details)
+        saves = [(target, self.spell_save(target, "con", context, kind=f"{name}_save", source=actor,
+                                          **details)) for target in targets]
+        damaged, failed = [], []
+        for target, saved in saves:
+            before_visible = target in known
+            if self.damage(actor, target, roll.total // 2 if saved else roll.total, damage_type,
+                           half=saved, visible_hostility_only=True, **details) and before_visible:
+                damaged.append(target)
+            if not saved:
+                failed.append(target)
+        return damaged, failed
+
+    def druid_attack_rider(self, actor, target, profile):
+        kind = profile["spell_id"]
+        cast = {key: profile[key] for key in ("cast_id", "metamagic") if key in profile}
+        if existing := effect_key(self.state, target, kind):
+            self.remove_effect(existing, "replaced")
+        if kind == "starry_wisp":
+            self.add_effect(kind, actor, [target], event_target=target, light_radius_ft=10,
+                            cast_turn=self.state["turn_id"], exploration_expiry_turn=self.state["turn_id"] + 2)
+            self.refresh_hidden()
+            self.event("starry_wisp_lit", actor, target, spell_id=kind, light_radius_ft=10, **cast,
+                       summary=f"{self.name(target)}身上泛起星辰微光。")
+        else:
+            before = movement_allowance(self.state, target)
+            self.add_effect(kind, actor, [target], event_target=target, turn_boundary=[actor, "start"],
+                            cast_turn=self.state["turn_id"], exploration_expiry_turn=self.state["turn_id"] + 1)
+            self.actors[target]["resources"]["movement_ft"] += movement_allowance(self.state, target) - before
+            self.event("ray_of_frost_slowed", actor, target, spell_id=kind, speed_penalty_ft=10, **cast,
+                       summary=f"{self.name(target)}的移速降低了 10 英尺。")
+
+    def druid_spell_attack_profile(self, actor, spell_id, spell):
+        _, attack_bonus = self.spellcasting(actor)
+        return {"range_ft": spell.range_ft, "attack_bonus": attack_bonus, "damage": "1d8",
+                "damage_type": _DRUID_ATTACK_SPELLS[spell_id], "spell_id": spell_id,
+                "extra_dice": self.cantrip_extra(actor)}
+
+    def cast_thunderwave(self, actor, spell, slot, direction, options):
+        require(direction in ("n", "e", "s", "w"), "invalid_direction")
+        origin = self.actors[actor].get("pos")
+        require(origin is not None and position(origin) in self.grid.cells, "invalid_position")
+        spell_id = "thunderwave"
+        targets = self.spell_area_targets(self.grid.forward_cube_cells(origin, direction))
+        cast = self.spend_spell(actor, spell_id, spell, slot, direction=direction,
+                               **self.bind_heightened(actor, options, targets, area=True))
+        context = self.spell_save_context(actor, spell_id, 8 + self.spellcasting(actor)[1], cast)
+        details = {key: cast[key] for key in ("cast_id", "metamagic") if key in cast}
+        details["spell_id"] = spell_id
+        self.mark_hostility(actor, [target for target in targets if self.visible(target)])
+        with self.area_events():
+            damaged, failed = self.druid_area_damage(actor, targets, spell_id, f"{slot + 1}d8",
+                                                    "thunder", context, details)
+        push = {"kind": "thunderwave_pushes", "actor": actor, "origin": list(origin), "targets": failed,
+                "details": details}
+        self.resume({"kind": "rebuke_queue", "source": actor, "targets": damaged, "after": push, "area_rebuke": True})
+
+    def thunderwave_pushes(self, frame):
+        if not frame["targets"]:
+            return None
+        target, *remaining = frame["targets"]
+        follow = {**frame, "targets": remaining}
+        start = self.actors[target].get("pos")
+        if start is None or not encounter.in_play(self.actors[target]) or "dead" in self.conditions(target):
+            return follow
+        return {"kind": "repelling_blast", "actor": frame["actor"], "target": target, "from_pos": list(start),
+                "path": self.grid.repelling_path(frame["origin"], start, 10), "after": follow,
+                "thunderwave": frame["details"]}
+
+    def cast_moonbeam(self, actor, spell, center, options):
+        spell_id = "moonbeam"
+        cells = druid_area(self.grid, self.actors[actor].get("pos"), center, spell.range_ft, 5)
+        targets = self.spell_area_targets(cells)
+        cast = self.spend_spell(actor, spell_id, spell, 2, pos=list(center),
+                               **self.bind_heightened(actor, options, targets, area=True))
+        context = self.spell_save_context(actor, spell_id, 8 + self.spellcasting(actor)[1], cast)
+        context.pop("owner")
+        effect_id = self.add_effect(spell_id, actor, [], concentration=True, duration_sec=spell.duration_sec,
+                                    pos=list(center), cast_turn=self.state["turn_id"],
+                                    hit_turns={}, shape_locked=[], **context)
+        self.mark_hostility(actor, [target for target in targets if self.visible(target)])
+        self.resume(self.moonbeam_pulse(effect_id, targets))
+
+    def move_moonbeam(self, actor, args):
+        self.keys(args, "pos")
+        beam_id = effect_key(self.state, actor, "moonbeam", owner=True)
+        beam = self.effects.get(beam_id)
+        require(moonbeam_move_available(self.state, actor, beam), "moonbeam_move_unavailable")
+        center = position(args.get("pos"))
+        start = position(beam["pos"])
+        finish = druid_area(self.grid, start, center, 60, 5)
+        require(center != start, "invalid_spell_point")
+        path = self.grid.center_path(start, center)
+        require(path is not None, "total_cover")
+        self.spend(actor, "action", magic=True)
+        visible_from = self.cell_known_to_player(start)
+        visible_to = self.cell_known_to_player(center)
+        previous = set(self.grid.circle_cells(start, 5))
+        swept = set()
+        for cell in path[1:]:
+            current = set(self.grid.circle_cells(cell, 5))
+            swept.update(current - previous)
+            previous = current
+        beam["shape_locked"] = [target for target in beam["shape_locked"]
+                                if self.actors[target].get("pos") is not None
+                                and position(self.actors[target]["pos"]) in finish]
+        beam["pos"] = list(center)
+        with self.area_events():
+            self.event("moonbeam_moved", actor, cast_id=beam["cast_id"], spell_id="moonbeam",
+                       **({"from_pos": list(start)} if visible_from else {}),
+                       **({"pos": list(center)} if visible_to else {}),
+                       summary=f"{self.name(actor)}移动了月华之光。")
+        self.resume(self.moonbeam_pulse(beam_id, self.spell_area_targets(swept)))
+
+    def moonbeam_pulse(self, beam_id, targets, *, after=None):
+        beam = self.effects.get(beam_id)
+        if beam is None:
+            return after
+        turn_id = self.state["turn_id"]
+        targets = [target for target in targets if beam["hit_turns"].get(target) != turn_id
+                   and "dead" not in self.conditions(target)]
+        if not targets:
+            return after
+        owner = beam["owner"]
+        beam["hit_turns"].update(dict.fromkeys(targets, turn_id))
+        transformed = {target for target in targets if self.actors[target].get("wild_shape_form")}
+        pulse = f"pulse:{self.state['event_seq'] + 1}"
+        details = {"cast_id": beam["cast_id"], "spell_id": "moonbeam"}
+        if self.settled_events is None:
+            self.settled_events = []
+        with self.area_events():
+            damaged, failed = self.druid_area_damage(owner, targets, "moonbeam", "2d10", "radiant",
+                                                    beam, details, pulse_id=pulse)
+            for target in failed:
+                if target not in transformed:
+                    continue
+                if form_id := effect_key(self.state, target, "wild_shape", owner=True):
+                    self.remove_effect(form_id, "moonbeam")
+                row = self.actors[target]
+                if (beam_id in self.effects and row.get("pos") is not None
+                        and position(row["pos"]) in self.grid.circle_cells(beam["pos"], 5)
+                        and target not in beam["shape_locked"]):
+                    beam["shape_locked"].append(target)
+                self.event("moonbeam_reverted", owner, target, **details, pulse_id=pulse,
+                           summary=f"{self.name(target)}在月华中恢复了真身。")
+        return {"kind": "rebuke_queue", "source": owner, "targets": damaged, "after": after, "area_rebuke": True}
+
+    def moonbeam_entries(self, entries, after, *, end=False):
+        pulses = []
+        for key, beam in self.effects.items():
+            if beam["kind"] != "moonbeam":
+                continue
+            cells = self.grid.circle_cells(beam["pos"], 5)
+            for target, before in entries.items():
+                dest = self.actors[target].get("pos")
+                if dest is not None and position(dest) in cells and (end or before not in cells):
+                    pulses.append([key, target])
+        return {"kind": "moonbeam_entries", "pulses": pulses, "after": after} if pulses else after
+
+    def next_moonbeam_entry(self, frame):
+        if not frame["pulses"]:
+            return frame["after"]
+        (key, target), *remaining = frame["pulses"]
+        return self.moonbeam_pulse(key, [target], after={**frame, "pulses": remaining})
+
+    def end_turn_moonbeam(self, actor, *, dying):
+        after = {"kind": "moonbeam_turn_end", "actor": actor, "dying": dying}
+        current = self.moonbeam_entries({actor: None}, after, end=True)
+        if current is after:
+            return False
+        self.resume(current)
+        return True
+
     def cast_bard_area(self, actor, spell_id, spell, slot, point, options):
         footprint = bard_area(self.grid, self.actors[actor].get("pos"), point, spell_id, spell.range_ft)
         targets = self.spell_area_targets(footprint)
@@ -4367,14 +4857,11 @@ class _Turn:
                                **self.bind_heightened(actor, options, targets, area=True), pos=list(point))
         context = self.spell_save_context(actor, spell_id, 8 + self.spellcasting(actor)[1], cast)
         known = {target for target in targets if self.visible(target)}
-        self.bard_area_active = True
-        try:
+        with self.area_events():
             if spell_id == "faerie_fire":
                 self.cast_faerie_fire(actor, spell, footprint, targets, known, context)
             else:
                 self.cast_shatter(actor, slot, footprint, targets, known, context)
-        finally:
-            self.bard_area_active = False
 
     def cast_faerie_fire(self, actor, spell, footprint, targets, known, context):
         # The caster sustains the spell even if nobody is outlined. Their
@@ -4465,14 +4952,15 @@ class _Turn:
 
     def cast_spell(self, actor, args):
         self.keys(args, "spell_id", "slot_level", "target", "targets", "pos", "surface", "condition", "free",
-                  "ability", "repel", "repel_ft", "direction", "metamagic", "heightened_target")
+                  "ability", "repel", "repel_ft", "direction", "metamagic", "heightened_target", "weapon_id")
         if self.combat():
             self.active(actor)
         spell_id = args.get("spell_id")
         require("surface" not in args or spell_id == "fire_bolt" and "pos" in args, "unexpected_arguments")
         require("condition" not in args or spell_id == "lesser_restoration", "unexpected_arguments")
         require("ability" not in args or spell_id == "hex", "unexpected_arguments")
-        require("direction" not in args or spell_id == "burning_hands", "unexpected_arguments")
+        require("direction" not in args or spell_id in ("burning_hands", "thunderwave"), "unexpected_arguments")
+        require("weapon_id" not in args or spell_id == "shillelagh", "unexpected_arguments")
         require(not args.keys() & {"repel", "repel_ft"} or spell_id == "eldritch_blast", "unexpected_arguments")
         free = args.get("free", False)
         require("free" not in args or spell_id == "hunters_mark" and type(free) is bool and "slot_level" not in args,
@@ -4485,12 +4973,43 @@ class _Turn:
         slot = args.get("slot_level", pact_level or spell.level)
         require(type(slot) is int and (spell.level <= slot <= 9 if spell.level else slot == 0)
                 and (pact_level is None or pact_level == slot)
-                and (spell_id not in ("burning_hands", "fog_cloud") or slot in (1, 2)), "invalid_slot_level")
+                and (spell_id not in ("burning_hands", "fog_cloud", "thunderwave") or slot in (1, 2))
+                and (spell_id != "moonbeam" or slot == 2), "invalid_slot_level")
         options = self.metamagic_options(actor, spell_id, spell, args)
         require(not spell.level or self.actors[actor].get("quickened_turn") != self.state["turn_id"],
                 "quickened_turn_conflict")
         require(spell_available(self.state, actor, spell_id, spell, slot, free=free, metamagic=options.get("metamagic")),
                 "spell_unavailable")
+        if spell_id == "shillelagh":
+            require(not args.keys() & {"target", "targets", "pos"} and args.get("weapon_id") == "quarterstaff",
+                    "invalid_shillelagh_weapon")
+            require(shillelagh_available(self.state, actor, spell), "invalid_shillelagh_weapon")
+            cast = self.spend_spell(actor, spell_id, spell, 0, **options)
+            if old := effect_key(self.state, actor, spell_id, owner=True):
+                self.remove_effect(old, "replaced")
+            self.add_effect(spell_id, actor, [actor], duration_sec=spell.duration_sec, weapon_id="quarterstaff")
+            self.event("shillelagh_applied", actor, spell_id=spell_id, weapon_id="quarterstaff",
+                       duration_sec=spell.duration_sec, **cast, summary=f"{self.name(actor)}强化了手中的木棍。")
+            return
+        if spell_id in _DRUID_ATTACK_SPELLS:
+            require(not args.keys() & {"pos", "targets"}, "invalid_targets")
+            target = args.get("target")
+            require(target != actor, "invalid_target")
+            self.check_target(actor, target, spell)
+            profile = self.druid_spell_attack_profile(actor, spell_id, spell)
+            self.attack_geometry(actor, target, profile)
+            cast = self.spend_spell(actor, spell_id, spell, 0, **options)
+            self.mark_hostility(actor, [target])
+            self.start_attack(actor, target, {**profile, **cast})
+            return
+        if spell_id == "thunderwave":
+            require(not args.keys() & {"target", "targets", "pos"}, "invalid_targets")
+            self.cast_thunderwave(actor, spell, slot, args.get("direction"), options)
+            return
+        if spell_id == "moonbeam":
+            require(not args.keys() & {"target", "targets"}, "invalid_targets")
+            self.cast_moonbeam(actor, spell, position(args.get("pos")), options)
+            return
         if spell_id == "burning_hands":
             require(not args.keys() & {"target", "targets", "pos"}, "invalid_targets")
             self.cast_burning_hands(actor, spell, slot, args.get("direction"), options)
@@ -4589,7 +5108,8 @@ class _Turn:
             if module := _optional_rules("minor_illusion"):
                 module.on_move(self, actor)
             arrival = {"kind": "move_arrival", "actor": actor, "halt": False, "after": None}
-            self.resume({"kind": "ready_reactions", "candidates": candidates, "after": arrival})
+            follow = {"kind": "ready_reactions", "candidates": candidates, "after": arrival}
+            self.resume(self.moonbeam_entries({actor: position(origin)}, follow))
             return
         if spell_id == "fireball":
             require("target" not in args and "targets" not in args, "invalid_targets")
@@ -4900,8 +5420,9 @@ class _Turn:
         keep_facts = not is_ray or next_frame.get("carry_hit_facts")
         completed = self.events[:self.pending_event_cutoff]
         # Preserve only the public shared result. The original dice have already been projected.
-        shared_totals = {e.payload["cast_id"]: e.rolls[0].total for e in completed
-                         if e.public and e.kind in ("burning_hands_damage", "shatter_damage") and e.rolls}
+        shared_totals = {(e.payload["cast_id"], e.payload.get("pulse_id")): e.rolls[0].total for e in completed
+                         if e.public and e.kind in ("burning_hands_damage", "shatter_damage", "thunderwave_damage",
+                                                    "lands_aid_damage", "moonbeam_damage") and e.rolls}
         for event in completed:
             if not event.public or not event.summary or event.kind == "attack_roll":
                 continue
@@ -4918,7 +5439,8 @@ class _Turn:
                                             "redirect_save", "patient_defense", "step_of_the_wind",
                                             "innate_sorcery_started", "innate_sorcery_ended",
                                             "spell_slot_created", "spell_slot_converted", "sorcery_points_restored",
-                                            "cutting_words_attack", "cutting_words_damage", "bardic_inspiration_restored")):
+                                            "cutting_words_attack", "cutting_words_damage", "bardic_inspiration_restored",
+                                            "wild_shape_started", "wild_shape_ended", "wild_shape_restored")):
                 facts = {key: event.payload[key] for key in (
                     "weapon_id", "thrown", "reckless", "ready_attack", "cover_bonus", "critical", "amount",
                     "sacred_weapon", "free", "slot_level", "raw_amount", "damage_type", "spell_id",
@@ -4927,14 +5449,18 @@ class _Turn:
                     "success", "spend_focus", "restored", "current", "max",
                     "metamagic", "cost", "gained", "direction", "heightened", "half", "cast_id",
                     "slots_left", "sorcery_points", "duration_sec", "dc_bonus", "uses", "innate_sorcery",
+                    "pulse_id", "feature_id", "wild_shape", "shillelagh", "form_id", "form_name", "light_radius_ft",
+                    "speed_penalty_ft",
                 ) if key in event.payload}
-                if event.kind in ("burning_hands_save", "vicious_mockery_save", "faerie_fire_save", "shatter_save"):
+                if event.kind in ("burning_hands_save", "vicious_mockery_save", "faerie_fire_save", "shatter_save",
+                                  "lands_aid_save", "thunderwave_save", "moonbeam_save"):
                     facts.update({key: event.payload[key] for key in ("dc", "danger_sense", "construct_disadvantage")
                                   if key in event.payload})
                 if event.kind == "cutting_words_attack":
                     facts.update({key: event.payload[key] for key in ("hit", "original_total", "total")})
-                if event.kind == "spell_cast" and facts.get("cast_id") in shared_totals:
-                    facts["shared_total"] = shared_totals[facts["cast_id"]]
+                group = (facts.get("cast_id"), facts.get("pulse_id"))
+                if event.kind in ("spell_cast", "lands_aid_save", "moonbeam_save") and group in shared_totals:
+                    facts["shared_total"] = shared_totals[group]
                 if facts:
                     summary["facts"] = facts
             self.settled_events.append(summary)
@@ -5039,15 +5565,18 @@ class _HandServices:
         return event.payload["success"], event.rolls[0]
 
 
-def _spell_components(row, spell):
+def _spell_components(row, spell, spell_id):
+    staff_focus = spell_id == "shillelagh" and weapon_quantity(row, "quarterstaff") > 0
     return (("V" not in spell.components or row.get("can_speak", True))
-            and ("S" not in spell.components or row.get("free_hand", True))
-            and ("M" not in spell.components or row.get("has_materials", True)))
+            and ("S" not in spell.components or staff_focus or row.get("free_hand", True))
+            and ("M" not in spell.components or staff_focus or row.get("has_materials", True)))
 
 
 
 def spell_available(state, actor, spell_id, spell, slot, *, free=False, metamagic=None):
     row = state["actors"][actor]
+    if row.get("wild_shape_form"):
+        return False
     if free and spell_id == "hunters_mark" and row.get("features", {}).get("favored_enemy", {}).get("uses", 0) <= 0:
         return False
     if metamagic is not None:
@@ -5062,7 +5591,7 @@ def spell_available(state, actor, spell_id, spell, slot, *, free=False, metamagi
     cost = "bonus" if metamagic == "quickened" else spell.cost
     return (not conditions_for(state, actor) & _NO_ACTION and row["resources"][cost]
             and rage_state(state, actor) is None
-            and spell_id in row.get("spells", ()) and _spell_components(row, spell)
+            and spell_id in row.get("spells", ()) and _spell_components(row, spell, spell_id)
             and (free or spell.level == 0
                  or pact_slot_level(row) in (None, slot) and row["slots"].get(str(slot), 0) > 0
                  and row.get("slot_turn") != state["turn_id"]))

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from . import encounter as encounters
-from .compendium import DEFAULT_RULES
+from .compendium import DEFAULT_RULES, WILD_SHAPE_FORMS
 from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
-    actor_visible, armor_class, bard_area, bardic_die, bardic_inspiration, can_roll_death_save,
+    actor_visible, armor_class, bard_area, bardic_die, bardic_inspiration, blindsight_reaches, can_roll_death_save,
     conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
     exhaustion_level, fog_cloud_anchor_ok, innate_sorcery_remaining,
     frenzy_available, grease_footprint, hex_move_refusal, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
@@ -17,7 +17,8 @@ from .kernel import (
     reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
     sorcerer_trait, sorcery_feature_refusal, sorcery_points, spiritual_reaches, spiritual_weapon_refusal,
     stable_recovery_refusal, steady_aim_refusal, tactical_grid,
-    trap_disarm_refusal, vicious_mockery_target_refusal, web_footprint,
+    druid_area, druid_feature_refusal, moonbeam_move_available, owned_effect, shillelagh_available,
+    trap_disarm_refusal, vicious_mockery_target_refusal, web_footprint, wild_shape_uses,
     web_ignitable,
 )
 
@@ -45,6 +46,9 @@ _ROLL_LABELS = {
     "cutting_words_attack": "尖刻嘲弄", "cutting_words_damage": "尖刻嘲弄",
     "vicious_mockery_save": "恶言相加豁免", "faerie_fire_save": "妖火豁免",
     "shatter_save": "粉碎音波豁免", "shatter_damage": "粉碎音波伤害",
+    "lands_aid_damage": "大地之助伤害", "lands_aid_save": "大地之助豁免", "lands_aid_heal": "大地之助治疗",
+    "thunderwave_damage": "雷鸣波伤害", "thunderwave_save": "雷鸣波豁免",
+    "moonbeam_damage": "月华之光伤害", "moonbeam_save": "月华之光豁免",
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
@@ -295,7 +299,13 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     fog_front = grid.visible_fog_front(origin) if sighted else set()
     if origin in grid.obscured:
         fog_front.add(origin)
-    rendered = visible | fog_front
+    # Keep sensed creature cells clickable without disclosing the terrain,
+    # objects or undiscovered traps behind heavy obscurement.
+    sensed = {position(row["pos"]) for key, row in state["actors"].items()
+              if key != player_id and player.get("wild_shape_form")
+              and blindsight_reaches(state, grid, player_id, origin, row.get("pos"))}
+    actor_cells = visible | sensed
+    rendered = actor_cells | fog_front
     static_difficult = set(map(position, state["grid"].get("difficult", ())))
     walking = _public_walk_costs(state, player_id, grid, origin, visible, fog_front)
     ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
@@ -321,11 +331,31 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     mockery = rules.spells.get("vicious_mockery")
     knows_mockery = mockery and mockery.executable and "vicious_mockery" in player.get("spells", ())
     can_cast_mockery = ready and knows_mockery and spell_available(state, player_id, "vicious_mockery", mockery, 0)
+    can_aid = ready and druid_feature_refusal(state, grid, player_id, "lands_aid") is None
+    beam = owned_effect(state, player_id, "moonbeam")
+    can_move_beam = ready and moonbeam_move_available(state, player_id, beam)
+    moonbeam_spell = rules.spells.get("moonbeam")
+    can_place_beam = (ready and moonbeam_spell and moonbeam_spell.executable
+                      and player.get("concentration") not in state["effects"]
+                      and spell_available(state, player_id, "moonbeam", moonbeam_spell, 2))
+    wave = rules.spells.get("thunderwave")
+    wave_cells = set()
+    if (ready and origin is not None and wave and wave.executable
+            and any(spell_available(state, player_id, "thunderwave", wave, slot) for slot in (1, 2))):
+        wave_cells = {cell for direction in ("n", "e", "s", "w") for cell in grid.forward_cube_cells(origin, direction)}
+    new_areas = []
+    if can_aid:
+        new_areas.append(("lands_aid_ok", origin, 60, 10))
+    if can_place_beam:
+        new_areas.append(("moonbeam_ok", origin, 120, 5))
+    if can_move_beam:
+        new_areas.append(("moonbeam_move_ok", position(beam["pos"]), 60, 5))
     cells = []
     for cell in sorted(rendered):
         row = {"pos": list(cell), "visibility": "visible",
                "difficult": cell in (grid.difficult if cell in visible else static_difficult),
-               "obscured": cell in fog_front, "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
+               "obscured": cell in fog_front or cell in sensed - visible,
+               "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
                "grease_ok": False, "web_ok": False, "entangle_ok": False, "web_ignitable": False}
         if cell in visible:
             if cell in grid.cover:
@@ -344,11 +374,21 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                 row[f"{spell_id}_ok"] = bool(bard_area(grid, origin, cell, spell_id, reach))
             except IllegalCommand:
                 row[f"{spell_id}_ok"] = False
+        for flag, anchor, reach, radius in new_areas:
+            if flag == "moonbeam_move_ok" and anchor == cell:
+                row[flag] = False
+                continue
+            try:
+                row[flag] = bool(druid_area(grid, anchor, cell, reach, radius))
+            except IllegalCommand:
+                row[flag] = False
         cells.append(row)
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
                       "reachable": False, "grease_ok": False, "spirit_move_ok": False,
-                      "web_ok": False, "entangle_ok": False, "web_ignitable": False})
+                      "web_ok": False, "entangle_ok": False, "web_ignitable": False,
+                      **({"lands_aid_ok": True} if can_aid and origin in grid.cells
+                         and grid.has_clear_path(origin, origin) else {})})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
     has_burning_hands = "burning_hands" in player.get("spells", ())
 
@@ -367,6 +407,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                                  and position(row["pos"]) in grid.cone_cover(origin, direction, 15))}
             if has_burning_hands else {}),
          **({"faerie_fire": True} if effect_key(state, key, "faerie_fire") is not None else {}),
+         **({"starry_wisp_lit": True} if effect_key(state, key, "starry_wisp") is not None else {}),
+         **({"ray_of_frost_slowed": True} if effect_key(state, key, "ray_of_frost") is not None else {}),
+         **({"thunderwave_ok": True} if key != player_id and row.get("team") == "hostile"
+            and encounters.in_play(row) and position(row["pos"]) in wave_cells else {}),
          **({"vicious_mockery_disadvantage": True} if effect_key(state, key, "vicious_mockery") is not None else {}),
          **({"vicious_mockery_ok": bool(can_cast_mockery and row.get("team") == "hostile"
                                        and encounters.in_play(row) and key not in player.get("charmed_by", ())
@@ -374,7 +418,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             if knows_mockery else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
-        or (in_view(row) and actor_visible(state, grid, player_id, key))
+        or (row.get("pos") is not None and position(row["pos"]) in actor_cells
+            and actor_visible(state, grid, player_id, key))
     ]
     tokens.extend(
         {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key),
@@ -396,6 +441,13 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     )
     areas = []
     for row in state["effects"].values():
+        if row["kind"] == "moonbeam":
+            footprint = grid.circle_cells(row["pos"], 5)
+            covered = sorted(visible.intersection(footprint))
+            if covered:
+                areas.append({"kind": "moonbeam", "cells": [list(cell) for cell in covered],
+                              "remaining_sec": max(0, row["expires_at_sec"] - state["clock_sec"])})
+            continue
         if row["kind"] == "fog_cloud":
             covered = sorted(fog_front.intersection(map(position, row["cells"])))
             remaining = row["expires_at_sec"] - state["clock_sec"]
@@ -482,6 +534,11 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         if "thrown_range_ft" in spec:
             weapon.update(quantity=weapon_quantity(actor, weapon["id"]), thrown_range_ft=spec["thrown_range_ft"],
                           thrown_long_range_ft=spec["thrown_long_range_ft"])
+    staff = owned_effect(state, player_id, "shillelagh")
+    if staff:
+        for weapon in weapons:
+            if weapon["id"] == staff["weapon_id"]:
+                weapon.update(damage_dice="1d8", damage_type="force")
     arts_die = martial_arts_die(actor)
     if actor.get("class_id") == "monk" and "unarmed" not in known_weapons:
         weapons.append({"id": "unarmed", "name": "徒手打击", "damage_type": "bludgeoning",
@@ -588,6 +645,29 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     inspiration = bardic_inspiration(actor)
     tactical_map = project_tactical_map(state, player_id, grid, rules)
     illuminated = [token["id"] for token in tactical_map["tokens"] if token.get("faerie_fire")]
+    shapes = wild_shape_uses(actor)
+    shape = owned_effect(state, player_id, "wild_shape")
+    beam = owned_effect(state, player_id, "moonbeam")
+    def remaining(effect):
+        return max(0, effect["expires_at_sec"] - clock)
+
+    shillelagh_spell = rules.spells.get("shillelagh")
+    druid = ({
+        "wild_shape_uses": {"current": shapes["uses"], "max": shapes["max_uses"]},
+        "wild_shape_form": ({
+            "form_id": shape["form_id"], "name": WILD_SHAPE_FORMS[shape["form_id"]]["name"], "ac": sheet["ac"],
+            "speed_ft": speed, "remaining_sec": remaining(shape), "blindsight_ft": actor.get("blindsight_ft", 0),
+        } if shape else None),
+        "can_wild_shape": ready and druid_feature_refusal(state, grid, player_id, "wild_shape") is None,
+        "can_end_wild_shape": ready and druid_feature_refusal(state, grid, player_id, "end_wild_shape") is None,
+        "can_lands_aid": ready and druid_feature_refusal(state, grid, player_id, "lands_aid") is None,
+        "can_shillelagh": bool(ready and is_active(state, player_id) and shillelagh_spell
+                               and shillelagh_spell.executable and shillelagh_available(state, player_id, shillelagh_spell)),
+        "shillelagh": ({"weapon_id": staff["weapon_id"], "weapon_name": "木棍",
+                       "remaining_sec": remaining(staff)} if staff else None),
+        "moonbeam": ({"pos": list(beam["pos"]), "remaining_sec": remaining(beam),
+                      "can_move": ready and moonbeam_move_available(state, player_id, beam)} if beam else None),
+    } if shapes else {})
     def monk_action(feature, *, spend=False):
         return ready and monk_bonus_refusal(state, player_id, feature, spend_focus=spend) is None
 
@@ -601,6 +681,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
+        **druid,
         **({"bardic_inspiration": {"current": inspiration["uses"], "max": inspiration["max_uses"],
                                    "die": bardic_die(actor)}}
            if inspiration else {}),
@@ -637,7 +718,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "can_ready": ready and ready_action_refusal(state, player_id) is None and (
             any(weapon["id"] != "unarmed" and weapon.get("quantity", 1) > 0 for weapon in weapons)
             or any(spell_available(state, player_id, key, rules.spells[key], 0)
-                   for key in ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery")
+                   for key in ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery",
+                               "starry_wisp", "ray_of_frost")
                    if key in rules.spells and rules.spells[key].executable)
         ),
         "ready_action": dict(state["effects"][prepared_action]["action"]) if prepared_action else None,
@@ -731,7 +813,8 @@ def project_rolls(events, player_id=None):
             }
             if index == 0:
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
-                             "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades"):
+                             "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades",
+                             "wild_shape", "shillelagh"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "frenzy":
@@ -750,6 +833,10 @@ def project_rolls(events, player_id=None):
                     record["burning_hands"] = True
                 if spell_id in ("vicious_mockery", "faerie_fire", "shatter"):
                     record[spell_id] = True
+                if spell_id in ("starry_wisp", "ray_of_frost", "thunderwave", "moonbeam"):
+                    record[spell_id] = True
+                if event.kind in ("lands_aid_damage", "lands_aid_save", "lands_aid_heal"):
+                    record["lands_aid"] = True
                 if event.kind in ("cutting_words_attack", "cutting_words_damage"):
                     record["cutting_words"] = True
                 if event.kind in ("attack_hit", "attack_missed") and "cutting_words_total" in event.payload:
