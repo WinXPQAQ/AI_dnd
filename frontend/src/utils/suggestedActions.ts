@@ -403,6 +403,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const cellFt = dnd.tactical_map?.cell_ft || 5;
     const cellAt = (pos: [number, number]) =>
       mapCells.find((c) => c.pos[0] === pos[0] && c.pos[1] === pos[1]);
+    // These square effects extend north and east from their southwest anchor.
+    // Keep manual targeting available. Only visible tokens affect suggestions.
+    const allyInSquare = ([x, y]: [number, number], width: number) =>
+      allyTok && allyTok.pos[0] >= x && allyTok.pos[0] < x + width &&
+      allyTok.pos[1] >= y && allyTok.pos[1] < y + width;
+    const allyInFog = ([x, y]: [number, number]) =>
+      allyTok && (allyTok.pos[0] - x) ** 2 + (allyTok.pos[1] - y) ** 2 <= (4 * (slot1Level ?? 1)) ** 2;
     const allyInForwardCube = (origin: [number, number], dirZh: string): boolean => {
       if (!allyTok) return false;
       const adx = allyTok.pos[0] - origin[0];
@@ -419,9 +426,17 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       const ay = allyTok.pos[1] - origin[1];
       const adist = Math.max(Math.abs(ax), Math.abs(ay));
       if (adist === 0 || adist > 3) return false;
-      const vx = target[0] - origin[0];
-      const vy = target[1] - origin[1];
-      return ax * vx + ay * vy > 0;
+      const x = target[0] - origin[0];
+      const y = target[1] - origin[1];
+      // Preserve combat's conservative forward exclusion. In exploration,
+      // suppress only the 15ft cone in the selected compass direction.
+      if (dnd.mode === 'turn_based') return ax * x + ay * y > 0;
+      const cross = 2 * Math.abs(x * y);
+      const vx = x * x + cross < y * y ? 0 : Math.sign(x);
+      const vy = y * y + cross < x * x ? 0 : Math.sign(y);
+      const depth = ax * vx + ay * vy;
+      return depth > 0 && depth ** 2 <= 9 * (vx ** 2 + vy ** 2) &&
+        2 * Math.abs(ax * vy - ay * vx) <= depth;
     };
     const prependAllyRescueChips = (list: SuggestedAction[]) => {
       if (!allyTok) return;
@@ -461,6 +476,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const greaseAllowedAt = (pos: [number, number] | undefined) => {
       if (!hasGrease) return false;
       if (!pos) return true;
+      if (allyInSquare(pos, 2)) return false;
       const cell = cellAt(pos);
       return cell?.grease_ok !== undefined ? cell.grease_ok : true;
     };
@@ -603,7 +619,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             chips.push({ label: `火焰箭 → ${hostile.name}`, text: `用火焰箭攻击${hostile.name}`, kind: 'item' });
             if (greaseAllowedAt(hostileTok?.pos) && chips.length < 3) {
               chips.push({ label: `${p1}油腻术 → ${hostile.name}脚下`, text: `在${hostile.name}脚下施放${p1}油腻术`, kind: 'item' });
-            } else if (hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.fog_cloud_ok && chips.length < 3) {
+            } else if (
+              hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.fog_cloud_ok &&
+              !allyInFog(hostileTok.pos) && chips.length < 3
+            ) {
               const [fx, fy] = hostileTok.pos;
               chips.push({ label: `${p1}云雾术 → (${fx},${fy})`, text: `在(${fx},${fy})施放${p1}云雾术`, kind: 'item' });
             }
@@ -723,7 +742,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               !dnd.concentration &&
               hostileTok &&
               !hostileTok.faerie_fire &&
-              cellAt(hostileTok.pos)?.faerie_fire_ok
+              cellAt(hostileTok.pos)?.faerie_fire_ok &&
+              !allyInSquare(hostileTok.pos, 4)
             ) {
               const [fx, fy] = hostileTok.pos;
               chips.push({
@@ -963,7 +983,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             });
           }
         }
-        if (isRanger && canMagicAct && hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.entangle_ok && chips.length < 3) {
+        if (
+          isRanger && canMagicAct && hasSlot1 && hostileTok && cellAt(hostileTok.pos)?.entangle_ok &&
+          !allyInSquare(hostileTok.pos, 4) && chips.length < 3
+        ) {
           const [ex, ey] = hostileTok.pos;
           chips.push({
             label: `${p1}纠缠术 → (${ex},${ey})`,
@@ -1285,7 +1308,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         }
       }
       if (firstVisibleHostile) {
-        if (hasBurningHands && hasSlot1 && firstVisibleHostile.burning_hands_ok) {
+        if (
+          hasBurningHands && hasSlot1 && firstVisibleHostile.burning_hands_ok &&
+          !(pcTok && allyInBurningCone(pcTok.pos, firstVisibleHostile.pos))
+        ) {
           chips.push({
             label: `${p1}燃烧之手 → ${firstVisibleHostile.label}`,
             text: `朝${firstVisibleHostile.label}施放${p1}燃烧之手`,
@@ -1460,7 +1486,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           hasSlot1 &&
           !dnd.concentration &&
           !firstVisibleHostile.faerie_fire &&
-          cellAt(firstVisibleHostile.pos)?.faerie_fire_ok
+          cellAt(firstVisibleHostile.pos)?.faerie_fire_ok &&
+          !allyInSquare(firstVisibleHostile.pos, 4)
         ) {
           const [fx, fy] = firstVisibleHostile.pos;
           chips.push({
