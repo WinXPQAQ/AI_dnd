@@ -2867,7 +2867,7 @@ class _Turn:
         self.recharge(actor, "short_rest")
         if inspiration and (restored := inspiration["uses"] - inspiration_before) > 0:
             self.event("bardic_inspiration_restored", actor, restored=restored, current=inspiration["uses"],
-                       summary=f"{self.name(actor)}恢复了 {restored} 次诗人激励。")
+                       max=inspiration["max_uses"], summary=f"{self.name(actor)}恢复了 {restored} 次诗人激励。")
         self.event("short_rest", actor, seconds=3600, summary=f"{self.name(actor)}完成了短休。")
         self.report_wild_shape_recovery(actor, shapes, shapes_before)
         if tier_two(self.state, actor, "sorcerer") and not row.get("sorcerous_restoration_used"):
@@ -2877,7 +2877,7 @@ class _Turn:
                 points["uses"] += recovered
                 row["sorcerous_restoration_used"] = True
                 self.event("sorcerous_restoration", actor, restored=recovered, current=points["uses"],
-                           summary=f"{self.name(actor)}以术法恢复取回了 {recovered} 点术法点。")
+                           max=points["max_uses"], summary=f"{self.name(actor)}以术法恢复取回了 {recovered} 点术法点。")
         if focus is not None and (restored := focus["uses"] - focus_before) > 0:
             self.event("focus_points_restored", actor, restored=restored, current=focus["uses"], max=focus["max_uses"],
                        summary=f"{self.name(actor)}恢复了 {restored} 点专注。")
@@ -5364,7 +5364,8 @@ class _Turn:
             saved = self.saving_throw(target, "con", dc, kind="stunning_strike_save", source=actor,
                                      stunning_strike=True)
             kinds = ("stunning_strike_slow", "stunning_strike_advantage") if saved else ("stunning_strike",)
-            if saved or "stunned" not in self.actors[target].get("condition_immunities", ()):
+            applied = saved or "stunned" not in self.actors[target].get("condition_immunities", ())
+            if applied:
                 before = movement_allowance(self.state, target)
                 for kind in kinds:
                     self.add_effect(kind, actor, [target], event_target=target,
@@ -5373,7 +5374,7 @@ class _Turn:
                 self.actors[target]["resources"]["movement_ft"] += movement_allowance(self.state, target) - before
                 self.end_incapacitated_effects(target)
             self.event("stunning_strike", actor, target, dc=dc, success=saved, remaining=pool["uses"],
-                       summary=f"{self.name(actor)}发动了震慑击。")
+                       applied=applied, stunning_strike=True, summary=f"{self.name(actor)}发动了震慑击。")
         self.resume(self.finish_attack(attack))
 
     def can_uncanny_dodge(self, victim, packets):
@@ -7276,6 +7277,9 @@ class _Turn:
                     "attack_missed": attack_fields,
                     "damage": attack_fields + ("fireball", "sear_undead", "uncanny_dodge", "amount"),
                     "stunning_strike_save": ("dc", "success", "stunning_strike"),
+                    "stunning_strike": ("dc", "success", "applied", "remaining", "stunning_strike"),
+                    "bardic_inspiration_restored": ("restored", "current", "max"),
+                    "sorcerous_restoration": ("restored", "current", "max"),
                     "uncanny_dodge": ("reduced", "uncanny_dodge"),
                     "dispel_magic": ("ended", "dispel_magic"),
                     "fireball_save": ("fireball", "dc", "success", "half", "cover_bonus"),
