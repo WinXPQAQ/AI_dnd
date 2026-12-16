@@ -306,7 +306,8 @@
     "m25_rules": true,
     "m26_rules": true,
     "first_dawn_sec": 28800,
-    "dawn_interval_sec": 86400
+    "dawn_interval_sec": 86400,
+    "m27_rules": true
   },
   "clock_sec": 0,
   "auto_monsters": true,

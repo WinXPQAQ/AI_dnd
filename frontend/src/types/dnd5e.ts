@@ -74,6 +74,11 @@ export interface DndRollRecord {
   lightning_bolt?: boolean;
   spike_growth?: boolean;
   wand_of_magic_missiles?: boolean;
+  weapon_mastery?: 'sap' | 'vex' | 'slow' | 'topple' | 'graze' | 'cleave' | 'nick' | string;
+  mastery_label?: string;
+  cleave?: boolean;
+  nick?: boolean;
+  light_offhand?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -87,6 +92,8 @@ export interface DndActionEconomy {
   extra_action?: boolean;
   haste_action?: boolean;
   attack_action_remaining?: number;
+  nick_attack?: boolean;
+  light_offhand_attack?: boolean;
   bonus_action: boolean;
   reaction: boolean;
   movement_remaining_ft: number;
@@ -179,6 +186,11 @@ export interface DndActorSheet {
     quantity?: number;
     thrown_range_ft?: number | null;
     thrown_long_range_ft?: number | null;
+    reach_ft?: number;
+    light?: boolean;
+    mastery?: string;
+    mastery_name?: string;
+    mastered?: boolean;
   }[];
 }
 
@@ -311,6 +323,9 @@ export interface DndTacticalToken {
   can_revivify?: boolean;
   silenced?: boolean;
   aid_bonus?: number;
+  sapped?: boolean;
+  vexed?: boolean;
+  weapon_slowed?: boolean;
 }
 
 export type DndCompanionStance = 'balanced' | 'guard' | 'aggressive';
@@ -564,6 +579,18 @@ export interface Dnd5eView {
   can_spike_growth?: boolean;
   can_aid?: boolean;
   can_aid_ally?: boolean;
+  weapon_masteries?: {
+    weapon_id: string;
+    weapon_name: string;
+    mastery: string;
+    mastery_name: string;
+  }[];
+  weapon_mastery_cap?: number;
+  can_nick?: boolean;
+  can_light_offhand?: boolean;
+  sapped?: boolean;
+  weapon_slowed?: boolean;
+  vex_target?: { id: string; name: string } | null;
   companion?: DndCompanionView | null;
   companion_stance?: DndCompanionStance | string;
   can_change_companion_stance?: boolean;

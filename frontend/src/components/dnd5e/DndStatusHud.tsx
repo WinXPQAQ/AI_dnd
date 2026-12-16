@@ -311,6 +311,24 @@ export function DndStatusHud({
               余 {economy.attack_action_remaining} 击
             </span>
           )}
+          {economy.nick_attack && (
+            <span
+              className={`${styles.pip} ${styles.pipExtra}`}
+              title="武器精通·迅击：本回合可用另一把匕首追加 1 次攻击（不消耗附赠动作，与轻型副手共享每回合一次）"
+              data-testid="dnd-nick-attack-pip"
+            >
+              迅击可用
+            </span>
+          )}
+          {economy.light_offhand_attack && !economy.nick_attack && (
+            <span
+              className={`${styles.pip} ${styles.pipBonus}`}
+              title="轻型副手攻击：本回合可消耗附赠动作以另一件轻型武器追加 1 次攻击"
+              data-testid="dnd-light-offhand-pip"
+            >
+              副手可用
+            </span>
+          )}
           <span
             className={`${styles.pip} ${economy.bonus_action ? styles.pipBonus : styles.pipSpent}`}
             title={economy.bonus_action ? '附赠动作可用' : '附赠动作已消耗'}
@@ -715,6 +733,9 @@ export function DndStatusHud({
         dnd.haste_lethargy ||
         dnd.silenced ||
         dnd.aid ||
+        dnd.sapped ||
+        dnd.weapon_slowed ||
+        dnd.vex_target ||
         dnd.death_save_tally ||
         dnd.stable ||
         dnd.attunement ||
@@ -912,6 +933,33 @@ export function DndStatusHud({
             >
               <Sparkles size={11} aria-hidden="true" />
               援助术 +{dnd.aid.bonus} HP · {Math.ceil(dnd.aid.remaining_sec / 60)}m
+            </span>
+          )}
+          {dnd.vex_target && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-vex-badge"
+              title={`武器精通·扰乱：下一次对「${dnd.vex_target.name}」的攻击检定具有优势（持续至你下回合结束）`}
+            >
+              扰乱优 · {dnd.vex_target.name}
+            </span>
+          )}
+          {dnd.sapped && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-sapped-badge"
+              title="武器精通·削弱：你在施加者下回合开始前的下一次攻击检定具有劣势"
+            >
+              被削弱 · 下击劣势
+            </span>
+          )}
+          {dnd.weapon_slowed && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-weapon-slowed-badge"
+              title="武器精通·减速：速度降低 10ft（持续至施加者下回合开始）"
+            >
+              武器减速 -10ft
             </span>
           )}
           {dnd.pact_magic && (
@@ -1215,6 +1263,21 @@ export function DndStatusHud({
                   </span>
                 </div>
               )}
+            {dnd.weapon_masteries && dnd.weapon_masteries.length > 0 && (
+              <div className={styles.sheetLine} data-testid="dnd-sheet-masteries-row">
+                <span className={styles.sheetKey}>
+                  武器精通
+                  {typeof dnd.weapon_mastery_cap === 'number'
+                    ? ` (${dnd.weapon_masteries.length}/${dnd.weapon_mastery_cap})`
+                    : ''}
+                </span>
+                <span>
+                  {dnd.weapon_masteries
+                    .map((m) => `${m.weapon_name}（${m.mastery_name}）`)
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
             {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
               <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
                 <span className={styles.sheetKey}>进阶</span>
@@ -1246,7 +1309,8 @@ export function DndStatusHud({
                         typeof w.thrown_range_ft === 'number'
                           ? `[投掷${w.thrown_range_ft}/${w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft]`
                           : '';
-                      return `${dmg}${mag}${qty}${thr}`;
+                      const mst = w.mastered && w.mastery_name ? `[精通:${w.mastery_name}]` : '';
+                      return `${dmg}${mag}${qty}${thr}${mst}`;
                     })
                     .join(' · ')}
                 </span>

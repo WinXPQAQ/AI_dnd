@@ -63,6 +63,8 @@ function shortTokenText(label: string, kind: string): string {
   if (label.includes('灯油') || label.includes('油壶')) return '油';
   if (label.includes('药水')) return '药';
   if (label.includes('魔杖')) return '杖';
+  if (label.includes('长剑')) return '剑';
+  if (label.includes('长弓')) return '弓';
   if (label.includes('手斧') || label.includes('巨斧')) return '斧';
   if (label.includes('匕首')) return '匕';
   if (label.includes('标枪')) return '枪';
@@ -305,6 +307,9 @@ function buildTileActions(
     if (dnd?.economy.haste_action && distFt <= 5 && !inWildShape) {
       chips.push({ label: '加速动作攻击', command: `用加速动作攻击${hostile.label}` });
     }
+    if (dnd?.can_nick && distFt <= 5 && !inWildShape) {
+      chips.push({ label: '匕首迅击', command: `用匕首迅击${hostile.label}` });
+    }
     const usableWand = (dnd?.magic_items ?? []).find(
       (it) => it.wand && it.can_use_wand && (it.charges ?? 0) >= 1,
     );
@@ -320,7 +325,7 @@ function buildTileActions(
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.hypnotized ? ' · 催眠失能' : ''}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.hypnotized ? ' · 催眠失能' : ''}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.vexed ? ' · 扰乱(优)' : ''}${hostile.sapped ? ' · 削弱(劣)' : ''}${hostile.weapon_slowed ? ' · 减速-10ft' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (cellInfo?.lands_aid_ok && dnd?.can_lands_aid) {
       const pcInSphere = (pcPos[0] - x) ** 2 + (pcPos[1] - y) ** 2 <= 4;
@@ -1439,6 +1444,9 @@ export function TacticalMiniMap({
                 tok.hypnotized ? '催眠失能' : '',
                 tok.silenced ? '沉默中' : '',
                 (tok.aid_bonus ?? 0) > 0 ? `援助 +${tok.aid_bonus} 上限` : '',
+                tok.vexed ? '扰乱（下击优势）' : '',
+                tok.sapped ? '削弱（下击劣势）' : '',
+                tok.weapon_slowed ? '武器减速（-10ft）' : '',
                 tok.concentration ? `专注：${tok.concentration.spell_name}` : '',
                 tok.bardic_inspiration ? `持有诗人激励 d${tok.bardic_inspiration.die}` : '',
                 isBrazierTok ? (tok.lit ? '已点燃（明亮10ft/微光15ft）' : '已熄灭') : '',

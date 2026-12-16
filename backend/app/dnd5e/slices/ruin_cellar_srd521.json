@@ -42,7 +42,8 @@
     "m25_rules": true,
     "m26_rules": true,
     "first_dawn_sec": 28800,
-    "dawn_interval_sec": 86400
+    "dawn_interval_sec": 86400,
+    "m27_rules": true
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -95,7 +96,7 @@
     },
     "guard_alcove": {
       "name": "守卫偏室",
-      "scene": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙、一只玻璃灯油瓶与一瓶治疗药水。",
+      "scene": "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙、一只玻璃灯油瓶与一瓶治疗药水，墙架旁还立着一柄铭刻冷银符文的 +1 长剑（8,6）。",
       "light": "bright",
       "bounds": [
         [
@@ -643,6 +644,33 @@
       "magical": false,
       "worn_by": null,
       "quest_relic": true
+    },
+    "longsword_plus_1": {
+      "id": "longsword_plus_1",
+      "equipment_id": "longsword_plus_1",
+      "weapon_id": "longsword",
+      "name": "+1 长剑",
+      "aliases": [
+        "+1 长剑",
+        "+1长剑",
+        "加一长剑",
+        "魔法长剑",
+        "longsword_plus_1",
+        "+1 longsword"
+      ],
+      "holder": "guard_alcove",
+      "zone": "guard_alcove",
+      "pos": [
+        8,
+        6
+      ],
+      "weight_lb": 3.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "attack_bonus_mod": 1,
+      "damage_bonus_mod": 1,
+      "worn_by": null
     }
   },
   "encounters": {

@@ -376,6 +376,36 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     飞弹魔杖
                   </span>
                 )}
+                {(roll.weapon_mastery || roll.mastery_label) && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-weapon-mastery">
+                    {roll.mastery_label ||
+                      ({
+                        sap: '精通·削弱',
+                        vex: '精通·扰乱',
+                        slow: '精通·减速',
+                        topple: '精通·绊倒',
+                        graze: '精通·擦伤',
+                        cleave: '精通·顺劈',
+                        nick: '精通·迅击',
+                      }[roll.weapon_mastery ?? ''] ??
+                        `精通·${roll.weapon_mastery}`)}
+                  </span>
+                )}
+                {roll.cleave && !roll.weapon_mastery && !roll.mastery_label && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-cleave">
+                    顺劈
+                  </span>
+                )}
+                {roll.nick && !roll.weapon_mastery && !roll.mastery_label && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-nick">
+                    迅击
+                  </span>
+                )}
+                {roll.light_offhand && (
+                  <span className={styles.modePill} data-testid="dnd-roll-light-offhand">
+                    轻型副手
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

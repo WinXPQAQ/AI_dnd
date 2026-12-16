@@ -1174,6 +1174,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'combat_attack',
         });
       }
+      if (dnd.can_nick && hasteTarget && distFtTo(hasteTarget.pos) <= 5 && chips.length < 4) {
+        chips.push({
+          label: `匕首迅击 → ${hasteTarget.label}`,
+          text: `用匕首迅击${hasteTarget.label}`,
+          kind: 'combat_attack',
+        });
+      }
       const usableWandCombat = (dnd.magic_items ?? []).find(
         (it) => it.wand && it.can_use_wand && (it.charges ?? 0) >= 1,
       );
@@ -1987,6 +1994,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           t.id === 'ring_of_protection' ||
           t.id === 'wand_of_magic_missiles' ||
           t.id === 'mace_plus_1' ||
+          t.id === 'longsword_plus_1' ||
+          t.id === 'longbow_plus_1' ||
           t.id === 'shield_plus_1' ||
           t.requires_attunement) &&
         distFtTo(t.pos) <= 5,

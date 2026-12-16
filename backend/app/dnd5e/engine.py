@@ -521,15 +521,22 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         return None
     pid = str(pending.get("pending_id", ""))
     options = pending.get("options", ())
-    m26_enabled = (state.get("meta") or {}).get("m26_rules") is True
-    if m26_enabled and pending.get("responder_id", "pc") != "pc":
+    meta = state.get("meta") or {}
+    strict_meta = meta.get("m26_rules") is True or meta.get("m27_rules") is True
+    is_cleave = any(
+        str(opt.get("command_kind", "")) == "cleave"
+        or str(opt.get("option_id", "")) == "pass_cleave"
+        or str(opt.get("option_id", "")).startswith(("cleave", "pass_cleave"))
+        for opt in options
+    )
+    if (strict_meta or is_cleave) and (not pid or pending.get("responder_id", "pc") != "pc"):
         return None
     lighting_enabled = bool(((state.get("grid") or {}).get("lighting") or {}).get("enabled"))
-    strict_window = m26_enabled or bool(state.get("companion_id")) or lighting_enabled or any(
+    strict_window = strict_meta or is_cleave or bool(state.get("companion_id")) or lighting_enabled or any(
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage", "alert_initiative_swap",
-            "stunning_strike", "uncanny_dodge", "counterspell", "cunning_strike",
+            "stunning_strike", "uncanny_dodge", "counterspell", "cunning_strike", "cleave",
         )
         or str(opt.get("option_id", "")) in (
             "pass_ready", "pass_rebuke", "pass_deflect", "pass_redirect",
@@ -537,13 +544,13 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
             "swap_initiative", "keep_initiative",
             "stunning_strike", "pass_stunning_strike",
             "uncanny_dodge", "pass_uncanny_dodge",
-            "counterspell", "pass_counterspell",
+            "counterspell", "pass_counterspell", "pass_cleave",
         )
         or str(opt.get("option_id", "")).startswith((
             "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "pass_cutting_words", "swap_initiative", "keep_initiative",
             "stunning_strike", "pass_stunning_strike", "uncanny_dodge", "pass_uncanny_dodge",
-            "counterspell", "pass_counterspell", "cunning_strike",
+            "counterspell", "pass_counterspell", "cunning_strike", "cleave", "pass_cleave",
         ))
         for opt in options
     )
@@ -683,11 +690,12 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
-        # M22/M23/M24/M25/M26 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
-        # meta.m23_rules, level5_door_id, meta.m24_rules, meta.m25_rules, meta.m26_rules, first_dawn_sec,
-        # dawn_interval_sec, alignment/ancestry/base_shield, died_at_sec, revivify_diamond, or M22-M26 magic
-        # loot (greater_healing_potion / cloak_of_protection / stone_of_good_luck / mace_plus_1 / shield_plus_1 /
-        # ring_of_protection / wand_of_magic_missiles) onto existing saves. Legacy saves remain byte-for-byte compatible.
+        # M22-M27 zero-regression invariant: NEVER backfill meta.m22_rules..meta.m27_rules,
+        # milestone_encounter_id, level5_door_id, first_dawn_sec, dawn_interval_sec,
+        # alignment/ancestry/base_shield, died_at_sec, revivify_diamond, mastered_weapon_ids,
+        # starting glaive/quarterstaff, or M22-M27 magic loot (greater_healing_potion /
+        # cloak_of_protection / stone_of_good_luck / mace_plus_1 / shield_plus_1 / ring_of_protection /
+        # wand_of_magic_missiles / longsword_plus_1 / longbow_plus_1) onto existing saves.
         seed_traps = self.dnd_seed.get("traps") or {}
         if seed_traps:
             existing_traps = self.state.setdefault("traps", {})
@@ -705,6 +713,8 @@ class Dnd5eEngine:
             ):
                 if zid == "bell_vestry" and "wand_of_magic_missiles" not in (self.state.get("objects") or {}):
                     zones[zid]["scene"] = "干燥的石砖小屋内灯火微弱，木案上放着一枚值房黄铜钥匙、一只值房灯油壶与一瓶治疗药水。"
+                elif zid == "guard_alcove" and "longsword_plus_1" not in (self.state.get("objects") or {}):
+                    zones[zid]["scene"] = "倾倒的木箱边摆着一张矮桌，桌上放着一枚铜钥匙、一只玻璃灯油瓶与一瓶治疗药水。"
                 else:
                     zones[zid]["scene"] = seed_zones[zid]["scene"]
         if isinstance(pc, dict):

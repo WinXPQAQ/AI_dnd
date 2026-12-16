@@ -53,7 +53,9 @@ export function PendingReactionBanner({
           <ShieldAlert size={14} aria-hidden="true" />
           {pending.options.some((o) => o.command_kind === 'counterspell')
             ? '反制法术 · COUNTERSPELL'
-            : pending.options.some((o) => o.command_kind === 'cunning_strike')
+            : pending.options.some((o) => o.command_kind === 'cleave')
+              ? '武器顺劈 · CLEAVE'
+              : pending.options.some((o) => o.command_kind === 'cunning_strike')
               ? '诡诈打击 · CUNNING STRIKE'
               : pending.options.some((o) => o.command_kind === 'alert_initiative_swap')
               ? '警觉先攻交换 · ALERT'
