@@ -7,8 +7,8 @@ from copy import deepcopy
 from dataclasses import replace
 from time import monotonic
 
-from . import adjudicator, encounter, kernel, mage_hand, minor_illusion, projection
-from .compendium import DEFAULT_RULES
+from . import adjudicator, encounter, grid, kernel, mage_hand, minor_illusion, projection
+from .compendium import CLASSES, DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
@@ -16,6 +16,7 @@ from .intent_parser import (
     RAGE_FEATURES,
     READY_CANTRIPS,
     RESTORABLE,
+    SORCERER_FEATURES,
     SUPPORT_SPELLS,
     THROWABLE,
     ParsedIntent,
@@ -29,6 +30,7 @@ from .intent_parser import (
     object_rows,
     parse_intent,
     ranger_clause,
+    sorcerer_clause,
     split_clauses,
     unique,
     warlock_clause,
@@ -63,7 +65,7 @@ def _visible_objects(turn, actor):
                 yield edge["id"], {**edge, "pos": edge["cells"][0]}
 
 
-def _opponent(turn, actor, ref: TargetRef):
+def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
     """Resolve all constraints against one identity before checking visibility."""
     if not ref.direct or any(len(keys) > 1 for keys in (ref.names, ref.coords, ref.zones)):
         return None
@@ -72,7 +74,7 @@ def _opponent(turn, actor, ref: TargetRef):
         return None
     enemies = {
         key: row for key, row in turn.actors.items()
-        if key != actor and row.get("team") != pc.get("team")
+        if key != actor and (any_team or row.get("team") != pc.get("team"))
         and (not ref.names or key in ref.names)
         and (not ref.creature_kind or ref.creature_kind in row.get("name", ""))
         and (not ref.coords or tuple(row.get("pos") or ()) in ref.coords)
@@ -300,6 +302,8 @@ _WINDOW_ONLY = ("hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflec
 
 def _valid_ref(ref):
     return (isinstance(ref, TargetRef) and type(ref.direct) is bool and type(ref.nearest) is bool
+            and all(isinstance(ids, tuple) and all(type(key) is str for key in ids)
+                    for ids in (ref.names, ref.zones))
             and isinstance(ref.coords, tuple)
             and all(isinstance(pair, tuple) and len(pair) == 2 and all(type(n) is int for n in pair)
                     for pair in ref.coords))
@@ -330,16 +334,75 @@ def _monk_grant(turn, actor, intent):
     return dict(args, **bound[0]) if martial else dict(args, strikes=bound)
 
 
-def _propose(turn, actor, intent: ParsedIntent):
-    text, action = intent.clause, intent.action
-    state = turn.state
+def _sorcery_refusal(turn, actor, intent):
+    """Use the kernel's own budget checks without revealing unseen identities."""
     pc = turn.actors[actor]
-    origin = pc["pos"]
+    if intent.action == "cast_spell" and (intent.metamagic or intent.spell_id == "burning_hands"):
+        # An unknown name fails in the grammar. A hidden name must receive
+        # the same refusal even if the caster is also out of actions/points.
+        for ref in (intent.target, intent.heightened_target, *intent.ray_targets):
+            if (ref and ref.direct and ref.names and not ref.ground
+                    and not _opponent(turn, actor, ref, any_team=True)):
+                return "invalid_sorcery"
+    if intent.feature_id in SORCERER_FEATURES or intent.metamagic:
+        if pc.get("class_id") != "sorcerer" or "sorcerer" not in CLASSES:
+            return "feature_unavailable"
+        if intent.feature_id in SORCERER_FEATURES:
+            return kernel.sorcery_feature_refusal(turn.state, actor, intent.feature_id, intent.slot_level)
+        if reason := kernel.metamagic_refusal(turn.state, actor, intent.metamagic):
+            return reason
+    if intent.action not in ("cast_spell", "mage_hand"):
+        return None
+    spell = turn.rules.spells.get(intent.spell_id)
+    if spell and spell.level and pc.get("quickened_turn") == turn.state["turn_id"]:
+        return "quickened_turn_conflict"
+    if intent.metamagic or intent.spell_id == "burning_hands":
+        if not spell or intent.spell_id not in pc.get("spells", ()):
+            return "spell_unavailable"
+        if turn.state["mode"] == "turn_based" and (not turn.combat() or turn.current_actor() != actor):
+            return "not_active_turn"
+        if intent.metamagic and spell.cost != "action":
+            return "invalid_metamagic"
+        if not kernel.spell_available(turn.state, actor, intent.spell_id, spell, intent.slot_level or 0,
+                                      metamagic=intent.metamagic):
+            return "spell_unavailable"
+    return None
 
-    def command(kind, **args):
-        return Command(kind, actor, args, state_version=state["state_version"])
 
-    if (not _valid_ref(intent.target)
+def _cone_direction(turn, actor, intent, heightened):
+    """A point selects a heading. Named creatures must also be in the clipped area."""
+    origin = turn.actors[actor]["pos"]
+    direction = intent.direction
+    aim = None
+    if intent.target.direct:
+        aim = _opponent(turn, actor, intent.target, any_team=True)
+        if not aim:
+            return None
+        direction = grid.compass_direction(origin, turn.actors[aim]["pos"])
+    elif intent.point is not None:
+        if intent.point not in turn.grid.cells:
+            return None
+        direction = grid.compass_direction(origin, intent.point)
+    if direction not in grid.COMPASS_DIRECTIONS:
+        return None
+    if aim or heightened:
+        area = turn.grid.cone_cover(origin, direction, 15)
+        if any(position(turn.actors[key]["pos"]) not in area for key in (aim, heightened) if key):
+            return None
+    return direction
+
+
+def _invalid_intent(intent):
+    # Dataclass equality alone would accept a float or bool in an integer field.
+    return (not _valid_ref(intent.target)
+            or intent.heightened_target is not None and not _valid_ref(intent.heightened_target)
+            or intent.metamagic not in (None, "quickened", "heightened")
+            or intent.direction is not None and type(intent.direction) is not str
+            or intent.point is not None and (not isinstance(intent.point, tuple)
+                                              or len(intent.point) != 2 or any(type(n) is not int for n in intent.point))
+            or not isinstance(intent.ray_targets, tuple) or any(not _valid_ref(ref) for ref in intent.ray_targets)
+            or intent.feature_id is not None and type(intent.feature_id) is not str
+            or intent.spell_id is not None and type(intent.spell_id) is not str
             or any(type(flag) is not bool for flag in (
                 intent.throwing, intent.reckless, intent.sacred_weapon, intent.sacred_radiant, intent.bonus,
                 intent.drag, intent.free, intent.repel,
@@ -348,12 +411,23 @@ def _propose(turn, actor, intent: ParsedIntent):
             or not isinstance(intent.strikes, tuple)
             or any(not isinstance(s, Strike) or not _valid_ref(s.target)
                    or s.push_ft is not None and type(s.push_ft) is not int for s in intent.strikes)
-            or not isinstance(text, str) or not isinstance(intent.weapons, tuple)
+            or not isinstance(intent.clause, str) or not isinstance(intent.weapons, tuple)
             or intent.amount is not None and type(intent.amount) is not int
             or intent.repel_ft is not None and (not intent.repel or type(intent.repel_ft) is not int
                                                 or intent.repel_ft not in (5, 10))
             or intent.ability is not None and (type(intent.ability) is not str or intent.ability not in kernel.ABILITIES)
-            or intent.slot_level is not None and type(intent.slot_level) is not int):
+            or intent.slot_level is not None and type(intent.slot_level) is not int)
+
+
+def _propose(turn, actor, intent: ParsedIntent):
+    text, action = intent.clause, intent.action
+    state = turn.state
+    pc = turn.actors[actor]
+
+    def command(kind, **args):
+        return Command(kind, actor, args, state_version=state["state_version"])
+
+    if _invalid_intent(intent):
         return
     pending = state.get("pending")
     if pending:
@@ -370,7 +444,7 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     # Re-bind protected instructions at the authorization boundary, including
     # when a stale intent has lost its modifier or gained a different recipient.
-    if (intent.spell_id == "divine_smite" or intent.feature_id == "paladins_smite"
+    if (intent.spell_id == "divine_smite" or intent.feature_id in ("paladins_smite", "sorcery_points")
             or intent.feature_id in _WINDOW_ONLY or intent.spell_id in _WINDOW_ONLY):
         return
     protected = (intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
@@ -378,6 +452,10 @@ def _propose(turn, actor, intent: ParsedIntent):
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
                  or devotion_clause(text) or ranger_clause(text) or intent.free or intent.spell_id in _RANGER_SPELLS
                  or warlock_clause(text) or intent.spell_id in _WARLOCK_SPELLS or intent.repel
+                 or sorcerer_clause(text) or intent.feature_id in SORCERER_FEATURES
+                 or intent.spell_id == "burning_hands" or intent.direction is not None
+                 or intent.metamagic is not None or intent.heightened_target is not None
+                 or pc.get("class_id") == "sorcerer" and action in ("cast_spell", "mage_hand", "use_feature")
                  or monk_clause(text) or intent.feature_id in MONK_FEATURES or intent.strikes
                  or intent.spend_focus is not None or (pc.get("class_id") == "monk" and action == "attack")
                  or intent.ability is not None or action in ("move_hex", "recover_consciousness")
@@ -393,6 +471,51 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     if action is None or action == "look":
         return
+    if _sorcery_refusal(turn, actor, intent):
+        return
+    if intent.feature_id in SORCERER_FEATURES:
+        args = {"feature_id": intent.feature_id}
+        if intent.slot_level is not None:
+            args["slot_level"] = intent.slot_level
+        yield command("use_feature", **args)
+        return
+    modifiers = {}
+    if intent.metamagic:
+        modifiers["metamagic"] = intent.metamagic
+    if intent.metamagic == "heightened":
+        if not intent.heightened_target or not (key := _opponent(turn, actor, intent.heightened_target, any_team=True)):
+            return
+        modifiers["heightened_target"] = key
+    if intent.spell_id == "burning_hands":
+        if direction := _cone_direction(turn, actor, intent, modifiers.get("heightened_target")):
+            yield command("cast_spell", spell_id="burning_hands", slot_level=intent.slot_level,
+                          direction=direction, **modifiers)
+        return
+    if not modifiers:
+        yield from _bound_choices(turn, actor, intent)
+        return
+    # Reuse ordinary spell/placement grants, then bind the modifier to that
+    # exact cast. Area membership is rechecked by the kernel before any roll.
+    plain = replace(intent, metamagic=None, heightened_target=None)
+    for candidate in _bound_choices(turn, actor, plain):
+        # In particular, never turn an existing Mage Hand command into a new cast.
+        if candidate.kind != "cast_spell" or candidate.args.get("spell_id") != intent.spell_id:
+            continue
+        if ("heightened_target" in modifiers and intent.spell_id not in ("grease", "web", "entangle")
+                and modifiers["heightened_target"] != candidate.args.get("target")):
+            continue
+        yield replace(candidate, args={**candidate.args, **modifiers})
+
+
+def _bound_choices(turn, actor, intent):
+    text, action = intent.clause, intent.action
+    state = turn.state
+    pc = turn.actors[actor]
+    origin = pc["pos"]
+
+    def command(kind, **args):
+        return Command(kind, actor, args, state_version=state["state_version"])
+
     if intent.feature_id in MONK_FEATURES:
         if (pc.get("class_id") == "monk" and turn.combat() and turn.current_actor() == actor
                 and (args := _monk_grant(turn, actor, intent))):
@@ -857,6 +980,8 @@ class _Preview:
 def _legal_choices(state, intent, rules):
     # The kernel expands a one-element list into a volley. An explicit split
     # must never spend the other rays on that one target implicitly.
+    if _invalid_intent(intent):
+        return (), "no_choice"
     if intent.ray_targets and (type(intent.slot_level) is not int or len(intent.ray_targets) != intent.slot_level + 1):
         return (), "assign_all_rays"
     actor = state.get("player_id", "pc")
@@ -924,6 +1049,10 @@ def _legal_choices(state, intent, rules):
         return (), "shove_terrain"
     if intent.reckless and len(grants) > 1:
         return (), "choose_reckless_weapon"
+    if (not grants and reason == "no_choice" and intent.action
+            and (intent.metamagic or intent.feature_id in SORCERER_FEATURES
+                 or intent.spell_id == "burning_hands" or scene.actors[actor].get("quickened_turn") == state["turn_id"])):
+        reason = _sorcery_refusal(scene, actor, intent) or reason
     return tuple(grants), reason
 
 
@@ -968,6 +1097,8 @@ def run_turn(state, text, request_id, *, registry, rng, rules=DEFAULT_RULES, sta
 
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
+    if not isinstance(text, str):
+        return Resolution("rejected", state, reason="no_choice")
     if intent.action == "look":
         return Resolution("rejected", state, reason="read_only_look")
     if intent.action == "choose_slot":
@@ -977,6 +1108,18 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif (intent.feature_id in SORCERER_FEATURES or intent.metamagic is not None
+              or reason == "invalid_sorcery" or reason == "no_choice" and sorcerer_clause(text)):
+            # Never refresh a spent action or a spell restriction by silently advancing time.
+            if reason == "resource_spent" and (intent.feature_id in SORCERER_FEATURES or intent.metamagic == "quickened"):
+                reason = "bonus_spent"
+            elif reason in ("no_choice", "invalid_sorcery"):
+                if re.search("燃烧之手|burning_?hands", text, re.I):
+                    reason = "invalid_cone"
+                elif re.search("瞬发|极效|超魔|quickened|heightened", text, re.I):
+                    reason = "invalid_metamagic"
+                else:
+                    reason = "invalid_sorcery"
         elif intent.feature_id in MONK_FEATURES:
             # Never translate these failures to the exploration wait/retry path.
             if reason == "resource_spent":
@@ -1091,6 +1234,15 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "invalid_sorcery": "请单独开启天生魔力或明确转换的环级。造一环位耗 2 点，造二环位耗 3 点，转回术法点时每环得 1 点。",
+    "invalid_cone": "燃烧之手需要一个方向、坐标或可见目标。使用极效时，还需指定锥内一名可见目标。",
+    "sorcery_points_insufficient": "术法点不足。可消耗法术位转为术法点，或完成长休。",
+    "sorcery_points_overflow": "这次转换会超过术法点上限，未消耗法术位。",
+    "no_spell_slot": "所选环级没有可用法术位。",
+    "invalid_slot_level": "请指定可用的法术位环级。",
+    "quickened_turn_conflict": "瞬发与其他一环及以上法术不能在同一回合施放。请等到下一回合。",
+    "invalid_metamagic": "每次施法只能选一种超魔。瞬发需要主动作法术，极效需要让目标进行豁免的法术。",
+    "invalid_heightened_target": "请为极效指定这次施法范围内的一名可见目标。",
     "focus_insufficient": "专注点不足，完成短休或长休可以恢复。",
     "monk_target": "请为每一击指定 5 英尺内可见的敌人。散打技法只能配合疾风连击使用。",
     "invalid_monk_action": "请核对武僧招式、目标和专注点消耗。附赠打击不能擒抱或推撞，拨挡与反制需要在窗口中选择。",
@@ -1236,9 +1388,12 @@ def _story_facts(result):
                            "hex_moved", "hex_damage", "repelling_blast", "dark_ones_blessing", "hellish_rebuke_save",
                            "martial_arts", "flurry_of_blows", "open_hand_save", "deflect_attacks",
                            "redirect_attack", "redirect_save", "focus_points_restored",
+                           "sorcery_points_restored", "metamagic_used", "burning_hands_save",
                            "stable_recovered", "pact_slots_restored", "adventure_defeated",
                            "frenzy", "weapon_landed", "lay_on_hands", "sacred_weapon_started")
             or event.kind in spell_effects
+            or event.kind == "saving_throw" and (
+                event.payload.get("heightened") is True or event.payload.get("innate_sorcery") is True)
             or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
         )
         for event in result.events
@@ -1262,7 +1417,7 @@ def _story_facts(result):
             summary = "你已阵亡，冒险以战败告终。"
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save",
-                                "hellish_rebuke_save", "open_hand_save", "redirect_save"):
+                                "hellish_rebuke_save", "open_hand_save", "redirect_save", "burning_hands_save"):
             summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|推击|击倒|蛛网|陷阱|纠缠(?:术)?)?豁免)",
                              lambda m: adjudicator.ABILITY_NAMES[m[1].lower()], summary)
         if kind in ("damage", "ember_damage"):
@@ -1278,11 +1433,16 @@ def _story_facts(result):
         elif kind == "ready_set" and previous == ("spell_cast", actor, None):
             # The cast paid for a held cantrip. No attack has resolved yet.
             lines[-1] = summary.removesuffix("。") + "，开始专注。"
+        elif (kind == "spell_cast" and previous and previous[:2] == ("summon_created", actor)
+              and lines[-1] == "法师之手在指定位置浮现。" and "施放了法师之手（瞬发" in summary):
+            # The hand module commits its summon before the kernel records the cast.
+            lines[-1] = summary.replace("施放了法师之手", "在指定位置施放了法师之手", 1)
         elif (kind == "summon_created" and previous == ("spell_cast", actor, None)
               and lines[-1].endswith("施放了灵体武器。") and summary.endswith("召唤了灵体武器。")):
             # The creation summary already carries the caster, spell and actual square.
             lines[-1] = summary
         elif (kind in spell_effects and previous == ("spell_cast", actor, None)
+              and "术法点" not in lines[-1]
               and spell_effects[kind] in lines[-1]):
             lines[-1] = summary if spell_effects[kind] in summary else lines[-1].removesuffix("。") + "，" + summary
         elif kind in ("attack_hit", "attack_missed") and (
@@ -1294,7 +1454,8 @@ def _story_facts(result):
             outcome = "命中" if kind == "attack_hit" else "未命中"
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
-            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆") if tag in summary and tag not in lines[index]]
+            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力")
+                      if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
             if labels:
@@ -1324,6 +1485,8 @@ def _story_facts(result):
               and previous == ("short_rest", actor, None)
               or kind == "short_rest_healing" and previous == ("focus_points_restored", actor, None)):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
+        elif kind == "sorcery_points_restored" and previous == ("long_rest", actor, None):
+            lines[-1] = _join_fact(lines[-1], summary, "完成了长休")
         elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
             # The search uses second person, while the discovery can name the PC.
             lines[-1] = _join_fact(lines[-1], re.sub(r"^.+?发现了", "发现了", summary), "仔细搜查")
