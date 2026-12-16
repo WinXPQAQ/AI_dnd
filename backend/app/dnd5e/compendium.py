@@ -42,6 +42,7 @@ SPELLS = {
     "divine_smite": Spell("Divine Smite", "至圣斩", 1, "bonus", 0, True, components="V"),
     "entangle": Spell("Entangle", "纠缠术", 1, "action", 90, True, True, 60, "VS"),
     "eldritch_blast": Spell("Eldritch Blast", "魔能爆", 0, "action", 120, True, components="VS"),
+    "faerie_fire": Spell("Faerie Fire", "妖火", 1, "action", 60, True, True, 60, "V"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
@@ -57,6 +58,7 @@ SPELLS = {
     "web": Spell("Web", "蛛网术", 2, "action", 60, True, True, 3600, "VSM"),
     "spiritual_weapon": Spell("Spiritual Weapon", "灵体武器", 2, "bonus", 60, True, True, 60, "VS"),
     "scorching_ray": Spell("Scorching Ray", "灼热射线", 2, "action", 120, True, components="VS"),
+    "shatter": Spell("Shatter", "粉碎音波", 2, "action", 60, True, components="VSM"),
     "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
     "shield_of_faith": Spell("Shield of Faith", "虔诚护盾", 1, "bonus", 60, True, True, 600, "VSM"),
     "mage_hand": Spell("Mage Hand", "法师之手", 0, "action", 30, duration_sec=60, components="VS"),
@@ -66,11 +68,12 @@ SPELLS = {
     "minor_illusion": Spell("Minor Illusion", "次级幻象", 0, "action", 30, duration_sec=60, components="SM"),
     "misty_step": Spell("Misty Step", "迷踪步", 2, "bonus", 30, True, components="V"),
     "suggestion": Spell("Suggestion", "暗示术", 2, "action", 30, concentration=True, duration_sec=28800, components="VM"),
+    "vicious_mockery": Spell("Vicious Mockery", "恶言相加", 0, "action", 60, True, components="V"),
 }
 
 SORCERER_SPELLS = frozenset({
     "burning_hands", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
-    "mage_hand", "magic_missile", "minor_illusion", "misty_step", "scorching_ray", "shield", "web",
+    "mage_hand", "magic_missile", "minor_illusion", "misty_step", "scorching_ray", "shatter", "shield", "web",
 })
 
 
@@ -80,6 +83,8 @@ def spell_entry(spell_id):
 
 def lookup_spell(name):
     key = name.strip().casefold()
+    if key == "治愈真言":
+        return "healing_word"
     return next((spell_id for spell_id, spell in SPELLS.items()
                  if key in (spell_id, spell.name.casefold(), spell.zh)), None)
 
@@ -93,6 +98,7 @@ def full_caster_slots(level):
 
 CLASSES = {
     "barbarian": {"hit_die": 12, "saving_throws": ("str", "con")},
+    "bard": {"hit_die": 8, "saving_throws": ("dex", "cha"), "spell_ability": "cha"},
     "fighter": {"hit_die": 10, "saving_throws": ("str", "con")},
     "rogue": {"hit_die": 8, "saving_throws": ("dex", "int")},
     "wizard": {"hit_die": 6, "saving_throws": ("int", "wis"), "spell_ability": "int"},

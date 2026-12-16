@@ -7,16 +7,17 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
-    actor_visible, armor_class, can_roll_death_save, conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
+    actor_visible, armor_class, bard_area, bardic_die, bardic_inspiration, can_roll_death_save,
+    conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
     exhaustion_level, fog_cloud_anchor_ok, innate_sorcery_remaining,
     frenzy_available, grease_footprint, hex_move_refusal, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
-    hunters_mark_target_refusal, is_active, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
+    hunters_mark_target_refusal, is_active, jack_of_all_trades, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
     martial_arts_die, metamagic_refusal, monk_bonus_refusal, monk_focus, monk_focus_dc, pact_slot_level,
     proficiency_bonus, quarry_effect, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
     reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
     sorcerer_trait, sorcery_feature_refusal, sorcery_points, spiritual_reaches, spiritual_weapon_refusal,
     stable_recovery_refusal, steady_aim_refusal, tactical_grid,
-    trap_disarm_refusal, web_footprint,
+    trap_disarm_refusal, vicious_mockery_target_refusal, web_footprint,
     web_ignitable,
 )
 
@@ -41,6 +42,9 @@ _ROLL_LABELS = {
     "hex_damage": "脆弱诅咒", "hellish_rebuke_save": "炼狱叱喝豁免",
     "open_hand_save": "散打技法", "deflect_attacks": "拨挡攻击", "redirect_save": "反制偏转",
     "burning_hands_save": "燃烧之手豁免", "burning_hands_damage": "燃烧之手伤害",
+    "cutting_words_attack": "尖刻嘲弄", "cutting_words_damage": "尖刻嘲弄",
+    "vicious_mockery_save": "恶言相加豁免", "faerie_fire_save": "妖火豁免",
+    "shatter_save": "粉碎音波豁免", "shatter_damage": "粉碎音波伤害",
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
@@ -309,6 +313,14 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     fog_cloud = rules.spells.get("fog_cloud")
     can_cast_fog = (ready and fog_cloud is not None and fog_cloud.executable
                     and any(spell_available(state, player_id, "fog_cloud", fog_cloud, slot) for slot in (1, 2)))
+    bard_areas = [(spell_id, spell.range_ft) for spell_id in ("faerie_fire", "shatter")
+                  if ready and (spell := rules.spells.get(spell_id)) and spell.executable
+                  and (spell_id != "faerie_fire" or player.get("concentration") not in state["effects"])
+                  and any(spell_available(state, player_id, spell_id, spell, slot)
+                          for slot in range(spell.level, 3))]
+    mockery = rules.spells.get("vicious_mockery")
+    knows_mockery = mockery and mockery.executable and "vicious_mockery" in player.get("spells", ())
+    can_cast_mockery = ready and knows_mockery and spell_available(state, player_id, "vicious_mockery", mockery, 0)
     cells = []
     for cell in sorted(rendered):
         row = {"pos": list(cell), "visibility": "visible",
@@ -327,6 +339,11 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             row["web_ignitable"] = web_ignitable(state, grid, player_id, cell, fire_bolt.range_ft)
         if can_cast_fog:
             row["fog_cloud_ok"] = fog_cloud_anchor_ok(grid, origin, cell, fog_cloud.range_ft)
+        for spell_id, reach in bard_areas:
+            try:
+                row[f"{spell_id}_ok"] = bool(bard_area(grid, origin, cell, spell_id, reach))
+            except IllegalCommand:
+                row[f"{spell_id}_ok"] = False
         cells.append(row)
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
@@ -348,7 +365,13 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                                  and encounters.in_play(row) and origin is not None
                                  and (direction := compass_direction(origin, row["pos"])) is not None
                                  and position(row["pos"]) in grid.cone_cover(origin, direction, 15))}
-            if has_burning_hands else {})}
+            if has_burning_hands else {}),
+         **({"faerie_fire": True} if effect_key(state, key, "faerie_fire") is not None else {}),
+         **({"vicious_mockery_disadvantage": True} if effect_key(state, key, "vicious_mockery") is not None else {}),
+         **({"vicious_mockery_ok": bool(can_cast_mockery and row.get("team") == "hostile"
+                                       and encounters.in_play(row) and key not in player.get("charmed_by", ())
+                                       and vicious_mockery_target_refusal(state, grid, player_id, key, mockery) is None)}
+            if knows_mockery else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
         or (in_view(row) and actor_visible(state, grid, player_id, key))
@@ -562,6 +585,9 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
              "max": max_slots[str(pact_level)]} if pact_level is not None else None)
     focus = monk_focus(actor)
     points = sorcery_points(actor)
+    inspiration = bardic_inspiration(actor)
+    tactical_map = project_tactical_map(state, player_id, grid, rules)
+    illuminated = [token["id"] for token in tactical_map["tokens"] if token.get("faerie_fire")]
     def monk_action(feature, *, spend=False):
         return ready and monk_bonus_refusal(state, player_id, feature, spend_focus=spend) is None
 
@@ -575,6 +601,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
+        **({"bardic_inspiration": {"current": inspiration["uses"], "max": inspiration["max_uses"],
+                                   "die": bardic_die(actor)}}
+           if inspiration else {}),
+        **({"jack_of_all_trades": True} if jack_of_all_trades(actor) else {}),
+        **({"faerie_fire_targets": illuminated}
+           if illuminated or "faerie_fire" in actor.get("spells", ()) else {}),
         "innate_sorcery": ({"current": innate_pool["uses"], "max": innate_pool["max_uses"],
                             "active": innate_active, "remaining_sec": innate_remaining}
                            if innate_pool is not None else None),
@@ -599,13 +631,13 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "can_step_of_the_wind_focus": monk_action("step_of_the_wind", spend=True),
         "death_save_tally": ({"successes": actor.get("death_successes", 0), "failures": actor.get("death_failures", 0)}
                              if dying else None),
-        "tactical_map": project_tactical_map(state, player_id, grid, rules),
+        "tactical_map": tactical_map,
         "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
         "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
         "can_ready": ready and ready_action_refusal(state, player_id) is None and (
             any(weapon["id"] != "unarmed" and weapon.get("quantity", 1) > 0 for weapon in weapons)
             or any(spell_available(state, player_id, key, rules.spells[key], 0)
-                   for key in ("fire_bolt", "sacred_flame", "eldritch_blast")
+                   for key in ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery")
                    if key in rules.spells and rules.spells[key].executable)
         ),
         "ready_action": dict(state["effects"][prepared_action]["action"]) if prepared_action else None,
@@ -683,6 +715,8 @@ def project_rolls(events, player_id=None):
             label = "魔能爆"
         elif spell_id == "hellish_rebuke" and event.kind != "hellish_rebuke_save":
             label = "炼狱叱喝"
+        elif spell_id == "vicious_mockery" and event.kind == "damage":
+            label = "恶言相加"
         if event.payload.get("flurry_of_blows"):
             label = "疾风连击"
         elif event.payload.get("martial_arts"):
@@ -697,7 +731,7 @@ def project_rolls(events, player_id=None):
             }
             if index == 0:
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
-                             "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect"):
+                             "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "frenzy":
@@ -714,6 +748,10 @@ def project_rolls(events, player_id=None):
                     record["deflect_attacks"] = True
                 if spell_id == "burning_hands":
                     record["burning_hands"] = True
+                if spell_id in ("vicious_mockery", "faerie_fire", "shatter"):
+                    record[spell_id] = True
+                if event.kind in ("cutting_words_attack", "cutting_words_damage"):
+                    record["cutting_words"] = True
                 if event.payload.get("innate_sorcery"):
                     record["innate_sorcery"] = True
                 if event.payload.get("metamagic") == "quickened":
