@@ -24,7 +24,7 @@ export function lowestAvailableSlot(dnd: Dnd5eView | undefined, minLevel: number
   if (!dnd) return null;
   // Exploration auto-waits only after the main action has been spent.
   const canAutoWait = !tracksTurnEconomy(dnd) && !dnd.economy.action;
-  if ((dnd.economy.leveled_slot_used_this_turn || dnd.economy.quickened_used_this_turn) && !canAutoWait) {
+  if (dnd.economy.quickened_used_this_turn || (dnd.economy.leveled_slot_used_this_turn && !canAutoWait)) {
     return null;
   }
   const levels = Object.entries(dnd.spell_slots)
