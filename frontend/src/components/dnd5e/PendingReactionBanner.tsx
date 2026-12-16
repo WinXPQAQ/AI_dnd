@@ -8,6 +8,13 @@ interface PendingReactionBannerProps {
   onSelectOption: (option: DndPendingOption) => void;
 }
 
+// Keep the damage type and cost together when a phone needs two rows.
+function optionLabel({ command_kind, label }: DndPendingOption) {
+  const start = label.indexOf('（');
+  if (command_kind !== 'deflect_redirect' || start < 0) return label;
+  return <>{label.slice(0, start)}<span className={styles.detail}>{label.slice(start)}</span></>;
+}
+
 export function PendingReactionBanner({
   pending,
   busy,
@@ -19,6 +26,9 @@ export function PendingReactionBanner({
       role="region"
       aria-label="反应裁决窗口"
       data-testid="dnd-pending-reaction-banner"
+      data-multi-redirect={
+        pending.options.filter((option) => option.command_kind === 'deflect_redirect').length > 2 || undefined
+      }
     >
       <div className={styles.head}>
         <span className={styles.badge}>
@@ -42,7 +52,7 @@ export function PendingReactionBanner({
             onClick={() => onSelectOption(opt)}
             data-testid={`dnd-pending-opt-${opt.option_id}`}
           >
-            {opt.label}
+            {optionLabel(opt)}
           </button>
         ))}
       </div>

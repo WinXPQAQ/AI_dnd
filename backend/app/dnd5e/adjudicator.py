@@ -171,12 +171,12 @@ def _group_summaries(events):
             return "hit", event.actor_id, event.target_id, event.payload.get("strike_index")
         return None
 
-    deflection = None
+    previous = None
     for key, group in groupby(events, key=group_key):
-        prior, deflection = deflection, None
+        prior, previous = previous, None
         if key is None:
             for event in group:
-                deflection = event if event.kind == "deflect_attacks" else None
+                previous = event
                 yield event, event.summary
         elif key[0] == "web_ignited":
             fires = list(group)
@@ -196,17 +196,31 @@ def _group_summaries(events):
                     yield step, step.summary
         elif key[0] == "hit":
             parts = list(group)
-            # A deflection already states the post-defense total. Only a
-            # complete adjacent packet group can explain that total by type.
-            if (prior and prior.summary and key[2:] == (prior.actor_id, prior.payload.get("strike_index"))
-                    and all(e.kind == "damage" and type(e.payload.get("amount")) is int
-                            and e.payload["amount"] >= 0 for e in parts)
-                    and sum(e.payload["amount"] for e in parts) == prior.payload.get("remaining")):
+            packets = (prior and prior.summary and all(
+                e.kind == "damage" and type(e.payload.get("amount")) is int and e.payload["amount"] >= 0
+                for e in parts
+            ))
+            if packets:
                 positive = [e.payload for e in parts if e.payload["amount"]]
-                if len(positive) > 1 and all(p.get("damage_type") in _DAMAGE_NAMES for p in positive):
+                detail = ""
+                if all(p.get("damage_type") in _DAMAGE_NAMES for p in positive):
                     detail = "、".join(f"{p['amount']} 点{_DAMAGE_NAMES[p['damage_type']]}" for p in positive)
-                    yield parts[0], f"其中有 {detail}伤害。"
-                continue
+                # A deflection already states the post-defense total.
+                if (prior.kind == "deflect_attacks"
+                        and key[2:] == (prior.actor_id, prior.payload.get("strike_index"))
+                        and sum(p["amount"] for p in positive) == prior.payload.get("remaining")):
+                    if len(positive) > 1 and detail:
+                        yield parts[0], f"其中有 {detail}伤害。"
+                    continue
+                # A visible mixed hit, including a declined deflection. Require
+                # adjacency to its own hit. Hidden facts always split batches.
+                if (prior.kind == "attack_hit" and len(parts) == 2 and detail
+                        and key[1:] == (prior.actor_id, prior.target_id, prior.payload.get("strike_index"))
+                        and parts[0].payload.get("damage_type") != parts[1].payload.get("damage_type")
+                        and (name := parts[0].summary.partition("受到")[0])
+                        and all(e.summary.startswith(name + "受到") for e in parts)):
+                    yield parts[0], f"{name}受到 {detail}伤害。"
+                    continue
             if folded := _fold_hit(parts):
                 yield from folded
                 continue

@@ -2712,10 +2712,11 @@ class _Turn:
             profiles["unarmed"] = dict(self.rules.weapons["unarmed"], weapon_id="unarmed")
             for name, profile in profiles.items():
                 weapon = profile["weapon_id"]
-                if weapon != "unarmed" and (not die or weapon not in MONK_WEAPONS):
+                if weapon != "unarmed" and weapon not in MONK_WEAPONS:
                     continue
                 spec = self.rules.weapons[weapon]
-                ability = self.weapon_ability(actor, "finesse") if die else "str"
+                # Authored monk profiles include the Dexterity bonus even after gear changes.
+                ability = self.weapon_ability(actor, "finesse" if die else spec["ability"])
                 modifier = self.modifier(actor, ability)
                 profile.update(attack_ability=ability, attack_bonus=self.proficiency(actor) + modifier,
                                damage_modifier=modifier)

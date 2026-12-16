@@ -326,7 +326,7 @@ export function DndStatusHud({
               title={`SRD 5.2.1 死亡豁免进度：成功 ${dnd.death_save_tally.successes}/3（满 3 次稳定），失败 ${dnd.death_save_tally.failures}/3（满 3 次阵亡）`}
             >
               <Heart size={11} aria-hidden="true" />
-              死亡豁免 ✓{dnd.death_save_tally.successes}/3 · ✗{dnd.death_save_tally.failures}/3
+              死亡豁免 ✓{dnd.death_save_tally.successes}/3 · ×{dnd.death_save_tally.failures}/3
             </span>
           )}
           {dnd.stable && actor.hp <= 0 && (

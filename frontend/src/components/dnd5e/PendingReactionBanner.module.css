@@ -81,3 +81,36 @@
     display: none;
   }
 }
+
+/* Two targets with two damage types leave little story space on a short phone. */
+@media (max-width: 420px) {
+  .banner[data-multi-redirect] {
+    padding-block: 6px;
+  }
+
+  .banner[data-multi-redirect] .head,
+  .banner[data-multi-redirect] .prompt {
+    margin-bottom: 4px;
+  }
+
+  .banner[data-multi-redirect] .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 6px;
+  }
+
+  .banner[data-multi-redirect] .optionBtn {
+    padding: 3px 4px;
+    min-height: 40px;
+    line-height: 1.2;
+    font-size: 0.8rem;
+  }
+
+  .banner[data-multi-redirect] .detail {
+    display: block;
+  }
+
+  .banner[data-multi-redirect] .optionBtn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
