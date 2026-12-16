@@ -143,48 +143,78 @@ def _cast_line(cast, meta, actors):
     return f"{caster}{spend}{toward}{verb}{spell.removesuffix('。')}{extra}。"
 
 
-def _cone_results(events, group, cast):
-    """Saves precede all damage. Pair each with its own post-defense packet."""
+_SAVE_DAMAGE = {"burning_hands": "fire", "shatter": "thunder", "vicious_mockery": "psychic"}
+_SPELL_SAVES = ("burning_hands_save", "shatter_save", "faerie_fire_save", "vicious_mockery_save")
+
+
+def _shared_damage(events, group, cast):
+    """A public cast alone cannot establish whether anyone was in the area."""
+    spell = cast.payload["spell_id"]
+    level = cast.payload.get("slot_level")
+    if type(level) is not int:
+        return ""
+    if spell == "burning_hands" and level in (1, 2):
+        count, sides = level + 2, 6
+    elif spell == "shatter" and 2 <= level <= 9:
+        count, sides = level + 1, 8
+    else:
+        return ""
+    formula = f"{count}d{sides}"
+    label = _DAMAGE_NAMES[_SAVE_DAMAGE[spell]]
+    rolls = group.get(f"{spell}_damage", ())
+    if len(rolls) == 1:
+        event = events[rolls[0]]
+        if event.actor_id != cast.actor_id or len(event.rolls) != 1 or event.rolls[0].formula != formula:
+            return ""
+        total = event.rolls[0].total
+    elif not rolls and cast.payload.get("carried") is True:
+        # The original die was already projected before the reaction. Never
+        # reconstruct its result from HP loss or the number of saving throws.
+        total = cast.payload.get("shared_total")
+        if total is None:
+            return f"，共享 {formula} {label}伤害骰"
+    else:
+        return ""
+    if type(total) is int and count <= total <= count * sides:
+        return f"，共享{label}伤害骰 {formula} 掷出 {total} 点"
+    return ""
+
+
+def _save_results(events, group, spell, caster, cast=None):
+    """Pair each public save with its own post-defense packet, even across a window."""
+    damage_type = _SAVE_DAMAGE[spell]
     saves = {}
-    for i in group.get("burning_hands_save", ()):
+    for i in group.get(f"{spell}_save", ()):
         save = events[i]
-        if save.target_id == cast.actor_id and save.summary:
+        if save.target_id == caster and save.summary:
             saves.setdefault(save.actor_id, []).append(i)
-    # A visible caster alone cannot establish whether anyone was in the cone.
-    shared = ""
-    for i in group.get("burning_hands_damage", ()):
-        event = events[i]
-        events[i] = None
-        if saves and event.actor_id == cast.actor_id and len(event.rolls) == 1:
-            roll = event.rolls[0]
-            if roll.formula in ("3d6", "4d6") and type(roll.total) is int:
-                shared = f"，共享火焰伤害骰 {roll.formula} 掷出 {roll.total} 点"
     if not saves:
         return ""
-    level = cast.payload.get("slot_level")
-    if not shared and cast.payload.get("carried") is True and type(level) is int and level in (1, 2):
-        # A resumed cast retains its rank. Never infer the total from damage taken.
-        total = cast.payload.get("shared_total")
-        if type(total) is int and level + 2 <= total <= 6 * (level + 2):
-            shared = f"，共享火焰伤害骰 {level + 2}d6 掷出 {total} 点"
-        else:
-            shared = f"，共享 {level + 2}d6 火焰伤害骰"
+    shared = _shared_damage(events, group, cast) if cast else ""
     for i in group.get("damage", ()):
         damage = events[i]
         amount = damage.payload.get("amount")
         matches = saves.get(damage.target_id, ())
-        if (len(matches) != 1 or damage.actor_id != cast.actor_id
-                or damage.payload.get("spell_id") != "burning_hands" or damage.payload.get("damage_type") != "fire"
+        if (len(matches) != 1 or damage.actor_id != caster
+                or damage.payload.get("spell_id") != spell or damage.payload.get("damage_type") != damage_type
                 or type(amount) is not int or amount < 0):
             continue
         save = events[matches[0]]
         summary = _tactical_summary(save, save.summary).removesuffix("。")
         halved = save.payload.get("half", damage.payload.get("half", save.payload.get("success")))
-        half = "按半伤结算，" if halved is True else ""
-        events[i] = replace(damage, summary=f"{summary}，{half}实际受到 {amount} 点火焰伤害。")
+        half = "按半伤结算，" if halved is True and spell != "vicious_mockery" else ""
+        label = _DAMAGE_NAMES[damage_type]
+        line = f"{summary}，{half}实际受到 {amount} 点{label}伤害"
+        if spell == "vicious_mockery":
+            for index in group.get("vicious_mockery_applied", ()):
+                effect = events[index]
+                if effect.actor_id == caster and effect.target_id == damage.target_id and effect.summary:
+                    line += "，下一次攻击检定具有劣势"
+                    events[index] = None
+                    break
+        events[i] = replace(damage, summary=line + "。")
         events[matches[0]] = None
         del saves[damage.target_id]
-
     return shared
 
 
@@ -202,19 +232,25 @@ def _cast_events(result):
     events = list(result.events)
     for group in groups.values():
         casts, metas = group.get("spell_cast", ()), group.get("metamagic_used", ())
+        # Ready pays and announces the cantrip earlier. Only its save and
+        # effects belong to this response, with no second cast or payment.
+        mockery = group.get("vicious_mockery_save", ())
+        if not casts and len(mockery) == 1 and (caster := events[mockery[0]].target_id):
+            _save_results(events, group, "vicious_mockery", caster)
         if len(casts) != 1:
             continue
         cast = events[casts[0]]
         meta = events[metas[0]] if len(metas) == 1 else None
         if meta and (meta.actor_id != cast.actor_id or meta.payload.get("spell_id") != cast.payload.get("spell_id")):
             meta = None
-        cone = cast.payload.get("spell_id") == "burning_hands"
-        if not meta and not cone:
+        spell = cast.payload.get("spell_id")
+        if not meta and spell not in _SAVE_DAMAGE and spell not in ("faerie_fire", "healing_word"):
             continue
         line = _cast_line(cast, meta, result.state.get("actors", {}))
         if line:
-            if cone:
-                line = line.removesuffix("。") + _cone_results(events, group, cast) + "。"
+            if spell in _SAVE_DAMAGE:
+                shared = _save_results(events, group, spell, cast.actor_id, cast)
+                line = line.removesuffix("。") + shared + "。"
             events[casts[0]] = replace(cast, summary=line)
             if meta:
                 events[metas[0]] = None
@@ -323,14 +359,16 @@ def _group_summaries(events):
                     if len(positive) > 1 and detail:
                         yield parts[0], f"其中有 {detail}伤害。"
                     continue
-                # A visible mixed hit, including a declined deflection. Require
-                # adjacency to its own hit. Hidden facts always split batches.
-                if (prior.kind == "attack_hit" and len(parts) == 2 and detail
-                        and key[1:] == (prior.actor_id, prior.target_id, prior.payload.get("strike_index"))
+                # Cutting Words reports remaining inspiration, never remaining
+                # damage. Keep the post-defense packets even if the totals agree.
+                same_hit = (prior.kind == "attack_hit"
+                            and key[1:] == (prior.actor_id, prior.target_id, prior.payload.get("strike_index")))
+                after_words = prior.kind == "cutting_words_damage" and key[1:3] == (prior.target_id, prior.actor_id)
+                if ((same_hit or after_words) and len(parts) == 2 and (detail or not positive)
                         and parts[0].payload.get("damage_type") != parts[1].payload.get("damage_type")
                         and (name := parts[0].summary.partition("受到")[0])
                         and all(e.summary.startswith(name + "受到") for e in parts)):
-                    yield parts[0], f"{name}受到 {detail}伤害。"
+                    yield parts[0], f"{name}受到 {detail or '0 点'}伤害。"
                     continue
             if folded := _fold_hit(parts):
                 yield from folded
@@ -359,6 +397,8 @@ def _tactical_summary(event, summary):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
+    if event.kind == "vicious_mockery_consumed":
+        return summary.replace("用掉了恶言相加的下击劣势", "这次攻击受到恶言相加的劣势影响")
     if event.kind in ("innate_sorcery_started", "innate_sorcery_ended"):
         uses, bonus = event.payload.get("uses"), event.payload.get("dc_bonus")
         duration = event.payload.get("duration_sec")
@@ -378,7 +418,7 @@ def _tactical_summary(event, summary):
         points, slots = event.payload.get("sorcery_points"), event.payload.get("slots_left")
         if all(type(n) is int and n >= 0 for n in (points, slots)):
             return f"{summary.removesuffix('。')}，术法点剩余 {points} 点，同环法术位共 {slots} 个。"
-    if event.kind == "sorcery_points_restored":
+    if event.kind in ("sorcery_points_restored", "bardic_inspiration_restored"):
         current, maximum = event.payload.get("current"), event.payload.get("max")
         if all(type(n) is int for n in (current, maximum)) and 0 <= current <= maximum:
             return f"{summary.removesuffix('。')}（当前 {current}/{maximum}）。"
@@ -419,13 +459,15 @@ def _tactical_summary(event, summary):
             if event.payload.get(flag) is True and label not in summary:
                 labels.append(label)
     elif event.kind == "saving_throw" or event.kind.endswith("_save"):
-        if event.kind == "burning_hands_save":
-            summary = summary.replace("DEX豁免", "敏捷豁免")
-        if (event.kind == "burning_hands_save"
+        if event.kind in _SPELL_SAVES:
+            summary = re.sub(r"(DEX|CON|WIS)(?=豁免)", lambda m: ABILITY_NAMES[m[1].lower()], summary)
+            if event.kind == "shatter_save" and event.payload.get("construct_disadvantage") is True and "劣势" not in summary:
+                labels.append("构装体劣势")
+        if (event.kind in _SPELL_SAVES
                 or event.kind in ("saving_throw", "grease_save", "web_save", "entangle_save")
                 and (event.payload.get("heightened") is True or event.payload.get("innate_sorcery") is True)):
             dc = event.payload.get("dc")
-            if type(dc) is int and dc > 0:
+            if type(dc) is int and dc > 0 and "DC " not in summary:
                 labels.append(f"DC {dc}")
         for flag, label in (("danger_sense", "危险感知"), ("heightened", "极效"), ("innate_sorcery", "天生魔力")):
             if event.payload.get(flag) is True and label not in summary:
@@ -445,7 +487,7 @@ def _tactical_summary(event, summary):
             elapsed = " ".join(f"{n} {unit}" for n, unit in ((hours, "小时"), (minutes, "分钟"), (seconds, "秒")) if n)
             summary = f"{elapsed}后，{summary}"
     if event.kind in ("attack_hit", "attack_missed", "saving_throw", "hellish_rebuke_save",
-                      "redirect_save", "burning_hands_save"):
+                      "redirect_save", "burning_hands_save", "faerie_fire_save"):
         bonus = event.payload.get("cover_bonus")
         if type(bonus) is int and bonus in (2, 5) and "掩护" not in summary:
             labels.append(f"掩护 +{bonus}")
@@ -468,6 +510,9 @@ def narration_rows(result: Resolution):
 
     def disclosed(event):
         if event.public is not True:
+            return False
+        # A shared roll contributes only through a matched cast with a public save.
+        if event.kind in ("shatter_damage", "burning_hands_damage"):
             return False
         if event.kind.startswith("trap_") or event.kind == "disarm_trap":
             trap_id = event.payload.get("trap_id")
@@ -506,10 +551,15 @@ def narration_rows(result: Resolution):
         if (event.kind == "effect_ended" and not summary and event.payload.get("reason") == "voluntary"
                 and event.actor_id == result.state.get("player_id", "pc")):
             # A voluntary release discloses the player's spell only.
-            spell = {"hunters_mark": "猎人印记", "entangle": "纠缠术", "hex": "脆弱诅咒"}.get(event.payload.get("effect"))
+            spell = {"hunters_mark": "猎人印记", "entangle": "纠缠术", "hex": "脆弱诅咒",
+                     "faerie_fire": "妖火"}.get(event.payload.get("effect"))
             if spell:
                 summary = f"你结束了对{spell}的专注。"
         summary = _tactical_summary(event, summary)
+        # A previously hidden target can have a public reveal with no public save.
+        # Never look up the private target list to augment either event.
+        if event.kind == "faerie_fire_save" and summary and event.payload.get("success") is False:
+            summary = summary.removesuffix("。") + "，身上泛起微光。"
         if not summary:
             continue
         if (event.kind == "attack_hit" and event.payload.get("spell_id") == "eldritch_blast"
@@ -523,7 +573,8 @@ def narration_rows(result: Resolution):
             if type(amount) is int and amount >= 0:
                 name, _, _ = summary.rpartition("恢复了")
                 summary = f"{name}恢复了 {amount} 点生命值。"
-        self_healer = event.actor_id if event.kind in ("potion_used", "lay_on_hands") else None
+        healing_word = event.kind == "spell_cast" and event.payload.get("spell_id") == "healing_word"
+        self_healer = event.actor_id if healing_word or event.kind in ("potion_used", "lay_on_hands") else None
         yield event.kind, event.actor_id, event.target_id, summary, event.payload.get("strike_index")
 
 
