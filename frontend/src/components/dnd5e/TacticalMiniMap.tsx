@@ -268,7 +268,9 @@ function buildTileActions(
             ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
             isAvailableWeapon(w),
         ) ??
-        weapons.find(isAvailableWeapon);
+        (dnd?.actor.class_name === '吟游诗人'
+          ? weapons.find((w) => w.id === 'dagger' && isAvailableWeapon(w))
+          : weapons.find(isAvailableWeapon));
       if (melee && distFt <= 5) {
         chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
         if (isMonk) {
