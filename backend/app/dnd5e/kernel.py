@@ -16,9 +16,9 @@ import json
 from math import ceil
 
 from . import encounter
-from .compendium import DEFAULT_RULES, MONK_WEAPONS, full_caster_slots
+from .compendium import DEFAULT_RULES, MONK_WEAPONS, SORCERER_SPELLS, full_caster_slots
 from .dice import Roller
-from .grid import TacticalGrid, distance_ft, position
+from .grid import COMPASS_DIRECTIONS, TacticalGrid, distance_ft, position
 from .types import AuthoritativeEvent, Command, DiceRng, PendingOption, PendingWindow, Resolution, RngRoll
 
 ABILITIES = {"str", "dex", "con", "int", "wis", "cha"}
@@ -35,6 +35,11 @@ _RESTORED_CONDITION_NAMES = {"blinded": "目盲", "deafened": "耳聋", "paralyz
 SPIRITUAL_WEAPON_MOVE_FT = 20
 _SIZE_RANK = {size: rank for rank, size in enumerate(("tiny", "small", "medium", "large", "huge", "gargantuan"))}
 _MONK_BONUS_FEATURES = ("martial_arts", "flurry_of_blows", "patient_defense", "step_of_the_wind")
+_SORCERER_FEATURES = ("innate_sorcery", "create_spell_slot", "convert_spell_slot")
+_HEIGHTENABLE_SPELLS = frozenset({
+    "burning_hands", "entangle", "fireball", "grease", "hold_person", "sacred_flame", "web",
+})
+METAMAGIC_COST = 2
 _PHYSICAL_DAMAGE = {"bludgeoning", "piercing", "slashing"}
 _DAMAGE_NAMES = {
     "acid": "酸蚀", "bludgeoning": "钝击", "cold": "寒冷", "fire": "火焰", "force": "力场",
@@ -285,8 +290,12 @@ def monk_bonus_refusal(state, actor, feature_id, *, spend_focus=False):
 
 def armor_class(state, actor):
     row = state["actors"][actor]
-    base = (10 + ability_modifier(row, "dex") + ability_modifier(row, "wis")
-            if unarmored_monk(row, "unarmored_defense") else row["ac"])
+    base = row["ac"]
+    if unarmored_monk(row, "unarmored_defense"):
+        base = 10 + ability_modifier(row, "dex") + ability_modifier(row, "wis")
+    elif (row.get("armor_category") in (None, "none")
+          and sorcerer_trait(row, "draconic_resilience")):
+        base = 10 + ability_modifier(row, "dex") + ability_modifier(row, "cha")
     return (base
             + (5 if effect_key(state, actor, "shield") else 0)
             + (2 if effect_key(state, actor, "shield_of_faith") else 0))
@@ -429,6 +438,95 @@ def is_active(state, actor):
     current = state.get("encounter")
     return (state["mode"] != "turn_based"
             or bool(current and current["order"][current["index"]] == actor))
+
+
+def sorcerer_trait(row, trait):
+    return row.get("class_id") == "sorcerer" and trait in row.get("traits", ())
+
+
+def sorcery_points(row):
+    return row.get("features", {}).get("sorcery_points", {}) if row.get("class_id") == "sorcerer" else {}
+
+
+def innate_sorcery_remaining(state, actor):
+    effect = state["effects"].get(effect_key(state, actor, "innate_sorcery", owner=True))
+    return max(0, effect["expires_at_sec"] - state["clock_sec"]) if effect else 0
+
+
+def sorcerer_spell(row, spell_id):
+    return row.get("class_id") == "sorcerer" and spell_id in SORCERER_SPELLS and spell_id in row.get("spells", ())
+
+
+def sorcery_action_refusal(state, actor):
+    if state.get("pending") is not None:
+        return "pending_decision"
+    if state.get("ending"):
+        return "adventure_finished"
+    if state["mode"] == "turn_based" and (encounter.status(state) != "active" or not is_active(state, actor)):
+        return "not_active_turn"
+    if conditions_for(state, actor) & _NO_ACTION:
+        return "incapacitated"
+    return None
+
+
+def sorcery_feature_refusal(state, actor, feature, level=None):
+    if reason := sorcery_action_refusal(state, actor):
+        return reason
+    row = state["actors"][actor]
+    if feature == "innate_sorcery":
+        if (not sorcerer_trait(row, "innate_sorcery")
+                or not row.get("features", {}).get("innate_sorcery", {}).get("uses", 0)):
+            return "feature_unavailable"
+        return None if row["resources"]["bonus"] else "resource_spent"
+    points = sorcery_points(row)
+    if not points or not sorcerer_trait(row, "font_of_magic"):
+        return "feature_unavailable"
+    if type(level) is not int or level not in (1, 2):
+        return "invalid_slot_level"
+    if feature == "create_spell_slot":
+        if row.get("level", 1) < level + 1:
+            return "invalid_slot_level"
+        if not row["resources"]["bonus"]:
+            return "resource_spent"
+        if points["uses"] < level + 1:
+            return "sorcery_points_insufficient"
+    else:
+        if row["slots"].get(str(level), 0) < 1:
+            return "no_spell_slot"
+        if points["uses"] + level > points["max_uses"]:
+            return "sorcery_points_overflow"
+    return None
+
+
+def metamagic_refusal(state, actor, metamagic):
+    if reason := sorcery_action_refusal(state, actor):
+        return reason
+    row = state["actors"][actor]
+    if not sorcerer_trait(row, f"metamagic_{metamagic}"):
+        return "feature_unavailable"
+    if sorcery_points(row).get("uses", 0) < METAMAGIC_COST:
+        return "sorcery_points_insufficient"
+    if metamagic == "quickened":
+        turn = state["turn_id"]
+        if turn in (row.get("quickened_turn"), row.get("leveled_cast_turn"), row.get("slot_turn")):
+            return "quickened_turn_conflict"
+        if not row["resources"]["bonus"]:
+            return "resource_spent"
+    return None
+
+
+def expend_spell_slot(row, slot):
+    rank = str(slot)
+    row["slots"][rank] -= 1
+    created = row.get("created_spell_slots", {})
+    if created.get(rank, 0) > 0:
+        if created[rank] == 1:
+            del created[rank]
+        else:
+            created[rank] -= 1
+        if not created:
+            row.pop("created_spell_slots", None)
+    return row["slots"][rank]
 
 
 def steady_aim_refusal(state, actor):
@@ -796,6 +894,7 @@ class _Turn:
         next_rays = continuation.get("after") or {}
         self.settled_events = continuation.get("settled_events", next_rays.get("settled_events"))
         self.pending_event_cutoff = None
+        self.illusion_metamagic = None
 
     def event(self, kind, actor=None, target=None, summary="", *, rolls=(), public=True, **payload):
         self.state["event_seq"] += 1
@@ -827,26 +926,46 @@ class _Turn:
             return
         if (command.kind == "cast_spell" and args.get("spell_id") == "mage_hand"
                 or command.kind == "command_summon" and str(args.get("summon_id", "")).startswith("mage_hand:")):
+            casting = command.kind == "cast_spell"
+            magic = None
+            if casting and args.keys() & {"metamagic", "heightened_target"}:
+                spell = self.rules.spells["mage_hand"]
+                magic = self.metamagic_options(actor, "mage_hand", spell, args)["metamagic"]
+                if self.combat():
+                    self.active(actor)
+                command = replace(command, args={key: value for key, value in args.items()
+                                                 if key not in ("metamagic", "heightened_target")})
             if self.grid.fog_cloud_cells and isinstance(target := args.get("target"), str):
                 door = next((edge for edge in self.state["grid"].get("edges", ())
                              if edge["id"] == target and edge["kind"] == "door"), None)
                 obj = self.state["objects"].get(target, {})
                 dest = door["cells"][0] if door else obj.get("pos")
                 require(dest is not None and self.interaction_visible(actor, dest, door=bool(door)), "unavailable_target")
-            before = self.actors[actor]["resources"]["action"]
+            cost = "bonus" if magic else "action"
+            before = self.actors[actor]["resources"][cost]
             module = _mage_hand()
-            if command.kind == "cast_spell":
+            if casting:
                 self.reveal(actor, "verbal_spell")
-            self.adopt(module.resolve(self.state, command, _HandServices(self.rules, command), self.dice.rng))
-            if before and not self.actors[actor]["resources"]["action"]:
-                self.event("resource_spent", actor, resource="action")
+            self.adopt(module.resolve(self.state, command, _HandServices(self.rules, command, magic), self.dice.rng))
+            if before and not self.actors[actor]["resources"][cost]:
+                self.event("resource_spent", actor, resource=cost)
+            if magic:
+                self.record_spell_cast(actor, "mage_hand", spell, 0, magic)
             return
         if command.kind == "interact_illusion" or (
             command.kind == "cast_spell" and args.get("spell_id") == "minor_illusion"
         ):
             module = _optional_rules("minor_illusion")
             require(module is not None, "spell_not_executable")
-            module.execute(self, command)
+            if command.kind == "cast_spell" and args.keys() & {"metamagic", "heightened_target"}:
+                spell = self.rules.spells["minor_illusion"]
+                self.illusion_metamagic = self.metamagic_options(actor, "minor_illusion", spell, args)["metamagic"]
+                command = replace(command, args={key: value for key, value in args.items()
+                                                 if key not in ("metamagic", "heightened_target")})
+            try:
+                module.execute(self, command)
+            finally:
+                self.illusion_metamagic = None
             return
 
         handlers = {
@@ -934,7 +1053,7 @@ class _Turn:
                 modifier += self.proficiency(actor)
         return modifier
 
-    def _saving_throw_roll(self, actor, ability, extra=0):
+    def _saving_throw_roll(self, actor, ability, extra=0, *, heightened=False):
         conditions = self.conditions(actor)
         failed = ability in {"str", "dex"} and bool(conditions & _FAILED_PHYSICAL_SAVES)
         rolls = []
@@ -944,17 +1063,22 @@ class _Turn:
                          or ability == "dex" and dodge_active(self.state, actor) or self.danger_sense(actor, ability))
             _, total, rolls = self.test_roll(actor, self.save_modifier(actor, ability) + extra, bless=True,
                                              advantage=advantage,
-                                             disadvantage=ability == "dex" and "restrained" in conditions)
+                                             disadvantage=heightened or ability == "dex" and "restrained" in conditions)
         return total, rolls
 
-    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, source=None, cover_bonus=0, **context):
+    def saving_throw(self, actor, ability, dc, *, kind="saving_throw", extra=0, source=None, cover_bonus=0,
+                     heightened=False, **context):
         if source in self.actors and self.is_enemy(source, actor):
             self.maintain_rage(source, "enemy_save")
-        total, rolls = self._saving_throw_roll(actor, ability, extra)
+        total, rolls = self._saving_throw_roll(actor, ability, extra, heightened=heightened)
         success = total is not None and total >= dc
         label = "驱散不死" if kind == "turn_undead_save" else ability.upper()
         if cover_bonus:
             context["cover_bonus"] = cover_bonus
+        if heightened:
+            context["heightened"] = True
+        if kind == "burning_hands_save":
+            context.update(cover_bonus=cover_bonus, heightened=heightened, half=success)
         if self.danger_sense(actor, ability):
             context["danger_sense"] = True
         self.event(kind, actor, source, summary=f"{self.name(actor)}的{label}豁免{'成功' if success else '失败'}。",
@@ -1237,7 +1361,7 @@ class _Turn:
                 else:
                     self.remove_effect(effect_id, "turn_boundary")
             elif phase == "end" and effect["kind"] == "hold_person" and actor in effect["targets"]:
-                if self.saving_throw(actor, "wis", effect["save_dc"]):
+                if self.spell_save(actor, "wis", effect):
                     effect["targets"].remove(actor)
                     if not effect["targets"]:
                         self.remove_effect(effect_id, "save")
@@ -1398,6 +1522,10 @@ class _Turn:
         elif kind == "rage":
             self.event("rage_ended", owner, reason=reason, uses=self.actors[owner]["features"]["rage"]["uses"],
                        summary=f"{self.name(owner)}的狂暴结束了。")
+        elif kind == "innate_sorcery":
+            self.event("innate_sorcery_ended", owner, reason=reason, remaining_sec=0, dc_bonus=0,
+                       uses=self.actors[owner]["features"]["innate_sorcery"]["uses"],
+                       summary=f"{self.name(owner)}的天生魔力结束了。")
         elif kind == "fog_cloud":
             self.event("fog_cloud_ended", owner, reason=reason, spell_id=kind,
                        slot_level=effect["slot_level"], radius_ft=effect["radius_ft"], summary="云雾散去了。")
@@ -1648,8 +1776,50 @@ class _Turn:
         self.mark_hostility(actor, [target])
         return self.attack_frame(actor, target, profile, after=after)
 
+    def use_sorcerer_feature(self, actor, feature, args):
+        row = self.actors[actor]
+        if feature == "innate_sorcery":
+            self.keys(args, "feature_id")
+            reason = sorcery_feature_refusal(self.state, actor, feature)
+            require(reason is None, reason)
+            self.spend(actor, "bonus")
+            pool = row["features"]["innate_sorcery"]
+            pool["uses"] -= 1
+            if active := effect_key(self.state, actor, feature, owner=True):
+                self.effects[active]["expires_at_sec"] = self.state["clock_sec"] + 60
+            else:
+                self.add_effect(feature, actor, [actor], duration_sec=60)
+            self.event("innate_sorcery_started", actor, uses=pool["uses"], duration_sec=60, dc_bonus=1,
+                       summary=f"{self.name(actor)}开启了天生魔力。")
+            return
+        self.keys(args, "feature_id", "slot_level")
+        level = args.get("slot_level")
+        reason = sorcery_feature_refusal(self.state, actor, feature, level)
+        require(reason is None, reason)
+        rank = str(level)
+        points = sorcery_points(row)
+        if feature == "create_spell_slot":
+            self.spend(actor, "bonus")
+            cost = level + 1
+            points["uses"] -= cost
+            row["slots"][rank] = row["slots"].get(rank, 0) + 1
+            created = row.setdefault("created_spell_slots", {})
+            created[rank] = created.get(rank, 0) + 1
+            self.event("spell_slot_created", actor, slot_level=level, cost=cost, sorcery_points=points["uses"],
+                       slots_left=row["slots"][rank],
+                       summary=f"{self.name(actor)}消耗 {cost} 点术法点，创造了一个 {level} 环法术位。")
+        else:
+            left = expend_spell_slot(row, level)
+            points["uses"] += level
+            self.event("spell_slot_converted", actor, slot_level=level, gained=level, sorcery_points=points["uses"],
+                       slots_left=left,
+                       summary=f"{self.name(actor)}将一个 {level} 环法术位转化为 {level} 点术法点。")
+
     def use_feature(self, actor, args):
         feature_id = args.get("feature_id")
+        if feature_id in _SORCERER_FEATURES:
+            self.use_sorcerer_feature(actor, feature_id, args)
+            return
         if feature_id in _MONK_BONUS_FEATURES:
             self.use_monk_feature(actor, feature_id, args)
             return
@@ -1792,11 +1962,19 @@ class _Turn:
             slots = full_caster_slots(row.get("level", 1))
         if slots is not None:
             row["slots"] = deepcopy(slots)
+        row.pop("created_spell_slots", None)
         row["exhaustion"] = max(0, exhaustion_level(row) - 1)
         row["resources"] = _new_resources(self.speed(actor))
         row.pop("slot_turn", None)
+        row.pop("leveled_cast_turn", None)
+        row.pop("quickened_turn", None)
+        points = sorcery_points(row)
+        previous_points = points.get("uses", 0)
         self.recharge(actor, "long_rest")
         self.event("long_rest", actor, seconds=8 * 3600, summary=f"{self.name(actor)}完成了长休。")
+        if (restored := points.get("uses", 0) - previous_points) > 0:
+            self.event("sorcery_points_restored", actor, restored=restored, current=points["uses"],
+                       max=points["max_uses"], summary=f"{self.name(actor)}恢复了 {restored} 点术法点。")
 
     def interaction_visible(self, actor, dest, *, door=False):
         if door:
@@ -2065,13 +2243,14 @@ class _Turn:
         if not self.combat() and not self.state.get("hostile_opener"):
             self.explore_seconds(6)
 
-    def ignite_oil(self, actor, patch):
+    def ignite_oil(self, actor, patch, *, visible_hostility_only=False):
         if "ignited_by" in patch:
             return
         patch.update(ignited_by=actor, expires_at_sec=self.state["clock_sec"] + 12, damaged_on={})
         if self.combat():
             patch["expires_at_turn_end"] = self.state["turn_id"] + 2 * len(self.state["encounter"]["order"])
-        self.mark_hostility(actor, [person for person, row in self.actors.items() if row["pos"] == patch["pos"]])
+        self.mark_hostility(actor, [person for person, row in self.actors.items()
+                                    if row["pos"] == patch["pos"] and (not visible_hostility_only or self.visible(person))])
         self.event("oil_ignited", actor, pos=patch["pos"], public=self.cell_known_to_player(patch["pos"]),
                    summary="地上的灯油燃了起来。")
         self.ignite_web(patch["pos"])
@@ -2103,19 +2282,21 @@ class _Turn:
             patch["damaged_on"][actor] = turn
             self.damage(patch["ignited_by"], actor, 5, "fire", environmental=True)
 
-    def cast_grease(self, actor, spell, slot, anchor, dc):
+    def cast_grease(self, actor, spell, slot, anchor, dc, options):
         origin = position(self.actors[actor]["pos"])
         covered = grease_footprint(self.grid, origin, anchor, spell.range_ft)
-        self.spend_spell(actor, "grease", spell, slot)
-        self.add_effect("grease", actor, [], duration_sec=spell.duration_sec,
-                        cells=[list(cell) for cell in covered], save_dc=dc, entered_on={})
+        affected = self.spell_area_targets(covered)
+        options = self.bind_heightened(actor, options, affected, area=True)
+        cast = self.spend_spell(actor, "grease", spell, slot, **options)
+        context = self.spell_save_context(actor, "grease", dc, cast)
+        context.pop("owner")
+        key = self.add_effect("grease", actor, [], duration_sec=spell.duration_sec,
+                              cells=[list(cell) for cell in covered], entered_on={}, **context)
         self.grid = tactical_grid(self.state)
-        affected = [person for person, row in self.actors.items()
-                    if row.get("pos") and position(row["pos"]) in covered and "dead" not in self.conditions(person)]
         self.mark_hostility(actor, affected)
         self.event("grease_created", actor, summary="地面覆上一层滑腻的油脂。")
         for person in sorted(affected):
-            self.grease_save(person, dc, "cast")
+            self.grease_save(person, self.effects[key], "cast")
 
     def grease_entry(self, actor, *, before=None, trigger="enter"):
         row = self.actors[actor]
@@ -2131,24 +2312,28 @@ class _Turn:
             for area in areas:
                 area["entered_on"][actor] = turn_id
         if areas:
-            selected = max(areas, key=lambda area: area["save_dc"])
+            selected = max(areas, key=self.effect_save_dc)
             self.mark_hostility(selected["owner"], [actor])
-            self.grease_save(actor, selected["save_dc"], trigger)
+            self.grease_save(actor, selected, trigger)
 
-    def grease_save(self, actor, dc, trigger):
-        success = self.saving_throw(actor, "dex", dc, kind="grease_save", trigger=trigger)
+    def grease_save(self, actor, area, trigger):
+        success = self.spell_save(actor, "dex", area, kind="grease_save", trigger=trigger)
         row = self.actors[actor]
         if not success and "prone" not in self.conditions(actor) and "prone" not in row.get("condition_immunities", ()):
             row["conditions"] = [*row["conditions"], "prone"]
             self.event("condition_applied", actor, condition="prone", summary=f"{self.name(actor)}滑倒了。")
 
-    def cast_web(self, actor, spell, slot, anchor, dc):
+    def cast_web(self, actor, spell, slot, anchor, dc, options):
         cells = web_footprint(self.grid, self.actors[actor]["pos"], anchor, spell.range_ft)
         require(cells, "invalid_web_anchor")
-        self.spend_spell(actor, "web", spell, slot)
+        affected = [person for person in self.spell_area_targets(cells) if encounter.in_play(self.actors[person])]
+        options = self.bind_heightened(actor, options, affected, area=True)
+        cast = self.spend_spell(actor, "web", spell, slot, **options)
+        context = self.spell_save_context(actor, "web", dc, cast)
+        context.pop("owner")
         web_id = self.add_effect("web", actor, [], concentration=True, duration_sec=spell.duration_sec,
-                                 cells=[list(cell) for cell in cells], condition="restrained", save_dc=dc,
-                                 checked_on={}, burning={})
+                                 cells=[list(cell) for cell in cells], condition="restrained", checked_on={}, burning={},
+                                 **context)
         web = self.effects[web_id]
         self.grid = tactical_grid(self.state)
         self.event("web_created", actor, summary="粘稠的蛛网铺展开来。")
@@ -2157,20 +2342,22 @@ class _Turn:
                 self.ignite_ember_surface(cell)
             elif (patch := self.oil_at(cell)) and "ignited_by" in patch:
                 self.ignite_web(cell)
-        affected = [person for person, row in self.actors.items() if row.get("pos") in web["cells"]
-                    and encounter.in_play(row) and "dead" not in self.conditions(person)]
         self.mark_hostility(actor, affected)
         for person in sorted(affected):
             self.web_save(person, web, "cast")
 
-    def cast_entangle(self, actor, spell, slot, anchor, dc):
+    def cast_entangle(self, actor, spell, slot, anchor, dc, options):
         cells = web_footprint(self.grid, self.actors[actor]["pos"], anchor, spell.range_ft,
                               invalid_anchor="invalid_entangle_anchor")
         require(cells, "invalid_entangle_anchor")
-        self.spend_spell(actor, "entangle", spell, slot)
+        affected = [person for person in self.spell_area_targets(cells) if person != actor]
+        options = self.bind_heightened(actor, options, affected, area=True)
+        cast = self.spend_spell(actor, "entangle", spell, slot, **options)
+        context = self.spell_save_context(actor, "entangle", dc, cast)
+        context.pop("owner")
         footprint = [list(cell) for cell in cells]
         key = self.add_effect("entangle", actor, [], concentration=True, duration_sec=spell.duration_sec,
-                              cells=footprint, condition="restrained", save_dc=dc)
+                              cells=footprint, condition="restrained", **context)
         self.grid = tactical_grid(self.state)
         viewer = self.state.get("player_id")
         shown = [list(cell) for cell in cells if viewer is None or visible_cell(self.state, self.grid, viewer, cell)]
@@ -2178,20 +2365,18 @@ class _Turn:
         self.event("entangle_created", actor, public=anchor_known or bool(shown), cells=shown,
                    duration_sec=spell.duration_sec, **({"pos": list(anchor)} if anchor_known else {}),
                    summary="纠缠术催生的藤蔓铺展开来。")
-        affected = [person for person, row in self.actors.items()
-                    if person != actor and row.get("pos") in footprint and "dead" not in self.conditions(person)]
         self.mark_hostility(actor, [person for person in affected if self.visible(person)])
         for person in sorted(affected):
-            saved = self.saving_throw(person, "str", dc, kind="entangle_save", source=actor)
+            saved = self.spell_save(person, "str", self.effects[key], kind="entangle_save", source=actor)
             if not saved and "restrained" not in self.actors[person].get("condition_immunities", ()):
                 self.effects[key]["targets"].append(person)
 
-    def cast_fog_cloud(self, actor, spell, slot, anchor):
+    def cast_fog_cloud(self, actor, spell, slot, anchor, options):
         origin = self.actors[actor]["pos"]
         require(fog_cloud_anchor_ok(self.grid, origin, anchor, spell.range_ft), "invalid_fog_cloud_anchor")
         radius = slot * 20
         cells = self.grid.circle_cells(anchor, radius)
-        self.spend_spell(actor, "fog_cloud", spell, slot, radius_ft=radius)
+        self.spend_spell(actor, "fog_cloud", spell, slot, radius_ft=radius, **options)
         self.add_effect("fog_cloud", actor, [], concentration=True, duration_sec=spell.duration_sec,
                         cells=[list(cell) for cell in cells], slot_level=slot, radius_ft=radius)
         self.grid = tactical_grid(self.state)
@@ -2204,7 +2389,7 @@ class _Turn:
                 or "restrained" in self.actors[actor].get("condition_immunities", ())):
             return
         web["checked_on"][actor] = turn
-        if not self.saving_throw(actor, "dex", web["save_dc"], kind="web_save", trigger=trigger):
+        if not self.spell_save(actor, "dex", web, kind="web_save", trigger=trigger):
             web["targets"].append(actor)
             self.event("web_restrained", actor, summary=f"{self.name(actor)}被蛛网束缚了。")
 
@@ -2245,7 +2430,7 @@ class _Turn:
             require(key is not None, "not_restrained_by_web")
             self.mundane_action(actor)
         effect = self.effects[key]
-        dc = effect["save_dc"]
+        dc = self.effect_save_dc(effect)
         _, total, rolls = self.ability_check_roll(actor, "str", self.skill_modifier(actor, "str", "athletics"))
         success = total >= dc
         outcome = "挣脱了" if success else "未能挣脱"
@@ -3129,7 +3314,9 @@ class _Turn:
         grapple = effect_key(self.state, actor, "grapple")
         reckless = ((profile.get("attack_ability") == "str" and self.effect_on(actor, "reckless_attack"))
                     or self.effect_on(target, "reckless_attack"))
-        advantage = (mark is not None or aim is not None or reckless
+        innate = (sorcerer_spell(self.actors[actor], profile.get("spell_id"))
+                  and innate_sorcery_remaining(self.state, actor))
+        advantage = (mark is not None or aim is not None or reckless or innate
                      or bool(defender & {"paralyzed", "petrified", "restrained", "stunned", "unconscious"})
                      or "blinded" in defender and not blind_sensed
                      or "pack_tactics" in self.actors[actor].get("traits", ()) and self.adjacent_ally(actor, target)
@@ -3171,6 +3358,8 @@ class _Turn:
             frame["reckless"] = True
         if sacred:
             frame["sacred_weapon"] = sacred
+        if innate:
+            frame["innate_sorcery"] = True
         if shield_pending:
             if self.settled_events is not None:
                 self.pending_event_cutoff = before_roll
@@ -3196,9 +3385,11 @@ class _Turn:
             details["sacred_weapon"] = True
         if profile.get("ready_attack"):
             details["ready_attack"] = True
-        for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique"):
+        for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id"):
             if key in profile:
                 details[key] = profile[key]
+        if frame.get("innate_sorcery"):
+            details["innate_sorcery"] = True
         strike = ("第一击" if profile["strike_index"] == 0 else "第二击") if profile.get("flurry_of_blows") else "攻击"
         rolls = [_roll_record(row) for row in frame.get("attack_rolls", ())]
         hit = natural == 20 or natural != 1 and total >= target_ac
@@ -3274,7 +3465,7 @@ class _Turn:
                  "sacred_weapon": frame.get("sacred_weapon"), "after": frame["after"]}
         packets = [(amount, profile["damage_type"], rolls), *bonus_damage]
         damage_details = {key: value for key, value in details.items() if key in (
-            "spell_id", "martial_arts", "flurry_of_blows", "strike_index", "technique"
+            "spell_id", "martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id",
         )}
         if self.can_deflect(target) and any(raw > 0 and kind in _PHYSICAL_DAMAGE for raw, kind, _ in packets):
             hit_events = self.events[first_hit_event:]
@@ -3553,7 +3744,7 @@ class _Turn:
         return amount * (2 if damage_type in row.get("vulnerabilities", ()) else 1)
 
     def damage(self, source, target, amount, damage_type, *, rolls=(), critical=False, kind="damage", bonus_damage=(),
-               environmental=False, **details):
+               environmental=False, visible_hostility_only=False, **details):
         row = self.actors[target]
         conditions = self.conditions(target)
         packets = [(amount, damage_type, rolls), *bonus_damage]
@@ -3604,7 +3795,8 @@ class _Turn:
                        damage_type=damage_type, damage_taken=amount)
         if amount == 0:
             return False
-        self.mark_hostility(source, [target])
+        if not visible_hostility_only or self.visible(target):
+            self.mark_hostility(source, [target])
         if row["hp"] == 0:
             if not row.get("death_saves", False) or amount - absorbed - before_hp >= row["max_hp"]:
                 row["dead"] = True
@@ -3698,22 +3890,92 @@ class _Turn:
     def can_cast(self, actor, spell_id, spell, slot):
         return spell_available(self.state, actor, spell_id, spell, slot)
 
-    def spend_spell(self, actor, spell_id, spell, slot, *, free=False, **details):
-        require(spell_available(self.state, actor, spell_id, spell, slot, free=free), "spell_unavailable")
-        self.spend(actor, spell.cost, magic=True)
+    def metamagic_options(self, actor, spell_id, spell, args):
+        if "metamagic" not in args:
+            require("heightened_target" not in args, "invalid_heightened_target")
+            return {}
+        kind = args["metamagic"]
+        require(kind in ("quickened", "heightened"), "invalid_metamagic")
+        reason = metamagic_refusal(self.state, actor, kind)
+        require(reason is None, reason)
+        if kind == "quickened":
+            require(spell.cost == "action" and "heightened_target" not in args, "invalid_metamagic")
+            return {"metamagic": kind}
+        require(spell_id in _HEIGHTENABLE_SPELLS, "invalid_metamagic")
+        if "heightened_target" in args:
+            require(isinstance(args["heightened_target"], str) and args["heightened_target"], "invalid_heightened_target")
+        return {"metamagic": kind, "heightened_target": args.get("heightened_target")}
+
+    def bind_heightened(self, actor, options, targets, *, area=False):
+        if options.get("metamagic") != "heightened":
+            return options
+        target = options.get("heightened_target")
+        if target is None and not area and len(targets) == 1:
+            target = targets[0]
+        require(target in targets and actor_visible(self.state, self.grid, actor, target), "invalid_heightened_target")
+        return {**options, "heightened_target": target}
+
+    def spend_spell(self, actor, spell_id, spell, slot, *, free=False, metamagic=None, heightened_target=None, **details):
+        if spell_id == "minor_illusion" and self.illusion_metamagic:
+            metamagic = self.illusion_metamagic
+        require(spell_available(self.state, actor, spell_id, spell, slot, free=free, metamagic=metamagic),
+                "spell_unavailable")
+        self.spend(actor, "bonus" if metamagic == "quickened" else spell.cost, magic=True)
         if "V" in spell.components:
             self.reveal(actor, "verbal_spell")
+        row = self.actors[actor]
+        if spell.level and row.get("class_id") == "sorcerer":
+            row["leveled_cast_turn"] = self.state["turn_id"]
         if spell.level and not free:
-            row = self.actors[actor]
-            row["slots"][str(slot)] -= 1
+            left = expend_spell_slot(row, slot)
             row["slot_turn"] = self.state["turn_id"]
-            self.event("spell_slot_spent", actor, slot_level=slot, left=row["slots"][str(slot)])
+            self.event("spell_slot_spent", actor, slot_level=slot, left=left)
         if spell.concentration:
             self.end_concentration(actor, "new_concentration")
         if free:
             details["free"] = True
-        self.event("spell_cast", actor, spell_id=spell_id, slot_level=slot, **details,
+        return self.record_spell_cast(actor, spell_id, spell, slot, metamagic, heightened_target, **details)
+
+    def record_spell_cast(self, actor, spell_id, spell, slot, metamagic, heightened_target=None, **details):
+        cast = {}
+        if metamagic or spell_id == "burning_hands":
+            cast["cast_id"] = f"cast:{self.state['event_seq'] + 1}"
+        if metamagic:
+            cast["metamagic"] = metamagic
+            row = self.actors[actor]
+            points = sorcery_points(row)
+            points["uses"] -= METAMAGIC_COST
+            if metamagic == "quickened":
+                row["quickened_turn"] = self.state["turn_id"]
+            label = "瞬发" if metamagic == "quickened" else "极效"
+            self.event("metamagic_used", actor, heightened_target, spell_id=spell_id, **cast,
+                       cost=METAMAGIC_COST, current=points["uses"],
+                       summary=f"{self.name(actor)}消耗 {METAMAGIC_COST} 点术法点施展{label}。")
+        self.event("spell_cast", actor, spell_id=spell_id, slot_level=slot, **cast, **details,
                    summary=f"{self.name(actor)}施放了{spell.zh}。")
+        if heightened_target is not None:
+            cast["heightened_target"] = heightened_target
+        return cast
+
+    def spell_save_context(self, actor, spell_id, base_dc, cast):
+        return {"owner": actor, "save_dc": base_dc, **cast,
+                **({"sorcerer_spell": True} if sorcerer_spell(self.actors[actor], spell_id) else {})}
+
+    def effect_save_dc(self, effect):
+        return effect["save_dc"] + bool(effect.get("sorcerer_spell")
+                                       and innate_sorcery_remaining(self.state, effect["owner"]))
+
+    def spell_save(self, target, ability, effect, **details):
+        dc = self.effect_save_dc(effect)
+        for key in ("metamagic", "cast_id"):
+            if key in effect:
+                details[key] = effect[key]
+        if dc > effect["save_dc"]:
+            details["innate_sorcery"] = True
+        if effect.get("sorcerer_spell") or effect.get("metamagic"):
+            details.setdefault("source", effect["owner"])
+        return self.saving_throw(target, ability, dc,
+                                 heightened=target == effect.get("heightened_target"), **details)
 
     def shield_slots(self, actor):
         spell = self.rules.spells.get("shield")
@@ -3849,10 +4111,48 @@ class _Turn:
         self.event(f"{kind}_moved", actor, target, remaining_sec=mark["expires_at_sec"] - self.state["clock_sec"],
                    summary=f"{self.name(actor)}将{label}转移至{self.name(target)}。", **details)
 
-    def cast_longstrider(self, actor, spell, slot, targets):
+    def cast_burning_hands(self, actor, spell, slot, direction, options):
+        require(isinstance(direction, str) and direction in COMPASS_DIRECTIONS, "invalid_direction")
+        origin = self.actors[actor].get("pos")
+        require(origin is not None and position(origin) in self.grid.cells, "invalid_position")
+        footprint = self.grid.cone_cover(origin, direction, 15)
+        targets = self.spell_area_targets(footprint)
+        options = self.bind_heightened(actor, options, targets, area=True)
+        spell_id = "burning_hands"
+        cast = self.spend_spell(actor, spell_id, spell, slot, **options, direction=direction)
+        context = self.spell_save_context(actor, spell_id, 8 + self.spellcasting(actor)[1], cast)
+        self.mark_hostility(actor, [target for target in targets if self.visible(target)])
+        roll = self.dice.dice(f"{slot + 2}d6")
+        public_cast = {key: value for key, value in cast.items() if key != "heightened_target"}
+        self.event("burning_hands_damage", actor, public=any(self.visible(person) for person in targets),
+                   rolls=[roll], spell_id=spell_id, **public_cast)
+        # All saves are against the same casting, before any target drops or loses concentration.
+        saves = {}
+        for target in targets:
+            cover = footprint[position(self.actors[target]["pos"])]
+            saves[target] = self.spell_save(target, "dex", context, kind="burning_hands_save", source=actor,
+                                            extra=cover, cover_bonus=cover, spell_id=spell_id)
+        damaged = []
+        for target, saved in saves.items():
+            if self.damage(actor, target, roll.total // 2 if saved else roll.total, "fire", half=saved,
+                           spell_id=spell_id, visible_hostility_only=True, **public_cast):
+                damaged.append(target)
+        for cell in footprint:
+            patch = self.oil_at(cell)
+            if patch is not None and "ignited_by" not in patch:
+                self.ignite_oil(actor, patch, visible_hostility_only=True)
+            else:
+                self.ignite_web(cell)
+        self.resume({"kind": "rebuke_queue", "source": actor, "targets": damaged})
+
+    def spell_area_targets(self, cells):
+        return [target for target, row in sorted(self.actors.items())
+                if row.get("pos") is not None and position(row["pos"]) in cells and "dead" not in self.conditions(target)]
+
+    def cast_longstrider(self, actor, spell, slot, targets, options):
         for target in targets:
             self.touch_target(actor, target, visible=False)
-        self.spend_spell(actor, "longstrider", spell, slot)
+        self.spend_spell(actor, "longstrider", spell, slot, **options)
         for target in targets:
             before_speed = movement_allowance(self.state, target)
             effect = longstrider_effect(self.state, target)
@@ -3867,13 +4167,14 @@ class _Turn:
 
     def cast_spell(self, actor, args):
         self.keys(args, "spell_id", "slot_level", "target", "targets", "pos", "surface", "condition", "free",
-                  "ability", "repel", "repel_ft")
+                  "ability", "repel", "repel_ft", "direction", "metamagic", "heightened_target")
         if self.combat():
             self.active(actor)
         spell_id = args.get("spell_id")
         require("surface" not in args or spell_id == "fire_bolt" and "pos" in args, "unexpected_arguments")
         require("condition" not in args or spell_id == "lesser_restoration", "unexpected_arguments")
         require("ability" not in args or spell_id == "hex", "unexpected_arguments")
+        require("direction" not in args or spell_id == "burning_hands", "unexpected_arguments")
         require(not args.keys() & {"repel", "repel_ft"} or spell_id == "eldritch_blast", "unexpected_arguments")
         free = args.get("free", False)
         require("free" not in args or spell_id == "hunters_mark" and type(free) is bool and "slot_level" not in args,
@@ -3886,8 +4187,16 @@ class _Turn:
         slot = args.get("slot_level", pact_level or spell.level)
         require(type(slot) is int and (spell.level <= slot <= 9 if spell.level else slot == 0)
                 and (pact_level is None or pact_level == slot)
-                and (spell_id != "fog_cloud" or slot in (1, 2)), "invalid_slot_level")
-        require(spell_available(self.state, actor, spell_id, spell, slot, free=free), "spell_unavailable")
+                and (spell_id not in ("burning_hands", "fog_cloud") or slot in (1, 2)), "invalid_slot_level")
+        options = self.metamagic_options(actor, spell_id, spell, args)
+        require(not spell.level or self.actors[actor].get("quickened_turn") != self.state["turn_id"],
+                "quickened_turn_conflict")
+        require(spell_available(self.state, actor, spell_id, spell, slot, free=free, metamagic=options.get("metamagic")),
+                "spell_unavailable")
+        if spell_id == "burning_hands":
+            require(not args.keys() & {"target", "targets", "pos"}, "invalid_targets")
+            self.cast_burning_hands(actor, spell, slot, args.get("direction"), options)
+            return
         if spell_id == "hunters_mark":
             require("targets" not in args and "pos" not in args, "invalid_targets")
             self.cast_hunters_mark(actor, spell, slot, args.get("target"), free)
@@ -3898,7 +4207,7 @@ class _Turn:
             return
         if spell_id == "eldritch_blast":
             require("targets" not in args and "pos" not in args, "invalid_targets")
-            self.cast_eldritch_blast(actor, spell, args)
+            self.cast_eldritch_blast(actor, spell, args, options)
             return
         if spell_id == "shield_of_faith":
             require("targets" not in args and "pos" not in args, "invalid_targets")
@@ -3931,22 +4240,22 @@ class _Turn:
             return
         if spell_id == "grease":
             require("target" not in args and "targets" not in args, "invalid_targets")
-            self.cast_grease(actor, spell, slot, position(args.get("pos")), dc)
+            self.cast_grease(actor, spell, slot, position(args.get("pos")), dc, options)
             return
         if spell_id == "web":
             require("target" not in args and "targets" not in args, "invalid_targets")
-            self.cast_web(actor, spell, slot, position(args.get("pos")), dc)
+            self.cast_web(actor, spell, slot, position(args.get("pos")), dc, options)
             return
         if spell_id == "entangle":
             require("target" not in args and "targets" not in args, "invalid_targets")
-            self.cast_entangle(actor, spell, slot, position(args.get("pos")), dc)
+            self.cast_entangle(actor, spell, slot, position(args.get("pos")), dc, options)
             return
         if spell_id == "fog_cloud":
             require("target" not in args and "targets" not in args, "invalid_targets")
-            self.cast_fog_cloud(actor, spell, slot, position(args.get("pos")))
+            self.cast_fog_cloud(actor, spell, slot, position(args.get("pos")), options)
             return
         if spell_id == "fire_bolt" and "pos" in args:
-            self.fire_bolt_surface(actor, spell, slot, spell_attack, args)
+            self.fire_bolt_surface(actor, spell, slot, spell_attack, args, options)
             return
         if spell_id == "misty_step":
             require("target" not in args and "targets" not in args, "invalid_targets")
@@ -3976,17 +4285,19 @@ class _Turn:
             origin = self.actors[actor]["pos"]
             require(distance_ft(origin, point) <= spell.range_ft, "out_of_range")
             require(self.grid.has_clear_path(origin, point), "total_cover")
-            self.spend_spell(actor, spell_id, spell, slot)
+            targets = [target for target, row in self.actors.items()
+                       if (row.get("pos") is not None and "dead" not in self.conditions(target)
+                           and distance_ft(point, row["pos"]) <= 20 and self.grid.has_clear_path(point, row["pos"]))]
+            cast = self.spend_spell(actor, spell_id, spell, slot, **self.bind_heightened(actor, options, targets, area=True))
+            context = self.spell_save_context(actor, spell_id, dc, cast)
             roll = self.dice.dice("8d6", extra_dice=slot - 3)
             damaged = []
-            for target, row in self.actors.items():
-                if (row.get("pos") is not None and "dead" not in self.conditions(target)
-                        and distance_ft(point, row["pos"]) <= 20 and self.grid.has_clear_path(point, row["pos"])):
-                    self.mark_hostility(actor, [target])
-                    cover = self.grid.cover_bonus(point, row["pos"])
-                    saved = self.saving_throw(target, "dex", dc, extra=cover, cover_bonus=cover)
-                    if self.damage(actor, target, roll.total // 2 if saved else roll.total, "fire", rolls=[roll]):
-                        damaged.append(target)
+            for target in targets:
+                self.mark_hostility(actor, [target])
+                cover = self.grid.cover_bonus(point, self.actors[target]["pos"])
+                saved = self.spell_save(target, "dex", context, extra=cover, cover_bonus=cover)
+                if self.damage(actor, target, roll.total // 2 if saved else roll.total, "fire", rolls=[roll]):
+                    damaged.append(target)
             for patch in self.effects.values():
                 if (patch["kind"] == "oil" and distance_ft(point, patch["pos"]) <= 20
                         and self.grid.has_clear_path(point, patch["pos"])):
@@ -3997,14 +4308,14 @@ class _Turn:
         require("pos" not in args and not {"target", "targets"} <= args.keys(), "invalid_targets")
         targets = args.get("targets", [args.get("target")])
         if spell_id == "scorching_ray":
-            self.cast_scorching_ray(actor, spell, slot, spell_attack, targets)
+            self.cast_scorching_ray(actor, spell, slot, spell_attack, targets, options)
             return
         count = {"bless": slot + 2, "hold_person": slot - 1, "magic_missile": slot + 2, "longstrider": slot}.get(spell_id, 1)
         require(isinstance(targets, list) and 1 <= len(targets) <= count
                 and all(isinstance(target, str) for target in targets), "invalid_targets")
         require(spell_id == "magic_missile" or len(set(targets)) == len(targets), "duplicate_target")
         if spell_id == "longstrider":
-            self.cast_longstrider(actor, spell, slot, targets)
+            self.cast_longstrider(actor, spell, slot, targets, options)
             return
         if spell_id == "magic_missile":
             require(len(targets) in (1, count), "assign_all_darts")
@@ -4018,15 +4329,15 @@ class _Turn:
                 "extra_dice": slot - 1, "spell_id": spell_id,
             }
             self.attack_geometry(actor, targets[0], profile)
-        self.spend_spell(actor, spell_id, spell, slot)
+        cast = self.spend_spell(actor, spell_id, spell, slot, **self.bind_heightened(actor, options, targets))
         if spell_id in ("fire_bolt", "guiding_bolt", "sacred_flame", "hold_person", "magic_missile"):
             self.mark_hostility(actor, targets)
         target = targets[0]
 
         if spell_id in ("fire_bolt", "guiding_bolt"):
-            self.start_attack(actor, target, profile)
+            self.start_attack(actor, target, {**profile, **cast})
         elif spell_id == "sacred_flame":
-            self.resume(self.sacred_flame(actor, target))
+            self.resume(self.sacred_flame(actor, target, cast=cast))
         elif spell_id in ("healing_word", "cure_wounds"):
             roll = self.dice.dice("2d4" if spell_id == "healing_word" else "2d8", extra_dice=2 * (slot - 1))
             self.heal(actor, target, roll.total + modifier, [roll])
@@ -4035,21 +4346,24 @@ class _Turn:
             for person in targets:
                 self.event("bless_applied", actor, person, summary=f"{self.name(person)}获得了祝福。")
         elif spell_id == "hold_person":
-            failed = [n for n in targets if not self.saving_throw(n, "wis", dc)]
+            context = self.spell_save_context(actor, spell_id, dc, cast)
+            failed = [n for n in targets if not self.spell_save(n, "wis", context)]
             if failed:
+                context.pop("owner")
                 self.add_effect(spell_id, actor, failed, concentration=True, duration_sec=spell.duration_sec,
-                                condition="paralyzed", save_dc=dc)
+                                condition="paralyzed", **context)
                 for person in failed:
                     self.end_incapacitated_effects(person)
         elif spell_id == "magic_missile":
             if len(targets) == 1:
                 targets *= count
-            self.resume({"kind": "missiles", "actor": actor, "targets": targets, "offered": []})
+            self.resume({"kind": "missiles", "actor": actor, "targets": targets, "offered": [], **cast})
 
-    def sacred_flame(self, actor, target, *, ready_attack=False, after=None):
+    def sacred_flame(self, actor, target, *, ready_attack=False, after=None, cast=None):
         _, attack_bonus = self.spellcasting(actor)
         context = {"ready_attack": True} if ready_attack else {}
-        if not self.saving_throw(target, "dex", 8 + attack_bonus, **context):
+        effect = self.spell_save_context(actor, "sacred_flame", 8 + attack_bonus, cast or {})
+        if not self.spell_save(target, "dex", effect, **context):
             roll = self.dice.dice("1d8", extra_dice=self.cantrip_extra(actor))
             if self.damage(actor, target, roll.total, "radiant", rolls=[roll]):
                 return self.offer_rebuke(actor, target, after)
@@ -4066,7 +4380,7 @@ class _Turn:
         return {"range_ft": spell.range_ft, "attack_bonus": bonus, "damage": "1d10", "damage_modifier": modifier,
                 "damage_type": "force", "spell_id": "eldritch_blast"}
 
-    def cast_eldritch_blast(self, actor, spell, args):
+    def cast_eldritch_blast(self, actor, spell, args, options):
         target, repel = args.get("target"), args.get("repel", False)
         feet = args.get("repel_ft", 10)
         require(type(repel) is bool and (repel or "repel_ft" not in args) and type(feet) is int and feet in (5, 10),
@@ -4079,11 +4393,11 @@ class _Turn:
         self.attack_geometry(actor, target, profile)
         if repel:
             profile["repel_ft"] = feet
-        self.spend_spell(actor, "eldritch_blast", spell, 0)
+        cast = self.spend_spell(actor, "eldritch_blast", spell, 0, **options)
         self.mark_hostility(actor, [target])
-        self.start_attack(actor, target, profile)
+        self.start_attack(actor, target, {**profile, **cast})
 
-    def fire_bolt_surface(self, actor, spell, slot, bonus, args):
+    def fire_bolt_surface(self, actor, spell, slot, bonus, args, options):
         require("target" not in args and "targets" not in args, "invalid_targets")
         surface = args.get("surface")
         require("surface" not in args or surface in ("oil", "web"), "invalid_surface")
@@ -4094,17 +4408,18 @@ class _Turn:
             require(distance_ft(origin, dest) <= spell.range_ft and self.grid.has_clear_path(origin, dest),
                     "unreachable_oil")
             require(surface is None or visible_cell(self.state, self.grid, actor, dest), "unreachable_oil")
-            self.spend_spell(actor, "fire_bolt", spell, slot)
+            self.spend_spell(actor, "fire_bolt", spell, slot, **options)
             self.ignite_oil(actor, patch)
             return
         require(surface != "oil", "no_unlit_oil")
         eligible = web_ignitable(self.state, self.grid, actor, dest, spell.range_ft)
         require(eligible, "no_unlit_web" if surface == "web" else "no_unlit_oil")
-        self.spend_spell(actor, "fire_bolt", spell, slot)
+        cast = self.spend_spell(actor, "fire_bolt", spell, slot, **options)
         aim = effect_key(self.state, actor, "steady_aim")
         conditions = self.conditions(actor)
+        innate = (sorcerer_spell(self.actors[actor], "fire_bolt") and innate_sorcery_remaining(self.state, actor))
         natural, total, rolls = self.test_roll(
-            actor, bonus, advantage=aim is not None or "invisible" in conditions, bless=True,
+            actor, bonus, advantage=aim is not None or "invisible" in conditions or innate, bless=True,
             disadvantage=bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
         )
         self.mark_attack_roll(actor)
@@ -4115,6 +4430,7 @@ class _Turn:
         hit = natural == 20 or natural != 1 and total >= target_ac
         self.event("attack_hit" if hit else "attack_missed", actor, rolls=rolls, total=total, target_ac=target_ac,
                    pos=list(dest), surface="web", **({"cover_bonus": cover} if cover else {}),
+                   **({"innate_sorcery": True} if innate else {}), **cast,
                    summary=f"{self.name(actor)}的火焰箭{'命中了蛛网' if hit else '没有击中蛛网'}。")
         if hit:
             self.ignite_web(dest)
@@ -4220,7 +4536,7 @@ class _Turn:
         level = self.actors[actor].get("level", 1)
         return sum(level >= limit for limit in (5, 11, 17))
 
-    def cast_scorching_ray(self, actor, spell, slot, spell_attack, targets):
+    def cast_scorching_ray(self, actor, spell, slot, spell_attack, targets, options):
         count = slot + 1
         require(isinstance(targets, list) and len(targets) in (1, count), "assign_all_rays")
         profile = {"range_ft": spell.range_ft, "attack_bonus": spell_attack, "damage": "2d6",
@@ -4230,13 +4546,14 @@ class _Turn:
                     and encounter.in_play(self.actors[target]), "invalid_target")
             self.check_target(actor, target, spell)
             self.attack_geometry(actor, target, profile)
-        self.spend_spell(actor, "scorching_ray", spell, slot)
+        cast = self.spend_spell(actor, "scorching_ray", spell, slot, **options)
         self.mark_hostility(actor, targets)
         self.settled_events = []
-        self.resume({"kind": "scorching_rays", "actor": actor, "profile": profile,
+        self.resume({"kind": "scorching_rays", "actor": actor, "profile": {**profile, **cast},
                      "remaining": targets * count if len(targets) == 1 else targets,
                      "ray_index": 0, "total_rays": count,
-                     "carry_hit_facts": quarry_effect(self.state, actor, "hex") is not None})
+                     "carry_hit_facts": bool(cast) or sorcerer_spell(self.actors[actor], "scorching_ray")
+                     or quarry_effect(self.state, actor, "hex") is not None})
 
     def scorching_rays(self, frame):
         if self.conditions(frame["actor"]) & _NO_ACTION:
@@ -4274,18 +4591,23 @@ class _Turn:
                        "target_id": event.target_id, "summary": event.summary}
             if event.kind == "undead_fortitude_save":
                 summary["survived"] = event.payload["survived"]
-            if keep_facts and event.kind in ("attack_hit", "attack_missed", "weapon_landed", "damage", "divine_smite",
+            if keep_facts and (event.payload.get("cast_id") or event.kind in (
+                                            "attack_hit", "attack_missed", "weapon_landed", "damage", "divine_smite",
                                             "hunters_mark_damage", "colossus_slayer", "hex_damage", "repelling_blast",
                                             "dark_ones_blessing", "hellish_rebuke_save", "focus_points_restored",
                                             "martial_arts", "flurry_of_blows", "open_hand_save", "open_hand_addle",
                                             "open_hand_push", "open_hand_topple", "deflect_attacks", "redirect_attack",
-                                            "redirect_save", "patient_defense", "step_of_the_wind"):
+                                            "redirect_save", "patient_defense", "step_of_the_wind",
+                                            "innate_sorcery_started", "innate_sorcery_ended",
+                                            "spell_slot_created", "spell_slot_converted", "sorcery_points_restored")):
                 facts = {key: event.payload[key] for key in (
                     "weapon_id", "thrown", "reckless", "ready_attack", "cover_bonus", "critical", "amount",
                     "sacred_weapon", "free", "slot_level", "raw_amount", "damage_type", "spell_id",
                     "distance_ft", "from_pos", "to_pos", "temp_hp", "strike_index", "technique", "applied",
                     "reduced", "remaining", "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect",
                     "success", "spend_focus", "restored", "current", "max",
+                    "metamagic", "cost", "gained", "direction", "heightened", "half", "cast_id",
+                    "slots_left", "sorcery_points", "duration_sec", "dc_bonus", "uses", "innate_sorcery",
                 ) if key in event.payload}
                 if facts:
                     summary["facts"] = facts
@@ -4302,13 +4624,14 @@ class _Turn:
                 self.shield_window(target, frame)
                 return None
         damaged = []
+        details = {key: frame[key] for key in ("metamagic", "cast_id") if key in frame}
         for target in targets:
             if self.effect_on(target, "shield"):
                 self.event("missiles_blocked", frame["actor"], target,
                            summary=f"护盾挡住了飞向{self.name(target)}的魔法飞弹。")
             else:
                 rolls = [self.dice.dice("1d4+1") for _ in range(frame["targets"].count(target))]
-                if self.damage(frame["actor"], target, sum(roll.total for roll in rolls), "force", rolls=rolls):
+                if self.damage(frame["actor"], target, sum(roll.total for roll in rolls), "force", rolls=rolls, **details):
                     damaged.append(target)
         return {"kind": "rebuke_queue", "source": frame["actor"], "targets": damaged}
 
@@ -4331,9 +4654,10 @@ def _mage_hand():
 class _HandServices:
     """HandRules adapter over the same tactical grid, action budget and RNG."""
 
-    def __init__(self, rules, command=None):
+    def __init__(self, rules, command=None, metamagic=None):
         self.rules = rules
         self.command = command
+        self.metamagic = metamagic
 
     @staticmethod
     def distance_ft(a, b):
@@ -4366,11 +4690,14 @@ class _HandServices:
 
     def spend_magic_action(self, state, command):
         actor = command.actor_id
-        if not self.magic_action_available(state, actor):
+        if command.kind == "cast_spell":
+            if not is_active(state, actor) or not spell_available(
+                state, actor, "mage_hand", self.rules.spells["mage_hand"], 0, metamagic=self.metamagic,
+            ):
+                return False
+        elif not self.magic_action_available(state, actor):
             return False
-        if command.kind == "cast_spell" and not spell_available(state, actor, "mage_hand", self.rules.spells["mage_hand"], 0):
-            return False
-        state["actors"][actor]["resources"]["action"] = False
+        state["actors"][actor]["resources"]["bonus" if self.metamagic == "quickened" else "action"] = False
         return True
 
     def check(self, state, actor_id, check_id, rng):
@@ -4393,11 +4720,21 @@ def _spell_components(row, spell):
 
 
 
-def spell_available(state, actor, spell_id, spell, slot, *, free=False):
+def spell_available(state, actor, spell_id, spell, slot, *, free=False, metamagic=None):
     row = state["actors"][actor]
     if free and spell_id == "hunters_mark" and row.get("features", {}).get("favored_enemy", {}).get("uses", 0) <= 0:
         return False
-    return (not conditions_for(state, actor) & _NO_ACTION and row["resources"][spell.cost]
+    if metamagic is not None:
+        if metamagic_refusal(state, actor, metamagic):
+            return False
+        if metamagic == "quickened" and spell.cost != "action":
+            return False
+        if metamagic == "heightened" and spell_id not in _HEIGHTENABLE_SPELLS:
+            return False
+    if spell.level and row.get("quickened_turn") == state["turn_id"]:
+        return False
+    cost = "bonus" if metamagic == "quickened" else spell.cost
+    return (not conditions_for(state, actor) & _NO_ACTION and row["resources"][cost]
             and rage_state(state, actor) is None
             and spell_id in row.get("spells", ()) and _spell_components(row, spell)
             and (free or spell.level == 0
