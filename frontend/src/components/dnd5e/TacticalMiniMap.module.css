@@ -138,6 +138,13 @@
   stroke-dasharray: 2.5 1.5;
 }
 
+.areaMoonbeam {
+  fill: rgba(164, 214, 255, 0.34);
+  stroke: rgba(214, 238, 255, 0.88);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 1.5;
+}
+
 .markedRing {
   fill: none;
   stroke: #76ebaa;
@@ -392,6 +399,10 @@
 
 .legEntangle {
   background: rgba(88, 198, 122, 0.85);
+}
+
+.legMoonbeam {
+  background: rgba(182, 224, 255, 0.9);
 }
 
 .legTrap {

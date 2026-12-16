@@ -1979,6 +1979,131 @@
         },
         "conditions": []
       }
+    },
+    "druid": {
+      "id": "druid",
+      "name": "林青萝",
+      "class_name": "德鲁伊",
+      "summary": "3 级德鲁伊 · 大地结社(极地)与荒野形态（守卫者鳞甲持盾 AC 18 / HP 24 / 1环×4·2环×2 / 荒野形态×2(狼·巨狼蛛 +3 临时HP) / 大地之助 2d6 黯蚀+自疗 / 橡棍术 1d8+3 / 星辰微光 / 冷冻射线 / 雷鸣波 10ft 推退 / 月华之光 2d10）",
+      "actor": {
+        "id": "pc",
+        "name": "林青萝",
+        "faction": "party",
+        "class_id": "druid",
+        "class_name": "德鲁伊",
+        "subclass": "circle_of_the_land",
+        "land_type": "polar",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "forge_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 18,
+        "armor_category": "medium",
+        "shield": true,
+        "stealth_disadvantage": true,
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 10,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 16,
+          "cha": 8
+        },
+        "saving_throw_proficiencies": [
+          "int",
+          "wis"
+        ],
+        "skill_proficiencies": [
+          "nature",
+          "perception",
+          "survival",
+          "insight"
+        ],
+        "traits": [
+          "primal_order_warden",
+          "wild_shape",
+          "circle_of_the_land",
+          "land_polar",
+          "lands_aid"
+        ],
+        "spellcasting": {
+          "ability": "wis",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "shillelagh",
+            "starry_wisp",
+            "ray_of_frost"
+          ],
+          "prepared": [
+            "entangle",
+            "healing_word",
+            "longstrider",
+            "thunderwave",
+            "moonbeam",
+            "lesser_restoration",
+            "fog_cloud",
+            "hold_person"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "quarterstaff",
+            "name": "木棍",
+            "attack_bonus": 2,
+            "damage_dice": "1d6",
+            "damage_mod": 0,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "features": {
+          "wild_shape": {
+            "name": "荒野形态",
+            "uses": 2,
+            "max_uses": 2,
+            "recharge": "long_rest",
+            "short_rest_recover": 1
+          }
+        },
+        "conditions": []
+      }
     }
   }
 }

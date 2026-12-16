@@ -10,7 +10,9 @@ import {
   Hand,
   Heart,
   Map as MapIcon,
+  Moon,
   Music,
+  PawPrint,
   PauseCircle,
   Shield,
   SkipForward,
@@ -98,7 +100,8 @@ export function DndStatusHud({
           !(dnd.focus_points && feat.id === 'monks_focus') &&
           !(dnd.sorcery_points && feat.id === 'sorcery_points') &&
           !(dnd.innate_sorcery && feat.id === 'innate_sorcery') &&
-          !(dnd.bardic_inspiration && feat.id === 'bardic_inspiration'),
+          !(dnd.bardic_inspiration && feat.id === 'bardic_inspiration') &&
+          !(dnd.wild_shape_uses && feat.id === 'wild_shape'),
       )
     : [];
 
@@ -340,6 +343,10 @@ export function DndStatusHud({
         dnd.sorcery_points ||
         dnd.bardic_inspiration ||
         (dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0) ||
+        dnd.wild_shape_uses ||
+        dnd.wild_shape_form ||
+        dnd.shillelagh ||
+        dnd.moonbeam ||
         dnd.death_save_tally ||
         dnd.stable) && (
         <div className={styles.effectsRow}>
@@ -419,6 +426,49 @@ export function DndStatusHud({
             >
               <Sparkles size={11} aria-hidden="true" />
               妖火显形 · {dnd.faerie_fire_targets.length} 目标
+            </span>
+          )}
+          {dnd.wild_shape_form && (
+            <span
+              className={styles.druidActiveBadge}
+              data-testid="dnd-wild-shape-form-badge"
+              title={`荒野形态已激活：${dnd.wild_shape_form.name}（AC ${dnd.wild_shape_form.ac} · 移速 ${dnd.wild_shape_form.speed_ft}ft${
+                dnd.wild_shape_form.blindsight_ft ? ` · 盲视 ${dnd.wild_shape_form.blindsight_ft}ft` : ''
+              } · 剩余 ${dnd.wild_shape_form.remaining_sec} 秒；装备融合且禁止施放新法术，可移动月华之光与发动大地之助）`}
+            >
+              <PawPrint size={11} aria-hidden="true" />
+              兽形：{dnd.wild_shape_form.name}（AC {dnd.wild_shape_form.ac} · {dnd.wild_shape_form.speed_ft}ft
+              {dnd.wild_shape_form.blindsight_ft ? ` · 盲视${dnd.wild_shape_form.blindsight_ft}ft` : ''}）
+            </span>
+          )}
+          {dnd.wild_shape_uses && (
+            <span
+              className={styles.druidBadge}
+              data-testid="dnd-wild-shape-uses-badge"
+              title={`荒野形态：${dnd.wild_shape_uses.current}/${dnd.wild_shape_uses.max} 次（短休恢复 1 次、长休回满；可用于变身狼/巨狼蛛或发动大地之助）`}
+            >
+              <PawPrint size={11} aria-hidden="true" />
+              荒野形态 {dnd.wild_shape_uses.current}/{dnd.wild_shape_uses.max}
+            </span>
+          )}
+          {dnd.shillelagh && (
+            <span
+              className={styles.druidBadge}
+              data-testid="dnd-shillelagh-badge"
+              title={`橡棍术生效中（剩余 ${dnd.shillelagh.remaining_sec} 秒，非专注）：木棍近战改用感知 +5，伤害 1d8+3 力场或钝击`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              橡棍术（1d8+3 · {dnd.shillelagh.remaining_sec}s）
+            </span>
+          )}
+          {dnd.moonbeam && (
+            <span
+              className={styles.moonbeamBadge}
+              data-testid="dnd-moonbeam-badge"
+              title={`月华之光光柱位于 (${dnd.moonbeam.pos[0]},${dnd.moonbeam.pos[1]})（剩余 ${dnd.moonbeam.remaining_sec} 秒，专注；后续回合可用主动作移动 60ft）`}
+            >
+              <Moon size={11} aria-hidden="true" />
+              月华 ({dnd.moonbeam.pos[0]},{dnd.moonbeam.pos[1]}) · {dnd.moonbeam.remaining_sec}s
             </span>
           )}
           {dnd.pact_magic && (

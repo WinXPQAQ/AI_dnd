@@ -115,11 +115,18 @@ function buildTileActions(
   const p2 = upcastPrefix(slot2, 2);
   const inCombat = dnd?.mode === 'turn_based';
   const tracked = tracksTurnEconomy(dnd);
-  const canMagicAct = !tracked || Boolean(dnd?.economy.action);
-  const canWeaponAct = canMagicAct || Boolean(dnd?.economy.extra_action);
+  const isDruid = dnd?.actor.class_name === '德鲁伊';
+  const inWildShape = Boolean(dnd?.wild_shape_form);
+  const canMagicAct = !inWildShape && (!tracked || Boolean(dnd?.economy.action));
+  const canDruidMagicAct = !inWildShape && Boolean(dnd?.economy.action);
+  const druidSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
+  const druidSlot2 = lowestAvailableSlotNoAutoWait(dnd, 2);
+  const dp1 = upcastPrefix(druidSlot1, 1);
+  const dp2 = upcastPrefix(druidSlot2, 2);
+  const canWeaponAct = (!tracked || Boolean(dnd?.economy.action)) || Boolean(dnd?.economy.extra_action);
   const canBonusAct = !tracked || Boolean(dnd?.economy.bonus_action);
   // Exploration interactions use elapsed time even while initiative is paused.
-  const canInteract = !inCombat || canWeaponAct;
+  const canInteract = !inWildShape && (!inCombat || canWeaponAct);
   const cellInfo = map.cells.find((cell) => cell.pos[0] === x && cell.pos[1] === y);
   const cellFt = map.cell_ft || 5;
   const isGrappled = Boolean(dnd?.conditions.some((c) => c.id === 'grappled'));
@@ -139,17 +146,25 @@ function buildTileActions(
     if (cellInfo?.web_ignitable) {
       chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
     }
-    if (cellInfo?.entangle_ok && slot1 !== null) {
-      chips.push({ label: `施放${p1}纠缠术`, command: `在(${x},${y})施放${p1}纠缠术` });
+    if (cellInfo?.entangle_ok && (isDruid ? canDruidMagicAct && druidSlot1 !== null : slot1 !== null)) {
+      const ep = isDruid ? dp1 : p1;
+      chips.push({ label: `施放${ep}纠缠术`, command: `在(${x},${y})施放${ep}纠缠术` });
     }
-    if (cellInfo?.fog_cloud_ok && slot1 !== null) {
-      chips.push({ label: `施放${p1}云雾术`, command: `在(${x},${y})施放${p1}云雾术` });
+    if (cellInfo?.fog_cloud_ok && (isDruid ? canDruidMagicAct && druidSlot1 !== null : slot1 !== null)) {
+      const fp = isDruid ? dp1 : p1;
+      chips.push({ label: `施放${fp}云雾术`, command: `在(${x},${y})施放${fp}云雾术` });
     }
     if (cellInfo?.faerie_fire_ok && slot1 !== null) {
       chips.push({ label: `施放${p1}妖火`, command: `在(${x},${y})施放${p1}妖火` });
     }
     if (cellInfo?.shatter_ok && slot2 !== null) {
       chips.push({ label: `施放${p2}粉碎音波`, command: `在(${x},${y})施放${p2}粉碎音波` });
+    }
+    if (cellInfo?.moonbeam_ok && canDruidMagicAct && druidSlot2 !== null) {
+      chips.push({ label: `施放${dp2}月华之光`, command: `在(${x},${y})施放${dp2}月华之光` });
+    }
+    if (cellInfo?.moonbeam_move_ok && dnd?.moonbeam?.can_move) {
+      chips.push({ label: '移动月华之光', command: `将月华之光移动到(${x},${y})` });
     }
   };
   const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
@@ -185,11 +200,46 @@ function buildTileActions(
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
+    if (cellInfo?.lands_aid_ok && dnd?.can_lands_aid) {
+      const pcInSphere = (pcPos[0] - x) ** 2 + (pcPos[1] - y) ** 2 <= 4;
+      const injured = Boolean(dnd && dnd.actor.hp < dnd.actor.max_hp);
+      if (pcInSphere && injured) {
+        chips.push({
+          label: '大地之助(伤敌+自疗)',
+          command: `在(${x},${y})施展大地之助攻击${hostile.label}并治疗自己`,
+        });
+      }
+      chips.push({
+        label: '大地之助',
+        command: `在(${x},${y})施展大地之助攻击${hostile.label}`,
+      });
+    }
+    if (inWildShape && cellInfo?.moonbeam_move_ok && dnd?.moonbeam?.can_move) {
+      chips.push({ label: '移动月华之光', command: `将月华之光移动到(${x},${y})` });
+    }
     if (canMagicAct) {
       if (cantrips.some((s) => s.includes('恶言相加')) && (hostile.vicious_mockery_ok ?? distFt <= 60)) {
         chips.push({ label: '恶言相加', command: `对${hostile.label}施放恶言相加` });
+      }
+      if (cantrips.some((s) => s.includes('星辰微光') || s.includes('星光微曳')) && distFt <= 60) {
+        chips.push({ label: '星辰微光', command: `对${hostile.label}施放星辰微光` });
+      }
+      if (cantrips.some((s) => s.includes('冷冻射线')) && distFt <= 60) {
+        chips.push({ label: '冷冻射线', command: `对${hostile.label}施放冷冻射线` });
+      }
+      if (prepared.some((s) => s.includes('雷鸣波')) && canDruidMagicAct && druidSlot1 !== null && hostile.thunderwave_ok) {
+        const dx = hostile.pos[0] - pcPos[0];
+        const dy = hostile.pos[1] - pcPos[1];
+        let dirZh: string | null = null;
+        if (dy > 0 && dy <= 3 && Math.abs(dx) <= 1) dirZh = '北';
+        else if (dy < 0 && dy >= -3 && Math.abs(dx) <= 1) dirZh = '南';
+        else if (dx > 0 && dx <= 3 && Math.abs(dy) <= 1) dirZh = '东';
+        else if (dx < 0 && dx >= -3 && Math.abs(dy) <= 1) dirZh = '西';
+        if (dirZh) {
+          chips.push({ label: `${dp1}雷鸣波`, command: `朝${dirZh}施放${dp1}雷鸣波` });
+        }
       }
       if (prepared.some((s) => s.includes('燃烧之手')) && slot1 !== null && hostile.burning_hands_ok) {
         chips.push({ label: `${p1}燃烧之手`, command: `朝${hostile.label}施放${p1}燃烧之手` });
@@ -258,63 +308,79 @@ function buildTileActions(
       }
     }
     if (canWeaponAct) {
-      const isMonk = dnd?.actor.class_name === '武僧';
-      const melee =
-        (isMonk
-          ? weapons.find((w) => ['quarterstaff', 'shortsword'].includes(w.id) && isAvailableWeapon(w))
-          : undefined) ??
-        weapons.find(
-          (w) =>
-            ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
-            isAvailableWeapon(w),
-        ) ??
-        (dnd?.actor.class_name === '吟游诗人'
-          ? weapons.find((w) => w.id === 'dagger' && isAvailableWeapon(w))
-          : weapons.find(isAvailableWeapon));
-      if (melee && distFt <= 5) {
-        chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
-        if (isMonk) {
-          chips.push({ label: '徒手攻击', command: `徒手攻击${hostile.label}` });
+      if (inWildShape && distFt <= 5) {
+        const fid = dnd?.wild_shape_form?.form_id;
+        if (fid === 'giant_wolf_spider') {
+          chips.push({ label: '巨狼蛛噬咬', command: `用巨狼蛛噬咬攻击${hostile.label}` });
+        } else {
+          chips.push({ label: '狼咬', command: `用狼咬攻击${hostile.label}` });
         }
-        if (dnd?.can_sacred_weapon && ['longsword', 'javelin', 'mace'].includes(melee.id)) {
-          chips.push({ label: `圣化${melee.name}`, command: `圣化${melee.name}攻击${hostile.label}` });
-        }
-        if (dnd?.can_reckless && ['greataxe', 'handaxe', 'longsword', 'mace'].includes(melee.id)) {
-          const recklessCmd =
-            melee.id === 'greataxe'
-              ? `鲁莽巨斧挥砍${hostile.label}`
-              : `鲁莽${melee.name}攻击${hostile.label}`;
-          chips.push({ label: `鲁莽${melee.name}`, command: recklessCmd });
-        }
-      }
-      if (distFt <= 5) {
-        if (!hostile.prone) {
-          chips.push({ label: '推倒', command: `推倒${hostile.label}` });
-        }
-        if (hasLegalShovePushCell(map, pcPos, hostile.pos, livingTokens)) {
-          chips.push({ label: '推退5ft', command: `把${hostile.label}推退` });
-        }
-        if (!grapplingTargetId && !hostile.grappled) {
-          chips.push({ label: '擒抱', command: `擒抱${hostile.label}` });
-        }
-      }
-      if (weapons.some((w) => w.id === 'longbow')) {
-        chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
-      } else if (weapons.some((w) => w.id === 'shortbow')) {
-        chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
-      }
-      for (const tw of thrownWeapons) {
-        const longRange = tw.thrown_long_range_ft ?? tw.thrown_range_ft! * 3;
-        if (distFt <= longRange) {
-          if (tw.id === 'handaxe') {
-            chips.push({ label: '投掷手斧', command: `投掷手斧攻击${hostile.label}` });
-            if (dnd?.can_reckless) {
-              chips.push({ label: '鲁莽投掷手斧', command: `鲁莽投掷手斧攻击${hostile.label}` });
-            }
-          } else if (tw.id === 'dagger') {
-            chips.push({ label: '掷出匕首', command: `向${hostile.label}掷出匕首` });
+      } else if (!inWildShape) {
+        const isMonk = dnd?.actor.class_name === '武僧';
+        const melee =
+          (isMonk
+            ? weapons.find((w) => ['quarterstaff', 'shortsword'].includes(w.id) && isAvailableWeapon(w))
+            : isDruid
+              ? weapons.find((w) => ['quarterstaff', 'dagger'].includes(w.id) && isAvailableWeapon(w))
+              : undefined) ??
+          weapons.find(
+            (w) =>
+              ['greataxe', 'longsword', 'mace', 'shortsword', 'handaxe', 'javelin'].includes(w.id) &&
+              isAvailableWeapon(w),
+          ) ??
+          (dnd?.actor.class_name === '吟游诗人'
+            ? weapons.find((w) => w.id === 'dagger' && isAvailableWeapon(w))
+            : weapons.find(isAvailableWeapon));
+        if (melee && distFt <= 5) {
+          if (isDruid && dnd?.shillelagh && melee.id === 'quarterstaff') {
+            chips.push({ label: '橡棍术(力场)', command: `用橡棍术力场攻击${hostile.label}` });
+            chips.push({ label: '橡棍术(钝击)', command: `用橡棍术钝击攻击${hostile.label}` });
           } else {
-            chips.push({ label: `投掷${tw.name}`, command: `投掷${tw.name}攻击${hostile.label}` });
+            chips.push({ label: `${melee.name}攻击`, command: `用${melee.name}攻击${hostile.label}` });
+          }
+          if (isMonk) {
+            chips.push({ label: '徒手攻击', command: `徒手攻击${hostile.label}` });
+          }
+          if (dnd?.can_sacred_weapon && ['longsword', 'javelin', 'mace'].includes(melee.id)) {
+            chips.push({ label: `圣化${melee.name}`, command: `圣化${melee.name}攻击${hostile.label}` });
+          }
+          if (dnd?.can_reckless && ['greataxe', 'handaxe', 'longsword', 'mace'].includes(melee.id)) {
+            const recklessCmd =
+              melee.id === 'greataxe'
+                ? `鲁莽巨斧挥砍${hostile.label}`
+                : `鲁莽${melee.name}攻击${hostile.label}`;
+            chips.push({ label: `鲁莽${melee.name}`, command: recklessCmd });
+          }
+        }
+        if (distFt <= 5) {
+          if (!hostile.prone) {
+            chips.push({ label: '推倒', command: `推倒${hostile.label}` });
+          }
+          if (hasLegalShovePushCell(map, pcPos, hostile.pos, livingTokens)) {
+            chips.push({ label: '推退5ft', command: `把${hostile.label}推退` });
+          }
+          if (!grapplingTargetId && !hostile.grappled) {
+            chips.push({ label: '擒抱', command: `擒抱${hostile.label}` });
+          }
+        }
+        if (weapons.some((w) => w.id === 'longbow')) {
+          chips.push({ label: '长弓射击', command: `用长弓射击${hostile.label}` });
+        } else if (weapons.some((w) => w.id === 'shortbow')) {
+          chips.push({ label: '短弓射击', command: `用短弓射击${hostile.label}` });
+        }
+        for (const tw of thrownWeapons) {
+          const longRange = tw.thrown_long_range_ft ?? tw.thrown_range_ft! * 3;
+          if (distFt <= longRange) {
+            if (tw.id === 'handaxe') {
+              chips.push({ label: '投掷手斧', command: `投掷手斧攻击${hostile.label}` });
+              if (dnd?.can_reckless) {
+                chips.push({ label: '鲁莽投掷手斧', command: `鲁莽投掷手斧攻击${hostile.label}` });
+              }
+            } else if (tw.id === 'dagger') {
+              chips.push({ label: '掷出匕首', command: `向${hostile.label}掷出匕首` });
+            } else {
+              chips.push({ label: `投掷${tw.name}`, command: `投掷${tw.name}攻击${hostile.label}` });
+            }
           }
         }
       }
@@ -409,6 +475,22 @@ function buildTileActions(
     if (dnd?.can_end_rage) {
       chips.push({ label: '结束狂暴', command: '结束狂暴' });
     }
+    if (dnd?.can_wild_shape && !inWildShape) {
+      chips.push({ label: '荒野形态·狼', command: '使用荒野形态化身为狼' });
+      chips.push({ label: '荒野形态·巨狼蛛', command: '使用荒野形态化身为巨狼蛛' });
+    }
+    if (dnd?.can_end_wild_shape && inWildShape) {
+      chips.push({ label: '解除荒野形态', command: '解除荒野形态' });
+    }
+    if (dnd?.can_shillelagh && !inWildShape && !dnd?.shillelagh) {
+      chips.push({ label: '橡棍术', command: '对木棍施放橡棍术' });
+    }
+    if (injured && dnd?.can_lands_aid && cellInfo?.lands_aid_ok) {
+      chips.push({ label: '大地之助自疗', command: `在(${x},${y})施展大地之助治疗自己` });
+    }
+    if (dnd?.moonbeam) {
+      chips.push({ label: '结束月华专注', command: '结束月华之光专注' });
+    }
     if (dnd?.can_innate_sorcery) {
       chips.push({ label: '开启天生魔力', command: '开启天生魔力' });
     }
@@ -450,11 +532,13 @@ function buildTileActions(
     if (canOfferShieldOfFaith(dnd, slot1)) {
       chips.push({ label: `${p1}虔诚护盾`, command: `对自己施放${p1}虔诚护盾` });
     }
-    if (dnd?.can_lesser_restoration && slot2 !== null) {
-      chips.push({ label: `${p2}次级复原术`, command: `对自己施放${p2}次级复原术` });
+    if (!inWildShape && dnd?.can_lesser_restoration && (isDruid ? canDruidMagicAct && druidSlot2 !== null : slot2 !== null)) {
+      const lrp = isDruid ? dp2 : p2;
+      chips.push({ label: `${lrp}次级复原术`, command: `对自己施放${lrp}次级复原术` });
     }
-    if (canOfferLongstrider(dnd, slot1)) {
-      chips.push({ label: `${p1}大步奔行`, command: `对自己施放${p1}大步奔行` });
+    if (!inWildShape && (isDruid ? canDruidMagicAct && druidSlot1 !== null && !dnd?.longstrider && prepared.some((s) => s.includes('大步奔行')) : canOfferLongstrider(dnd, slot1))) {
+      const lsp = isDruid ? dp1 : p1;
+      chips.push({ label: `${lsp}大步奔行`, command: `对自己施放${lsp}大步奔行` });
     }
     if (dnd?.can_ready && inCombat) {
       if (cantrips.some((s) => s.includes('火焰箭'))) {
@@ -505,14 +589,14 @@ function buildTileActions(
     if (canMagicAct && prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
     }
-    if (injured && (!inCombat || canBonusAct) && hasHealingPotion) {
+    if (!inWildShape && injured && (!inCombat || canBonusAct) && hasHealingPotion) {
       chips.push({ label: '喝治疗药水', command: '喝下治疗药水' });
     }
-    if (injured && prepared.some((s) => s.includes('治疗真言'))) {
-      if (dnd?.actor.class_name === '吟游诗人') {
-        const bardSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
-        if (dnd.economy.bonus_action && bardSlot1 !== null) {
-          const bp1 = upcastPrefix(bardSlot1, 1);
+    if (!inWildShape && injured && prepared.some((s) => s.includes('治疗真言'))) {
+      if (dnd?.actor.class_name === '吟游诗人' || isDruid) {
+        const strictSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
+        if (dnd.economy.bonus_action && strictSlot1 !== null) {
+          const bp1 = upcastPrefix(strictSlot1, 1);
           chips.push({ label: `${bp1}治疗真言`, command: `对自己施放${bp1}治疗真言` });
         }
       } else if (canBonusAct && slot1 !== null) {
@@ -638,7 +722,7 @@ function buildTileActions(
   }
   // Older map callers supply only a starting-flask flag.
   const oilName = oil === true ? '随身灯油' : oil;
-  if (!grate && canWeaponAct && oilName && distFt <= 5 && !oilAt(map, x, y)) {
+  if (!inWildShape && !grate && canWeaponAct && oilName && distFt <= 5 && !oilAt(map, x, y)) {
     chips.push({ label: '泼洒灯油', command: `把${oilName}泼在(${x},${y})` });
   }
   if (canMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
@@ -844,9 +928,11 @@ export function TacticalMiniMap({
                         ? styles.areaFogCloud
                         : area.kind === 'entangle'
                           ? styles.areaEntangle
-                          : area.kind === 'oil'
-                            ? styles.areaOil
-                            : styles.areaGrease;
+                          : area.kind === 'moonbeam'
+                            ? styles.areaMoonbeam
+                            : area.kind === 'oil'
+                              ? styles.areaOil
+                              : styles.areaGrease;
               const areaName =
                 area.kind === 'burning_oil'
                   ? '燃烧灯油'
@@ -858,9 +944,11 @@ export function TacticalMiniMap({
                         ? '云雾术（动态重度遮蔽·盲视可穿透）'
                         : area.kind === 'entangle'
                           ? '纠缠术（困难地形·力量豁免束缚·不可燃）'
-                          : area.kind === 'oil'
-                            ? '地面灯油'
-                            : '油腻术（困难地形·不可燃）';
+                          : area.kind === 'moonbeam'
+                            ? '月华之光（5ft 光柱·体质豁免 2d10 光耀）'
+                            : area.kind === 'oil'
+                              ? '地面灯油'
+                              : '油腻术（困难地形·不可燃）';
               return (
                 <rect
                   key={`a-${idx}-${x}-${y}`}
@@ -955,6 +1043,8 @@ export function TacticalMiniMap({
                 dnd?.hunters_mark_target?.id === tok.id ? '猎人印记' : '',
                 dnd?.hex_target?.id === tok.id ? '脆弱诅咒' : '',
                 tok.faerie_fire ? '妖火显形（攻击优势）' : '',
+                tok.starry_wisp_lit ? '星辰微光（微光·抑隐形）' : '',
+                tok.ray_of_frost_slowed ? '冷冻减速（-10ft）' : '',
                 tok.vicious_mockery_disadvantage ? '恶言相加（下击劣势）' : '',
                 tok.kind === 'trap' ? (tok.armed === false ? '已解除' : '已武装') : '',
               ]
@@ -1032,7 +1122,7 @@ export function TacticalMiniMap({
                   {dnd?.hex_target?.id === tok.id && (
                     <circle cx={cx} cy={cy} r={11.8} className={styles.hexRing} />
                   )}
-                  {tok.faerie_fire && (
+                  {(tok.faerie_fire || tok.starry_wisp_lit) && (
                     <circle cx={cx} cy={cy} r={12.4} className={styles.faerieFireRing} />
                   )}
                   <text x={cx} y={cy + 3.5} className={styles.tokText}>
@@ -1107,6 +1197,11 @@ export function TacticalMiniMap({
           {map.areas.some((a) => a.kind === 'entangle') && (
             <>
               <i className={styles.legEntangle} />藤蔓
+            </>
+          )}
+          {map.areas.some((a) => a.kind === 'moonbeam') && (
+            <>
+              <i className={styles.legMoonbeam} />月华
             </>
           )}
           {livingTokens.some((t) => t.kind === 'trap') && (

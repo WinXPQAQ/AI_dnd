@@ -288,8 +288,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const isMonk = dnd.actor.class_name === '武僧';
     const isSorcerer = dnd.actor.class_name === '术士';
     const isBard = dnd.actor.class_name === '吟游诗人';
+    const isDruid = dnd.actor.class_name === '德鲁伊';
+    const inWildShape = Boolean(dnd.wild_shape_form);
     const isWizard =
-      !isWarlock && !isSorcerer && !isBard && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
+      !isWarlock && !isSorcerer && !isBard && !isDruid && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       !isPaladin &&
       !isRanger &&
@@ -297,6 +299,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       !isMonk &&
       !isSorcerer &&
       !isBard &&
+      !isDruid &&
       (cantrips.some((s) => s.includes('圣火')) ||
         prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
@@ -310,6 +313,22 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       Boolean(dnd.economy.bonus_action) &&
       prepared.some((s) => s.includes('治疗真言')) &&
       bardHealingSlot !== null;
+    const druidSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
+    const druidSlot2 = lowestAvailableSlotNoAutoWait(dnd, 2);
+    const dp1 =
+      druidSlot1 && druidSlot1 > 1
+        ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[druidSlot1] ?? `${druidSlot1}环`)
+        : '';
+    const dp2 =
+      druidSlot2 && druidSlot2 > 2
+        ? ({ 3: '三环', 4: '四环', 5: '五环' }[druidSlot2] ?? `${druidSlot2}环`)
+        : '';
+    const canDruidMagic = !inWildShape && Boolean(dnd.economy.action);
+    const hasDruidHealingWord =
+      !inWildShape &&
+      Boolean(dnd.economy.bonus_action) &&
+      prepared.some((s) => s.includes('治疗真言')) &&
+      druidSlot1 !== null;
     const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
     const hasHealingPotion = world.inventory.some(
       (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
@@ -642,6 +661,113 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               });
             }
           }
+        } else if (isDruid) {
+          if (inWildShape) {
+            if (canWeaponAct && hostileRangeFt <= 5) {
+              const fid = dnd.wild_shape_form?.form_id;
+              if (fid === 'giant_wolf_spider') {
+                chips.push({
+                  label: `巨狼蛛噬咬 → ${hostile.name}`,
+                  text: `用巨狼蛛噬咬攻击${hostile.name}`,
+                  kind: 'combat_attack',
+                });
+              } else {
+                chips.push({
+                  label: `狼咬 → ${hostile.name}`,
+                  text: `用狼咬攻击${hostile.name}`,
+                  kind: 'combat_attack',
+                });
+              }
+            }
+            if (dnd.moonbeam?.can_move && hostileTok && cellAt(hostileTok.pos)?.moonbeam_move_ok && chips.length < 3) {
+              const [mx, my] = hostileTok.pos;
+              chips.push({
+                label: `移动月华 → (${mx},${my})`,
+                text: `将月华之光移动到(${mx},${my})`,
+                kind: 'item',
+              });
+            }
+            if (dnd.can_lands_aid && hostileTok && cellAt(hostileTok.pos)?.lands_aid_ok && chips.length < 3) {
+              const [lx, ly] = hostileTok.pos;
+              const pcInSphere = pcTok && (pcTok.pos[0] - lx) ** 2 + (pcTok.pos[1] - ly) ** 2 <= 4;
+              const injured = dnd.actor.hp < dnd.actor.max_hp;
+              chips.push({
+                label: pcInSphere && injured ? `大地之助(伤+疗) → ${hostile.name}` : `大地之助 → ${hostile.name}`,
+                text: pcInSphere && injured
+                  ? `在(${lx},${ly})施展大地之助攻击${hostile.name}并治疗自己`
+                  : `在(${lx},${ly})施展大地之助攻击${hostile.name}`,
+                kind: 'item',
+              });
+            }
+          } else {
+            if (dnd.can_shillelagh && !dnd.shillelagh && hostileRangeFt <= 5) {
+              chips.push({ label: '橡棍术', text: '对木棍施放橡棍术', kind: 'upgrade' });
+            }
+            if (dnd.moonbeam?.can_move && hostileTok && cellAt(hostileTok.pos)?.moonbeam_move_ok) {
+              const [mx, my] = hostileTok.pos;
+              chips.push({
+                label: `移动月华 → (${mx},${my})`,
+                text: `将月华之光移动到(${mx},${my})`,
+                kind: 'item',
+              });
+            } else if (
+              canDruidMagic &&
+              druidSlot2 !== null &&
+              !dnd.concentration &&
+              prepared.some((s) => s.includes('月华之光')) &&
+              hostileTok &&
+              cellAt(hostileTok.pos)?.moonbeam_ok
+            ) {
+              const [mx, my] = hostileTok.pos;
+              chips.push({
+                label: `${dp2}月华之光 → (${mx},${my})`,
+                text: `在(${mx},${my})施放${dp2}月华之光`,
+                kind: 'item',
+              });
+            }
+            if (
+              canDruidMagic &&
+              druidSlot1 !== null &&
+              prepared.some((s) => s.includes('雷鸣波')) &&
+              hostileTok?.thunderwave_ok &&
+              pcTok
+            ) {
+              const dx = hostileTok.pos[0] - pcTok.pos[0];
+              const dy = hostileTok.pos[1] - pcTok.pos[1];
+              let dirZh: string | null = null;
+              if (dy > 0 && dy <= 3 && Math.abs(dx) <= 1) dirZh = '北';
+              else if (dy < 0 && dy >= -3 && Math.abs(dx) <= 1) dirZh = '南';
+              else if (dx > 0 && dx <= 3 && Math.abs(dy) <= 1) dirZh = '东';
+              else if (dx < 0 && dx >= -3 && Math.abs(dy) <= 1) dirZh = '西';
+              if (dirZh) {
+                chips.push({
+                  label: `${dp1}雷鸣波（朝${dirZh}）`,
+                  text: `朝${dirZh}施放${dp1}雷鸣波`,
+                  kind: 'item',
+                });
+              }
+            }
+            if (canDruidMagic && dnd.shillelagh && hostileRangeFt <= 5) {
+              chips.push({
+                label: `橡棍术(力场) → ${hostile.name}`,
+                text: `用橡棍术力场攻击${hostile.name}`,
+                kind: 'combat_attack',
+              });
+            } else if (canDruidMagic && cantrips.some((s) => s.includes('星辰微光') || s.includes('星光微曳')) && hostileRangeFt <= 60) {
+              chips.push({
+                label: `星辰微光 → ${hostile.name}`,
+                text: `对${hostile.name}施放星辰微光`,
+                kind: 'item',
+              });
+            }
+            if (canDruidMagic && cantrips.some((s) => s.includes('冷冻射线')) && hostileRangeFt <= 60 && chips.length < 3) {
+              chips.push({
+                label: `冷冻射线 → ${hostile.name}`,
+                text: `对${hostile.name}施放冷冻射线`,
+                kind: 'item',
+              });
+            }
+          }
         } else if (canWeaponAct) {
           const inMelee =
             typeof hostile.distance_ft === 'number'
@@ -764,7 +890,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           chips.push({ label: '预备长弓', text: '预备长弓，有敌人现身就射击', kind: 'combat_attack' });
         } else if (isBard && hasShortbow) {
           chips.push({ label: '预备短弓', text: '预备短弓，有敌人现身就射击', kind: 'combat_attack' });
-        } else if (primaryMelee) {
+        } else if (isDruid && !inWildShape && cantrips.some((s) => s.includes('星辰微光') || s.includes('星光微曳'))) {
+          chips.push({ label: '预备星辰微光', text: '预备星辰微光，有敌人现身就施放', kind: 'item' });
+        } else if (!inWildShape && primaryMelee) {
           chips.push({
             label: `预备${primaryMelee.name}`,
             text: `预备${primaryMelee.name}攻击，有敌人靠近就挥砍`,
@@ -826,19 +954,29 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (dnd.can_lay_on_hands_heal) {
         chips.push({ label: '圣手治疗', text: '圣手治疗', kind: 'item' });
       }
+      if (isDruid) {
+        if (inWildShape && dnd.can_end_wild_shape && chips.length < 4) {
+          chips.push({ label: '解除荒野形态', text: '解除荒野形态', kind: 'upgrade' });
+        } else if (!inWildShape && dnd.can_wild_shape && chips.length < 4) {
+          chips.push({ label: '荒野形态·狼', text: '使用荒野形态化身为狼', kind: 'upgrade' });
+        }
+      }
       if (hasShieldOfFaith && chips.length < 4) {
         chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
       }
-      if (hasLongstrider && chips.length < 4) {
-        chips.push({ label: `${p1}大步奔行`, text: `对自己施放${p1}大步奔行`, kind: 'upgrade' });
+      if (!inWildShape && (isDruid ? canDruidMagic && druidSlot1 !== null && !dnd.longstrider && prepared.some((s) => s.includes('大步奔行')) : hasLongstrider) && chips.length < 4) {
+        const lsp = isDruid ? dp1 : p1;
+        chips.push({ label: `${lsp}大步奔行`, text: `对自己施放${lsp}大步奔行`, kind: 'upgrade' });
       }
-      if (canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
+      if (!inWildShape && canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
       }
       if (isCleric && canBonusAct && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: `${p1}治疗真言自疗`, text: `对自己施放${p1}治疗真言`, kind: 'item' });
       } else if (isBard && hasBardHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: `${bardP1}治疗真言自疗`, text: `对自己施放${bardP1}治疗真言`, kind: 'item' });
+      } else if (isDruid && hasDruidHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
+        chips.push({ label: `${dp1}治疗真言自疗`, text: `对自己施放${dp1}治疗真言`, kind: 'item' });
       } else if (isCleric && canMagicAct && hasBless && chips.length < 4) {
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
@@ -937,7 +1075,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    const canAttack = isWizard || isCleric || isWarlock || isSorcerer || isBard ? canMagicAct : canWeaponAct;
+    const canAttack = isWizard || isCleric || isWarlock || isSorcerer || isBard ? canMagicAct : isDruid ? Boolean(dnd.economy.action) : canWeaponAct;
     const firstVisibleHostile = canAttack ? visibleHostiles[0] : undefined;
     const sideDoorName = sideClosedDoor?.name || '木门';
 
@@ -1246,6 +1384,102 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       } else if (hasLongstrider && chips.length < 4) {
         chips.push({ label: `${p1}大步奔行`, text: `对自己施放${p1}大步奔行`, kind: 'upgrade' });
       }
+    } else if (isDruid) {
+      if (inWildShape) {
+        if (firstVisibleHostile && distFtTo(firstVisibleHostile.pos) <= 5) {
+          const fid = dnd.wild_shape_form?.form_id;
+          chips.push({
+            label: fid === 'giant_wolf_spider' ? `巨狼蛛噬咬 → ${firstVisibleHostile.label}` : `狼咬 → ${firstVisibleHostile.label}`,
+            text: fid === 'giant_wolf_spider' ? `用巨狼蛛噬咬攻击${firstVisibleHostile.label}` : `用狼咬攻击${firstVisibleHostile.label}`,
+            kind: 'combat_attack',
+          });
+        }
+        if (dnd.can_lands_aid && firstVisibleHostile && cellAt(firstVisibleHostile.pos)?.lands_aid_ok) {
+          const [lx, ly] = firstVisibleHostile.pos;
+          chips.push({
+            label: `大地之助 → ${firstVisibleHostile.label}`,
+            text: `在(${lx},${ly})施展大地之助攻击${firstVisibleHostile.label}`,
+            kind: 'item',
+          });
+        }
+        if (dnd.can_end_wild_shape) {
+          chips.push({ label: '解除荒野形态', text: '解除荒野形态', kind: 'upgrade' });
+        }
+      } else {
+        if (dnd.can_shillelagh && !dnd.shillelagh && visibleHostiles.length > 0) {
+          chips.push({ label: '橡棍术', text: '对木棍施放橡棍术', kind: 'upgrade' });
+        }
+        if (firstVisibleHostile) {
+          if (
+            canDruidMagic &&
+            druidSlot1 !== null &&
+            prepared.some((s) => s.includes('雷鸣波')) &&
+            firstVisibleHostile.thunderwave_ok &&
+            pcTok
+          ) {
+            const dx = firstVisibleHostile.pos[0] - pcTok.pos[0];
+            const dy = firstVisibleHostile.pos[1] - pcTok.pos[1];
+            let dirZh: string | null = null;
+            if (dy > 0 && dy <= 3 && Math.abs(dx) <= 1) dirZh = '北';
+            else if (dy < 0 && dy >= -3 && Math.abs(dx) <= 1) dirZh = '南';
+            else if (dx > 0 && dx <= 3 && Math.abs(dy) <= 1) dirZh = '东';
+            else if (dx < 0 && dx >= -3 && Math.abs(dy) <= 1) dirZh = '西';
+            if (dirZh) {
+              chips.push({
+                label: `${dp1}雷鸣波（朝${dirZh}）`,
+                text: `朝${dirZh}施放${dp1}雷鸣波`,
+                kind: 'item',
+              });
+            }
+          } else if (
+            canDruidMagic &&
+            cantrips.some((s) => s.includes('星辰微光') || s.includes('星光微曳')) &&
+            distFtTo(firstVisibleHostile.pos) <= 60
+          ) {
+            chips.push({
+              label: `星辰微光 → ${firstVisibleHostile.label}`,
+              text: `对${firstVisibleHostile.label}施放星辰微光`,
+              kind: 'item',
+            });
+          }
+        }
+        if (dnd.can_wild_shape && chips.length < 3) {
+          chips.push({ label: '荒野形态·狼', text: '使用荒野形态化身为狼', kind: 'upgrade' });
+        }
+        if (dnd.can_lesser_restoration && canDruidMagic && druidSlot2 !== null) {
+          chips.push({ label: `${dp2}次级复原术`, text: `对自己施放${dp2}次级复原术`, kind: 'item' });
+        }
+        if (dnd.actor.hp < dnd.actor.max_hp && hasDruidHealingWord) {
+          chips.push({ label: `${dp1}治疗真言自疗`, text: `对自己施放${dp1}治疗真言`, kind: 'item' });
+        } else if (
+          canDruidMagic &&
+          druidSlot1 !== null &&
+          !dnd.longstrider &&
+          prepared.some((s) => s.includes('大步奔行')) &&
+          chips.length < 4
+        ) {
+          chips.push({ label: `${dp1}大步奔行`, text: `对自己施放${dp1}大步奔行`, kind: 'upgrade' });
+        }
+      }
+      if (!inWildShape && sideClosedDoor && !sideConn && !hasKey) {
+        if (nearSideDoor) {
+          chips.push({ label: `推开${sideDoorName}`, text: `推开${sideDoorName}`, kind: 'move' });
+        } else {
+          suggestApproach(sideClosedDoor.pos, sideDoorName);
+        }
+      } else if (sideConn && !hasKey) {
+        chips.push({ label: `前往${sideConn.name}`, text: `前往${sideConn.name}`, kind: 'move' });
+      } else if (!inWildShape && hasKey && lockedDoor) {
+        if (nearLockedDoor) {
+          chips.push({
+            label: `${keyItem!.name}解锁${lockedDoorName}`,
+            text: `用${keyItem!.name}解锁${lockedDoorName}`,
+            kind: 'item',
+          });
+        } else {
+          suggestApproach(lockedDoor.pos, lockedDoorName);
+        }
+      }
     } else if (isRogue) {
       if (firstVisibleHostile) {
         const dFt = distFtTo(firstVisibleHostile.pos);
@@ -1390,16 +1624,16 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    if (hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
+    if (!inWildShape && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
       chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
     }
     const visiblePotionTok = mapTokens.find(
       (t) => t.kind === 'object' && (t.id === 'healing_potion' || t.label.includes('治疗药水')),
     );
-    if (!hasHealingPotion && visiblePotionTok && distFtTo(visiblePotionTok.pos) <= 5) {
+    if (!inWildShape && !hasHealingPotion && visiblePotionTok && distFtTo(visiblePotionTok.pos) <= 5) {
       chips.push({ label: `拿起${visiblePotionTok.label}`, text: `拿起${visiblePotionTok.label}`, kind: 'item' });
     }
-    if (oilName && pcTok && firstVisibleHostile) {
+    if (!inWildShape && oilName && pcTok && firstVisibleHostile) {
       const [hx, hy] = firstVisibleHostile.pos;
       if (distFtTo([hx, hy]) <= 5 && !oilAt(dnd.tactical_map, hx, hy)) {
         chips.push({ label: '泼洒灯油', text: `把${oilName}泼在(${hx},${hy})`, kind: 'item' });
@@ -1422,7 +1656,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const visibleDroppedWeapon = mapTokens.find(
       (t) => t.kind === 'object' && /手斧|匕首|标枪/.test(t.label) && distFtTo(t.pos) <= 5,
     );
-    if (visibleDroppedWeapon) {
+    if (!inWildShape && visibleDroppedWeapon) {
       chips.push({
         label: `拿起${visibleDroppedWeapon.label}`,
         text: `拿起${visibleDroppedWeapon.label}`,
@@ -1433,13 +1667,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       (dnd.actor.hp < dnd.actor.max_hp && (dnd.hit_dice?.current ?? 0) > 0) ||
       Boolean(dnd.pact_magic && dnd.pact_magic.current < dnd.pact_magic.max) ||
       Boolean(dnd.focus_points && dnd.focus_points.current < dnd.focus_points.max) ||
+      Boolean(dnd.wild_shape_uses && dnd.wild_shape_uses.current < dnd.wild_shape_uses.max) ||
       (dnd.features ?? []).some(
         (f) =>
           (f.id === 'action_surge' ||
             f.id === 'second_wind' ||
             f.id === 'channel_divinity' ||
             f.id === 'rage' ||
-            f.id === 'monks_focus') &&
+            f.id === 'monks_focus' ||
+            f.id === 'wild_shape') &&
           f.uses < f.max_uses,
       );
     if (dnd.can_short_rest && shortRestBenefit) {

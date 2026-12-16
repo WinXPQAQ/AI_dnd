@@ -332,6 +332,9 @@
 .sorcererActiveBadge,
 .bardBadge,
 .faerieBadge,
+.druidBadge,
+.druidActiveBadge,
+.moonbeamBadge,
 .deathSaveBadge,
 .stableBadge {
   display: inline-flex;
@@ -395,6 +398,27 @@
   background: rgba(46, 188, 224, 0.24);
   border: 1px solid rgba(114, 232, 255, 0.68);
   color: #cef8ff;
+  font-weight: 600;
+}
+
+.druidBadge {
+  background: rgba(56, 158, 86, 0.26);
+  border: 1px solid rgba(116, 224, 146, 0.62);
+  color: #cdfae0;
+  font-weight: 600;
+}
+
+.druidActiveBadge {
+  background: linear-gradient(90deg, rgba(46, 148, 86, 0.36), rgba(92, 168, 62, 0.34));
+  border: 1px solid rgba(142, 240, 158, 0.78);
+  color: #e4ffea;
+  font-weight: 700;
+}
+
+.moonbeamBadge {
+  background: rgba(132, 182, 240, 0.26);
+  border: 1px solid rgba(186, 222, 255, 0.72);
+  color: #e6f4ff;
   font-weight: 600;
 }
 

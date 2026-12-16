@@ -35,6 +35,13 @@ export interface DndRollRecord {
   faerie_fire?: boolean;
   shatter?: boolean;
   jack_of_all_trades?: boolean;
+  wild_shape?: boolean;
+  lands_aid?: boolean;
+  shillelagh?: boolean;
+  starry_wisp?: boolean;
+  ray_of_frost?: boolean;
+  thunderwave?: boolean;
+  moonbeam?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -182,6 +189,9 @@ export interface DndTacticalCell {
   entangle_ok?: boolean;
   faerie_fire_ok?: boolean;
   shatter_ok?: boolean;
+  lands_aid_ok?: boolean;
+  moonbeam_ok?: boolean;
+  moonbeam_move_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -211,10 +221,13 @@ export interface DndTacticalToken {
   faerie_fire?: boolean;
   vicious_mockery_disadvantage?: boolean;
   vicious_mockery_ok?: boolean;
+  starry_wisp_lit?: boolean;
+  ray_of_frost_slowed?: boolean;
+  thunderwave_ok?: boolean;
 }
 
 export interface DndTacticalArea {
-  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | 'entangle' | string;
+  kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | 'entangle' | 'moonbeam' | string;
   cells: [number, number][];
   remaining_sec?: number;
 }
@@ -309,6 +322,21 @@ export interface Dnd5eView {
   bardic_inspiration?: { current: number; max: number; die: number } | null;
   jack_of_all_trades?: boolean;
   faerie_fire_targets?: string[];
+  wild_shape_uses?: { current: number; max: number } | null;
+  wild_shape_form?: {
+    form_id: string;
+    name: string;
+    ac: number;
+    speed_ft: number;
+    remaining_sec: number;
+    blindsight_ft?: number;
+  } | null;
+  can_wild_shape?: boolean;
+  can_end_wild_shape?: boolean;
+  can_lands_aid?: boolean;
+  shillelagh?: { weapon_id: string; weapon_name?: string; remaining_sec: number } | null;
+  can_shillelagh?: boolean;
+  moonbeam?: { pos: [number, number]; remaining_sec: number; can_move: boolean } | null;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

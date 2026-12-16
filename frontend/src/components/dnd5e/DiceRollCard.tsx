@@ -184,6 +184,41 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     万事通
                   </span>
                 )}
+                {roll.wild_shape && (
+                  <span className={styles.druidPill} data-testid="dnd-roll-wild-shape">
+                    荒野形态
+                  </span>
+                )}
+                {roll.lands_aid && (
+                  <span className={styles.druidPill} data-testid="dnd-roll-lands-aid">
+                    大地之助
+                  </span>
+                )}
+                {roll.shillelagh && (
+                  <span className={styles.druidPill} data-testid="dnd-roll-shillelagh">
+                    橡棍术
+                  </span>
+                )}
+                {roll.starry_wisp && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-starry-wisp">
+                    星辰微光
+                  </span>
+                )}
+                {roll.ray_of_frost && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-ray-of-frost">
+                    冷冻射线
+                  </span>
+                )}
+                {roll.thunderwave && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-thunderwave">
+                    雷鸣波
+                  </span>
+                )}
+                {roll.moonbeam && (
+                  <span className={styles.moonbeamPill} data-testid="dnd-roll-moonbeam">
+                    月华之光
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

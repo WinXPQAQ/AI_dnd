@@ -146,6 +146,20 @@
   color: #c2f5ff;
 }
 
+.druidPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(68, 168, 92, 0.28);
+  color: #c2f7cc;
+}
+
+.moonbeamPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(164, 210, 255, 0.28);
+  color: #e4f3ff;
+}
+
 .target {
   color: #d9b66b;
 }
