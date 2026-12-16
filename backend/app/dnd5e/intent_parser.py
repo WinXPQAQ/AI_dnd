@@ -1085,7 +1085,9 @@ def _target(text, state, action, spell_id, rules):
     if state.get("encounters") and "守卫" in compact and not names:
         return TargetRef(coords=coords)
     weapons = set(pc.get("weapons", () if pc.get("attacks") else ("unarmed",)))
-    if pc.get("class_id") in ("paladin", "barbarian", "monk"):
+    if (pc.get("class_id") in ("paladin", "barbarian", "monk")
+            or pc.get("class_id") in ("fighter", "ranger") and pc.get("level", 1) >= 5
+            and (state.get("meta") or {}).get("m23_rules") is True):
         weapons.add("unarmed")
     weapons.update(entry["id"].split(":")[0] for entry in pc.get("attacks", ()))
     return TargetRef(

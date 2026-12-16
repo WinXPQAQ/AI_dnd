@@ -293,8 +293,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
     const tracked = tracksTurnEconomy(dnd);
     const canMagicAct = !tracked || dnd.economy.action;
-    const canWeaponAct =
-      canMagicAct || Boolean(dnd.economy.extra_action) || Boolean(dnd.economy.attack_action_remaining);
+    const canMainAct = canMagicAct || Boolean(dnd.economy.extra_action);
+    const canWeaponAct = canMainAct || Boolean(dnd.economy.attack_action_remaining);
     const canBonusAct = !tracked || dnd.economy.bonus_action;
     const features = dnd.features ?? [];
     const hasSecondWind = features.some((f) => f.id === 'second_wind' && f.uses > 0);
@@ -525,7 +525,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (dnd.can_escape_entangle) {
         chips.push({ label: '挣脱纠缠', text: '挣脱纠缠藤蔓', kind: 'upgrade' });
       }
-      if (isGrappled && canWeaponAct) {
+      if (isGrappled && canMainAct) {
         chips.push({ label: '挣脱擒抱', text: '挣脱擒抱', kind: 'upgrade' });
       }
       const disarmableTrapCombat = mapTokens.find((t) => t.kind === 'trap' && t.trap_disarm_ok);
@@ -1673,7 +1673,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           c.obscured && c.reachable !== false &&
           (!pcTok || c.pos[0] !== pcTok.pos[0] || c.pos[1] !== pcTok.pos[1]),
       );
-      if (canHideNow && canWeaponAct) {
+      if (canHideNow && canMainAct) {
         chips.push({ label: '原地隐匿', text: '隐匿', kind: 'upgrade' });
       } else if (visibleHostiles.length > 0 && visibleFogCell) {
         const [fx, fy] = visibleFogCell.pos;
@@ -1951,7 +1951,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       });
     }
     prependAllyRescueChips(chips);
-    const searchChip: SuggestedAction | null = canWeaponAct
+    const searchChip: SuggestedAction | null = canMainAct
       ? { label: '仔细搜查周围', text: '仔细搜查周围', kind: 'inspect' }
       : null;
     const canEnterTb =

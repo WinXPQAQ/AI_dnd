@@ -94,6 +94,15 @@ function barrierTargetCell(b: DndTacticalMap['barriers'][number]): [number, numb
   return [bx - 1, by];
 }
 
+const DISPEL_NAMES = {
+  web: '蛛网术',
+  fog_cloud: '云雾术',
+  moonbeam: '月华之光',
+  grease: '油腻术',
+  entangle: '纠缠术',
+  spiritual_weapon: '灵体武器',
+};
+
 function buildTileActions(
   pos: [number, number],
   distFt: number,
@@ -138,11 +147,11 @@ function buildTileActions(
   const druidSlot2 = lowestAvailableSlotNoAutoWait(dnd, 2);
   const dp1 = upcastPrefix(druidSlot1, 1);
   const dp2 = upcastPrefix(druidSlot2, 2);
-  const canWeaponAct =
-    canAct || Boolean(dnd?.economy.extra_action) || Boolean(dnd?.economy.attack_action_remaining);
+  const canMainAct = canAct || Boolean(dnd?.economy.extra_action);
+  const canWeaponAct = canMainAct || Boolean(dnd?.economy.attack_action_remaining);
   const canBonusAct = !tracked || Boolean(dnd?.economy.bonus_action);
   // Exploration interactions use elapsed time even while initiative is paused.
-  const canInteract = !inWildShape && (!inCombat || canWeaponAct);
+  const canInteract = !inWildShape && (!inCombat || canMainAct);
   const cellInfo = map.cells.find((cell) => cell.pos[0] === x && cell.pos[1] === y);
   const cellFt = map.cell_ft || 5;
   const isGrappled = Boolean(dnd?.conditions.some((c) => c.id === 'grappled'));
@@ -175,26 +184,6 @@ function buildTileActions(
     }
     if (cellInfo?.shatter_ok && slot2 !== null) {
       chips.push({ label: `施放${p2}粉碎音波`, command: `在(${x},${y})施放${p2}粉碎音波` });
-    }
-    if (cellInfo?.fireball_ok && slot3 !== null) {
-      chips.push({ label: `施放${p3}火球术`, command: `在(${x},${y})施放${p3}火球术` });
-    }
-    const dispellableArea = map.areas.find(
-      (a) => a.dispel_ok && a.cells.some(([ax, ay]) => ax === x && ay === y),
-    );
-    if (dispellableArea && canMagicAct && slot3 !== null) {
-      const areaZh: Record<string, string> = {
-        web: '蛛网术',
-        fog_cloud: '云雾术',
-        moonbeam: '月华之光',
-        grease: '油腻术',
-        entangle: '纠缠术',
-      };
-      const spellLabel = areaZh[dispellableArea.kind] ?? '魔法效果';
-      chips.push({
-        label: `解除${spellLabel}`,
-        command: `对(${x},${y})的${spellLabel}施放解除魔法`,
-      });
     }
     if (cellInfo?.moonbeam_ok && canDruidMagicAct && druidSlot2 !== null) {
       chips.push({ label: `施放${dp2}月华之光`, command: `在(${x},${y})施放${dp2}月华之光` });
@@ -238,6 +227,28 @@ function buildTileActions(
       note: dnd.can_advance_rescue ? undefined : '你当前处于昏迷状态，无法采取行动',
     };
   }
+
+  // Keep authorized spell targets accessible under creatures, loot and the normal tile chip cap.
+  if (canMagicAct && slot3 !== null) {
+    if (pc?.dispel_ok) {
+      chips.push({ label: '对自己解除魔法', command: '对自己施放解除魔法' });
+    }
+    const effects = map.areas
+      .filter((a) => a.dispel_ok && a.cells.some(([ax, ay]) => ax === x && ay === y))
+      .map((a) => a.kind);
+    for (const token of tokensAtCell) {
+      if (token.kind === 'summon' && token.dispel_ok) effects.push('spiritual_weapon');
+    }
+    for (const [kind, name] of Object.entries(DISPEL_NAMES)) {
+      // A coordinate plus spell name must identify exactly one visible effect.
+      if (effects.filter((k) => k === kind).length !== 1) continue;
+      chips.push({ label: `解除${name}`, command: `对(${x},${y})的${name}施放解除魔法` });
+    }
+    if (!pc && !ally && cellInfo?.fireball_ok) {
+      chips.push({ label: `施放${p3}火球术`, command: `在(${x},${y})施放${p3}火球术` });
+    }
+  }
+  const spellCount = chips.length;
 
   if (hostile) {
     const hpNote =
@@ -528,7 +539,7 @@ function buildTileActions(
       chips.push({ label: '稳定战友', command: '稳定战友' });
     }
     if (ally.can_grant_bardic_inspiration) {
-      chips.push({ label: '给予诗人激励(d6)', command: `给${ally.label}诗人激励` });
+      chips.push({ label: `给予诗人激励(d${dnd?.bardic_inspiration?.die ?? 6})`, command: `给${ally.label}诗人激励` });
     }
     if (ally.healing_word_slots && ally.healing_word_slots.length > 0) {
       const s = Math.min(...ally.healing_word_slots);
@@ -660,7 +671,7 @@ function buildTileActions(
     if (dnd?.can_escape_entangle) {
       chips.push({ label: '挣脱纠缠', command: '挣脱纠缠藤蔓' });
     }
-    if (isGrappled && canWeaponAct && inCombat) {
+    if (isGrappled && canMainAct && inCombat) {
       chips.push({ label: '挣脱擒抱', command: '挣脱擒抱' });
     }
     if (grapplingTargetId) {
@@ -803,10 +814,10 @@ function buildTileActions(
             chips.push({ label: '附赠隐匿', command: '用附赠动作隐匿' });
           }
           chips.push({ label: '附赠撤离', command: '用附赠动作撤离' });
-        } else if (canWeaponAct && canHideNow) {
+        } else if (canMainAct && canHideNow) {
           chips.push({ label: '隐匿', command: '隐匿' });
         }
-      } else if (canHideNow && canWeaponAct) {
+      } else if (canHideNow && canMainAct) {
         chips.push({ label: '隐匿', command: '隐匿' });
       }
     }
@@ -841,13 +852,15 @@ function buildTileActions(
     }
     if (!obj) {
       if (!chips.length) {
-        if (inCombat && canWeaponAct) {
+        if (inCombat && canMainAct) {
           chips.push({ label: '闪避', command: '闪避' });
+        } else if (inCombat && dnd?.economy.attack_action_remaining) {
+          return { title: `${pc.label} (${x},${y}) · 当前位置`, chips, note: '还可攻击一次。选择敌人继续攻击，或先移动。' };
         } else {
           chips.push({ label: '环顾四周', command: '环顾四周' });
         }
       }
-      return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 6) };
+      return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 6 + spellCount) };
     }
     // Moving onto an item must keep both pickup and self actions available.
   }
@@ -960,7 +973,7 @@ function buildTileActions(
     }
     const finalTitle = sawBrazier ? `${title}${sawBrazier.lit ? ' · 已点燃' : ' · 已熄灭'}` : title;
     // Keep the same six self actions available when standing on a pickup.
-    return { title: finalTitle, chips: chips.slice(0, objectsAtCell.length + (pc ? 6 : 3)) };
+    return { title: finalTitle, chips: chips.slice(0, spellCount + objectsAtCell.length + (pc ? 6 : 3)) };
   }
 
   // Empty visible square (or discovered trap square)
@@ -991,7 +1004,7 @@ function buildTileActions(
   }
   // Older map callers supply only a starting-flask flag.
   const oilName = oil === true ? '随身灯油' : oil;
-  if (!inWildShape && !grate && canWeaponAct && oilName && distFt <= 5 && !oilAt(map, x, y)) {
+  if (!inWildShape && !grate && canMainAct && oilName && distFt <= 5 && !oilAt(map, x, y)) {
     chips.push({ label: '泼洒灯油', command: `把${oilName}泼在(${x},${y})` });
   }
   if (canMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
@@ -1001,7 +1014,7 @@ function buildTileActions(
   if (!canMoveHere && !chips.length) {
     return { title, chips, note: '当前路径受阻或剩余移动力不足，无法抵达此格' };
   }
-  return { title, chips: chips.slice(0, 5) };
+  return { title, chips: chips.slice(0, 5 + spellCount) };
 }
 
 export function TacticalMiniMap({

@@ -97,6 +97,11 @@ export function DndStatusHud({
     ready_action,
   } = dnd;
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
+  const staffDie = actor.weapons?.find((w) => w.id === dnd.shillelagh?.weapon_id)?.damage_dice;
+  const staffDamage = `${staffDie ?? '1d8'}${actor.abilities ? abilityMod(actor.abilities.wis) : ''}`;
+  const staffAttack = typeof actor.spell_attack_bonus === 'number'
+    ? `（命中 ${actor.spell_attack_bonus >= 0 ? '+' : ''}${actor.spell_attack_bonus}）`
+    : '';
   const isTurnBased = dnd.mode === 'turn_based';
   const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
   const defeated = objective?.kind === 'defeat' || dnd.encounter_outcome === 'defeat';
@@ -488,7 +493,7 @@ export function DndStatusHud({
                 <span
                   className={styles.companionInspBadge}
                   data-testid="dnd-companion-inspiration"
-                  title={`战友持有诗人激励骰 1d${dnd.companion.bardic_inspiration.die}（余 ${dnd.companion.bardic_inspiration.remaining_sec} 秒，公开攻击或豁免差 1–6 自动加掷）`}
+                  title={`战友持有诗人激励骰 1d${dnd.companion.bardic_inspiration.die}（余 ${dnd.companion.bardic_inspiration.remaining_sec} 秒，公开攻击或豁免差 1–${dnd.companion.bardic_inspiration.die} 自动加掷）`}
                 >
                   <Music size={10} aria-hidden="true" />
                   激励 d{dnd.companion.bardic_inspiration.die}
@@ -652,7 +657,7 @@ export function DndStatusHud({
             <span
               className={styles.sorcererBadge}
               data-testid="dnd-sorcery-points-badge"
-              title={`魔力之源术法点：${dnd.sorcery_points.current}/${dnd.sorcery_points.max}（长休恢复全部，支持位点互换与瞬发/极效超魔）`}
+              title={`魔力之源术法点：${dnd.sorcery_points.current}/${dnd.sorcery_points.max}（${actor.level >= 5 ? '每长休间一次短休至多恢复 2 点，' : ''}长休恢复全部，支持位点互换与瞬发/极效超魔）`}
             >
               <Sparkles size={11} aria-hidden="true" />
               术法点 {dnd.sorcery_points.current}/{dnd.sorcery_points.max}
@@ -662,7 +667,7 @@ export function DndStatusHud({
             <span
               className={styles.bardBadge}
               data-testid="dnd-bardic-inspiration-badge"
-              title={`诗人激励：${dnd.bardic_inspiration.current}/${dnd.bardic_inspiration.max} 枚（d${dnd.bardic_inspiration.die}，长休恢复；逸闻学院尖刻嘲弄双段反应窗可削减 60ft 内可见敌方攻击命中或伤害）`}
+              title={`诗人激励：${dnd.bardic_inspiration.current}/${dnd.bardic_inspiration.max} 枚（d${dnd.bardic_inspiration.die}，${actor.level >= 5 ? '短休或长休回满，可耗一个法术位恢复一次' : '长休回满'}。尖刻嘲弄可削减 60ft 内可见敌方的攻击检定或伤害）`}
             >
               <Music size={11} aria-hidden="true" />
               诗人激励 {dnd.bardic_inspiration.current}/{dnd.bardic_inspiration.max} (d{dnd.bardic_inspiration.die})
@@ -705,10 +710,10 @@ export function DndStatusHud({
             <span
               className={styles.druidBadge}
               data-testid="dnd-shillelagh-badge"
-              title={`橡棍术生效中（剩余 ${dnd.shillelagh.remaining_sec} 秒，非专注）：木棍近战改用感知 +5，伤害 1d8+3 力场或钝击`}
+              title={`橡棍术生效中（剩余 ${dnd.shillelagh.remaining_sec} 秒，非专注），木棍近战改用感知${staffAttack}，伤害 ${staffDamage} 力场或钝击`}
             >
               <Sparkles size={11} aria-hidden="true" />
-              橡棍术（1d8+3 · {dnd.shillelagh.remaining_sec}s）
+              橡棍术（{staffDamage} · {dnd.shillelagh.remaining_sec}s）
             </span>
           )}
           {dnd.moonbeam && (

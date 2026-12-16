@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from . import encounter as encounters
 from .compendium import (
-    DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, PRIMARY_ABILITIES, WILD_SHAPE_FORMS,
+    DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, MONK_WEAPONS, PRIMARY_ABILITIES,
+    WILD_SHAPE_FORMS,
 )
 from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
@@ -340,7 +341,7 @@ def _companion_vitals(state):
 
 def _inspiration_fields(state, player_id, grid):
     die = received_inspiration(state, "ally")
-    if not grid.lighting_enabled and die is None:
+    if not grid.lighting_enabled and die is None and not tier_two(state, player_id, "bard"):
         return {}
     effect = state["effects"].get(die)
     held = ({"die": effect["die"], "remaining_sec": effect["expires_at_sec"] - state["clock_sec"]}
@@ -726,6 +727,7 @@ def _m22_fields(state, player, grid, rules):
                 progression["prepared_cap"] += 2 if class_id in ("bard", "cleric", "druid", "sorcerer", "wizard") else 1
             notes.update(
                 barbarian=["武器精通上限仍为 3，本模组暂未启用。"],
+                monk=["本模组暂无坠落场景，轻身坠不在本切片内。"],
                 fighter=["战术转移与武器精通不在本切片内。"],
                 paladin=["忠实坐骑和奉献誓言五级常备法术不在本切片内。"],
                 ranger=["准备上限为 6，本切片暂无新增二环游侠法术。"],
@@ -831,6 +833,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             if weapon["id"] == staff["weapon_id"]:
                 weapon.update(damage_dice="1d10" if tier_two(state, player_id, "druid") else "1d8", damage_type="force")
     arts_die = martial_arts_die(actor)
+    if arts_die and tier_two(state, player_id, "monk"):
+        for weapon in weapons:
+            if weapon["id"].split(":", 1)[0] in MONK_WEAPONS:
+                dice = weapon.get("damage_dice", "")
+                if dice.startswith("1d") and dice[2:].isdecimal() and int(dice[2:]) < arts_die:
+                    weapon["damage_dice"] = f"1d{arts_die}"
     if actor.get("class_id") == "monk" and "unarmed" not in known_weapons:
         weapons.append({"id": "unarmed", "name": "徒手打击", "damage_type": "bludgeoning",
                         **({"damage_dice": f"1d{arts_die}"} if arts_die else {})})

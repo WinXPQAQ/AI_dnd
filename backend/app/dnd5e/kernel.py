@@ -292,7 +292,8 @@ def reckless_refusal(state, actor):
         return "feature_unavailable"
     if state["mode"] != "turn_based" or encounter.status(state) != "active":
         return "not_active_turn"
-    if (reason := mundane_action_refusal(state, actor)) is not None:
+    # Shove and Grapple spend an attack without making an attack roll.
+    if not attack_action_remaining(state, actor) and (reason := mundane_action_refusal(state, actor)) is not None:
         return reason
     return "reckless_window_closed" if row.get("attack_roll_turn") == state["turn_id"] else None
 
@@ -1507,15 +1508,20 @@ class _Turn:
         self.illusion_metamagic = None
         self.studying_illusion = False
         self.private_area_active = False
+        self.area_visible_actors = None
 
     @contextmanager
-    def area_events(self):
+    def area_events(self, *, visible_actors=None):
         previous = self.private_area_active
+        previous_view = self.area_visible_actors
         self.private_area_active = True
+        if visible_actors is not None:
+            self.area_visible_actors = visible_actors
         try:
             yield
         finally:
             self.private_area_active = previous
+            self.area_visible_actors = previous_view
 
     def event(self, kind, actor=None, target=None, summary="", *, rolls=(), public=True, **payload):
         if rolls and actor in self.actors and m22_enabled(self.state):
@@ -1555,6 +1561,8 @@ class _Turn:
         return self.dice
 
     def visible(self, actor):
+        if self.area_visible_actors is not None:
+            return actor in self.area_visible_actors
         return actor_visible(self.state, self.grid, self.state.get("player_id"), actor)
 
     def adopt(self, result):
@@ -4622,7 +4630,8 @@ class _Turn:
             return None
         profile = self.attack_profiles(actor).get(f"{weapon}:ranged" if thrown else weapon)
         if (profile is None and weapon == "unarmed" and not thrown
-                and self.actors[actor].get("class_id") in ("barbarian", "paladin", "ranger")):
+                and (self.actors[actor].get("class_id") in ("barbarian", "paladin", "ranger")
+                     or tier_two(self.state, actor, "fighter"))):
             strength = self.modifier(actor, "str")
             profile = {**self.rules.weapons["unarmed"], "weapon_id": weapon, "attack_ability": "str",
                        "attack_bonus": strength + self.proficiency(actor), "damage_modifier": strength}
@@ -6917,7 +6926,10 @@ class _Turn:
         require(fireball_anchor_ok(self.state, self.grid, actor, point), "invalid_fireball_anchor")
         cells = set(self.grid.circle_cells(point, 20))
         targets = self.spell_area_targets(cells)
-        known = {target for target in targets if self.visible(target)}
+        # Earlier damage can end Fog Cloud or another light source. Keep
+        # later victims and their secondary rolls on the same visibility snapshot.
+        cast_view = {person for person in self.actors if self.visible(person)}
+        known = cast_view.intersection(targets)
         cover = {target: self.grid.cover_bonus(point, self.actors[target]["pos"]) or 0 for target in targets}
         visible_cells = {cell for cell in cells if self.cell_known_to_player(cell)}
         cast = self.spend_spell(actor, "fireball", spell, slot, pos=list(point),
@@ -6926,7 +6938,7 @@ class _Turn:
         self.mark_hostility(actor, sorted(known))
         details = {"spell_id": "fireball", "fireball": True, **cast}
         damaged = []
-        with self.area_events():
+        with self.area_events(visible_actors=cast_view):
             roll = self.dice.dice("8d6", extra_dice=slot - 3)
             self.event("fireball_damage", actor, public=bool(known), rolls=[roll], **details)
             saves = [(target, self.spell_save(target, "dex", context, kind="fireball_save", source=actor,
@@ -6991,7 +7003,9 @@ class _Turn:
                     checks.extend(rolls)
                 if value < 10 + level:
                     continue
-            if target is not None and len(effect["targets"]) > 1:
+            # A web or vines remain terrain after the last restraint ends.
+            # Only targeting the area ends the entire cast.
+            if target is not None and (len(effect["targets"]) > 1 or spell_id in ("web", "entangle")):
                 effect["targets"] = [person for person in effect["targets"] if person != target]
             else:
                 self.remove_effect(key, "dispelled", public=shown)
