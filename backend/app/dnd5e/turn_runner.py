@@ -34,6 +34,7 @@ from .intent_parser import (
     bard_clause,
     companion_clause,
     devotion_clause,
+    held_potion,
     illusion_args,
     is_look,
     mentions_druid,
@@ -41,6 +42,8 @@ from .intent_parser import (
     named_targets,
     object_rows,
     parse_intent,
+    potion_clause,
+    progression_clause,
     ranger_clause,
     sorcerer_clause,
     split_clauses,
@@ -279,11 +282,6 @@ def _hand_choices(state, actor, intent, objects, obj_id, dest):
     yield from mage_hand.choices(state, actor, casting=casting, visible_ids=objects, permitted=[interaction])
 
 
-def _has_potion(actor, item):
-    return (item.get("equipment_id") == "potion_of_healing" and item.get("holder") == actor
-            and not item.get("spent") and not item.get("hidden"))
-
-
 def _pickup_candidates(state, actor, ref, objects):
     """Only dropped weapons may share a label. Preview reach for each
     visible match, including Mage Hand's distinct range and movement rules.
@@ -340,8 +338,16 @@ def _interaction_target(turn, actor, intent, objects):
         return None
     verb = intent.verb
     if verb == "drink":
-        key = unique(intent.target.names)
-        return key if _has_potion(actor, objects.get(key, {})) else None
+        if actor != "pc" or intent.action != "interact_object":
+            return None
+        if intent.beneficiary == "ally":
+            if not turn.state.get("companion_id") or not _known_friend(turn, actor, "ally"):
+                return None
+            origin, ally = turn.actors[actor]["pos"], turn.actors["ally"]
+            if (ally.get("dead") or distance_ft(origin, ally["pos"]) > 5
+                    or not turn.grid.has_clear_path(origin, ally["pos"])):
+                return None
+        return unique([key for key in intent.target.names if held_potion(actor, objects.get(key, {}))])
     doors = {edge["id"]: edge for edge in turn.state["grid"].get("edges", ()) if edge["kind"] == "door"}
     if intent.item_id == "thieves_tools":
         tool = objects.get(intent.item_id, {})
@@ -371,6 +377,7 @@ def _interaction_target(turn, actor, intent, objects):
 _DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
 _PARTY_ACTIONS = ("help", "stabilize", "advance_rescue")
 _TACTICS = ("set_companion_stance", "grant_bardic_inspiration")
+_ATTUNEMENT = ("attune_item", "unattune_item")
 _BRAZIER_GROUNDS = ("brazier", "ignition")
 _SUPPORT = SUPPORT_SPELLS.union(_DIVINE_SUPPORT, ("longstrider",))
 _RANGER_SPELLS = ("hunters_mark", "longstrider", "entangle")
@@ -385,7 +392,8 @@ _BITES = ("wolf_bite", "giant_wolf_spider_bite")
 _WINDOW_ONLY = ("use_ready", "pass_ready",
                 "hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
                 "deflect_redirect", "pass_redirect", "cutting_words_attack", "pass_cutting_words_attack",
-                "cutting_words_damage", "pass_cutting_words_damage")
+                "cutting_words_damage", "pass_cutting_words_damage",
+                "alert_initiative_swap", "swap_initiative", "keep_initiative")
 
 
 def _valid_ref(ref):
@@ -530,10 +538,32 @@ def _cone_direction(turn, actor, intent, heightened):
     return direction
 
 
+def _valid_advancement(intent):
+    increases = intent.ability_increases
+    if type(increases) is not tuple:
+        return False
+    if intent.action != "level_up":
+        return intent.feat_id is None and not increases
+    if type(intent.feat_id) is not str:
+        return False
+    if intent.feat_id != "ability_score_improvement":
+        return intent.feat_id in ("alert", "savage_attacker") and not increases
+    return (all(type(pair) is tuple and len(pair) == 2
+                and type(pair[0]) is str and pair[0] in kernel.ABILITIES
+                and type(pair[1]) is int and pair[1] in (1, 2) for pair in increases)
+            and len(dict(increases)) == len(increases)
+            and sum(value for _, value in increases) == 2)
+
+
 def _invalid_intent(intent):
     # Dataclass equality alone would accept a float or bool in an integer field.
     return (not _valid_ref(intent.target)
             or intent.action is not None and type(intent.action) is not str
+            or not _valid_advancement(intent)
+            or intent.hit_dice is not None and type(intent.hit_dice) is not int
+            or type(intent.recover_slots) is not tuple or any(type(n) is not int for n in intent.recover_slots)
+            or intent.beneficiary is not None and (type(intent.beneficiary) is not str
+                or intent.beneficiary != "ally" or intent.action != "interact_object" or intent.verb != "drink")
             or intent.verb is not None and type(intent.verb) is not str
             or intent.unexecuted_clause is not None and type(intent.unexecuted_clause) is not str
             or intent.stance is not None and (type(intent.stance) is not str
@@ -601,7 +631,13 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     tactical = (action in _TACTICS or intent.verb in ("light", "extinguish")
                 or intent.target.ground in (*_BRAZIER_GROUNDS, "brazier_landmark") or tactical_clause(text))
-    protected = (tactical or state.get("companion_id") and _party_intent(intent)
+    # A failed selection must not leave a valid rest or self-drink prefix.
+    complete = (action in (*_ATTUNEMENT, "level_up") or intent.verb == "drink"
+                or progression_clause(text) or potion_clause(text))
+    if intent.unexecuted_clause is not None and (tactical or complete or progression_clause(intent.unexecuted_clause)
+                                                or potion_clause(intent.unexecuted_clause)):
+        return
+    protected = (complete or tactical or action == "short_rest" or state.get("companion_id") and _party_intent(intent)
                  or intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
                  or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
@@ -626,8 +662,6 @@ def _propose(turn, actor, intent: ParsedIntent):
                  or "挣脱" in text or "预备" in text
                  or pc.get("class_id") == "ranger" and (
                      action in ("attack", "ready") or re.search("长弓|短剑|匕首|投掷|掷出", text)))
-    if tactical and intent.unexecuted_clause is not None:
-        return
     if protected and replace(intent, unexecuted_clause=None) != parse_intent(text, state, turn.rules):
         return
     if action == "control":
@@ -666,7 +700,7 @@ def _propose(turn, actor, intent: ParsedIntent):
         # In particular, never turn an existing Mage Hand command into a new cast.
         if candidate.kind != "cast_spell" or candidate.args.get("spell_id") != intent.spell_id:
             continue
-        if ("heightened_target" in modifiers and intent.spell_id not in ("grease", "web", "entangle")
+        if ("heightened_target" in modifiers and intent.spell_id not in ("grease", "web", "entangle", "shatter")
                 and modifiers["heightened_target"] != candidate.args.get("target")):
             continue
         yield replace(candidate, args={**candidate.args, **modifiers})
@@ -916,8 +950,20 @@ def _bound_choices(turn, actor, intent):
                                             or key == "quarterstaff" and intent.damage_type == "bludgeoning"):
                 yield command(action, target=target, weapon_id=key, **flags)
         return
-    if action == "short_rest":
+    if action == "level_up":
+        if actor == "pc":
+            args = {"feat_id": intent.feat_id}
+            if intent.ability_increases:
+                args["ability_increases"] = dict(intent.ability_increases)
+            yield command(action, **args)
+        return
+    if action in ("short_rest", *_ATTUNEMENT):
         args = {}
+        if action in _ATTUNEMENT:
+            key = unique(intent.target.names)
+            if actor != "pc" or not intent.target.direct or not key:
+                return
+            args["target"] = key
         if intent.hit_dice is not None:
             args["hit_dice"] = intent.hit_dice
         if intent.recover_slots:
@@ -1021,6 +1067,8 @@ def _bound_choices(turn, actor, intent):
             yield from _hand_choices(state, actor, intent, objects, obj_id, None)
         else:
             args = {"action": intent.verb, "target": obj_id}
+            if intent.beneficiary:
+                args["beneficiary"] = intent.beneficiary
             if intent.item_id == "thieves_tools":
                 args["item_id"] = intent.item_id
             elif intent.verb == "unlock":
@@ -1292,7 +1340,7 @@ def _legal_choices(state, intent, rules):
             return (), "ready_action_spent"
     # A paused encounter is still live. Even beyond the local danger
     # radius, a visible hostile prevents offering the hour to the DM.
-    if intent.action == "short_rest" and (state.get("encounter") is not None or any(
+    if intent.action in ("short_rest", *_ATTUNEMENT) and (state.get("encounter") is not None or any(
         key != actor and "dead" not in scene.conditions(key)
         and kernel.actor_visible(state, scene.grid, actor, key)
         for key in encounter.living_hostiles(state, scene.actors)
@@ -1456,6 +1504,23 @@ def _tactical_refusal(intent, reason):
     return "invalid_brazier"
 
 
+def _potion_refusal(state, pc, intent, reason):
+    if intent.beneficiary and reason == "already_full_hp":
+        return "ally_full_hp"
+    if reason == "resource_spent" or (reason == "potion_unavailable" and state["mode"] == "turn_based"
+                                      and not pc["resources"]["bonus"]):
+        return "bonus_spent"
+    if reason != "no_choice":
+        return reason
+    if len(intent.target.names) > 1:
+        return "ambiguous_potion"
+    if intent.beneficiary:
+        return "potion_target_unavailable"
+    if not any(held_potion("pc", obj) for obj in state["objects"].values()):
+        return "potion_unavailable"
+    return "potion_grade" if (state.get("meta") or {}).get("m22_rules") else "cannot_drink"
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
@@ -1469,6 +1534,12 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif intent.action in (*_ATTUNEMENT, "level_up") or progression_clause(text):
+            if reason == "no_choice":
+                reason = ("attunement_unavailable" if "同调" in text or intent.action in _ATTUNEMENT
+                          else "invalid_advancement")
+        elif intent.verb == "drink" or potion_clause(text):
+            reason = _potion_refusal(state, pc, intent, reason)
         elif (intent.action in _TACTICS or intent.target.ground in _BRAZIER_GROUNDS
               or tactical_clause(text) and (state.get("companion_id") or lighting_enabled(state))
               and (not intent.action or reason == "no_choice")):
@@ -1572,10 +1643,6 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "invalid_throw"
         elif reason == "no_choice" and intent.spell_id == "fog_cloud":
             reason = "invalid_fog_anchor"
-        elif reason == "no_choice" and intent.verb == "drink":
-            actor = state.get("player_id", "pc")
-            held = any(_has_potion(actor, obj) for obj in state["objects"].values())
-            reason = "cannot_drink" if held else "potion_unavailable"
         elif reason == "no_choice" and (intent.drag or intent.action in ("release_grapple", "escape_grapple")):
             if intent.target.direct:
                 reason = "grapple_mismatch"
@@ -1585,7 +1652,7 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "bonus_unavailable"
         elif reason == "invalid_destination" and intent.spell_id == "spiritual_weapon":
             reason = "invalid_weapon_destination"
-        elif reason == "resource_spent" and (intent.bonus or intent.verb == "drink"
+        elif reason == "resource_spent" and (intent.bonus
                                              or intent.feature_id in ("steady_aim", "rage", "extend_rage", "lay_on_hands")
                                              or intent.spell_id in ("spiritual_weapon", *_DIVINE_SUPPORT)):
             reason = "bonus_spent"
@@ -1631,6 +1698,19 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "invalid_advancement": "请为主角选择一项四级专长。可选属性提升、警觉或凶猛攻击者。属性提升可给一项属性加 2，或给两项不同属性各加 1。",
+    "milestone_not_reached": "清场首场遭遇后，主角可在安全探索时升至 4 级。",
+    "level_up_requires_exploration": "请在遭遇结束后回到安全探索状态再升级。",
+    "already_max_level": "主角已达到本次冒险的等级上限。",
+    "ability_score_limit": "属性提升后不能超过 20，请重新选择。",
+    "wild_shape_active": "请先解除荒野形态再升级。",
+    "attunement_unavailable": "请指定一件持有且可同调的物品，或明确解除一件已同调物品的同调。",
+    "attunement_limit": "最多同时同调三件物品，请先解除一件。",
+    "duplicate_attunement": "你已经同调过同款物品。",
+    "ambiguous_potion": "请明确指定一瓶药水，区分普通治疗药水和强效治疗药水。",
+    "potion_grade": "请确认药水品级和用法。可喝下随身的药水，或喂给身旁的战友。",
+    "ally_full_hp": "战友生命值已满，无需喂药。",
+    "potion_target_unavailable": "请用自己持有的治疗药水喂 5 英尺内可见、未死亡且无遮挡的战友。",
     "stance_unchanged": "战友战术姿态已是所选姿态，设置未变。",
     "already_inspired": "战友已有一枚诗人激励骰，使用或到期后才能再次授予。",
     "tinderbox_unavailable": "请先备好火绒盒再点燃火盆。",
@@ -2032,20 +2112,25 @@ def _story_facts(result):
 
 
 def _rest_prompt(result, player):
-    # Only resources already restored in this step precede the die choice.
+    # The item is already bound/released before the first Hit Die window.
+    item = ""
     prompt = "你可以花一枚生命骰恢复体力，也可以结束短休。"
     for event in result.events:
-        if event.public is not True or event.actor_id != player:
+        event_id = event.payload.get("event_id")
+        if event.public is not True or event.actor_id != player or type(event_id) is int and event_id < 0:
             continue
+        if (event.kind in ("item_attuned", "item_unattuned") and not event.payload.get("carried")
+                and not event.payload.get("reason")):
+            item = event.summary
         if event.kind == "pact_slots_restored":
-            return "契约法术位已恢复。" + prompt
+            return item + "契约法术位已恢复。" + prompt
         if event.kind in ("focus_points_restored", "wild_shape_restored"):
             restored, current, maximum = (event.payload.get(k) for k in ("restored", "current", "max"))
             if all(type(n) is int for n in (restored, current, maximum)) and 0 < restored <= current <= maximum:
                 if event.kind == "wild_shape_restored":
-                    return f"荒野形态恢复了 {restored} 次，当前 {current}/{maximum}。" + prompt
-                return f"专注点恢复了 {restored} 点，当前 {current}/{maximum}。" + prompt
-    return "短休中，" + prompt
+                    return item + f"荒野形态恢复了 {restored} 次，当前 {current}/{maximum}。" + prompt
+                return item + f"专注点恢复了 {restored} 点，当前 {current}/{maximum}。" + prompt
+    return (item or "短休中，") + prompt
 
 
 def _feedback(result, *, structured=False):
@@ -2058,6 +2143,11 @@ def _feedback(result, *, structured=False):
         player = result.state.get("player_id", "pc")
         commands = {o.command_kind for o in window.options} if window and window.responder_id == player else set()
         if window and window.kind == "reaction":
+            # Use the prompt frozen at the roll. The private continuation may
+            # identify creatures that aren't part of the public decision.
+            if (commands & {"cutting_words_attack", "cutting_words_damage"}
+                    and (result.state.get("meta") or {}).get("m22_rules") and window.prompt):
+                return window.prompt + "使用会消耗反应和一次诗人激励。"
             if "cutting_words_attack" in commands:
                 return "这一击原本会命中。是否消耗反应和一次诗人激励，用尖刻嘲弄降低攻击检定？天然 20 仍会命中。"
             if "cutting_words_damage" in commands:
@@ -2069,6 +2159,8 @@ def _feedback(result, *, structured=False):
             if window.responder_id == player and {o.option_id for o in window.options} == {"use_ready", "pass_ready"}:
                 return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
         if window and window.kind == "decision":
+            if "alert_initiative_swap" in commands:
+                return window.prompt or "要与战友交换先攻吗？"
             if "deflect_redirect" in commands:
                 return "拨挡已将伤害减至 0。是否消耗 1 点专注进行反制偏转？"
             if "divine_smite" in commands:

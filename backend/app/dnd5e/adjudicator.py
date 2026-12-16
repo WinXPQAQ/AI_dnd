@@ -407,6 +407,15 @@ def _fold_hit(parts):
     return (first, summary), (base, f"{name}共受到 {total} 点伤害。")
 
 
+def _protected_strike(words, event):
+    """The bard targets the source, while the source hits the public victim."""
+    index = words.payload.get("strike_index")
+    return (words.actor_id == "pc" and words.target_id not in (None, "pc", "ally")
+            and words.payload.get("victim_id") == "ally"
+            and (event.actor_id, event.target_id) == (words.target_id, "ally")
+            and (index is None or event.payload.get("strike_index", index) == index))
+
+
 def _group_summaries(events):
     """Group adjacent public results without combining their dice or durations."""
     def group_key(event):
@@ -473,7 +482,9 @@ def _group_summaries(events):
                 # damage. Keep the post-defense packets even if the totals agree.
                 same_hit = (prior.kind == "attack_hit"
                             and key[1:] == (prior.actor_id, prior.target_id, prior.payload.get("strike_index")))
-                after_words = prior.kind == "cutting_words_damage" and key[1:3] == (prior.target_id, prior.actor_id)
+                after_words = prior.kind == "cutting_words_damage" and (
+                    _protected_strike(prior, parts[0]) if prior.payload.get("victim_id") == "ally"
+                    else key[1:3] == (prior.target_id, prior.actor_id))
                 if (same_hit and prior.payload.get("weapon_id") == "giant_wolf_spider_bite"
                         and [e.payload.get("damage_type") for e in parts] == ["piercing", "poison"]):
                     # An immune target still has a settled, zero-damage poison packet.
@@ -519,6 +530,18 @@ def _tactical_summary(event, summary, *, party=False):
         die, seconds, uses = (event.payload.get(k) for k in ("die", "remaining_sec", "uses"))
         if die == 6 and seconds == 3600 and type(uses) is int and uses >= 0:
             return summary.removesuffix("。") + f"（1d6，持续 1 小时，激励剩余 {uses} 次）。"
+    if event.kind == "level_up" and event.actor_id == "pc" and event.payload.get("level") == 4:
+        gains = []
+        increases = event.payload.get("ability_increases")
+        if (event.payload.get("feat_id") == "ability_score_improvement" and isinstance(increases, dict)
+                and all(k in ABILITY_NAMES and type(n) is int and n > 0 for k, n in increases.items())
+                and sum(increases.values()) == 2):
+            gains.extend(f"{label} +{increases[key]}" for key, label in ABILITY_NAMES.items() if key in increases)
+        hp = event.payload.get("hp_gain")
+        if type(hp) is int and hp > 0:
+            gains.append(f"生命值和上限各增加 {hp} 点")
+        if gains:
+            return "，".join([summary.removesuffix("。"), *gains]) + "。"
     if event.kind == "vicious_mockery_consumed":
         return summary.replace("用掉了恶言相加的下击劣势", "这次攻击受到恶言相加的劣势影响")
     if event.kind == "feature_used" and event.payload.get("feature_id") == "lands_aid":
@@ -539,8 +562,9 @@ def _tactical_summary(event, summary, *, party=False):
         current, maximum, temp = (event.payload.get(k) for k in ("current", "max", "temp_hp"))
         details = []
         if event.kind == "wild_shape_started":
-            if event.payload.get("duration_sec") == 3600:
-                details.append("至多持续 1 小时")
+            duration = event.payload.get("duration_sec")
+            if duration in (3600, 7200):
+                details.append(f"至多持续 {1 if duration == 3600 else 2} 小时")
             if all(type(n) is int for n in (current, maximum)) and 0 <= current <= maximum:
                 details.append(f"荒野形态剩余 {current}/{maximum} 次")
         # Only state the balance. Entering a new form might keep a higher value.
@@ -597,6 +621,10 @@ def _tactical_summary(event, summary, *, party=False):
     if event.kind == "redirect_save" and event.payload.get("success") is True and summary.endswith("豁免成功。"):
         summary = summary.removesuffix("。") + "，免受反制伤害。"
     labels = []
+    if event.kind == "initiative" and event.payload.get("alert_feat") is True and "警觉" not in summary:
+        labels.append("警觉")
+    if event.kind == "damage" and event.payload.get("savage_attacker") is True and "凶猛攻击者" not in summary:
+        labels.append("凶猛攻击者")
     if event.kind in ("hunters_mark_applied", "hex_applied"):
         # Only the initial cast spends a slot. Favored Enemy applies to Mark alone.
         free, level = event.payload.get("free"), event.payload.get("slot_level")
@@ -676,6 +704,10 @@ def _narration_events(result: Resolution):
     def disclosed(event):
         if event.public is not True:
             return False
+        if (event.kind in ("item_attuned", "item_unattuned") and event.actor_id == "pc"
+                and event.payload.get("carried") is True and not event.payload.get("reason")):
+            # Already announced when the first Hit Die choice was shown.
+            return False
         # A shared roll contributes only through a matched cast with a public save.
         if event.kind in _SHARED_ROLLS:
             return False
@@ -685,7 +717,7 @@ def _narration_events(result: Resolution):
                 return traps.get(trap_id, {}).get("discovered") is True
         return True
 
-    if party or lighting:
+    if party or lighting or (result.state.get("meta") or {}).get("m22_rules") is True:
         # Inserting an unseen AI step must not change the grouping of public
         # facts. Visibility is fixed at event time, not at the end of the turn.
         result = replace(result, events=tuple(
@@ -775,6 +807,8 @@ def _paired_aid(lead, result):
     if result.kind == "stabilized":
         return lead.kind == "stabilize_check" and lead.payload.get("success") is True
     if result.kind == "healed":
+        if lead.kind == "potion_used":
+            return lead.actor_id == "pc" and lead.target_id == "ally"
         return lead.kind == "lay_on_hands" and lead.payload.get("mode", "heal") == "heal"
     if result.kind == "condition_removed" and result.payload.get("source_feature", lead.kind) == lead.kind:
         if lead.kind == "lay_on_hands":
@@ -783,7 +817,7 @@ def _paired_aid(lead, result):
     return False
 
 
-def _party_summaries(facts, actors):
+def _party_summaries(facts, actors, *, m22=False):
     """Combine only public facts with matching helper and beneficiary IDs."""
     previous = None
     for event, summary in facts:
@@ -802,10 +836,13 @@ def _party_summaries(facts, actors):
                 outcome += "，伤势已稳定"
             summary = summary.removesuffix("。").replace("进行了死亡豁免", "的死亡豁免") + outcome + "。"
         elif event.kind == "short_rest_healing" and summary.startswith("消耗 "):
-            summary = actors.get(actor, {}).get("name", "") + summary
+            name = event.summary.rpartition("恢复了")[0] if m22 else actors.get(actor, {}).get("name", "")
+            summary = name + summary
         elif event.kind in ("healed", "lands_aid_heal"):
             gain = data.get("amount")
-            name = actors.get(target, {}).get("name")
+            # A fed ally can leave sight before a later prompt resolves. The
+            # healing event, not the final party roster, names the recipient.
+            name = summary.rpartition("恢复了")[0] if m22 else actors.get(target, {}).get("name")
             if name and type(gain) is int and gain >= 0:
                 summary = f"{name}恢复了 {gain} 点生命值。"
         if previous:
@@ -814,6 +851,9 @@ def _party_summaries(facts, actors):
                 previous = lead, line.replace("，已经阵亡。", "。")
             if _paired_aid(lead, event):
                 summary = line.removesuffix("。") + "，" + summary
+                if (lead.kind == "potion_used" and type(data.get("amount")) is int
+                        and data["amount"] > 0 and data.get("hp_after") == data["amount"]):
+                    summary = summary.removesuffix("。") + "，苏醒了。"
             else:
                 yield previous
         previous = event, summary
@@ -824,9 +864,9 @@ def _party_summaries(facts, actors):
 def _lighting_summary(event, summary):
     data = event.payload
     spell, dc, success = data.get("spell_id"), data.get("dc"), data.get("success")
-    if event.kind == "effect_ended" and data.get("reason") == "incapacitated":
-        if data.get("effect") in ("hold_person", "spiritual_weapon"):
-            return f"施法者失能，{DEFAULT_RULES.spells[data['effect']].zh}的专注中断。"
+    if (event.kind == "effect_ended" and data.get("reason") == "incapacitated"
+            and data.get("effect") in ("hold_person", "spiritual_weapon")):
+        return f"施法者失能，{DEFAULT_RULES.spells[data['effect']].zh}的专注中断。"
     if not summary:
         return summary
     if event.kind in ("attack_hit", "attack_missed"):
@@ -937,15 +977,69 @@ def _lighting_facts(facts):
     return rows
 
 
+def _progression_facts(facts):
+    """Join settled, public M22 facts without consulting the current roster or initiative order."""
+    rows = []
+    for event, summary in facts:
+        if event.kind == "initiative_swapped" and (event.actor_id, event.target_id) == ("pc", "ally"):
+            # A resumed window can also carry both original initiative rolls.
+            # Retain other public rolls and state only the exchanged scores.
+            start = len(rows)
+            while start and rows[start - 1][0].kind == "initiative":
+                start -= 1
+            rows[start:] = [r for r in rows[start:] if r[0].actor_id not in ("pc", "ally")]
+            pc, ally = event.payload.get("initiative"), event.payload.get("ally_initiative")
+            if type(pc) is int and type(ally) is int:
+                summary = summary.removesuffix("。") + f"（你 {pc}，战友 {ally}）。"
+        if rows:
+            lead, line = rows[-1]
+            join = False
+            if (lead.kind in ("item_attuned", "item_unattuned") and event.kind == "short_rest"
+                    and lead.actor_id == event.actor_id == "pc" and not lead.payload.get("reason")):
+                name = summary.removesuffix("完成了短休。")
+                if name and line.startswith(name + "与"):
+                    line, summary = summary, line.removeprefix(name)
+                join = True
+            elif (lead.kind == "cutting_words_attack" and event.kind in ("attack_hit", "attack_missed")
+                  and _protected_strike(lead, event)):
+                # The final attack carries cover, weapon and the actual hit result.
+                line = line.removesuffix("。").removesuffix("，改判未命中").removesuffix("，仍然命中")
+                victim = lead.payload.get("victim_name")
+                if isinstance(victim, str) and victim and victim not in line and victim not in summary:
+                    line = f"为保护{victim}，{line}"
+                join = True
+            elif (lead.kind == "attack_hit" and event.kind == "cutting_words_damage"
+                  and _protected_strike(event, lead)):
+                if "strike_index" in lead.payload and "strike_index" not in event.payload:
+                    event = replace(event, payload={**event.payload, "strike_index": lead.payload["strike_index"]})
+                join = True
+            elif (lead.kind == "cutting_words_damage" and event.kind == "damage"
+                  and _protected_strike(lead, event)):
+                join = True
+            if join:
+                rows.pop()
+                summary = line.removesuffix("。") + "，" + summary
+        rows.append((event, summary))
+    return rows
+
+
 def narration_rows(result: Resolution):
     facts = _narration_events(result)
+    m22 = (result.state.get("meta") or {}).get("m22_rules") is True
     if result.state.get("companion_id"):
-        facts = _party_summaries(facts, result.state.get("actors", {}))
+        facts = _party_summaries(facts, result.state.get("actors", {}), m22=m22)
         facts = _inspired_checks(facts)
     if lighting_enabled(result.state):
         facts = _lighting_facts(facts)
+    if m22:
+        facts = _progression_facts(facts)
     for event, summary in facts:
-        yield event.kind, event.actor_id, event.target_id, summary, event.payload.get("strike_index")
+        kind = event.kind
+        if kind in ("cutting_words_attack", "cutting_words_damage") and event.payload.get("victim_id") == "ally":
+            # Do not let a partial guard join a different attack on the bard
+            # via the legacy two-party narration keys.
+            kind = "cutting_words"
+        yield kind, event.actor_id, event.target_id, summary, event.payload.get("strike_index")
 
 
 def narration_facts(result: Resolution):
