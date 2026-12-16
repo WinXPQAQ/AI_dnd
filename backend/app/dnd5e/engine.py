@@ -515,7 +515,7 @@ def _sanitize_public_trace(trace: dict[str, Any]) -> None:
 
 
 def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
-    """Exact full-string match for pending reaction/decision options (strict prefix for smite/rebuke/deflect/cutting_words)."""
+    """Match raw option IDs exactly. Strict windows also require the current pending ID."""
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
         return None
@@ -523,11 +523,11 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
     options = pending.get("options", ())
     strict_window = any(
         str(opt.get("command_kind", "")) in (
-            "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
+            "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage",
         )
         or str(opt.get("option_id", "")) in (
-            "pass_rebuke", "pass_deflect", "pass_redirect",
+            "pass_ready", "pass_rebuke", "pass_deflect", "pass_redirect",
             "pass_cutting_words_attack", "pass_cutting_words_damage",
         )
         or str(opt.get("option_id", "")).startswith((
@@ -811,7 +811,7 @@ class Dnd5eEngine:
             for oid, obj in (self.state.get("objects") or {}).items()
             if obj.get("holder") == "pc" and not obj.get("spent")
         ]
-        # Only expose zones actually reachable via open passages/grid walls
+        # Project routes around visible occupants only. Hidden blockers are resolved on movement.
         connections = []
         pc_pos = pc.get("pos")
         if pc_pos is not None:
@@ -820,7 +820,7 @@ class Dnd5eEngine:
             occupied = {
                 tuple(row["pos"])
                 for aid, row in self.state.get("actors", {}).items()
-                if aid != "pc" and row.get("pos") and row.get("hp", 1) > 0 and not row.get("dead")
+                if aid in visible_npc_ids and row.get("pos") and row.get("hp", 1) > 0 and not row.get("dead")
             }
             for zid, z in zones.items():
                 if zid == zone_id:

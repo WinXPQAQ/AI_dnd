@@ -1313,8 +1313,12 @@ class _Turn:
         }
         # A sorcerer who wins initiative keeps the opener's casting limits.
         # Another creature's first turn must allow the opener to react.
-        if order[0] != actor and self.state["turn_id"] in (
-                self.actors[actor].get("quickened_turn"), self.actors[actor].get("leveled_cast_turn")):
+        # An exploration Moonbeam pulse belongs to the opener. An enemy
+        # winning initiative must get its own entry/end-of-turn allowance.
+        if order[0] != actor and (
+                self.state["turn_id"] in (self.actors[actor].get("quickened_turn"),
+                                          self.actors[actor].get("leveled_cast_turn"))
+                or owned_effect(self.state, actor, "moonbeam")):
             self.state["turn_id"] += 1
         self._turn_boundary(order[0], "start", reset_resources=False)
         self.event("mode_changed", actor, mode="turn_based", summary="进入回合制。")
@@ -3262,8 +3266,8 @@ class _Turn:
             profile = profiles.get(staff["weapon_id"])
             if profile is not None and weapon_quantity(row, staff["weapon_id"]):
                 bonus = self.modifier(actor, "wis")
-                profile.update(damage="1d8", attack_ability="wis", attack_bonus=self.proficiency(actor) + bonus,
-                               damage_modifier=bonus, damage_type="force", shillelagh=True)
+                profile.update(damage=f"1d8{bonus:+d}", attack_ability="wis", attack_bonus=self.proficiency(actor) + bonus,
+                               damage_modifier=0, damage_type="force", shillelagh=True)
         return profiles
 
     def weapon_ability(self, actor, ability):

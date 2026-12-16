@@ -1930,6 +1930,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent(**_ready_args(compact, state, rules))
     if is_look(text):
         return intent("look")
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:结束|停止|解除|放弃|取消)(?:对)?{_FOG}(?:的?专注)?", compact, re.IGNORECASE):
+        return intent("end_concentration", spell_id="fog_cloud")
     if denied := _DENY.findall(text):
         return intent(exclusions=tuple(denied))
     hand = re.match(rf"{_ACTION_LEAD}{_HAND_LEAD}", compact, re.IGNORECASE)

@@ -304,7 +304,8 @@ _BARD_SPELLS = {
 _DRUID_FEATURES = ("wild_shape", "end_wild_shape", "lands_aid", "wild_resurgence")
 _DRUID_SPELLS = ("shillelagh", "starry_wisp", "ray_of_frost", "thunderwave", "moonbeam")
 _BITES = ("wolf_bite", "giant_wolf_spider_bite")
-_WINDOW_ONLY = ("hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
+_WINDOW_ONLY = ("use_ready", "pass_ready",
+                "hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
                 "deflect_redirect", "pass_redirect", "cutting_words_attack", "pass_cutting_words_attack",
                 "cutting_words_damage", "pass_cutting_words_damage")
 
@@ -1039,8 +1040,10 @@ def _surroundings(state, rules):
 
     if obscured:
         return "".join(parts)
-    # Reachable zones computed strictly via TacticalGrid (respects walls & closed/locked doors)
-    occupied = turn.occupied(actor)
+    # Keep read-only route hints consistent with the public location view.
+    occupied = {position(row["pos"]) for key, row in turn.actors.items()
+                if key != actor and row.get("pos") is not None and encounter.in_play(row)
+                and kernel.actor_visible(state, turn.grid, actor, key)}
     reachable = []
     for zid, zrow in zones.items():
         if zid == zone_id:
@@ -1268,7 +1271,7 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         elif intent.feature_id in ("cutting_words", "bardic_inspiration"):
             reason = "inspiration_window_only"
         elif (reason == "no_choice" and intent.action == "end_concentration"
-              and intent.spell_id in (*_RANGER_SPELLS, "hex", "faerie_fire")):
+              and intent.spell_id in (*_RANGER_SPELLS, "hex", "faerie_fire", "fog_cloud")):
             reason = "wrong_concentration"
         elif (intent.spell_id in _BARD_SPELLS and intent.action != "ready"
               and (intent.spell_id != "healing_word" or pc.get("class_id") == "bard")):
