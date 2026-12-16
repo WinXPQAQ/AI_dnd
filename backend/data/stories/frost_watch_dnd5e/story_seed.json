@@ -1,0 +1,2837 @@
+{
+  "engine": "dnd5e",
+  "world_meta": {
+    "campaign_id": "frost_watch_dnd5e",
+    "title": "寒鸦哨塔 · D&D 5e 模组",
+    "summary": "风雪孤塔中，寒鸦邪教徒借暗影火盆与冰面据守卫厅，塔顶更有施法首领寒鸦狂信祭司坐镇。支持全十二核心职业单人及四位战友同行，体验动态明暗光照、黑暗视觉与专注打断。",
+    "reader": {
+      "theme": "ember_road",
+      "place": "霜雪废塔 · 寒鸦哨塔",
+      "premise": "寒鸦岭孤塔上的烽火熄灭了大半，只余西火盆的孤光。塔顶祭坛传来暗影祷词，寒鸦冰晶圣印就锁在北侧霜铁门后。",
+      "chapter": "SRD 5.2.1 · 十二职业 × 战友同行 · 明暗火盆与施法首领",
+      "notebook_title": "寒鸦手记",
+      "finale": "寒鸦哨塔",
+      "restart": "重回雪阶前哨",
+      "title": "寒鸦哨塔 · D&D 5e 模组"
+    },
+    "opening": {
+      "scene_text": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是林岚，一名 3 级法师，此刻站在雪阶前哨（6,1），随身带着橡木短棍、匕首、火绒盒与随身灯油瓶，法术书里备妥了戏法（火焰箭、法师之手、次级幻象）与法术（护盾术、魔法飞弹、油腻术、定身术、迷踪步、灼热射线、蛛网术、云雾术、大步奔行）。\n\n你可以用自由中文行动——例如施放「火焰箭」远程点燃东火盆（8,6）照亮暗处、借石柱掩护施放「灼热射线」或「蛛网术」，或推开西药房木门寻找霜铁钥匙与治疗药水，再前往塔顶祭坛迎战施法首领并打断其专注。"
+    }
+  },
+  "dnd5e": {
+    "engine": "dnd5e",
+    "ruleset_id": "srd-5.2.1",
+    "compendium_revision": "srd-5.2.1-m1",
+    "variant_id": "pure",
+    "meta": {
+      "slice_id": "frost_watch_srd521",
+      "title": "寒鸦哨塔 · SRD 5.2.1 冒险模组",
+      "summary": "风雪孤塔中，邪教狂信徒借暗影与冰面据守卫厅与塔顶祭坛。点燃火盆驱散黑暗、善用石柱掩护，攻破施法首领的专注夺回寒鸦冰晶圣印。",
+      "level_range": [
+        1,
+        3
+      ],
+      "theme": "ember_road",
+      "objective_spec": {
+        "victory_label": "已取得寒鸦冰晶圣印，寒鸦哨塔通关",
+        "door_id": "north_door",
+        "sanctum_zone": "tower_sanctum",
+        "first_encounter_id": "watch_vanguard",
+        "second_encounter_id": "sanctum_fanatic",
+        "guardian_ids": [
+          "frost_fanatic"
+        ],
+        "relic_id": "frost_relic",
+        "stages": {
+          "defeat_guardian": {
+            "id": "defeat_sanctum_fanatic",
+            "label": "击败塔顶祭坛的寒鸦狂信祭司"
+          },
+          "claim_relic": {
+            "id": "claim_frost_relic",
+            "label": "在塔顶祭坛取走寒鸦冰晶圣印"
+          },
+          "open_door": {
+            "id": "open_north_door",
+            "label": "祭坛霜铁门已解锁，推开霜铁门进入塔顶祭坛"
+          },
+          "unlock_door": {
+            "id": "unlock_north_door",
+            "label": "卫厅已清场，拨动卫厅门闸拉杆或用哨塔霜铁钥匙解锁祭坛霜铁门"
+          },
+          "unlock_door_thieves": {
+            "id": "unlock_north_door",
+            "label": "卫厅已清场，拨动卫厅门闸拉杆、用哨塔霜铁钥匙或盗贼工具撬开祭坛霜铁门"
+          },
+          "initial": {
+            "id": "clear_watch_vanguard",
+            "label": "清剿寒风卫厅的寒鸦邪教徒，点亮火盆并设法开启北侧祭坛霜铁门"
+          }
+        }
+      },
+      "companion_follow_anchors": [
+        {
+          "pc": [
+            6,
+            1
+          ],
+          "ally": [
+            5,
+            1
+          ]
+        },
+        {
+          "pc": [
+            3,
+            5
+          ],
+          "ally": [
+            4,
+            5
+          ]
+        },
+        {
+          "pc": [
+            2,
+            5
+          ],
+          "ally": [
+            4,
+            5
+          ]
+        },
+        {
+          "pc": [
+            1,
+            5
+          ],
+          "ally": [
+            2,
+            5
+          ]
+        },
+        {
+          "pc": [
+            4,
+            5
+          ],
+          "ally": [
+            5,
+            5
+          ]
+        },
+        {
+          "pc": [
+            8,
+            8
+          ],
+          "ally": [
+            8,
+            7
+          ]
+        },
+        {
+          "pc": [
+            8,
+            9
+          ],
+          "ally": [
+            8,
+            7
+          ]
+        },
+        {
+          "pc": [
+            8,
+            10
+          ],
+          "ally": [
+            8,
+            9
+          ]
+        },
+        {
+          "pc": [
+            8,
+            7
+          ],
+          "ally": [
+            7,
+            6
+          ]
+        }
+      ]
+    },
+    "clock_sec": 0,
+    "auto_monsters": true,
+    "mode": "exploration",
+    "zones": {
+      "snow_steps": {
+        "name": "雪阶前哨",
+        "aliases": [
+          "雪阶",
+          "前哨",
+          "塔前石阶",
+          "入口石阶"
+        ],
+        "scene": "覆雪的青灰石阶沐浴在清冷暮光中，北侧敞开的石拱直接通向幽暗的寒风卫厅。",
+        "ambience": "山风裹挟细雪拂过石阶，远处卫厅传来炭火劈啪与金属轻响。",
+        "light": "bright",
+        "bounds": [
+          [
+            4,
+            0
+          ],
+          [
+            7,
+            2
+          ]
+        ],
+        "connections": [
+          "watch_hall"
+        ]
+      },
+      "watch_hall": {
+        "name": "寒风卫厅",
+        "aliases": [
+          "卫厅",
+          "主卫厅",
+          "哨塔大厅",
+          "大厅"
+        ],
+        "scene": "高耸的寒风卫厅立着两根半身掩护石柱（5,4）（9,5），地面凝结着几片湿滑冰面（5,6）（6,6）（7,5）。西火盆（6,4）炭火正旺，东火盆（8,6）已熄灭，东侧墙边隐约立着一根卫厅门闸拉杆（10,6）；西侧是关着的西药房木门（3,5），北侧是上锁的祭坛霜铁门（8,8）。",
+        "ambience": "火盆暖意与穿堂寒风交错，冰面在火光边缘泛着冷白微芒。",
+        "light": "dark",
+        "bounds": [
+          [
+            3,
+            3
+          ],
+          [
+            11,
+            8
+          ]
+        ],
+        "connections": [
+          "snow_steps",
+          "west_apothecary",
+          "tower_sanctum"
+        ]
+      },
+      "west_apothecary": {
+        "name": "西翼药房",
+        "aliases": [
+          "药房",
+          "西药房",
+          "西侧偏室",
+          "补给室"
+        ],
+        "scene": "狭小避风的药房石窗透入清冷微光，木架与药案上放着一枚哨塔霜铁钥匙（1,6）、一瓶赤红治疗药水（1,4）与一只药房灯油壶（0,5）。",
+        "ambience": "干草药与冷松脂的气息混在微凉的空气里。",
+        "light": "dim",
+        "bounds": [
+          [
+            0,
+            4
+          ],
+          [
+            2,
+            7
+          ]
+        ],
+        "connections": [
+          "watch_hall"
+        ]
+      },
+      "tower_sanctum": {
+        "name": "塔顶祭坛",
+        "aliases": [
+          "祭坛",
+          "塔顶",
+          "圣坛",
+          "寒鸦祭坛"
+        ],
+        "scene": "寒风掠过残破的塔顶祭坛，中央祭坛火盆（8,11）跃动着猩红火光，映照着石台上的寒鸦冰晶圣印（7,12）与深处低声吟诵祷文的黑袍身影。",
+        "ambience": "冰冷的暗影祷词与火盆爆响在环形石壁间回荡。",
+        "light": "dark",
+        "bounds": [
+          [
+            5,
+            9
+          ],
+          [
+            11,
+            13
+          ]
+        ],
+        "connections": [
+          "watch_hall"
+        ]
+      }
+    },
+    "grid": {
+      "cell_ft": 5,
+      "walls": [],
+      "blocked_cells": [
+        [
+          3,
+          3
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          3,
+          6
+        ],
+        [
+          3,
+          7
+        ],
+        [
+          3,
+          8
+        ],
+        [
+          4,
+          8
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          6,
+          8
+        ],
+        [
+          7,
+          8
+        ],
+        [
+          9,
+          8
+        ],
+        [
+          10,
+          8
+        ],
+        [
+          11,
+          8
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          2,
+          6
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          4,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          9,
+          7
+        ],
+        [
+          7,
+          9
+        ],
+        [
+          9,
+          9
+        ]
+      ],
+      "difficult": [
+        [
+          5,
+          6
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          5
+        ]
+      ],
+      "ice_cells": [
+        [
+          5,
+          6
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          5
+        ]
+      ],
+      "obscured": [],
+      "lighting": {
+        "enabled": true,
+        "default_light": "dark",
+        "zone_light": {
+          "snow_steps": "bright",
+          "watch_hall": "dark",
+          "west_apothecary": "dim",
+          "tower_sanctum": "dark"
+        },
+        "min_light_cells": [
+          {
+            "pos": [
+              6,
+              4
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              8,
+              6
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              8,
+              11
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              3,
+              5
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              4,
+              5
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              2,
+              5
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              8,
+              8
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              8,
+              7
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              8,
+              9
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              5,
+              3
+            ],
+            "light": "dim"
+          },
+          {
+            "pos": [
+              6,
+              3
+            ],
+            "light": "dim"
+          }
+        ]
+      },
+      "edges": [
+        {
+          "id": "west_door",
+          "kind": "door",
+          "name": "西药房木门",
+          "aliases": [
+            "药房木门",
+            "药房门",
+            "西侧木门",
+            "西门",
+            "木门"
+          ],
+          "between_zones": [
+            "watch_hall",
+            "west_apothecary"
+          ],
+          "cells": [
+            [
+              3,
+              5
+            ]
+          ],
+          "closed": true,
+          "locked": false,
+          "blocks_movement_when_closed": true,
+          "blocks_sight_when_closed": true,
+          "total_cover_when_closed": true
+        },
+        {
+          "id": "north_door",
+          "kind": "door",
+          "name": "祭坛霜铁门",
+          "aliases": [
+            "霜铁门",
+            "祭坛铁门",
+            "祭坛门",
+            "北侧霜铁门",
+            "北门",
+            "铁门"
+          ],
+          "between_zones": [
+            "watch_hall",
+            "tower_sanctum"
+          ],
+          "cells": [
+            [
+              8,
+              8
+            ]
+          ],
+          "closed": true,
+          "locked": true,
+          "lockpick_dc": 15,
+          "unlock_by": [
+            "watch_key",
+            "gate_lever"
+          ],
+          "blocks_movement_when_closed": true,
+          "blocks_sight_when_closed": true,
+          "total_cover_when_closed": true
+        }
+      ],
+      "cover": [
+        {
+          "pos": [
+            5,
+            4
+          ],
+          "bonus": 2
+        },
+        {
+          "pos": [
+            9,
+            5
+          ],
+          "bonus": 2
+        }
+      ],
+      "hazards": []
+    },
+    "actors": {
+      "pc": {
+        "id": "pc",
+        "name": "林岚",
+        "faction": "party",
+        "class_name": "法师",
+        "hit_die": 6,
+        "level": 3,
+        "zone": "snow_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 12,
+        "hp": 20,
+        "max_hp": 20,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 16,
+          "wis": 12,
+          "cha": 10
+        },
+        "saving_throw_proficiencies": [
+          "int",
+          "wis"
+        ],
+        "skill_proficiencies": [
+          "arcana",
+          "investigation",
+          "perception",
+          "stealth"
+        ],
+        "spellcasting": {
+          "ability": "int",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "fire_bolt",
+            "mage_hand",
+            "minor_illusion"
+          ],
+          "prepared": [
+            "shield",
+            "magic_missile",
+            "grease",
+            "hold_person",
+            "misty_step",
+            "scorching_ray",
+            "web",
+            "fog_cloud",
+            "longstrider"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "quarterstaff",
+            "name": "橡木短棍",
+            "attack_bonus": 1,
+            "damage_dice": "1d6",
+            "damage_mod": -1,
+            "damage_type": "bludgeoning",
+            "reach_ft": 5,
+            "range_ft": null
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ]
+          }
+        ],
+        "features": {
+          "arcane_recovery": {
+            "name": "奥术回想",
+            "uses": 1,
+            "max_uses": 1,
+            "recharge": "long_rest",
+            "max_slot_level_sum": 2
+          }
+        },
+        "conditions": [],
+        "weapon_counts": {
+          "dagger": 1
+        },
+        "creature_type": "humanoid"
+      },
+      "tower_cultist_a": {
+        "id": "tower_cultist_a",
+        "ai": "cultist",
+        "name": "寒鸦邪教徒甲",
+        "aliases": [
+          "邪教徒甲",
+          "教徒甲",
+          "亮处邪教徒",
+          "寒鸦教徒甲",
+          "邪教徒"
+        ],
+        "faction": "hostile",
+        "creature_type": "humanoid",
+        "cr": "1/8",
+        "zone": "watch_hall",
+        "pos": [
+          7,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 12,
+        "hp": 9,
+        "max_hp": 9,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "initiative_bonus": 1,
+        "abilities": {
+          "str": 11,
+          "dex": 12,
+          "con": 10,
+          "int": 10,
+          "wis": 11,
+          "cha": 10
+        },
+        "weapons": [
+          {
+            "id": "ritual_sickle",
+            "name": "仪式弯刀",
+            "attack_bonus": 3,
+            "damage_dice": "1d6",
+            "damage_mod": 1,
+            "damage_type": "slashing",
+            "reach_ft": 5
+          }
+        ],
+        "conditions": []
+      },
+      "tower_cultist_b": {
+        "id": "tower_cultist_b",
+        "ai": "cultist",
+        "name": "寒鸦邪教徒乙",
+        "aliases": [
+          "邪教徒乙",
+          "教徒乙",
+          "暗处邪教徒",
+          "寒鸦教徒乙"
+        ],
+        "faction": "hostile",
+        "creature_type": "humanoid",
+        "cr": "1/8",
+        "zone": "watch_hall",
+        "pos": [
+          10,
+          5
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 12,
+        "hp": 9,
+        "max_hp": 9,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "initiative_bonus": 1,
+        "abilities": {
+          "str": 11,
+          "dex": 12,
+          "con": 10,
+          "int": 10,
+          "wis": 11,
+          "cha": 10
+        },
+        "weapons": [
+          {
+            "id": "ritual_sickle",
+            "name": "仪式弯刀",
+            "attack_bonus": 3,
+            "damage_dice": "1d6",
+            "damage_mod": 1,
+            "damage_type": "slashing",
+            "reach_ft": 5
+          }
+        ],
+        "conditions": []
+      }
+    },
+    "objects": {
+      "west_brazier": {
+        "id": "west_brazier",
+        "kind": "brazier",
+        "name": "西火盆",
+        "aliases": [
+          "西侧火盆",
+          "卫厅西火盆",
+          "火盆甲",
+          "入口火盆",
+          "火盆"
+        ],
+        "holder": "watch_hall",
+        "zone": "watch_hall",
+        "pos": [
+          6,
+          4
+        ],
+        "weight_lb": 40.0,
+        "magical": false,
+        "fixed": true,
+        "flammable": true,
+        "ac": 12,
+        "lit": true,
+        "bright_ft": 15,
+        "dim_extra_ft": 10,
+        "worn_by": null
+      },
+      "east_brazier": {
+        "id": "east_brazier",
+        "kind": "brazier",
+        "name": "东火盆",
+        "aliases": [
+          "东侧火盆",
+          "卫厅东火盆",
+          "火盆乙",
+          "北侧火盆",
+          "熄灭火盆"
+        ],
+        "holder": "watch_hall",
+        "zone": "watch_hall",
+        "pos": [
+          8,
+          6
+        ],
+        "weight_lb": 40.0,
+        "magical": false,
+        "fixed": true,
+        "flammable": true,
+        "ac": 12,
+        "lit": false,
+        "bright_ft": 15,
+        "dim_extra_ft": 10,
+        "worn_by": null
+      },
+      "sanctum_brazier": {
+        "id": "sanctum_brazier",
+        "kind": "brazier",
+        "name": "祭坛火盆",
+        "aliases": [
+          "塔顶火盆",
+          "圣坛火盆",
+          "神坛火盆",
+          "祭坛炭盆"
+        ],
+        "holder": "tower_sanctum",
+        "zone": "tower_sanctum",
+        "pos": [
+          8,
+          11
+        ],
+        "weight_lb": 40.0,
+        "magical": false,
+        "fixed": true,
+        "flammable": true,
+        "ac": 12,
+        "lit": true,
+        "bright_ft": 15,
+        "dim_extra_ft": 10,
+        "worn_by": null
+      },
+      "tinderbox_pc": {
+        "id": "tinderbox_pc",
+        "equipment_id": "tinderbox",
+        "name": "火绒盒",
+        "aliases": [
+          "火绒",
+          "火石",
+          "火折子"
+        ],
+        "holder": "pc",
+        "zone": "snow_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "weight_lb": 1.0,
+        "magical": false,
+        "worn_by": "pc"
+      },
+      "oil_flask_pc": {
+        "id": "oil_flask_pc",
+        "equipment_id": "oil_flask",
+        "name": "随身灯油瓶",
+        "aliases": [
+          "随身灯油",
+          "油瓶"
+        ],
+        "holder": "pc",
+        "zone": "snow_steps",
+        "pos": [
+          6,
+          1
+        ],
+        "weight_lb": 1.0,
+        "magical": false,
+        "flammable": true,
+        "worn_by": "pc"
+      },
+      "watch_key": {
+        "id": "watch_key",
+        "name": "哨塔霜铁钥匙",
+        "aliases": [
+          "霜铁钥匙",
+          "哨塔钥匙",
+          "药房钥匙",
+          "铁钥匙",
+          "钥匙"
+        ],
+        "holder": "west_apothecary",
+        "zone": "west_apothecary",
+        "pos": [
+          1,
+          6
+        ],
+        "weight_lb": 0.5,
+        "magical": false,
+        "worn_by": null,
+        "unlocks": "north_door"
+      },
+      "healing_potion": {
+        "id": "healing_potion",
+        "equipment_id": "potion_of_healing",
+        "name": "治疗药水",
+        "aliases": [
+          "治疗药水",
+          "红药水",
+          "药水",
+          "生命药水"
+        ],
+        "holder": "west_apothecary",
+        "zone": "west_apothecary",
+        "pos": [
+          1,
+          4
+        ],
+        "weight_lb": 0.5,
+        "magical": true,
+        "worn_by": null
+      },
+      "apothecary_oil": {
+        "id": "apothecary_oil",
+        "equipment_id": "oil_flask",
+        "name": "药房灯油壶",
+        "aliases": [
+          "灯油壶",
+          "油壶",
+          "药房灯油",
+          "灯油"
+        ],
+        "holder": "west_apothecary",
+        "zone": "west_apothecary",
+        "pos": [
+          0,
+          5
+        ],
+        "weight_lb": 1.0,
+        "magical": false,
+        "flammable": true,
+        "worn_by": null
+      },
+      "gate_lever": {
+        "id": "gate_lever",
+        "name": "卫厅门闸拉杆",
+        "aliases": [
+          "门闸拉杆",
+          "东侧拉杆",
+          "铁门拉杆",
+          "拉杆",
+          "机关"
+        ],
+        "holder": "watch_hall",
+        "zone": "watch_hall",
+        "pos": [
+          10,
+          6
+        ],
+        "kind": "mechanism",
+        "weight_lb": 4.0,
+        "magical": false,
+        "toggled": false,
+        "controls": "north_door"
+      },
+      "frost_relic": {
+        "id": "frost_relic",
+        "name": "寒鸦冰晶圣印",
+        "aliases": [
+          "冰晶圣印",
+          "寒鸦圣印",
+          "寒鸦圣物",
+          "圣印",
+          "圣物"
+        ],
+        "holder": "tower_sanctum",
+        "zone": "tower_sanctum",
+        "pos": [
+          7,
+          12
+        ],
+        "weight_lb": 1.0,
+        "magical": true,
+        "worn_by": null
+      }
+    },
+    "encounters": {
+      "watch_vanguard": {
+        "id": "watch_vanguard",
+        "label": "寒风卫厅遭遇战",
+        "default": true,
+        "trigger_zones": [
+          "watch_hall",
+          "west_apothecary"
+        ],
+        "roster": [
+          "pc",
+          "tower_cultist_a",
+          "tower_cultist_b"
+        ]
+      },
+      "sanctum_fanatic": {
+        "id": "sanctum_fanatic",
+        "label": "塔顶祭坛 · 寒鸦狂信祭司遭遇战",
+        "trigger_on_enter_zone": "tower_sanctum",
+        "roster": [
+          "pc",
+          "frost_fanatic"
+        ],
+        "spawn_actors": {
+          "frost_fanatic": {
+            "id": "frost_fanatic",
+            "ai": "cultist_fanatic",
+            "name": "寒鸦狂信祭司",
+            "aliases": [
+              "狂信祭司",
+              "狂信徒",
+              "邪教狂信徒",
+              "大祭司",
+              "祭司",
+              "首领"
+            ],
+            "faction": "hostile",
+            "creature_type": "humanoid",
+            "cr": "2",
+            "xp": 450,
+            "zone": "tower_sanctum",
+            "pos": [
+              10,
+              12
+            ],
+            "speed_ft": 30,
+            "reach_ft": 5,
+            "ac": 13,
+            "hp": 44,
+            "max_hp": 44,
+            "temp_hp": 0,
+            "proficiency_bonus": 2,
+            "initiative_bonus": 2,
+            "abilities": {
+              "str": 11,
+              "dex": 14,
+              "con": 12,
+              "int": 10,
+              "wis": 14,
+              "cha": 13
+            },
+            "saving_throw_proficiencies": [
+              "wis"
+            ],
+            "skill_proficiencies": [
+              "persuasion",
+              "religion"
+            ],
+            "spellcasting": {
+              "ability": "wis",
+              "save_dc": 12,
+              "attack_bonus": 4,
+              "slots": {},
+              "max_slots": {},
+              "cantrips": [],
+              "prepared": [
+                "hold_person",
+                "spiritual_weapon"
+              ],
+              "concentration": null
+            },
+            "daily_spells": {
+              "hold_person": {
+                "uses": 1,
+                "max_uses": 1,
+                "level": 2,
+                "recharge": "long_rest"
+              },
+              "spiritual_weapon": {
+                "uses": 2,
+                "max_uses": 2,
+                "level": 2,
+                "recharge": "long_rest"
+              }
+            },
+            "weapons": [
+              {
+                "id": "pact_blade",
+                "name": "契约之刃",
+                "attack_bonus": 4,
+                "damage_dice": "1d8",
+                "damage_mod": 2,
+                "damage_type": "slashing",
+                "extra_damage_dice": "2d6",
+                "extra_damage_type": "necrotic",
+                "reach_ft": 5
+              }
+            ],
+            "conditions": []
+          }
+        }
+      }
+    },
+    "traps": {
+      "frost_snare": {
+        "id": "frost_snare",
+        "name": "霜丝绊索",
+        "aliases": [
+          "绊索",
+          "冰丝绊索",
+          "绊索陷阱",
+          "陷阱"
+        ],
+        "zone": "watch_hall",
+        "pos": [
+          4,
+          7
+        ],
+        "armed": true,
+        "discovered": false,
+        "discover_dc": 12,
+        "disarm_dc": 12,
+        "save_dc": 13,
+        "damage": "1d6",
+        "damage_type": "piercing"
+      }
+    },
+    "victory": {
+      "id": "frost_watch_relic_secured",
+      "relic_object_id": "frost_relic",
+      "require_encounter_cleared": "sanctum_fanatic",
+      "title": "寒鸦圣印重光",
+      "text": "寒鸦狂信祭司在散碎的暗影祷词中倒下，寒鸦冰晶圣印已在你掌中，风雪孤塔的邪教异动终于平息。",
+      "scene": "祭坛火盆的橘红余火映着澄澈的冰晶圣印，塔外风雪渐渐停歇，你可以从容携圣印返回寒鸦岭。"
+    },
+    "character_presets": {
+      "wizard": {
+        "id": "wizard",
+        "name": "林岚",
+        "class_name": "法师",
+        "summary": "3 级法师 · 控场与爆发兼备（云雾术 / 大步奔行 / 灼热射线 / 蛛网术 / 油腻术 / 魔法飞弹 / 法师之手 / 奥术回想）",
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是林岚，一名 3 级法师，此刻站在雪阶前哨（6,1），随身带着橡木短棍、匕首、火绒盒与随身灯油瓶，法术书里备妥了戏法（火焰箭、法师之手、次级幻象）与法术（护盾术、魔法飞弹、油腻术、定身术、迷踪步、灼热射线、蛛网术、云雾术、大步奔行）。\n\n你可以用自由中文行动——例如施放「火焰箭」远程点燃东火盆（8,6）照亮暗处、借石柱掩护施放「灼热射线」或「蛛网术」，或推开西药房木门寻找霜铁钥匙与治疗药水，再前往塔顶祭坛迎战施法首领并打断其专注。"
+      },
+      "fighter": {
+        "id": "fighter",
+        "name": "沈岳",
+        "class_name": "战士",
+        "summary": "3 级战士 · 高甲前排与爆发斩杀（重甲 AC 16 / HP 28 / 长剑长弓 / 回气×2 / 动作如潮）",
+        "actor": {
+          "id": "pc",
+          "name": "沈岳",
+          "faction": "party",
+          "class_id": "fighter",
+          "class_name": "战士",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 16,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 16,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "con"
+          ],
+          "skill_proficiencies": [
+            "athletics",
+            "perception",
+            "intimidation",
+            "survival"
+          ],
+          "weapons": [
+            {
+              "id": "longsword",
+              "name": "长剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "longbow",
+              "name": "长弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d8",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                150,
+                600
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "second_wind": {
+              "name": "回气",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            },
+            "action_surge": {
+              "name": "动作如潮",
+              "uses": 1,
+              "max_uses": 1,
+              "recharge": "short_rest"
+            }
+          },
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是沈岳，一名 3 级战士（重甲 AC 16 / HP 28），此刻站在雪阶前哨（6,1），身佩长剑、手斧与长弓，腰间挂着火绒盒与随身灯油瓶，掌握「回气」「动作如潮」与近战擒抱推击技法。\n\n你可以用自由中文行动——例如稳步踏入亮区借石柱掩护斩杀邪教徒、用附赠动作以火绒盒点燃东火盆驱散黑暗，或直抵东侧拨动卫厅门闸拉杆（10,6）开启祭坛霜铁门，迎战塔顶施法首领。"
+      },
+      "cleric": {
+        "id": "cleric",
+        "name": "陆明薇",
+        "class_name": "牧师",
+        "summary": "3 级牧师 · 圣光支援与净化防线（重甲持盾 AC 18 / 虔诚护盾 / 次级复原术 / 灵体武器 / 圣火术 / 曳光弹 / 驱散不死）",
+        "actor": {
+          "id": "pc",
+          "name": "陆明薇",
+          "faction": "party",
+          "class_id": "cleric",
+          "class_name": "牧师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 14,
+            "dex": 10,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 12
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "insight",
+            "medicine",
+            "religion",
+            "perception"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "sacred_flame"
+            ],
+            "prepared": [
+              "bless",
+              "cure_wounds",
+              "healing_word",
+              "guiding_bolt",
+              "spiritual_weapon",
+              "shield_of_faith",
+              "lesser_restoration"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "mace",
+              "name": "钉头锤",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "channel_divinity": {
+              "name": "引导神力",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是陆明薇，一名 3 级牧师（链甲盾牌 AC 18 / HP 24），此刻站在雪阶前哨（6,1），手持战锤与圣徽，随身带着火绒盒与灯油瓶，备妥「圣火术」「曳光弹」「祝福术」「疗伤术」「治疗真言」「虔诚护盾」「灵体武器」「次级复原术」与引导神力。\n\n你可以用自由中文行动——例如开启「虔诚护盾」稳守阵线、用「圣火术」忽略掩护打击敌军，或在暗厅中点燃东火盆照亮视野，面对塔顶狂信祭司时更可凭「灵体武器」与高感知豁免抗衡《定身术》。"
+      },
+      "rogue": {
+        "id": "rogue",
+        "name": "谢无咎",
+        "class_name": "游荡者",
+        "summary": "3 级游荡者 · 隐匿偷袭与稳瞄撬锁（镶钉皮甲 AC 15 / 灵巧动作 / 稳瞄 / 偷袭 +2d6 / 盗贼工具）",
+        "starting_objects": {
+          "thieves_tools": {
+            "id": "thieves_tools",
+            "equipment_id": "thieves_tools",
+            "name": "盗贼工具",
+            "holder": "pc",
+            "zone": "snow_steps",
+            "pos": [
+              6,
+              1
+            ],
+            "weight_lb": 1.0,
+            "magical": false,
+            "worn_by": "pc"
+          }
+        },
+        "actor": {
+          "id": "pc",
+          "name": "谢无咎",
+          "faction": "party",
+          "class_id": "rogue",
+          "class_name": "游荡者",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 14,
+            "int": 12,
+            "wis": 12,
+            "cha": 10
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "int"
+          ],
+          "skill_proficiencies": [
+            "stealth",
+            "sleight_of_hand",
+            "acrobatics",
+            "perception"
+          ],
+          "tool_proficiencies": [
+            "thieves_tools"
+          ],
+          "traits": [
+            "cunning_action",
+            "sneak_attack",
+            "steady_aim"
+          ],
+          "weapons": [
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            },
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "features": {},
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是谢无咎，一名 3 级游荡者（皮甲 AC 15 / HP 24），此刻站在雪阶前哨（6,1），携有短剑、短弓、匕首、盗贼工具、火绒盒与灯油瓶，精通「灵巧动作」「稳瞄」与 2d6「偷袭」。\n\n你可以用自由中文行动——例如善用石柱掩护与暗影隐匿发动偷袭、熄灭或点燃火盆掌控明暗节奏，还可直接潜至祭坛霜铁门（8,8）用盗贼工具撬锁，绕开机关直取塔顶圣印。"
+      },
+      "barbarian": {
+        "id": "barbarian",
+        "name": "霍震山",
+        "class_name": "野蛮人",
+        "summary": "3 级野蛮人 · 狂暴抗性与鲁莽猛攻（无甲防御 AC 15 / HP 35 / 巨斧 / 手斧×2 投掷 / 狂暴×3 / 狂乱 +2d6 / 危险感知）",
+        "actor": {
+          "id": "pc",
+          "name": "霍震山",
+          "faction": "party",
+          "class_id": "barbarian",
+          "class_name": "野蛮人",
+          "hit_die": 12,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 35,
+          "max_hp": 35,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 16,
+            "dex": 14,
+            "con": 16,
+            "int": 8,
+            "wis": 12,
+            "cha": 10
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "con"
+          ],
+          "skill_proficiencies": [
+            "athletics",
+            "perception",
+            "intimidation",
+            "survival"
+          ],
+          "traits": [
+            "reckless_attack",
+            "danger_sense",
+            "frenzy"
+          ],
+          "weapons": [
+            {
+              "id": "greataxe",
+              "name": "巨斧",
+              "attack_bonus": 5,
+              "damage_dice": "1d12",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "handaxe",
+              "name": "手斧",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "weapon_counts": {
+            "handaxe": 2
+          },
+          "features": {
+            "rage": {
+              "name": "狂暴",
+              "uses": 3,
+              "max_uses": 3,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是霍震山，一名 3 级狂战士野蛮人（无甲防御 AC 15 / HP 35），此刻站在雪阶前哨（6,1），手提巨斧与两柄手斧，随身备有火绒盒与灯油瓶，掌握「狂暴」「鲁莽攻击」「狂乱」与「危险感知」。\n\n你可以用自由中文行动——例如开启「狂暴」硬顶斩击压制卫厅邪教徒、用火绒盒点亮东火盆照出暗处伏兵，再强袭塔顶祭坛，以猛烈重击逼迫狂信祭司频繁进行专注豁免。"
+      },
+      "paladin": {
+        "id": "paladin",
+        "name": "裴承曜",
+        "class_name": "圣武士",
+        "summary": "3 级圣武士 · 奉献誓言与圣光斩杀（重甲持盾 AC 18 / HP 28 / 长剑 / 标枪×2 投掷 / 至圣斩 / 圣手治疗池 15 / 圣化武器 / 虔诚护盾）",
+        "actor": {
+          "id": "pc",
+          "name": "裴承曜",
+          "faction": "party",
+          "class_id": "paladin",
+          "class_name": "圣武士",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 16,
+            "dex": 10,
+            "con": 14,
+            "int": 8,
+            "wis": 12,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "athletics",
+            "insight",
+            "intimidation",
+            "persuasion"
+          ],
+          "traits": [
+            "paladins_smite",
+            "sacred_weapon"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 3
+            },
+            "max_slots": {
+              "1": 3
+            },
+            "cantrips": [],
+            "prepared": [
+              "divine_smite",
+              "shield_of_faith",
+              "bless",
+              "cure_wounds"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "longsword",
+              "name": "长剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "javelin",
+              "name": "标枪",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                30,
+                120
+              ]
+            }
+          ],
+          "weapon_counts": {
+            "javelin": 2
+          },
+          "features": {
+            "channel_divinity": {
+              "name": "引导神力",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            },
+            "lay_on_hands": {
+              "name": "圣手治疗池",
+              "uses": 15,
+              "max_uses": 15,
+              "recharge": "long_rest"
+            },
+            "paladins_smite": {
+              "name": "免费至圣斩",
+              "uses": 1,
+              "max_uses": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是裴承曜，一名 3 级奉献誓言圣武士（链甲盾牌 AC 18 / HP 28），此刻站在雪阶前哨（6,1），佩长剑与三支标枪，随身携带火绒盒与灯油瓶，掌握「圣手治疗（15 点）」「至圣斩」「圣化武器」「虔诚护盾」「祝福术」与「次级复原术」。\n\n你可以用自由中文行动——例如以「圣化武器」或「虔诚护盾」稳步推进卫厅、点亮火盆驱散寒鸦暗影，迎战塔顶狂信祭司时用「至圣斩」高额爆发一举击碎其专注。"
+      },
+      "ranger": {
+        "id": "ranger",
+        "name": "顾长风",
+        "class_name": "游侠",
+        "summary": "3 级游侠 · 猎人远程狙击与自然控场（镶钉皮甲 AC 15 / HP 28 / 长弓+箭术 / 短剑 / 匕首投掷 / 宿敌免费猎人印记 / 巨像杀手 / 纠缠术 / 大步奔行）",
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是顾长风，一名 3 级猎人游侠（鳞甲 AC 15 / HP 28），此刻站在雪阶前哨（6,1），背负长弓与短剑，携有火绒盒与灯油瓶，备妥「猎人印记」「巨像杀手」「大步奔行」「纠缠术」与「疗伤术」。\n\n你可以用自由中文行动——例如给前排邪教徒挂上「猎人印记」配合「大步奔行」跨越冰面困难地形，或用火绒盒点亮东火盆锁定暗处目标，在塔顶以持续远程火力压制施法首领。",
+        "actor": {
+          "id": "pc",
+          "name": "顾长风",
+          "faction": "party",
+          "class_id": "ranger",
+          "class_name": "游侠",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 12,
+            "dex": 16,
+            "con": 14,
+            "int": 10,
+            "wis": 14,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "dex"
+          ],
+          "skill_proficiencies": [
+            "perception",
+            "stealth",
+            "survival"
+          ],
+          "traits": [
+            "archery",
+            "colossus_slayer"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 12,
+            "attack_bonus": 4,
+            "slots": {
+              "1": 3
+            },
+            "max_slots": {
+              "1": 3
+            },
+            "cantrips": [],
+            "prepared": [
+              "hunters_mark",
+              "entangle",
+              "longstrider",
+              "cure_wounds",
+              "fog_cloud"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "longbow",
+              "name": "长弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                150,
+                600
+              ]
+            },
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "features": {
+            "favored_enemy": {
+              "name": "宿敌（猎人印记）",
+              "uses": 2,
+              "max_uses": 2,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        }
+      },
+      "warlock": {
+        "id": "warlock",
+        "name": "江寒鸦",
+        "class_name": "邪术师",
+        "summary": "3 级邪术师 · 邪魔宗主短休契约与斥力控场（镶钉皮甲 AC 14 / HP 24 / 契约 2 环位×2 短休全回 / 魔能爆+苦痛+斥力击退 / 黑暗赐福 +6 临时HP / 脆弱诅咒 / 炼狱叱喝 / 灼热射线）",
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是江寒鸦，一名 3 级邪魔宗主邪术师（皮甲 AC 14 / HP 24），此刻站在雪阶前哨（6,1），握着魔杖与匕首，携有火绒盒与灯油瓶，掌握「魔能爆」「斥力魔能爆」「脆弱诅咒」「炼狱叱喝」「迷踪步」与 2 环契约魔法。\n\n你可以用自由中文行动——例如用「斥力魔能爆」把敌人推入冰面或打断塔顶祭司的专注、受击时以「炼狱叱喝」反灼狂信祭司，并借助短休回满契约位从容闯关。",
+        "actor": {
+          "id": "pc",
+          "name": "江寒鸦",
+          "faction": "party",
+          "class_id": "warlock",
+          "class_name": "邪术师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 8,
+            "dex": 14,
+            "con": 14,
+            "int": 12,
+            "wis": 10,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "arcana",
+            "intimidation"
+          ],
+          "traits": [
+            "pact_magic",
+            "agonizing_blast",
+            "repelling_blast",
+            "dark_ones_blessing"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "2": 2
+            },
+            "max_slots": {
+              "2": 2
+            },
+            "cantrips": [
+              "eldritch_blast",
+              "mage_hand"
+            ],
+            "prepared": [
+              "hex",
+              "hellish_rebuke",
+              "misty_step",
+              "hold_person",
+              "scorching_ray"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            },
+            {
+              "id": "quarterstaff",
+              "name": "橡木短棍",
+              "attack_bonus": 1,
+              "damage_dice": "1d6",
+              "damage_mod": -1,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "features": {},
+          "conditions": [],
+          "creature_type": "humanoid"
+        }
+      },
+      "monk": {
+        "id": "monk",
+        "name": "沈青锋",
+        "class_name": "武僧",
+        "summary": "3 级武僧 · 散打宗高速机动与拨挡反制（无甲防御 AC 16 / 移速 40ft / HP 24 / 专注点 3/3 短休全回 / 武艺附赠徒手 1d6+3 / 疾风连击附带扰乱·推击15ft·击倒 / 坚毅防御 / 疾步如风 / 拨挡攻击减伤 1d10+6 与零伤反制）",
+        "actor": {
+          "id": "pc",
+          "name": "沈青锋",
+          "faction": "party",
+          "class_id": "monk",
+          "class_name": "武僧",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 16,
+          "armor_category": "none",
+          "shield": false,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "dex"
+          ],
+          "skill_proficiencies": [
+            "acrobatics",
+            "insight",
+            "perception",
+            "stealth"
+          ],
+          "traits": [
+            "unarmored_defense",
+            "unarmored_movement",
+            "martial_arts",
+            "monks_focus",
+            "deflect_attacks",
+            "open_hand_technique"
+          ],
+          "weapons": [
+            {
+              "id": "quarterstaff",
+              "name": "木棍",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            }
+          ],
+          "features": {
+            "monks_focus": {
+              "name": "武僧专注点",
+              "uses": 3,
+              "max_uses": 3,
+              "recharge": "short_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是沈青锋，一名 3 级散打宗武僧（无甲防御 AC 16 / HP 24 / 移速 40ft），此刻站在雪阶前哨（6,1），持橡木短棍与匕首，携有火绒盒与灯油瓶，掌握 3 点专注点、「疾风连击」「散打技法」「坚毅防御」「疾步如风」与「拨挡攻击」。\n\n你可以用自由中文行动——例如借 40ft 高移速轻盈越过冰面与火盆、以「疾风连击」多次打击触发狂信祭司多轮专注豁免，更能用「拨挡攻击」正面偏转其「契约之刃」的挥砍重击。"
+      },
+      "sorcerer": {
+        "id": "sorcerer",
+        "name": "苏绯烟",
+        "class_name": "术士",
+        "summary": "3 级术士 · 龙族血脉与超魔爆发（龙族韧性无甲 AC 15 / HP 23 / 1环×4·2环×2 / 天生魔力 DC+1 与法术攻击优势 / 术法点 3/3 槽点互换 / 超魔瞬发·极效 / 15ft 锥形燃烧之手 / 灼热射线）",
+        "actor": {
+          "id": "pc",
+          "name": "苏绯烟",
+          "faction": "party",
+          "class_id": "sorcerer",
+          "class_name": "术士",
+          "hit_die": 6,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "armor_category": "none",
+          "hp": 23,
+          "max_hp": 23,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 8,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "con",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "arcana",
+            "deception",
+            "intimidation",
+            "persuasion"
+          ],
+          "traits": [
+            "innate_sorcery",
+            "font_of_magic",
+            "metamagic_quickened",
+            "metamagic_heightened",
+            "draconic_resilience"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "fire_bolt",
+              "mage_hand",
+              "minor_illusion"
+            ],
+            "prepared": [
+              "burning_hands",
+              "shield",
+              "magic_missile",
+              "scorching_ray",
+              "hold_person",
+              "misty_step"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            },
+            {
+              "id": "quarterstaff",
+              "name": "木棍",
+              "attack_bonus": 1,
+              "damage_dice": "1d6",
+              "damage_mod": -1,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "features": {
+            "innate_sorcery": {
+              "name": "天生魔力",
+              "uses": 2,
+              "max_uses": 2,
+              "recharge": "long_rest"
+            },
+            "sorcery_points": {
+              "name": "术法点",
+              "uses": 3,
+              "max_uses": 3,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是苏绯烟，一名 3 级龙族血脉术士（龙鳞护体 AC 15 / HP 23），此刻站在雪阶前哨（6,1），携匕首、火绒盒与灯油瓶，备妥「火焰箭」「燃烧之手」「魔法飞弹」「护盾术」「灼热射线」「迷踪步」，并掌握「天生魔力」与「瞬发/极效超魔」。\n\n你可以用自由中文行动——例如施放「火焰箭」或「燃烧之手」一面烧敌一面点燃东火盆照亮暗厅，开启「天生魔力」后以多束「灼热射线」连番轰击迫使塔顶首领连续投专注豁免。"
+      },
+      "bard": {
+        "id": "bard",
+        "name": "白疏影",
+        "class_name": "吟游诗人",
+        "summary": "3 级吟游诗人 · 逸闻学院控场与嘲弄反制（镶钉皮甲 AC 14 / HP 24 / 1环×4·2环×2 / 诗人激励 d6×3 尖刻嘲弄双段反应窗 / 万事通技能半熟练+1 / 恶言相加 1d6 / 治疗真言 / 妖火显形 / 粉碎音波 3d8）",
+        "actor": {
+          "id": "pc",
+          "name": "白疏影",
+          "faction": "party",
+          "class_id": "bard",
+          "class_name": "吟游诗人",
+          "subclass": "college_of_lore",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "armor_category": "light",
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 8,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "perception",
+            "stealth",
+            "persuasion",
+            "performance",
+            "arcana",
+            "insight"
+          ],
+          "skill_expertise": [
+            "perception",
+            "stealth"
+          ],
+          "traits": [
+            "jack_of_all_trades",
+            "bardic_inspiration",
+            "cutting_words",
+            "expertise"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "vicious_mockery",
+              "mage_hand"
+            ],
+            "prepared": [
+              "healing_word",
+              "faerie_fire",
+              "longstrider",
+              "shatter",
+              "hold_person",
+              "lesser_restoration"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 2
+          },
+          "features": {
+            "bardic_inspiration": {
+              "name": "诗人激励",
+              "uses": 3,
+              "max_uses": 3,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是白疏影，一名 3 级逸闻学院吟游诗人（镶钉皮甲 AC 14 / HP 24），此刻站在雪阶前哨（6,1），持细剑、匕首、鲁特琴、火绒盒与灯油瓶，掌握「万事通」、3 枚 d6 诗人激励（支持「尖刻嘲弄」双段反应与附赠授予盟友激励骰）以及「恶言相加」「治疗真言」「妖火」「粉碎音波」。\n\n你可以用自由中文行动——例如用「妖火」在暗厅中勾出隐藏敌影并提供 10ft 微光、若有战友同行可用附赠动作「给予战友诗人激励」逆转险骰，对战狂信祭司时用「尖刻嘲弄」大幅削弱其法攻与契约刃爆发。"
+      },
+      "druid": {
+        "id": "druid",
+        "name": "林青萝",
+        "class_name": "德鲁伊",
+        "summary": "3 级德鲁伊 · 大地结社(极地)与荒野形态（守卫者鳞甲持盾 AC 18 / HP 24 / 1环×4·2环×2 / 荒野形态×2(狼·巨狼蛛 +3 临时HP) / 大地之助 2d6 黯蚀+自疗 / 橡棍术 1d8+3 / 星辰微光 / 冷冻射线 / 雷鸣波 10ft 推退 / 月华之光 2d10）",
+        "actor": {
+          "id": "pc",
+          "name": "林青萝",
+          "faction": "party",
+          "class_id": "druid",
+          "class_name": "德鲁伊",
+          "subclass": "circle_of_the_land",
+          "land_type": "polar",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            6,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "armor_category": "medium",
+          "shield": true,
+          "stealth_disadvantage": true,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "int",
+            "wis"
+          ],
+          "skill_proficiencies": [
+            "nature",
+            "perception",
+            "survival",
+            "insight"
+          ],
+          "traits": [
+            "primal_order_warden",
+            "wild_shape",
+            "circle_of_the_land",
+            "land_polar",
+            "lands_aid"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "shillelagh",
+              "starry_wisp",
+              "ray_of_frost"
+            ],
+            "prepared": [
+              "entangle",
+              "healing_word",
+              "longstrider",
+              "thunderwave",
+              "moonbeam",
+              "lesser_restoration",
+              "fog_cloud",
+              "hold_person"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "quarterstaff",
+              "name": "木棍",
+              "attack_bonus": 2,
+              "damage_dice": "1d6",
+              "damage_mod": 0,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "features": {
+            "wild_shape": {
+              "name": "荒野形态",
+              "uses": 2,
+              "max_uses": 2,
+              "recharge": "long_rest",
+              "short_rest_recover": 1
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        },
+        "opening_scene": "寒鸦岭的冷风卷着细雪掠过残破石阶，暮色微光洒在雪阶前哨的青灰石面上。北面拱口通往幽暗的寒风卫厅——西火盆（6,4）正燃着橘红炭火，照亮厅中半身掩护石柱（5,4）与前方 15 英尺处持刀戒备的寒鸦邪教徒甲（7,4）；东侧的东火盆（8,6）已熄灭，冰面（5,6）（6,6）（7,5）泛着暗光，石柱（9,5）后的卫厅深处沉在黑暗之中。西面是紧闭的西药房木门（3,5），北端则是上锁的祭坛霜铁门（8,8），据说寒鸦狂信祭司正带着冰晶圣印盘踞在塔顶祭坛。\n\n你是林青萝，一名 3 级大地结社（极地）德鲁伊（AC 18 / HP 24），此刻站在雪阶前哨（6,1），持木棍、盾牌、火绒盒与灯油瓶，掌握「荒野形态」（狼 / 巨狼蛛，均具 60ft 黑暗视觉，巨狼蛛更有 10ft 盲视穿透黑暗与浓雾）、「大地之助」以及「橡棍术」「星辰微光」「冷冻射线」「雷鸣波」「月华之光」。\n\n你可以用自由中文行动——例如化身狼或巨狼蛛凭 60ft 黑暗视觉 / 10ft 盲视直接洞穿卫厅黑暗、用「星辰微光」或「月华之光」以微光照亮暗角，并在塔顶以「月华之光」持续压制寒鸦狂信祭司的专注。"
+      }
+    },
+    "companion_presets": {
+      "fighter": {
+        "id": "fighter",
+        "name": "顾砚",
+        "class_name": "战士",
+        "role_label": "铁卫前排",
+        "summary": "3 级铁卫战士 · AC 16 / HP 28 / 长剑+长弓 / 回气×2·动作如潮；前排扛线、贴敌激活队友偷袭与狼形集群战术，并可近身稳定濒死主角。",
+        "actor": {
+          "id": "ally",
+          "name": "顾砚",
+          "faction": "party",
+          "class_id": "fighter",
+          "class_name": "战士",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            5,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 16,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 16,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "con"
+          ],
+          "skill_proficiencies": [
+            "athletics",
+            "perception",
+            "intimidation",
+            "survival"
+          ],
+          "weapons": [
+            {
+              "id": "longsword",
+              "name": "长剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "longbow",
+              "name": "长弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d8",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                150,
+                600
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "second_wind": {
+              "name": "回气",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            },
+            "action_surge": {
+              "name": "动作如潮",
+              "uses": 1,
+              "max_uses": 1,
+              "recharge": "short_rest"
+            }
+          },
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "creature_type": "humanoid"
+        }
+      },
+      "cleric": {
+        "id": "cleric",
+        "name": "沈清和",
+        "class_name": "牧师",
+        "role_label": "援护治疗",
+        "summary": "3 级援护牧师 · AC 18 / HP 24 / 1环×4·2环×2 / 疗伤术·治疗真言·虔诚护盾·次级复原术·圣火术 / 医药 +5；专注急救拉起与前线援护。",
+        "actor": {
+          "id": "ally",
+          "name": "沈清和",
+          "faction": "party",
+          "class_id": "cleric",
+          "class_name": "牧师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            5,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 14,
+            "dex": 10,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 12
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "insight",
+            "medicine",
+            "religion",
+            "perception"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "sacred_flame"
+            ],
+            "prepared": [
+              "bless",
+              "cure_wounds",
+              "healing_word",
+              "guiding_bolt",
+              "spiritual_weapon",
+              "shield_of_faith",
+              "lesser_restoration"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "mace",
+              "name": "钉头锤",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "channel_divinity": {
+              "name": "引导神力",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "creature_type": "humanoid"
+        }
+      },
+      "rogue": {
+        "id": "rogue",
+        "name": "夜雀",
+        "class_name": "游荡者",
+        "role_label": "贴敌偷袭",
+        "summary": "3 级盗贼游荡者 · AC 15 / HP 24 / 短剑+短弓+匕首×2 / 偷袭 +2d6·灵巧动作；配合主角贴敌或协助干扰打出高频精准爆发。",
+        "actor": {
+          "id": "ally",
+          "name": "夜雀",
+          "faction": "party",
+          "class_id": "rogue",
+          "class_name": "游荡者",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            5,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 14,
+            "int": 12,
+            "wis": 12,
+            "cha": 10
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "int"
+          ],
+          "skill_proficiencies": [
+            "stealth",
+            "sleight_of_hand",
+            "acrobatics",
+            "perception"
+          ],
+          "tool_proficiencies": [
+            "thieves_tools"
+          ],
+          "traits": [
+            "cunning_action",
+            "sneak_attack",
+            "steady_aim"
+          ],
+          "weapons": [
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            },
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "features": {},
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          },
+          "creature_type": "humanoid"
+        },
+        "starting_objects": {
+          "thieves_tools_ally": {
+            "id": "thieves_tools_ally",
+            "equipment_id": "thieves_tools",
+            "name": "盗贼工具",
+            "holder": "ally",
+            "zone": "snow_steps",
+            "pos": [
+              5,
+              1
+            ],
+            "weight_lb": 1.0,
+            "magical": false,
+            "worn_by": "ally"
+          }
+        }
+      },
+      "bard": {
+        "id": "bard",
+        "name": "江弦",
+        "class_name": "吟游诗人",
+        "role_label": "控场急救",
+        "summary": "3 级逸闻吟游诗人 · AC 14 / HP 24 / 1环×4·2环×2 / 恶言相加·治疗真言·妖火显形·大步奔行·次级复原术；远程压制与附赠急救。",
+        "actor": {
+          "id": "ally",
+          "name": "江弦",
+          "faction": "party",
+          "class_id": "bard",
+          "class_name": "吟游诗人",
+          "subclass": "college_of_lore",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "snow_steps",
+          "pos": [
+            5,
+            1
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "armor_category": "light",
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 8,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "perception",
+            "stealth",
+            "persuasion",
+            "performance",
+            "arcana",
+            "insight"
+          ],
+          "skill_expertise": [
+            "perception",
+            "stealth"
+          ],
+          "traits": [
+            "jack_of_all_trades",
+            "bardic_inspiration",
+            "cutting_words",
+            "expertise"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "vicious_mockery",
+              "mage_hand"
+            ],
+            "prepared": [
+              "healing_word",
+              "faerie_fire",
+              "longstrider",
+              "shatter",
+              "hold_person",
+              "lesser_restoration"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 2
+          },
+          "features": {
+            "bardic_inspiration": {
+              "name": "诗人激励",
+              "uses": 3,
+              "max_uses": 3,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "creature_type": "humanoid"
+        }
+      }
+    }
+  }
+}

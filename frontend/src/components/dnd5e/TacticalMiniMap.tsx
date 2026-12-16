@@ -41,6 +41,7 @@ function shortTokenText(label: string, kind: string): string {
   if (kind === 'trap') return '陷';
   if (kind === 'summon') return label.includes('灵体') ? '灵' : '手';
   if (kind === 'hostile') {
+    if (label.includes('祭司') || label.includes('狂信')) return '祭';
     if (label.includes('甲') && !label.includes('铠')) return '甲';
     if (label.includes('乙')) return '乙';
     if (label.includes('铠甲')) return '铠';
@@ -50,10 +51,11 @@ function shortTokenText(label: string, kind: string): string {
     if (label.includes('僵尸') || label.includes('敲钟')) return '尸';
     return label.slice(0, 1) || '敌';
   }
+  if (label.includes('火盆') || label.includes('炭盆')) return '火';
   if (label.includes('钥匙')) return '钥';
   if (label.includes('羊皮纸') || label.includes('密卷')) return '卷';
   if (label.includes('镇钟') || label.includes('钟铃')) return '铃';
-  if (label.includes('符印')) return '印';
+  if (label.includes('符印') || label.includes('圣印')) return '印';
   if (label.includes('钟绳')) return '绳';
   if (label.includes('拉杆') || label.includes('机关')) return '机';
   if (label.includes('灯油') || label.includes('油壶')) return '油';
@@ -219,7 +221,7 @@ function buildTileActions(
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (cellInfo?.lands_aid_ok && dnd?.can_lands_aid) {
       const pcInSphere = (pcPos[0] - x) ** 2 + (pcPos[1] - y) ** 2 <= 4;
@@ -451,7 +453,14 @@ function buildTileActions(
       for (const item of objectsAtCell) {
         const isMech =
           item.id === 'portcullis_lever' || item.id === 'bell_rope' || /拉杆|钟绳|机关/.test(item.label);
-        if (!isMech) {
+        const isBrazier = item.object_kind === 'brazier' || /火盆|炭盆/.test(item.label);
+        if (isBrazier) {
+          if (item.light_ok) {
+            chips.push({ label: `点燃${item.label}`, command: `点燃${item.label}` });
+          } else if (item.extinguish_ok) {
+            chips.push({ label: `熄灭${item.label}`, command: `熄灭${item.label}` });
+          }
+        } else if (!isMech) {
           chips.push({ label: `拿起${item.label}`, command: `拿起${item.label}` });
         }
       }
@@ -481,10 +490,13 @@ function buildTileActions(
         ? ' · 濒死(已稳定)'
         : ' · 濒死未稳定'
       : '';
-    const title = `战友 ${ally.label} (${x},${y}) · ${distFt}ft${hpNote}${downNote}${ally.shield_of_faith ? ' · 虔诚护盾' : ''}${ally.longstrider ? ' · 大步奔行' : ''}${ally.prone ? ' · 倒地' : ''}`;
+    const title = `战友 ${ally.label} (${x},${y}) · ${distFt}ft${hpNote}${downNote}${ally.bardic_inspiration ? ` · 激励d${ally.bardic_inspiration.die}` : ''}${ally.shield_of_faith ? ' · 虔诚护盾' : ''}${ally.longstrider ? ' · 大步奔行' : ''}${ally.prone ? ' · 倒地' : ''}`;
 
     if (ally.can_stabilize) {
       chips.push({ label: '稳定战友', command: '稳定战友' });
+    }
+    if (ally.can_grant_bardic_inspiration) {
+      chips.push({ label: '给予诗人激励(d6)', command: `给${ally.label}诗人激励` });
     }
     if (ally.healing_word_slots && ally.healing_word_slots.length > 0) {
       const s = Math.min(...ally.healing_word_slots);
@@ -784,15 +796,34 @@ function buildTileActions(
     const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
     const relicId = dnd?.objective?.relic_id;
     let sawMechanism = false;
+    let sawBrazier: DndTacticalToken | null = null;
     let addedMove = false;
     for (const item of objectsAtCell) {
+      const isBrazier = item.object_kind === 'brazier' || /火盆|炭盆/.test(item.label);
       const isMechanism =
         item.id === 'portcullis_lever' || item.id === 'bell_rope' || /拉杆|钟绳|机关/.test(item.label);
       const isRelic =
         item.id === 'sealed_scroll' ||
         item.id === 'bronze_chime' ||
+        item.id === 'frost_relic' ||
         (Boolean(relicId) && item.id === relicId);
-      if (isMechanism) {
+      if (isBrazier) {
+        sawBrazier = item;
+        if (item.light_ok) {
+          chips.unshift({ label: `点燃${item.label}`, command: `点燃${item.label}` });
+        }
+        if (item.extinguish_ok) {
+          chips.unshift({ label: `熄灭${item.label}`, command: `熄灭${item.label}` });
+        }
+        if (item.fire_bolt_light_ok) {
+          chips.push({ label: `火焰箭点燃${item.label}`, command: `用火焰箭点燃${item.label}` });
+        }
+        const canApproachBrazier = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate;
+        if (distFt > 5 && canApproachBrazier && !addedMove) {
+          chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+          addedMove = true;
+        }
+      } else if (isMechanism) {
         sawMechanism = true;
         if (hasMageHand && canMagicAct && distFt <= 30) {
           const handVerb = item.label.includes('绳') ? '拉动' : '拨动';
@@ -828,13 +859,23 @@ function buildTileActions(
       }
     }
     if (!chips.length) {
+      if (sawBrazier) {
+        return {
+          title: `${title}${sawBrazier.lit ? ' · 已点燃' : ' · 已熄灭'}`,
+          chips: [],
+          note: sawBrazier.lit
+            ? '火盆正在燃烧（明亮 15ft / 微光 25ft），靠近至 5ft 可熄灭'
+            : '火盆已熄灭，靠近至 5ft 可用火绒盒点燃，或以火焰箭/燃烧之手引燃',
+        };
+      }
       if (sawMechanism) {
         return { title, chips: [], note: '被铁栅栏/钟栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开门' };
       }
       return { title, chips: [], note: '当前无法直接交互或移动至此格，可调整站位或结束回合' };
     }
+    const finalTitle = sawBrazier ? `${title}${sawBrazier.lit ? ' · 已点燃' : ' · 已熄灭'}` : title;
     // Keep the same six self actions available when standing on a pickup.
-    return { title, chips: chips.slice(0, objectsAtCell.length + (pc ? 6 : 3)) };
+    return { title: finalTitle, chips: chips.slice(0, objectsAtCell.length + (pc ? 6 : 3)) };
   }
 
   // Empty visible square (or discovered trap square)
@@ -1002,9 +1043,19 @@ export function TacticalMiniMap({
                   y={ry}
                   width={CELL_SIZE}
                   height={CELL_SIZE}
-                  className={isSeen ? styles.cellSeen : styles.cellVisible}
+                  className={
+                    isSeen
+                      ? styles.cellSeen
+                      : cell.light === 'dark'
+                        ? styles.cellDark
+                        : cell.light === 'dim'
+                          ? styles.cellDim
+                          : cell.light === 'bright'
+                            ? styles.cellBright
+                            : styles.cellVisible
+                  }
                 >
-                  <title>{`(${x},${y})${distLabel}${cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}${cell.cover_bonus ? ` · 掩护 +${cell.cover_bonus}` : ''}${cell.hazard === 'ember' ? ' · 炽热炉渣（1d4 火焰）' : ''}`}</title>
+                  <title>{`(${x},${y})${distLabel}${cell.light === 'bright' ? ' · 明亮光照' : cell.light === 'dim' ? ' · 微光（视觉察觉劣势）' : cell.light === 'dark' ? ' · 黑暗（重度遮蔽）' : ''}${cell.terrain === 'ice' ? ' · 冰面（困难地形）' : cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}${cell.cover_bonus ? ` · 掩护 +${cell.cover_bonus}` : ''}${cell.hazard === 'ember' ? ' · 炽热炉渣（1d4 火焰）' : ''}`}</title>
                 </rect>
                 {cell.difficult && (
                   <rect
@@ -1013,7 +1064,7 @@ export function TacticalMiniMap({
                     width={CELL_SIZE - 4}
                     height={CELL_SIZE - 4}
                     rx={3}
-                    className={styles.cellDifficult}
+                    className={cell.terrain === 'ice' ? styles.cellIce : styles.cellDifficult}
                   />
                 )}
                 {cell.hazard === 'ember' && (
@@ -1181,9 +1232,14 @@ export function TacticalMiniMap({
               const cx = rx + CELL_SIZE / 2;
               const cy = ry + CELL_SIZE / 2;
               const glyph = shortTokenText(tok.label, tok.kind);
+              const isBrazierTok =
+                tok.kind === 'object' && (tok.object_kind === 'brazier' || /火盆|炭盆/.test(tok.label));
               const tooltip = [
                 `${tok.label} (${x},${y})`,
                 typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
+                tok.concentration ? `专注：${tok.concentration.spell_name}` : '',
+                tok.bardic_inspiration ? `持有诗人激励 d${tok.bardic_inspiration.die}` : '',
+                isBrazierTok ? (tok.lit ? '已点燃（明亮15ft/微光25ft）' : '已熄灭') : '',
                 tok.prone ? '倒地' : '',
                 tok.grappled ? '受擒' : '',
                 tok.restrained ? '束缚' : '',
@@ -1232,12 +1288,22 @@ export function TacticalMiniMap({
                       y={cy - 6}
                       width={12}
                       height={12}
-                      rx={2}
-                      className={styles.tokObject}
+                      rx={isBrazierTok ? 3.5 : 2}
+                      className={
+                        isBrazierTok
+                          ? tok.lit
+                            ? styles.tokBrazierLit
+                            : styles.tokBrazierUnlit
+                          : styles.tokObject
+                      }
                     >
                       <title>{tooltip}</title>
                     </rect>
-                    <text x={cx} y={cy + 3.2} className={styles.tokTextDark}>
+                    <text
+                      x={cx}
+                      y={cy + 3.2}
+                      className={isBrazierTok && !tok.lit ? styles.tokText : styles.tokTextDark}
+                    >
                       {glyph}
                     </text>
                   </g>
@@ -1273,6 +1339,12 @@ export function TacticalMiniMap({
                   )}
                   {(tok.faerie_fire || tok.starry_wisp_lit) && (
                     <circle cx={cx} cy={cy} r={12.4} className={styles.faerieFireRing} />
+                  )}
+                  {tok.concentration && (
+                    <circle cx={cx} cy={cy} r={12.2} className={styles.concRing} />
+                  )}
+                  {tok.bardic_inspiration && (
+                    <circle cx={cx} cy={cy} r={12.2} className={styles.inspRing} />
                   )}
                   <text x={cx} y={cy + 3.5} className={styles.tokText}>
                     {glyph}
@@ -1371,6 +1443,26 @@ export function TacticalMiniMap({
           {map.cells.some((c) => c.hazard === 'ember') && (
             <>
               <i className={styles.legEmber} />炉渣
+            </>
+          )}
+          {map.cells.some((c) => c.terrain === 'ice') && (
+            <>
+              <i className={styles.legIce} />冰面
+            </>
+          )}
+          {livingTokens.some((t) => t.kind === 'object' && (t.object_kind === 'brazier' || /火盆|炭盆/.test(t.label))) && (
+            <>
+              <i className={styles.legBrazier} />火盆
+            </>
+          )}
+          {map.cells.some((c) => c.light === 'dim') && (
+            <>
+              <i className={styles.legDim} />微光
+            </>
+          )}
+          {map.cells.some((c) => c.light === 'dark') && (
+            <>
+              <i className={styles.legDark} />黑暗
             </>
           )}
           {(map.cells.some((c) => c.obscured) || map.areas.some((a) => a.kind === 'fog_cloud')) && (

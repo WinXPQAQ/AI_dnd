@@ -234,6 +234,36 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     集群战术
                   </span>
                 )}
+                {roll.bardic_inspiration && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-bardic-inspiration">
+                    诗人激励
+                  </span>
+                )}
+                {roll.concentration_save && (
+                  <span className={styles.warlockPill} data-testid="dnd-roll-concentration">
+                    专注豁免
+                  </span>
+                )}
+                {roll.hold_person && (
+                  <span className={styles.warlockPill} data-testid="dnd-roll-hold-person">
+                    定身术
+                  </span>
+                )}
+                {roll.spiritual_weapon && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-spiritual-weapon">
+                    灵体武器
+                  </span>
+                )}
+                {roll.pact_blade && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-pact-blade">
+                    契约之刃
+                  </span>
+                )}
+                {roll.brazier_ignite && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-brazier-ignite">
+                    火盆引燃
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知
@@ -255,6 +285,9 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 <strong className={styles.total}>{roll.total}</strong>
                 {typeof roll.cutting_words_total === 'number' && (
                   <span className={styles.bardPill}>嘲弄后 {roll.cutting_words_total}</span>
+                )}
+                {typeof roll.bardic_inspiration_total === 'number' && (
+                  <span className={styles.bardPill}>激励后 {roll.bardic_inspiration_total}</span>
                 )}
                 {badge && <span className={styles.outcome}>{badge.text}</span>}
               </div>

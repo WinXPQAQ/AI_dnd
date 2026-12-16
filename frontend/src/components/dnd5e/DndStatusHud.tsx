@@ -61,6 +61,12 @@ function bandLabel(band?: string, ft?: number | null): string {
   return base;
 }
 
+const STANCE_OPTIONS = [
+  { id: 'balanced', label: '均衡', command: '战友切换均衡姿态', title: '均衡协同：优先救援，兼顾协助、援护与输出' },
+  { id: 'guard', label: '护卫', command: '战友切换护卫姿态', title: '贴身护卫：优先救援，随后靠拢主角并协助干扰' },
+  { id: 'aggressive', label: '进攻', command: '战友切换进攻姿态', title: '主动进攻：优先救援，随后集火合法可见敌方' },
+] as const;
+
 export function DndStatusHud({
   dnd,
   busy = false,
@@ -381,6 +387,16 @@ export function DndStatusHud({
                   {dnd.companion.conditions.join('·')}
                 </span>
               )}
+              {dnd.companion.bardic_inspiration && (
+                <span
+                  className={styles.companionInspBadge}
+                  data-testid="dnd-companion-inspiration"
+                  title={`战友持有诗人激励骰 1d${dnd.companion.bardic_inspiration.die}（余 ${dnd.companion.bardic_inspiration.remaining_sec} 秒，公开攻击或豁免差 1–6 自动加掷）`}
+                >
+                  <Music size={10} aria-hidden="true" />
+                  激励 d{dnd.companion.bardic_inspiration.die}
+                </span>
+              )}
               {dnd.companion.spell_slots &&
                 Object.entries(dnd.companion.spell_slots)
                   .filter(([, tier]) => tier.max > 0)
@@ -394,6 +410,40 @@ export function DndStatusHud({
           {dnd.can_advance_rescue && (
             <span className={styles.companionRescueTag} data-testid="dnd-can-advance-rescue">
               可推进救援
+            </span>
+          )}
+          {!dnd.companion.dead && (
+            <span
+              className={styles.stanceGroup}
+              role="group"
+              aria-label="战友战术姿态"
+              data-testid="dnd-companion-stance-group"
+            >
+              {STANCE_OPTIONS.map((opt) => {
+                const currentStance = dnd.companion?.stance ?? dnd.companion_stance ?? 'balanced';
+                const isActive = currentStance === opt.id;
+                const stanceAllowed =
+                  !busy &&
+                  !defeated &&
+                  actor.hp > 0 &&
+                  dnd.companion?.can_change_stance !== false &&
+                  dnd.can_change_companion_stance !== false &&
+                  Boolean(onPrefillCommand);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`${styles.stanceBtn} ${isActive ? styles.stanceBtnActive : ''}`}
+                    data-testid={`dnd-companion-stance-${opt.id}`}
+                    aria-pressed={isActive}
+                    disabled={!stanceAllowed || isActive}
+                    title={isActive ? `当前姿态：${opt.title}` : `切换为${opt.title}`}
+                    onClick={() => onPrefillCommand?.(opt.command)}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </span>
           )}
         </div>
@@ -815,6 +865,15 @@ export function DndStatusHud({
                   </span>
                 )}
                 {dist && <span className={styles.initMeta}>{dist}</span>}
+                {entry.concentration && (
+                  <span
+                    className={styles.initConcTag}
+                    data-testid={`dnd-init-conc-${entry.id}`}
+                    title={`正在专注「${entry.concentration.spell_name}」（造成伤害可迫使其进行体质专注豁免）`}
+                  >
+                    专注:{entry.concentration.spell_name}
+                  </span>
+                )}
               </span>
             );
           })}

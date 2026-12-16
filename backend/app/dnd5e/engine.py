@@ -521,7 +521,8 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         return None
     pid = str(pending.get("pending_id", ""))
     options = pending.get("options", ())
-    strict_window = bool(state.get("companion_id")) or any(
+    lighting_enabled = bool(((state.get("grid") or {}).get("lighting") or {}).get("enabled"))
+    strict_window = bool(state.get("companion_id")) or lighting_enabled or any(
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage",
@@ -753,8 +754,9 @@ class Dnd5eEngine:
                 seed["companion_id"] = self.companion_id
                 if isinstance(opening, str) and opening.strip():
                     role_txt = comp.get("role_label") or ally_actor.get("class_name") or "战友"
+                    ax, ay = ally_actor["pos"][0], ally_actor["pos"][1]
                     opening = (
-                        f"{opening}\n\n同行战友「{ally_actor['name']}」（{role_txt}）正守在你身侧 (1,4)，随时准备与你并肩作战。"
+                        f"{opening}\n\n同行战友「{ally_actor['name']}」（{role_txt}）正守在你身侧 ({ax},{ay})，随时准备与你并肩作战。"
                     )
         return seed, opening
 
@@ -854,11 +856,22 @@ class Dnd5eEngine:
         ]
         # Project routes around visible occupants only. Hidden blockers are resolved on movement.
         # Friendly allies can be passed through (SRD p.14), though not ended on.
+        lighting_enabled = bool(((self.state.get("grid") or {}).get("lighting") or {}).get("enabled"))
         connections = []
         pc_pos = pc.get("pos")
-        if pc_pos is not None:
+        if lighting_enabled and _projection is not None and hasattr(_projection, "public_connections"):
+            connections = _projection.public_connections(self.state, player_id="pc", rules=self.rules)
+        elif pc_pos is not None:
             from .grid import TacticalGrid
             tgrid = TacticalGrid(self.state.get("grid") or {}, objects=self.state.get("objects") or {})
+            if lighting_enabled:
+                visible_walkable = {
+                    (int(cell["pos"][0]), int(cell["pos"][1]))
+                    for cell in (dnd_view.get("tactical_map") or {}).get("cells", ())
+                    if cell.get("visibility") == "visible" and not cell.get("obscured")
+                }
+                visible_walkable.add((int(pc_pos[0]), int(pc_pos[1])))
+                tgrid.cells = tgrid.cells & visible_walkable
             pass_occupied = {
                 tuple(row["pos"])
                 for aid, row in self.state.get("actors", {}).items()

@@ -28,11 +28,32 @@
   stroke-width: 0.8;
 }
 
+.cellBright {
+  fill: rgba(68, 76, 94, 0.78);
+  stroke: rgba(242, 206, 124, 0.24);
+  stroke-width: 0.8;
+}
+
+.cellDim {
+  fill: rgba(34, 42, 60, 0.84);
+  stroke: rgba(148, 172, 212, 0.2);
+  stroke-width: 0.8;
+}
+
+.cellDark {
+  fill: rgba(12, 16, 26, 0.94);
+  stroke: rgba(100, 116, 139, 0.18);
+  stroke-width: 0.8;
+}
+
 .clickableTile {
   cursor: pointer;
 }
 
-.clickableTile:hover .cellVisible {
+.clickableTile:hover .cellVisible,
+.clickableTile:hover .cellBright,
+.clickableTile:hover .cellDim,
+.clickableTile:hover .cellDark {
   fill: rgba(68, 82, 110, 0.86);
   stroke: rgba(242, 206, 124, 0.55);
 }
@@ -68,6 +89,14 @@
   stroke: rgba(162, 204, 132, 0.45);
   stroke-width: 0.7;
   stroke-dasharray: 2 2;
+}
+
+.cellIce {
+  fill: rgba(118, 198, 240, 0.24);
+  stroke: rgba(176, 232, 255, 0.65);
+  stroke-width: 0.9;
+  stroke-dasharray: 2.5 1.5;
+  pointer-events: none;
 }
 
 .cellObscured {
@@ -169,6 +198,22 @@
   pointer-events: none;
 }
 
+.concRing {
+  fill: none;
+  stroke: #d59aff;
+  stroke-width: 1.6;
+  stroke-dasharray: 3 1.5;
+  pointer-events: none;
+}
+
+.inspRing {
+  fill: none;
+  stroke: #b9b2ff;
+  stroke-width: 1.5;
+  stroke-dasharray: 2 2;
+  pointer-events: none;
+}
+
 .barrierWall {
   stroke: #9e9686;
   stroke-width: 2.6;
@@ -233,6 +278,18 @@
 .tokObject {
   fill: #d8b262;
   stroke: #fff2cc;
+  stroke-width: 1.1;
+}
+
+.tokBrazierLit {
+  fill: #f08a2c;
+  stroke: #ffe699;
+  stroke-width: 1.4;
+}
+
+.tokBrazierUnlit {
+  fill: #475569;
+  stroke: #94a3b8;
   stroke-width: 1.1;
 }
 
@@ -427,4 +484,22 @@
 
 .legEmber {
   background: #e25624;
+}
+
+.legIce {
+  background: rgba(132, 214, 250, 0.85);
+}
+
+.legBrazier {
+  background: #f08a2c;
+}
+
+.legDim {
+  background: rgba(54, 68, 96, 0.9);
+  border: 1px solid rgba(148, 172, 212, 0.45);
+}
+
+.legDark {
+  background: #0c101a;
+  border: 1px solid rgba(148, 163, 184, 0.45);
 }

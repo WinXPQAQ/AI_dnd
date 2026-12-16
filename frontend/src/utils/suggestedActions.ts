@@ -1116,6 +1116,25 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'upgrade',
         });
       }
+      if (allyTok?.can_grant_bardic_inspiration && chips.length < 4) {
+        chips.push({
+          label: `赋予${allyTok.label}诗人激励`,
+          text: `给${allyTok.label}诗人激励`,
+          kind: 'upgrade',
+        });
+      }
+      const lightableBrazierCombat = mapTokens.find(
+        (t) => t.kind === 'object' && (t.light_ok || t.fire_bolt_light_ok),
+      );
+      if (lightableBrazierCombat && chips.length < 4) {
+        chips.push({
+          label: `点燃${lightableBrazierCombat.label}`,
+          text: lightableBrazierCombat.light_ok
+            ? `点燃${lightableBrazierCombat.label}`
+            : `用火焰箭点燃${lightableBrazierCombat.label}`,
+          kind: 'item',
+        });
+      }
       prependAllyRescueChips(chips);
       return [...chips.slice(0, 4), { label: '退出回合制', text: '退出回合制', kind: 'inspect' }];
     }
@@ -1146,7 +1165,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const sideClosedDoor = closedUnlockedDoors.find((b) => b.id !== sanctumDoorId);
     const sanctumConn = world.location.connections.find((c) => c.id === sanctumZoneId);
     const sideConn = world.location.connections.find(
-      (c) => c.id === 'guard_alcove' || c.id === 'bell_vestry',
+      (c) => c.id === 'guard_alcove' || c.id === 'bell_vestry' || c.id === 'west_apothecary',
     );
     const mechanismTok = mapTokens.find(
       (t) =>
@@ -1157,7 +1176,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const relicTok = mapTokens.find(
       (t) =>
         t.kind === 'object' &&
-        (t.id === relicId || t.id === 'sealed_scroll' || t.id === 'bronze_chime' || t.id === 'ember_sigil'),
+        (t.id === relicId ||
+          t.id === 'sealed_scroll' ||
+          t.id === 'bronze_chime' ||
+          t.id === 'ember_sigil' ||
+          t.id === 'frost_relic'),
     );
     const lockedDoorName =
       lockedDoor?.name ||
@@ -1165,7 +1188,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         ? '钟室铁木门'
         : sanctumDoorId === 'forge_vault_door'
           ? '炉心重铁门'
-          : '祭坛石门');
+          : sanctumDoorId === 'north_door'
+            ? '祭坛霜铁门'
+            : '祭坛石门');
     const mainDoorName = mainClosedDoor?.name || lockedDoorName;
     const lockedDoorCell = lockedDoor ? barrierTargetCell(lockedDoor) : null;
     const nearLockedDoor = Boolean(lockedDoorCell && distFtTo(lockedDoorCell) <= 5);
@@ -1173,6 +1198,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const nearMainDoor = Boolean(mainDoorCell && distFtTo(mainDoorCell) <= 5);
     const sideDoorCell = sideClosedDoor ? barrierTargetCell(sideClosedDoor) : null;
     const nearSideDoor = Boolean(sideDoorCell && distFtTo(sideDoorCell) <= 5);
+    const handSideDoorOk = Boolean(
+      sideClosedDoor && (!dnd.lighting_enabled || !sideDoorCell || distFtTo(sideDoorCell) <= 30),
+    );
+    const handMechOk = Boolean(
+      mechanismTok && (!dnd.lighting_enabled || distFtTo(mechanismTok.pos) <= 30),
+    );
 
     const chips: SuggestedAction[] = [];
 
@@ -1208,13 +1239,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
 
     if (isWizard) {
       if (canMagicAct && !hand) {
-        if (sideClosedDoor) {
+        if (handSideDoorOk) {
           chips.push({
             label: `法师之手推开${sideDoorName}`,
             text: `用法师之手推开${sideDoorName}`,
             kind: 'item',
           });
-        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        } else if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1236,7 +1267,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1270,13 +1301,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: '开启天生魔力', text: '开启天生魔力', kind: 'upgrade' });
       }
       if (canMagicAct && !hand && cantrips.some((s) => s.includes('法师之手'))) {
-        if (sideClosedDoor) {
+        if (handSideDoorOk) {
           chips.push({
             label: `法师之手推开${sideDoorName}`,
             text: `用法师之手推开${sideDoorName}`,
             kind: 'item',
           });
-        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        } else if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1298,7 +1329,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1343,13 +1374,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         }
       }
       if (canMagicAct && !hand && cantrips.some((s) => s.includes('法师之手'))) {
-        if (sideClosedDoor) {
+        if (handSideDoorOk) {
           chips.push({
             label: `法师之手推开${sideDoorName}`,
             text: `用法师之手推开${sideDoorName}`,
             kind: 'item',
           });
-        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        } else if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1371,7 +1402,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1443,13 +1474,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     } else if (isBard) {
       if (canMagicAct && !hand && cantrips.some((s) => s.includes('法师之手'))) {
-        if (sideClosedDoor) {
+        if (handSideDoorOk) {
           chips.push({
             label: `法师之手推开${sideDoorName}`,
             text: `用法师之手推开${sideDoorName}`,
             kind: 'item',
           });
-        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        } else if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1471,7 +1502,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+        if (handMechOk && mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
           const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
           chips.push({
             label: `法师之手${verb}${mechanismTok.label}`,
@@ -1811,6 +1842,39 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       );
     if (dnd.can_short_rest && shortRestBenefit) {
       chips.unshift({ label: '短休恢复', text: '短休', kind: 'item' });
+    }
+    if (
+      dnd.lighting_enabled &&
+      mechanismTok &&
+      !inWildShape &&
+      objKind !== 'open_door' &&
+      objKind !== 'claim_relic' &&
+      distFtTo(mechanismTok.pos) <= 5
+    ) {
+      chips.unshift({
+        label: `拨动${mechanismTok.label}`,
+        text: `拨动${mechanismTok.label}`,
+        kind: 'item',
+      });
+    }
+    if (allyTok?.can_grant_bardic_inspiration && chips.length < 4) {
+      chips.push({
+        label: `赋予${allyTok.label}诗人激励`,
+        text: `给${allyTok.label}诗人激励`,
+        kind: 'upgrade',
+      });
+    }
+    const lightableBrazierExplore = mapTokens.find(
+      (t) => t.kind === 'object' && (t.light_ok || t.fire_bolt_light_ok),
+    );
+    if (lightableBrazierExplore && chips.length < 4) {
+      chips.push({
+        label: `点燃${lightableBrazierExplore.label}`,
+        text: lightableBrazierExplore.light_ok
+          ? `点燃${lightableBrazierExplore.label}`
+          : `用火焰箭点燃${lightableBrazierExplore.label}`,
+        kind: 'item',
+      });
     }
     prependAllyRescueChips(chips);
     const searchChip: SuggestedAction | null = canWeaponAct

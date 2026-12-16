@@ -707,3 +707,64 @@
   font-weight: 700;
   font-size: 0.68rem;
 }
+
+.companionInspBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(116, 108, 224, 0.28);
+  border: 1px solid rgba(176, 168, 250, 0.64);
+  color: #e2dfff;
+  font-weight: 600;
+  font-size: 0.68rem;
+}
+
+.stanceGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 1px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.48);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.stanceBtn {
+  padding: 1px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.67rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.stanceBtn:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+.stanceBtnActive {
+  background: rgba(59, 130, 246, 0.32);
+  color: #e0f2fe;
+}
+
+.stanceBtn:disabled:not(.stanceBtnActive) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.initConcTag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(158, 92, 224, 0.28);
+  border: 1px solid rgba(204, 152, 255, 0.52);
+  color: #ebd5ff;
+  font-size: 0.66rem;
+  font-weight: 600;
+}

@@ -45,6 +45,13 @@ export interface DndRollRecord {
   help?: boolean;
   stabilize?: boolean;
   pack_tactics?: boolean;
+  bardic_inspiration?: boolean;
+  bardic_inspiration_total?: number;
+  concentration_save?: boolean;
+  hold_person?: boolean;
+  spiritual_weapon?: boolean;
+  pact_blade?: boolean;
+  brazier_ignite?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -93,6 +100,7 @@ export interface DndInitiativeEntry {
   distance_ft?: number | null;
   distance_band?: 'melee' | 'near' | 'far' | string;
   conditions?: string[];
+  concentration?: DndConcentration | null;
 }
 
 export interface DndPendingOption {
@@ -188,6 +196,8 @@ export interface DndTacticalCell {
   web_ignitable?: boolean;
   cover_bonus?: number;
   hazard?: 'ember' | string;
+  light?: 'bright' | 'dim' | 'dark' | string;
+  terrain?: 'ice' | string;
   fog_cloud_ok?: boolean;
   entangle_ok?: boolean;
   faerie_fire_ok?: boolean;
@@ -248,7 +258,17 @@ export interface DndTacticalToken {
   can_lay_on_hands_cure?: boolean;
   shield_of_faith?: boolean;
   longstrider?: boolean;
+  object_kind?: 'brazier' | 'mechanism' | string;
+  lit?: boolean;
+  light_ok?: boolean;
+  extinguish_ok?: boolean;
+  fire_bolt_light_ok?: boolean;
+  concentration?: DndConcentration | null;
+  can_grant_bardic_inspiration?: boolean;
+  bardic_inspiration?: { die: number; remaining_sec: number } | null;
 }
+
+export type DndCompanionStance = 'balanced' | 'guard' | 'aggressive';
 
 export interface DndCompanionView {
   id: string;
@@ -259,6 +279,10 @@ export interface DndCompanionView {
   role_label?: string;
   visible: boolean;
   dead?: boolean;
+  stance?: DndCompanionStance | string;
+  can_change_stance?: boolean;
+  bardic_inspiration?: { die: number; remaining_sec: number } | null;
+  can_grant_bardic_inspiration?: boolean;
   zone_name?: string;
   hp?: number;
   max_hp?: number;
@@ -384,6 +408,10 @@ export interface Dnd5eView {
   can_shillelagh?: boolean;
   moonbeam?: { pos: [number, number]; remaining_sec: number; can_move: boolean } | null;
   companion?: DndCompanionView | null;
+  companion_stance?: DndCompanionStance | string;
+  can_change_companion_stance?: boolean;
+  can_grant_bardic_inspiration?: boolean;
+  lighting_enabled?: boolean;
   can_advance_rescue?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
