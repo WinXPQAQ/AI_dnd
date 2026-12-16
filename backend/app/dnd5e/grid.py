@@ -7,6 +7,7 @@ from heapq import heappop, heappush
 
 Position = tuple[int, int]
 CELL_FEET = 5
+_LIGHT_LEVELS = ("dark", "dim", "bright")
 COMPASS_DIRECTIONS = {
     "n": (0, 1), "ne": (1, 1), "e": (1, 0), "se": (1, -1),
     "s": (0, -1), "sw": (-1, -1), "w": (-1, 0), "nw": (-1, 1),
@@ -44,6 +45,12 @@ class TacticalGrid:
 
     def __init__(self, data, *, objects=None, tiny=False):
         self.tiny = tiny
+        self.lighting_enabled = (data.get("lighting") or {}).get("enabled") is True
+        self._ambient = {}
+        self._emitters = None
+        self._light_rays = {}
+        self._illumination = {}
+        self._light_signature = None
         self.cells = {position(p) for p in data.get("cells", ())}
         self.walls = {_edge(position(a), position(b)) for a, b in data.get("walls", ())}
         self.difficult = {position(p) for p in data.get("difficult", ())}
@@ -69,6 +76,55 @@ class TacticalGrid:
                 self.sight_blocked.update(cells)
             if edge.get("total_cover") or closed and edge.get("total_cover_when_closed"):
                 self.total_cover.update(cells)
+
+    def configure_lighting(self, config, zones, emitters):
+        """Ambient light depends on geometry; emitter positions and lifetimes belong to the draft."""
+        self._ambient = dict.fromkeys(self.cells, _LIGHT_LEVELS.index(config.get("default_light", "dark")))
+        authored = {}
+        for zone, light in config.get("zone_light", {}).items():
+            bounds = zones.get(zone, {}).get("bounds")
+            if bounds:
+                (left, bottom), (right, top) = bounds
+                level = _LIGHT_LEVELS.index(light)
+                for x, y in self.cells:
+                    if left <= x <= right and bottom <= y <= top:
+                        authored[x, y] = max(authored.get((x, y), 0), level)
+        self._ambient.update(authored)
+        for floor in config.get("min_light_cells", ()):
+            cell = position(floor["pos"])
+            if cell in self.cells:
+                self._ambient[cell] = max(self._ambient[cell], _LIGHT_LEVELS.index(floor["light"]))
+        self._emitters = emitters
+
+    def light_at(self, cell):
+        if not self.lighting_enabled or self._emitters is None:
+            return "bright"
+        sources = tuple(self._emitters())
+        if sources != self._light_signature:
+            self._illumination = self._ambient.copy()
+            self._light_signature = sources
+            for source, bright, radius, circular in sources:
+                if source not in self.cells:
+                    continue
+                for dest in self.cells:
+                    distance = distance_ft(source, dest)
+                    if distance > radius or circular and sum(
+                        ((a - b) * CELL_FEET) ** 2 for a, b in zip(source, dest)
+                    ) > radius ** 2:
+                        continue
+                    pair = _edge(source, dest)
+                    if pair not in self._light_rays:
+                        self._light_rays[pair] = self.has_clear_path(source, dest)
+                    if self._light_rays[pair]:
+                        level = 2 if bright and distance <= bright else 1
+                        self._illumination[dest] = max(self._illumination[dest], level)
+        return _LIGHT_LEVELS[self._illumination.get(position(cell), 0)]
+
+    def effective_light(self, origin, target, darkvision_ft=0):
+        level = self.light_at(target)
+        if level != "bright" and darkvision_ft > 0 and distance_ft(origin, target) <= darkvision_ft:
+            return _LIGHT_LEVELS[_LIGHT_LEVELS.index(level) + 1]
+        return level
 
     def _open(self, a, b):
         return a in self.cells and b in self.cells and _edge(a, b) not in self.walls
@@ -199,14 +255,16 @@ class TacticalGrid:
         cells = self._ray(origin, target)
         return cells is not None and not self.total_cover.intersection(cells[:-1])
 
-    def can_see(self, origin, target) -> bool:
+    def can_see(self, origin, target, *, darkvision_ft=0) -> bool:
         cells = self._ray(origin, target, sight=True)
-        return cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)
+        return (cells is not None and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells)
+                and self.effective_light(origin, target, darkvision_ft) != "dark")
 
-    def can_see_surface(self, origin, target) -> bool:
+    def can_see_surface(self, origin, target, *, darkvision_ft=0) -> bool:
         cells = self._ray(origin, target, sight=True)
         return (cells is not None and cells[-1] not in self.fog_cloud_cells
-                and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells[:-1]))
+                and not (self.obscured | self.sight_blocked | self.total_cover).intersection(cells[:-1])
+                and self.effective_light(origin, target, darkvision_ft) != "dark")
 
     def visible_fog_front(self, origin):
         """Return only the exposed fog surfaces, separate from entity visibility."""
@@ -234,11 +292,11 @@ class TacticalGrid:
                    for side in sides if side not in self.total_cover and self._open(a, side) and self._open(side, b))
 
     def path(self, origin, target, *, occupied=(), radius_center=None, radius_ft=None,
-             extra_ft=0, first_blocked=None, pass_through=()):
+             extra_ft=0, first_blocked=None, pass_through=(), allowed=None):
         origin, target = position(origin), position(target)
         best, previous = self.walk_costs(
             origin, target=target, occupied=occupied, radius_center=radius_center,
-            radius_ft=radius_ft, extra_ft=extra_ft, first_blocked=first_blocked, pass_through=pass_through,
+            radius_ft=radius_ft, extra_ft=extra_ft, first_blocked=first_blocked, pass_through=pass_through, allowed=allowed,
         )
         if target not in best:
             return None

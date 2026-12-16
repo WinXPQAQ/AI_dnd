@@ -81,6 +81,30 @@ def _resource_key(resources, resource, *, magic=False):
     return resource
 
 
+def lighting_enabled(state):
+    return (state["grid"].get("lighting") or {}).get("enabled") is True
+
+
+def private_visibility(state):
+    return lighting_enabled(state) or encounter.companion(state) is not None
+
+
+def _light_sources(state):
+    for obj in state["objects"].values():
+        if obj.get("kind") == "brazier" and obj.get("lit") and obj.get("pos") is not None:
+            bright = obj["bright_ft"]
+            yield position(obj["pos"]), bright, bright + obj["dim_extra_ft"], False
+    for effect in state["effects"].values():
+        if effect.get("expires_at_sec", state["clock_sec"] + 1) <= state["clock_sec"]:
+            continue
+        if effect["kind"] in ("faerie_fire", "starry_wisp"):
+            for target in effect["targets"]:
+                if (cell := state["actors"][target].get("pos")) is not None:
+                    yield position(cell), 0, 10, False
+        elif effect["kind"] == "moonbeam":
+            yield position(effect["pos"]), 0, 5, True
+
+
 def tactical_grid(state):
     grid = TacticalGrid(state["grid"], objects=state["objects"])
     for effect in state["effects"].values():
@@ -93,6 +117,8 @@ def tactical_grid(state):
         elif kind == "fog_cloud" and state["clock_sec"] < effect["expires_at_sec"]:
             grid.fog_cloud_cells.update(map(position, effect["cells"]))
     grid.obscured.update(grid.fog_cloud_cells)
+    if grid.lighting_enabled:
+        grid.configure_lighting(state["grid"]["lighting"], state["zones"], lambda: _light_sources(state))
     return grid
 
 
@@ -163,7 +189,23 @@ def burning_web_at(state, cell):
 
 def visible_cell(state, grid, actor, cell):
     origin = state["actors"][actor].get("pos")
-    return origin is not None and "blinded" not in conditions_for(state, actor) and grid.can_see(origin, cell)
+    return (origin is not None and "blinded" not in conditions_for(state, actor)
+            and grid.can_see(origin, cell, darkvision_ft=state["actors"][actor].get("darkvision_ft", 0)))
+
+
+def visible_surface(state, grid, actor, cell):
+    row = state["actors"][actor]
+    origin = row.get("pos")
+    return (origin is not None and "blinded" not in conditions_for(state, actor)
+            and grid.can_see_surface(origin, cell, darkvision_ft=row.get("darkvision_ft", 0)))
+
+
+def dim_perception(state, grid, actor, cell):
+    row = state["actors"][actor]
+    origin = row.get("pos")
+    return (grid.lighting_enabled and origin is not None
+            and not blindsight_reaches(state, grid, actor, origin, cell)
+            and grid.effective_light(origin, cell, row.get("darkvision_ft", 0)) == "dim")
 
 
 def web_ignitable(state, grid, actor, cell, range_ft):
@@ -264,6 +306,39 @@ def lay_on_hands_points(state, actor, target, mode):
     if mode == "heal":
         return min(pool, patient["max_hp"] - patient["hp"])
     return 5 if pool >= 5 and "poisoned" in conditions_for(state, target) else 0
+
+
+def brazier_refusal(state, grid, actor, target, action, rules=DEFAULT_RULES, *, metamagic=None):
+    obj = state["objects"].get(target) if isinstance(target, str) else None
+    if (not grid.lighting_enabled or not obj or obj.get("kind") != "brazier" or obj.get("hidden")
+            or obj.get("spent") or not visible_cell(state, grid, actor, obj["pos"])):
+        return "unavailable_object"
+    row = state["actors"][actor]
+    if state.get("pending") or state.get("ending") or not is_active(state, actor):
+        return "action_unavailable"
+    if conditions_for(state, actor) & _NO_ACTION or row.get("wild_shape_form"):
+        return "incapacitated"
+    if obj.get("lit", False) == (action != "extinguish"):
+        return "brazier_state_unchanged"
+    reach = distance_ft(row["pos"], obj["pos"])
+    if action == "fire_bolt":
+        spell = rules.spells.get("fire_bolt")
+        if (not spell or reach > spell.range_ft or not obj.get("flammable")
+                or not spell_available(state, actor, "fire_bolt", spell, 0, metamagic=metamagic)):
+            return "unavailable_brazier_ignition"
+    else:
+        if reach > 5:
+            return "unreachable_object"
+        if action == "light" and not any(
+            item.get("holder") == actor and item.get("equipment_id") == "tinderbox" and not item.get("spent")
+            for item in state["objects"].values()
+        ):
+            return "tinderbox_unavailable"
+        if state["mode"] == "turn_based":
+            cost = _resource_key(row["resources"], "bonus" if action == "light" else "action")
+            if not row["resources"][cost]:
+                return "resource_spent"
+    return None
 
 
 def restorable_conditions(state, actor):
@@ -452,7 +527,7 @@ def rest_site_refusal(state, grid, actor, *, short=True, disengaged=()):
         if (other == actor or other in disengaged or target.get("team") != "hostile" or not encounter.in_play(target)
                 or "dead" in conditions_for(state, other)):
             continue
-        if encounter.companion(state) is not None and not actor_visible(state, grid, state.get("player_id"), other):
+        if private_visibility(state) and not actor_visible(state, grid, state.get("player_id"), other):
             continue
         near = (origin is not None and target.get("pos") is not None and distance_ft(origin, target["pos"]) <= 30
                 and grid.has_clear_path(origin, target["pos"]))
@@ -549,6 +624,50 @@ def bardic_inspiration(row):
 def bardic_die(row):
     level = row.get("level", 1)
     return 12 if level >= 15 else 10 if level >= 10 else 8 if level >= 5 else 6
+
+
+COMPANION_STANCES = ("balanced", "guard", "aggressive")
+_STANCE_NAMES = {"balanced": "均衡", "guard": "护卫", "aggressive": "进攻"}
+
+
+def companion_stance_refusal(state, actor):
+    if not state.get("companion_id") or actor != state.get("player_id"):
+        return "companion_unavailable"
+    if state.get("pending") or state.get("ending") or not is_active(state, actor):
+        return "action_unavailable"
+    if state["mode"] == "turn_based" and conditions_for(state, actor) & _NO_ACTION:
+        return "incapacitated"
+    return None
+
+
+def received_inspiration(state, actor):
+    effect_id = effect_key(state, actor, "bardic_inspiration")
+    if effect_id and state["effects"][effect_id]["expires_at_sec"] > state["clock_sec"]:
+        return effect_id
+    return None
+
+
+def inspiration_refusal(state, grid, actor, target):
+    if actor != state.get("player_id") or target != "ally" or encounter.companion(state) is None:
+        return "invalid_target"
+    if state.get("pending") or state.get("ending") or not is_active(state, actor):
+        return "action_unavailable"
+    row = state["actors"][actor]
+    if (conditions_for(state, actor) & _NO_ACTION or not row["resources"]["bonus"]
+            or bardic_inspiration(row).get("uses", 0) <= 0):
+        return "bardic_inspiration_unavailable"
+    if not actor_visible(state, grid, actor, target):
+        return "unseen_target"
+    if conditions_for(state, target) & {"dead", "unconscious"}:
+        return "invalid_target"
+    origin, dest = row["pos"], state["actors"][target]["pos"]
+    if distance_ft(origin, dest) > 60 or not grid.has_clear_path(origin, dest):
+        return "out_of_range"
+    heard = (row.get("can_speak", True) and not conditions_for(state, target) & {"deafened"}
+             and not effect_key(state, actor, "silence") and not effect_key(state, target, "silence"))
+    if not heard and not actor_visible(state, grid, target, actor):
+        return "invalid_target"
+    return "already_inspired" if received_inspiration(state, target) else None
 
 
 def wild_shape_uses(row):
@@ -792,8 +911,8 @@ def actor_visible(state, grid, viewer, actor):
     origin = state["actors"].get(viewer, {}).get("pos")
     dest = state["actors"][actor].get("pos")
     return (blindsight_reaches(state, grid, viewer, origin, dest)
-            or origin is not None and dest is not None and "blinded" not in conditions_for(state, viewer)
-            and "invisible" not in conditions_for(state, actor) and grid.can_see(origin, dest))
+            or dest is not None and "invisible" not in conditions_for(state, actor)
+            and viewer in state["actors"] and visible_cell(state, grid, viewer, dest))
 
 
 def vicious_mockery_target_refusal(state, grid, actor, target, spell):
@@ -899,12 +1018,16 @@ def hide_geometry(state, grid, actor):
     if origin is None or (origin := position(origin)) not in grid.cells:
         return False
     covered = origin in grid.obscured or grid.cover.get(origin, 0) >= 5
+    if grid.lighting_enabled:
+        covered |= grid.light_at(origin) == "dark"
     for other, observer in _enemy_observers(state, actor):
+        if grid.lighting_enabled and not actor_visible(state, grid, state.get("player_id"), other):
+            continue
         conditions = conditions_for(state, other)
         if "dead" in conditions:
             continue
         if (blindsight_reaches(state, grid, other, observer["pos"], origin)
-                or "blinded" not in conditions and grid.can_see(observer["pos"], origin)):
+                or visible_cell(state, grid, other, origin)):
             return False
         cover = grid.cover_bonus(observer["pos"], origin)
         covered |= cover is None or cover >= 5
@@ -1058,16 +1181,20 @@ def resolve(state: dict, command: Command, rules, rng: DiceRng) -> Resolution:
                     and args.keys() <= {"action", "target", "item_id"}):
                 require(not _already_held(state, command.actor_id, args.get("target")), "already_held")
             raise IllegalCommand("adventure_finished")
-        if encounter.companion(state) is not None:
+        if private_visibility(state):
             require(command.actor_id == state.get("player_id"), "invalid_actor")
         turn = _Turn(deepcopy(state), rules, rng)
         turn.execute(command)
-        turn.settle_encounters()
-        turn.refresh_hidden()
-        if turn.state.get("auto_monsters") or encounter.companion(turn.state) is not None:
-            from .monster_ai import advance
-            advance(turn)
-        turn.finish_pending_events()
+        if command.kind == "set_companion_stance":
+            if not turn.events:
+                return Resolution("committed", deepcopy(state))
+        else:
+            turn.settle_encounters()
+            turn.refresh_hidden()
+            if turn.state.get("auto_monsters") or encounter.companion(turn.state) is not None:
+                from .monster_ai import advance
+                advance(turn)
+            turn.finish_pending_events()
     except (IllegalCommand, ValueError, TypeError, KeyError) as error:
         reason = str(error) if isinstance(error, IllegalCommand) else "invalid_rules_input"
         return Resolution("rejected", deepcopy(state), reason=reason)
@@ -1092,7 +1219,7 @@ class _Turn:
         self.dice = Roller(rng, state["rng_cursor"])
         self.actors = state["actors"]
         self.private_dice = None
-        if encounter.companion(state) is not None:
+        if private_visibility(state):
             private_rng = SeededRng(sha256(b"dnd5e-private:" + rng.seed).digest()) if isinstance(rng, SeededRng) else rng
             self.private_dice = Roller(private_rng, state.get("private_rng_cursor", 0))
         self.grid = tactical_grid(state)
@@ -1102,7 +1229,7 @@ class _Turn:
         next_rays = continuation.get("after") or {}
         self.settled_events = continuation.get("settled_events", next_rays.get("settled_events"))
         self.pending_event_cutoff = None
-        if self.settled_events is None and encounter.companion(state) is not None:
+        if self.settled_events is None and private_visibility(state):
             self.settled_events = []
         self.illusion_metamagic = None
         self.studying_illusion = False
@@ -1121,13 +1248,13 @@ class _Turn:
         public = public and all(self.visible(person) for person in (actor, target) if person in self.actors)
         # Public effect, cast and pending IDs derive from event_seq. Keep private
         # area saves, damage and their consequences out of that sequence.
-        if (self.private_area_active or encounter.companion(self.state) is not None) and not public:
+        if (self.private_area_active or self.private_dice is not None) and not public:
             event_id = self.state.get("private_area_seq", 0) - 1
             self.state["private_area_seq"] = event_id
         else:
             self.state["event_seq"] += 1
             event_id = self.state["event_seq"]
-        if public and encounter.companion(self.state) is not None:
+        if public and self.private_dice is not None:
             if "targets" in payload:
                 payload["targets"] = [person for person in payload["targets"]
                                       if person not in self.actors or self.visible(person)]
@@ -1156,7 +1283,7 @@ class _Turn:
         self.grid = tactical_grid(self.state)
         self.dice.cursor = self.state["rng_cursor"]
         for event in result.events:
-            if encounter.companion(self.state) is not None:
+            if self.private_dice is not None:
                 self.event(event.kind, event.actor_id, event.target_id, event.summary, public=event.public,
                            rolls=event.rolls, **{key: value for key, value in event.payload.items() if key != "event_id"})
             else:
@@ -1164,7 +1291,8 @@ class _Turn:
                 self.events.append(replace(event, payload={**event.payload, "event_id": self.state["event_seq"]}))
 
     def execute(self, command):
-        encounter.upgrade(self.state)
+        if command.kind != "set_companion_stance":
+            encounter.upgrade(self.state)
         actor, args = command.actor_id, command.args
         require(isinstance(actor, str) and actor in self.actors, "unknown_actor")
         if self.state["pending"] is not None:
@@ -1191,7 +1319,7 @@ class _Turn:
                     self.active(actor)
                 command = replace(command, args={key: value for key, value in args.items()
                                                  if key not in ("metamagic", "heightened_target")})
-            if self.grid.fog_cloud_cells and isinstance(target := args.get("target"), str):
+            if (self.grid.fog_cloud_cells or self.grid.lighting_enabled) and isinstance(target := args.get("target"), str):
                 door = next((edge for edge in self.state["grid"].get("edges", ())
                              if edge["id"] == target and edge["kind"] == "door"), None)
                 obj = self.state["objects"].get(target, {})
@@ -1246,6 +1374,8 @@ class _Turn:
             "move_hunters_mark": self.move_hunters_mark, "escape_entangle": self.escape_entangle,
             "move_hex": self.move_hex, "recover_consciousness": self.recover_consciousness,
             "move_moonbeam": self.move_moonbeam,
+            "set_companion_stance": self.set_companion_stance,
+            "grant_bardic_inspiration": self.grant_bardic_inspiration,
             "help": self.help, "stabilize": self.stabilize, "advance_rescue": self.advance_rescue,
         }
         handler = handlers.get(command.kind)
@@ -1342,7 +1472,12 @@ class _Turn:
                    or source in self.actors and not self.visible(source)))
         total, rolls = self._saving_throw_roll(actor, ability, extra, disadvantage=heightened or disadvantage,
                                                private=private)
+        total, inspired = self.inspire_roll(actor, total, dc, other=source, public=not private, kind="saving_throw")
         success = total is not None and total >= dc
+        if inspired is not None:
+            context.update(bardic_inspiration=True, bardic_inspiration_total=total)
+        if kind == "concentration_save" and self.grid.lighting_enabled:
+            context["broken"] = not success
         label = "驱散不死" if kind == "turn_undead_save" else ability.upper()
         if cover_bonus:
             context["cover_bonus"] = cover_bonus
@@ -1621,6 +1756,51 @@ class _Turn:
                 self.actors[other]["ai_stood_down_for"] = actor
             self.end_encounter(actor, "retreated")
 
+    def set_companion_stance(self, actor, args):
+        self.keys(args, "stance")
+        stance = args.get("stance")
+        require(stance in COMPANION_STANCES, "invalid_companion_stance")
+        reason = companion_stance_refusal(self.state, actor)
+        require(reason is None, reason)
+        if self.state.get("companion_stance", "balanced") != stance:
+            self.state["companion_stance"] = stance
+            self.events.append(AuthoritativeEvent("companion_stance_changed", actor, None, True,
+                                                   f"已将战友战术姿态设为{_STANCE_NAMES[stance]}。",
+                                                   {"stance": stance}))
+
+    def grant_bardic_inspiration(self, actor, args):
+        self.keys(args, "target")
+        target = args.get("target")
+        reason = inspiration_refusal(self.state, self.grid, actor, target)
+        require(reason is None, reason)
+        row = self.actors[actor]
+        self.spend(actor, "bonus")
+        pool = bardic_inspiration(row)
+        pool["uses"] -= 1
+        die = bardic_die(row)
+        self.add_effect("bardic_inspiration", actor, [target], duration_sec=3600, event_target=target, die=die)
+        self.event("bardic_inspiration_granted", actor, target, die=die, remaining_sec=3600, uses=pool["uses"],
+                   summary=f"{self.name(actor)}授予{self.name(target)}一枚诗人激励骰。")
+
+    def inspire_roll(self, actor, total, dc, *, other=None, public=True, kind):
+        if actor != "ally" or total is None or not public or not self.visible(actor):
+            return total, None
+        if other in self.actors and not self.visible(other):
+            return total, None
+        effect_id = received_inspiration(self.state, actor)
+        if effect_id is None:
+            return total, None
+        size = self.effects[effect_id]["die"]
+        if not 1 <= dc - total <= size:
+            return total, None
+        roll = self.dice.dice(f"1d{size}")
+        self.remove_effect(effect_id, "rolled")
+        after = total + roll.total
+        self.event("bardic_inspiration_used", actor, other, rolls=[roll], before_total=total, die_roll=roll.total,
+                   after_total=after, outcome="success" if after >= dc else "failure", test_kind=kind,
+                   summary=f"{self.name(actor)}以诗人激励加掷 {roll.total}，检定总值为 {after}。")
+        return after, roll.total
+
     def help(self, actor, args):
         self.keys(args, "target")
         target = args.get("target")
@@ -1780,7 +1960,8 @@ class _Turn:
                   and self.state["turn_id"] > effect["cast_turn"]):
                 self.remove_effect(effect_id, "turn_boundary")
             elif phase == "end" and effect["kind"] == "hold_person" and actor in effect["targets"]:
-                if self.spell_save(actor, "wis", effect):
+                if self.spell_save(actor, "wis", effect, **({"spell_id": "hold_person"}
+                                                            if self.grid.lighting_enabled else {})):
                     effect["targets"].remove(actor)
                     if not effect["targets"]:
                         self.remove_effect(effect_id, "save")
@@ -1884,7 +2065,7 @@ class _Turn:
     def add_effect(self, kind, actor, targets, *, concentration=False, duration_sec=None,
                    event_target=None, public=True, **details):
         event_number = self.state["event_seq"] + 1
-        if (self.private_area_active or encounter.companion(self.state) is not None) and (
+        if (self.private_area_active or self.private_dice is not None) and (
             not public or not self.visible(actor) or event_target in self.actors and not self.visible(event_target)
         ):
             event_number = self.state.get("private_area_seq", 0) - 1
@@ -1916,11 +2097,13 @@ class _Turn:
             if origin is None:
                 continue
             for other, row in _enemy_observers(self.state, actor):
-                if other == "ally" and encounter.companion(self.state) is not None:
+                if (other == "ally" and encounter.companion(self.state) is not None
+                        or self.grid.lighting_enabled and self.actors[actor].get("team") == "party"
+                        and not self.visible(other)):
                     continue
                 conditions = self.conditions(other)
                 sensing = blindsight_reaches(self.state, self.grid, other, row["pos"], origin)
-                seeing = "blinded" not in conditions and self.grid.can_see(row["pos"], origin)
+                seeing = visible_cell(self.state, self.grid, other, origin)
                 if conditions & _NO_ACTION or not (sensing or seeing):
                     continue
                 if any(effect_key(self.state, actor, light) is not None for light in ("faerie_fire", "starry_wisp")):
@@ -1930,7 +2113,8 @@ class _Turn:
                 if passive is None:
                     passive = 10 + self.skill_modifier(other, "wis", "perception")
                 if (hex_check_disadvantage(self.state, other, "wis")
-                        or not sensing and position(origin) in self.grid.lightly_obscured):
+                        or not sensing and (position(origin) in self.grid.lightly_obscured
+                                            or dim_perception(self.state, self.grid, other, origin))):
                     passive -= 5
                 if passive >= effect["detection_dc"]:
                     self.remove_effect(effect_id, "detected")
@@ -1956,7 +2140,7 @@ class _Turn:
                 self.remove_summon(summon_id, reason)
         kind = effect["kind"]
         target = effect["targets"][0] if kind in ("guiding_bolt", "turn_undead", "grapple", "longstrider", "helped") else None
-        if encounter.companion(self.state) is not None and effect_id.rsplit(":", 1)[-1].startswith("-"):
+        if self.private_dice is not None and effect_id.rsplit(":", 1)[-1].startswith("-"):
             public = False
         self.event("effect_ended", owner, target, public=public, effect_id=effect_id, effect=kind, reason=reason)
         if kind == "helped" and reason != "attack_roll":
@@ -2034,7 +2218,9 @@ class _Turn:
             if item.get("holder") == summon_id:
                 item.update(holder=summon.get("zone"), pos=summon["pos"], zone=summon.get("zone"))
         summary = "灵体武器消散了。" if summon.get("kind") == "spiritual_weapon" else ""
-        self.event("summon_ended", summon["owner"], reason=reason, summon_id=summon_id, summary=summary)
+        self.event("summon_ended", summon["owner"], reason=reason, summon_id=summon_id, summary=summary,
+                   public=not self.grid.lighting_enabled or summon["owner"] == self.state.get("player_id")
+                   or self.cell_known_to_player(summon["pos"]))
 
     def rest_eligible(self, actor, *, short=True):
         reason = rest_refusal(self.state, self.grid, actor, short=short)
@@ -2129,6 +2315,9 @@ class _Turn:
 
     def recharge(self, actor, rest):
         row = self.actors[actor]
+        for entry in row.get("daily_spells", {}).values():
+            if entry.get("recharge") == rest:
+                entry["uses"] = entry["max_uses"]
         recharge_at = ("short_rest", "long_rest") if rest == "long_rest" else ("short_rest",)
         for feature in row.get("feature_uses", {}).values():
             if feature.get("recharge") in recharge_at:
@@ -2538,8 +2727,7 @@ class _Turn:
 
     def interaction_visible(self, actor, dest, *, door=False):
         if door:
-            origin = self.actors[actor]["pos"]
-            return "blinded" not in self.conditions(actor) and self.grid.can_see_surface(origin, dest)
+            return visible_surface(self.state, self.grid, actor, dest)
         return visible_cell(self.state, self.grid, actor, dest)
 
     def interact_object(self, actor, args):
@@ -2552,6 +2740,16 @@ class _Turn:
         door = next((edge for edge in self.state["grid"].get("edges", ())
                      if edge["kind"] == "door" and edge["id"] == target), None)
         obj = door or self.state["objects"].get(target)
+        if action in ("light", "extinguish"):
+            require("item_id" not in args, "unexpected_arguments")
+            reason = brazier_refusal(self.state, self.grid, actor, target, action, self.rules)
+            require(reason is None, reason)
+            if self.combat():
+                self.spend(actor, "bonus" if action == "light" else "action")
+            self.set_brazier(actor, target, action == "light")
+            if not self.combat():
+                self.explore_seconds(6)
+            return
         if action == "drink":
             require("item_id" not in args and door is None, "cannot_drink")
             self.drink_potion(actor, target, obj)
@@ -2564,7 +2762,7 @@ class _Turn:
         require(dest is not None and distance_ft(origin, dest) <= 5
                 and (self.grid.has_clear_path_to_surface(origin, dest) if door
                      else self.grid.has_clear_path(origin, dest)), "unreachable_object")
-        if self.grid.fog_cloud_cells:
+        if self.grid.fog_cloud_cells or self.grid.lighting_enabled:
             require(self.interaction_visible(actor, dest, door=bool(door)), "unreachable_object")
         if action == "open":
             require(door is not None and obj["closed"] and not obj["locked"], "cannot_open")
@@ -2615,6 +2813,13 @@ class _Turn:
         self.grid = tactical_grid(self.state)
         details = {"weapon_id": obj["weapon_id"]} if action == "take" and "weapon_id" in obj else {}
         self.event("object_" + action, actor, summary=summary, object_id=target, **details)
+
+    def set_brazier(self, actor, target, lit):
+        row = self.state["objects"][target]
+        shown = self.cell_known_to_player(row["pos"])
+        row["lit"] = lit
+        self.event("brazier_changed", actor, target, lit=lit, public=shown,
+                   summary=f"{row['name']}{'点燃了' if lit else '熄灭了'}。")
 
     def drink_potion(self, actor, target, obj):
         require(obj is not None and not obj.get("hidden"), "potion_unavailable")
@@ -2698,19 +2903,29 @@ class _Turn:
         origin = row.get("pos")
         impaired = bool(self.conditions(actor) & {"poisoned", "frightened"})
         lightly_obscured = origin is not None and position(origin) in self.grid.lightly_obscured
+        dim_cells = set()
+        if self.grid.lighting_enabled:
+            ability, skill = "wis", "perception"
+            # The second die depends on the public footprint, never on where a hidden trap happens to be.
+            dim_cells = {cell for cell in self.grid.cells
+                         if distance_ft(origin, cell) <= 30 and visible_cell(self.state, self.grid, actor, cell)
+                         and (cell in self.grid.lightly_obscured or dim_perception(self.state, self.grid, actor, cell))}
+            lightly_obscured = bool(dim_cells)
+        impaired |= hex_check_disadvantage(self.state, actor, ability)
         _, total, rolls = self.test_roll(actor, self.skill_modifier(actor, ability, skill),
-                                         disadvantage=impaired or skill == "perception" and lightly_obscured
-                                         or hex_check_disadvantage(self.state, actor, ability))
+                                         disadvantage=impaired or skill == "perception" and lightly_obscured)
+        bright_total = rolls[0].rolls[0] + rolls[0].modifier if dim_cells and not impaired else total
         found = []
         for key, trap in sorted(self.state.get("traps", {}).items()):
-            if (trap.get("armed") and not trap.get("discovered") and total >= trap["discover_dc"]
+            check_total = total if position(trap["pos"]) in dim_cells else bright_total
+            if (trap.get("armed") and not trap.get("discovered") and check_total >= trap["discover_dc"]
                     and visible_cell(self.state, self.grid, actor, trap["pos"])
                     and distance_ft(origin, trap["pos"]) <= 30
                     and self.cell_known_to_player(trap["pos"])):
                 trap["discovered"] = True
                 found.append((key, trap))
         self.event("search_check", actor, rolls=rolls, ability=ability, skill=skill, total=total, success=bool(found),
-                   **self.jack_roll_details(actor, skill),
+                   **({"bright_total": bright_total} if dim_cells else {}), **self.jack_roll_details(actor, skill),
                    summary=f"{self.name(actor)}仔细搜查了周围。" if found else "你仔细搜查一番，没有发现异常。")
         for key, trap in found:
             self.event("trap_discovered", actor, trap_id=key, pos=trap["pos"], name=trap["name"],
@@ -2761,7 +2976,8 @@ class _Turn:
             roll = self.roller(actor, private=not reveal).dice(trap["damage"])
             amount = roll.total // 2 if saved else roll.total
             if amount:
-                self.damage(None, actor, amount, trap["damage_type"], rolls=[roll])
+                self.damage(None, actor, amount, trap["damage_type"], rolls=[roll],
+                            anonymous_source=self.grid.lighting_enabled and not reveal)
             adverse = trap.get("on_failed_save") or {}
             duration = adverse.get("duration_sec")
             if (not saved and adverse.get("condition") == "poisoned" and type(duration) is int and duration > 0
@@ -3215,7 +3431,7 @@ class _Turn:
         target = self.effects[grapple]["targets"][0] if grapple else None
         trailing = position(self.actors[target]["pos"]) if target else None
         occupied = self.occupied(actor, also_exclude=target)
-        if encounter.companion(self.state) is not None:
+        if self.private_dice is not None:
             viewer = self.state.get("player_id") if self.actors[actor].get("team") == "party" else actor
             occupied = {position(row["pos"]) for key, row in self.actors.items()
                         if key not in (actor, target) and row.get("pos") is not None and not row.get("dead")
@@ -3225,12 +3441,36 @@ class _Turn:
         friends = self.friendly_cells(actor) & occupied if not target else set()
         blocked = occupied - friends
         surcharge = self.drag_cost(actor, target) if target else 0
+        public_walk = None
+        if self.grid.lighting_enabled and actor == self.state.get("player_id"):
+            public_walk = {cell for cell in self.grid.cells if visible_cell(self.state, self.grid, actor, cell)}
         if "path" in args:
             require("to" not in args and isinstance(args["path"], list), "invalid_path")
             path = [position(p) for p in args["path"]]
+            if public_walk is not None:
+                boundary = next((i for i, cell in enumerate(path) if cell not in public_walk), len(path))
+                if boundary < len(path):
+                    path = path[:boundary]
+                    require(path, "blocked_path")
         else:
-            path = self.grid.path(start, args.get("to"), occupied=blocked, first_blocked=trailing,
-                                  extra_ft=crawl_cost(self.state, actor) + surcharge, pass_through=friends)
+            dest = position(args.get("to"))
+            path = self.grid.path(start, dest, occupied=blocked, first_blocked=trailing,
+                                  extra_ft=crawl_cost(self.state, actor) + surcharge, pass_through=friends,
+                                  allowed=public_walk)
+            if path is None and public_walk is not None and dest not in occupied and not target:
+                # A dark destination can only guide movement to the closest confirmed foothold.
+                allowance = None if exploration else self.actors[actor]["resources"]["movement_ft"]
+                costs, previous = self.grid.walk_costs(start, occupied=blocked, allowed=public_walk,
+                                                       max_cost=allowance, extra_ft=crawl_cost(self.state, actor))
+                candidates = [(distance_ft(cell, dest), cost, cell) for cell, cost in costs.items()
+                              if cell not in friends and distance_ft(cell, dest) < distance_ft(start, dest)]
+                if candidates:
+                    cell = min(candidates)[-1]
+                    path = []
+                    while cell != start:
+                        path.append(cell)
+                        cell = previous[cell]
+                    path.reverse()
         require(path is not None and (not path or path[-1] not in occupied), "blocked_path")
         total = 0
         for a, b in zip([start, *path], path):
@@ -3268,7 +3508,7 @@ class _Turn:
                     or self.effect_on(reactor, "open_hand_addle")
                     or not actor_visible(self.state, self.grid, reactor, actor)):
                 continue
-            if encounter.companion(self.state) is not None:
+            if self.private_dice is not None:
                 if not self.grid.has_clear_path(row["pos"], before):
                     continue
                 if reactor in ("ally", self.state.get("player_id")) and not self.visible(actor):
@@ -3288,6 +3528,11 @@ class _Turn:
             return None
         row = self.actors[actor]
         before, after = position(row["pos"]), position(path[0])
+        if (self.grid.lighting_enabled and actor == self.state.get("player_id")
+                and not visible_cell(self.state, self.grid, actor, after)):
+            self.finish_pass_through(frame)
+            self.event("move_stopped", actor, pos=row["pos"], summary=f"{self.name(actor)}停在未确认的暗处前。")
+            return None
         self.refresh_grapples()
         grapple = self.effects.get(frame.get("grapple"))
         target = grapple["targets"][0] if grapple else None
@@ -3307,20 +3552,20 @@ class _Turn:
                 or not exploration and row["resources"]["movement_ft"] < cost):
             self.finish_pass_through(frame)
             companion_move = actor == "ally" and encounter.companion(self.state) is not None
-            if encounter.companion(self.state) is not None and actor != self.state.get("player_id") and not exploration:
+            if self.private_dice is not None and actor != self.state.get("player_id") and not exploration:
                 row["resources"]["movement_ft"] = 0
             self.event("move_stopped", actor, pos=row["pos"], public=not companion_move,
                        summary=f"{self.name(actor)}停在原处。")
             return None
         reactors = {} if exploration else self._opportunities(actor, before, after, frame["processed"], dragged=target)
-        if encounter.companion(self.state) is not None and len(reactors) > 1 and actor == self.state.get("player_id"):
+        if self.private_dice is not None and len(reactors) > 1 and actor == self.state.get("player_id"):
             visible = {other: profile for other, profile in reactors.items() if self.visible(other)}
             reactors = visible or dict(list(reactors.items())[:1])
         if reactors:
             if len(reactors) > 1:
                 choices = {f"opportunity:{i}": other for i, other in enumerate(reactors, 1)}
                 options = [
-                    PendingOption(key, self.name(other) if self.visible(other) else ("未现身的威胁" if encounter.companion(self.state) is not None
+                    PendingOption(key, self.name(other) if self.visible(other) else ("未现身的威胁" if self.private_dice is not None
                                                                                  else f"未现身的威胁 {i}"),
                                   "opportunity_attack")
                     for i, (key, other) in enumerate(choices.items(), 1)
@@ -3349,7 +3594,7 @@ class _Turn:
         elif not frame.get("following"):
             self.explore_seconds(ceil(6 * cost / speed))
         row["moved_turn"] = self.state["turn_id"]
-        omit_origin = encounter.companion(self.state) is not None and not visible_before
+        omit_origin = self.private_dice is not None and not visible_before
         self.event("moved", actor, **({} if omit_origin else {"from_pos": list(before), "cost_ft": cost}),
                    to_pos=list(after), summary=f"{self.name(actor)}移到 {after}。")
         self.expire_hand()
@@ -3358,7 +3603,7 @@ class _Turn:
         if target:
             self.event("grapple_dragged", actor, target, to_pos=list(before),
                        **({"from_pos": list(trailing)}
-                          if target_visible_before or encounter.companion(self.state) is None else {}),
+                          if target_visible_before or self.private_dice is None else {}),
                        summary=f"{self.name(actor)}把{self.name(target)}拖到了 {before}。")
             triggered = self.enter_ground(target, trailing) or triggered
             self.refresh_grapples()
@@ -3671,7 +3916,7 @@ class _Turn:
             require(encounter.hostile_roster(self.state, [target]), "invalid_attack")
         self.attack_geometry(actor, target, profile)
         if (profile.get("thrown") or reckless or sacred or radiant or self.grid.fog_cloud_cells
-                or self.actors[actor].get("wild_shape_form")):
+                or self.grid.lighting_enabled or self.actors[actor].get("wild_shape_form")):
             require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
         if reckless:
             reason = reckless_refusal(self.state, actor)
@@ -4020,14 +4265,14 @@ class _Turn:
         sees_attacker = actor_visible(self.state, self.grid, target, actor)
         cutting_words = (sees_attacker and self.can_cutting_words(target)
                          and self.is_enemy(target, actor) and distance_ft(origin, dest) <= 60)
-        companion_mode = encounter.companion(self.state) is not None
+        protected_view = self.private_dice is not None
         anonymous = (self.actors[target].get("class_id") == "bard"
                      and target == self.state.get("player_id") and not sees_attacker
-                     or companion_mode and self.actors[target].get("team") == "party" and not self.visible(actor))
+                     or protected_view and self.actors[target].get("team") == "party" and not self.visible(actor))
         blind_sensing = blindsight_reaches(self.state, self.grid, actor, origin, dest)
         blind_sensed = blindsight_reaches(self.state, self.grid, target, dest, origin)
-        seeing = blind_sensing or self.grid.can_see(origin, dest)
-        seen = blind_sensed or self.grid.can_see(dest, origin)
+        seeing = blind_sensing or self.grid.can_see(origin, dest, darkvision_ft=self.actors[actor].get("darkvision_ft", 0))
+        seen = blind_sensed or self.grid.can_see(dest, origin, darkvision_ft=self.actors[target].get("darkvision_ft", 0))
         ranged = "reach_ft" not in profile
         thrown = profile.get("thrown", False)
         if thrown:
@@ -4075,17 +4320,21 @@ class _Turn:
                         and ("invisible" not in attacker or blind_sensed))
         natural, total, rolls = self.test_roll(actor, profile["attack_bonus"] + sacred_bonus, advantage=advantage,
                                                disadvantage=disadvantage, bless=True,
-                                               private=companion_mode and (anonymous or not self.visible(target)))
+                                               private=protected_view and (anonymous or not self.visible(target)))
         self.mark_attack_roll(actor)
         if help_effect is not None:
             self.remove_effect(help_effect, "attack_roll")
             self.event("help_consumed", actor, target)
         if self.is_enemy(actor, target):
             self.maintain_rage(actor, "enemy_attack")
-        hit = natural == 20 or natural != 1 and total >= self.ac(target, cover)
+        ac = self.ac(target, cover)
+        inspired = None
+        if natural not in (1, 20):
+            total, inspired = self.inspire_roll(actor, total, ac, other=target, public=not anonymous, kind="attack")
+        hit = natural == 20 or natural != 1 and total >= ac
         smite_pending = hit and bool(self.smite_options(actor, profile))
-        shield_pending = hit and bool(self.shield_slots(target)) and not (companion_mode and anonymous)
-        deflect_pending = (hit and not (companion_mode and anonymous) and self.can_deflect(target)
+        shield_pending = hit and bool(self.shield_slots(target)) and not (protected_view and anonymous)
+        deflect_pending = (hit and not (protected_view and anonymous) and self.can_deflect(target)
                            and (profile["damage_type"] in _PHYSICAL_DAMAGE
                                 or profile.get("extra_damage_type") in _PHYSICAL_DAMAGE))
         if smite_pending and self.settled_events is None:
@@ -4105,6 +4354,12 @@ class _Turn:
                  "natural": natural, "total": total, "cover": cover, "distance": distance,
                  "advantage": rolls[0].mode == "advantage", "after": after,
                  "attack_rolls": [roll.to_dict() for roll in rolls]}
+        if self.grid.lighting_enabled and profile.get("spell_id") == "spiritual_weapon":
+            frame["critical_distance"] = distance_ft(origin, dest)
+        if inspired is not None:
+            frame.update(inspiration_spent=inspired, inspiration_checked=True)
+        if shield_pending and actor == "ally" and (inspired is not None or received_inspiration(self.state, actor)):
+            frame["shield_opened"] = True
         if encounter.companion(self.state) is not None:
             if help_effect is not None:
                 frame["help"] = True
@@ -4136,7 +4391,8 @@ class _Turn:
         target_ac = self.ac(target, frame["cover"])
         details = {"cover_bonus": frame["cover"]} if frame["cover"] else {}
         profile = frame["profile"]
-        if profile.get("spell_id") in _DRUID_ATTACK_SPELLS or profile.get("spell_id") == "eldritch_blast":
+        if (profile.get("spell_id") in _DRUID_ATTACK_SPELLS or profile.get("spell_id") == "eldritch_blast"
+                or self.grid.lighting_enabled and profile.get("spell_id") == "spiritual_weapon"):
             details["spell_id"] = profile["spell_id"]
         if weapon_id := profile.get("weapon_id"):
             details["weapon_id"] = weapon_id
@@ -4159,8 +4415,19 @@ class _Turn:
             details["cutting_words_total"] = total
         strike = ("第一击" if profile["strike_index"] == 0 else "第二击") if profile.get("flurry_of_blows") else "攻击"
         rolls = [_roll_record(row) for row in frame.get("attack_rolls", ())]
-        hit = natural == 20 or natural != 1 and total >= target_ac
         anonymous = frame.get("anonymous_source", False)
+        if (natural not in (1, 20) and total < target_ac and not frame.get("inspiration_checked")
+                and (frame.get("shield_opened") or frame.get("cutting_words_stage") == "applied")):
+            total, inspired = self.inspire_roll(actor, total, target_ac, other=target, public=not anonymous, kind="attack")
+            if inspired is not None:
+                frame.update(total=total, inspiration_spent=inspired, inspiration_checked=True)
+                if total >= target_ac and not frame.get("shield_opened") and self.shield_slots(target):
+                    frame["shield_opened"] = True
+                    self.shield_window(target, frame)
+                    return None
+        if inspired := frame.get("inspiration_spent"):
+            details.update(bardic_inspiration=True, bardic_inspiration_total=total)
+        hit = natural == 20 or natural != 1 and total >= target_ac
         if not hit:
             self.event("attack_missed", actor, target, rolls=rolls, target_ac=target_ac, public=not anonymous, **details,
                        summary=f"{self.name(actor)}的{strike}落空。")
@@ -4178,12 +4445,12 @@ class _Turn:
             self.window("decision", actor, "攻击已命中。是否以附赠动作施放至圣斩？", options,
                         {"kind": "divine_smite", "attack": frame})
             return None
-        critical = natural == 20 or (frame["distance"] <= 5 and bool(
+        critical = natural == 20 or (frame.get("critical_distance", frame["distance"]) <= 5 and bool(
             self.conditions(target) & {"paralyzed", "unconscious"}))
         mode = rolls[0].mode if rolls else ("advantage" if frame.get("advantage") else "normal")
         first_hit_event = len(self.events)
         self.event("attack_hit", actor, target, rolls=rolls, target_ac=target_ac, critical=critical,
-                   public=not (encounter.companion(self.state) is not None and anonymous), **details,
+                   public=not (self.private_dice is not None and anonymous), **details,
                    summary=(f"{self.name(actor)}的{strike}命中了{self.name(target)}。" if profile.get("flurry_of_blows")
                             else f"{self.name(actor)}命中了{self.name(target)}。"))
         if smite:
@@ -4252,7 +4519,7 @@ class _Turn:
                                                      damage_details, first_hit_event)
             self.cutting_words_window(target, "damage", damage_frame)
             return None
-        if (not (encounter.companion(self.state) is not None and anonymous)
+        if (not (self.private_dice is not None and anonymous)
                 and self.can_deflect(target)) and any(raw > 0 and kind in _PHYSICAL_DAMAGE for raw, kind, _ in packets):
             self.window("reaction", target, "你被击中了。是否拨挡攻击？", [
                 PendingOption("deflect_attacks", "拨挡攻击", "deflect_attacks"),
@@ -4587,7 +4854,7 @@ class _Turn:
         team = self.actors[actor].get("team")
         dest = self.actors[target]["pos"]
         order = None
-        if encounter.companion(self.state) is not None:
+        if private_visibility(self.state):
             order = (self.state.get("encounter") or {}).get("order", ())
             if actor not in order or target not in order:
                 return False
@@ -4647,13 +4914,14 @@ class _Turn:
                        public=not anonymous_source, absorbed=blocked,
                        hp_after=hp_after if i == len(applied) - 1 else hp_so_far,
                        summary=f"{self.name(target)}受到 {raw} 点伤害。", **details)
-        if encounter.companion(self.state) is not None and source in self.actors:
+        if self.private_dice is not None and source in self.actors:
             anonymous_source = anonymous_source or not self.visible(source)
         # Hidden attackers keep their identities, attack rolls and damage dice
         # private. The player can still observe their own resolved HP changes.
         if ((target == self.state.get("player_id")
              or encounter.companion(self.state) is not None and target == "ally" and self.visible(target))
-                and source in self.actors and (anonymous_source or not self.visible(source))):
+                and (source in self.actors and (anonymous_source or not self.visible(source))
+                     or self.grid.lighting_enabled and anonymous_source)):
             losses = []
             if absorbed:
                 losses.append(f"{absorbed} 点临时生命值")
@@ -4701,6 +4969,13 @@ class _Turn:
         elif row.get("concentration"):
             dc = min(30, max(10, amount // 2))
             privacy = {"public": False} if anonymous_source and self.private_dice is not None else {}
+            if self.grid.lighting_enabled:
+                effect = self.effects[row["concentration"]]
+                spell_id = effect["kind"]
+                spell = self.rules.spells.get(spell_id)
+                privacy.update(spell_name=spell.zh if spell else spell_id, spell_id=spell_id)
+                if source in self.actors and not self.visible(source):
+                    privacy["public"] = False
             if not self.saving_throw(target, "con", dc, kind="concentration_save", **privacy):
                 self.end_concentration(target, "damage")
         return True
@@ -4750,6 +5025,11 @@ class _Turn:
         if natural == 20:
             self.heal(actor, actor, 1, rolls=rolls)
             return
+        inspiration = {}
+        if natural != 1:
+            total, inspired = self.inspire_roll(actor, total, 10, kind="death_save")
+            if inspired is not None:
+                inspiration.update(bardic_inspiration=True, bardic_inspiration_total=total)
         result = "death_successes" if natural != 1 and total >= 10 else "death_failures"
         row[result] = row.get(result, 0) + (2 if natural == 1 else 1)
         if row.get("death_failures", 0) >= 3:
@@ -4761,7 +5041,7 @@ class _Turn:
             if encounter.solo_player(self.state, actor) or encounter.companion(self.state) is not None:
                 self.schedule_stable_recovery(actor)
         self.event("death_save", actor, rolls=rolls, success=result == "death_successes",
-                   stable=row.get("stable", False), dead=row.get("dead", False),
+                   stable=row.get("stable", False), dead=row.get("dead", False), **inspiration,
                    summary=f"{self.name(actor)}进行了死亡豁免。")
 
     def can_cast(self, actor, spell_id, spell, slot):
@@ -4803,7 +5083,12 @@ class _Turn:
         row = self.actors[actor]
         if spell.level and row.get("class_id") == "sorcerer":
             row["leveled_cast_turn"] = self.state["turn_id"]
-        if spell.level and not free:
+        daily = row.get("daily_spells", {}).get(spell_id)
+        if daily is not None:
+            daily["uses"] -= 1
+            details["uses"] = daily["uses"]
+            details["daily"] = True
+        elif spell.level and not free:
             left = expend_spell_slot(row, slot)
             row["slot_turn"] = self.state["turn_id"]
             self.event("spell_slot_spent", actor, slot_level=slot, left=left)
@@ -4820,13 +5105,14 @@ class _Turn:
         grouped = bool(metamagic or spell_id == "burning_hands" or bard_spell
                        or encounter.companion(self.state) is not None and spell_id in _SUPPORT_SPELLS
                        or spell_id in _DRUID_AREA_SPELLS or spell_id in _DRUID_ATTACK_SPELLS
+                       or self.grid.lighting_enabled and spell_id in ("hold_person", "spiritual_weapon")
                        or spell_id == "shillelagh")
         if self.settled_events is None and (grouped or sorcerer_spell(self.actors[actor], spell_id)):
             # An exploration opener can reach a Shield window during automatic initiative.
             self.settled_events = []
         if grouped:
             number = (self.state.get("private_area_seq", 0) - 1
-                      if encounter.companion(self.state) is not None and not self.visible(actor)
+                      if self.private_dice is not None and not self.visible(actor)
                       else self.state["event_seq"] + 1)
             cast["cast_id"] = f"cast:{number}"
         if metamagic:
@@ -4861,7 +5147,7 @@ class _Turn:
                 details[key] = effect[key]
         if dc > effect["save_dc"]:
             details["innate_sorcery"] = True
-        if effect.get("sorcerer_spell") or effect.get("metamagic"):
+        if effect.get("sorcerer_spell") or effect.get("metamagic") or self.grid.lighting_enabled:
             details.setdefault("source", effect["owner"])
         return self.saving_throw(target, ability, dc,
                                  heightened=target == effect.get("heightened_target"), **details)
@@ -4954,6 +5240,8 @@ class _Turn:
         require(isinstance(target, str) and target in self.actors and "dead" not in self.conditions(target),
                 "invalid_target")
         origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
+        if self.grid.lighting_enabled and visible:
+            require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
         cover = self.grid.cover_bonus(origin, dest)
         require(cover is not None, "total_cover")
         require(distance_ft(origin, dest) <= (spell.range_ft or 5), "out_of_range")
@@ -5017,7 +5305,8 @@ class _Turn:
         cast = self.spend_spell(actor, spell_id, spell, slot, **options, direction=direction)
         context = self.spell_save_context(actor, spell_id, 8 + self.spellcasting(actor)[1], cast)
         self.mark_hostility(actor, [target for target in targets if self.visible(target)])
-        roll = self.dice.dice(f"{slot + 2}d6")
+        roll = (self.roller(actor, private=not any(self.visible(person) for person in targets))
+                if self.grid.lighting_enabled else self.dice).dice(f"{slot + 2}d6")
         public_cast = {key: value for key, value in cast.items() if key != "heightened_target"}
         self.event("burning_hands_damage", actor, public=any(self.visible(person) for person in targets),
                    rolls=[roll], spell_id=spell_id, **public_cast)
@@ -5038,6 +5327,12 @@ class _Turn:
                 self.ignite_oil(actor, patch, visible_hostility_only=True)
             else:
                 self.ignite_web(cell)
+        if self.grid.lighting_enabled:
+            for target, obj in sorted(self.state["objects"].items()):
+                if (obj.get("kind") == "brazier" and obj.get("flammable") and not obj.get("lit")
+                        and position(obj["pos"]) in footprint and not obj.get("worn_by")
+                        and obj.get("holder") in (None, obj.get("zone"))):
+                    self.set_brazier(actor, target, True)
         self.resume({"kind": "rebuke_queue", "source": actor, "targets": damaged})
 
     def spell_area_targets(self, cells):
@@ -5521,8 +5816,8 @@ class _Turn:
             origin = self.actors[actor]["pos"]
             dest = position(args.get("pos"))
             require(dest not in self.occupied(actor) and dest not in self.grid.movement_blocked
-                    and distance_ft(origin, dest) <= spell.range_ft and self.grid.can_see(origin, dest)
-                    and "blinded" not in self.conditions(actor), "invalid_destination")
+                    and distance_ft(origin, dest) <= spell.range_ft
+                    and visible_cell(self.state, self.grid, actor, dest), "invalid_destination")
             self.spend_spell(actor, spell_id, spell, slot)
             candidates = self.ready_before_movement(actor)
             self.place_actor(actor, dest)
@@ -5550,7 +5845,8 @@ class _Turn:
                            and distance_ft(point, row["pos"]) <= 20 and self.grid.has_clear_path(point, row["pos"]))]
             cast = self.spend_spell(actor, spell_id, spell, slot, **self.bind_heightened(actor, options, targets, area=True))
             context = self.spell_save_context(actor, spell_id, dc, cast)
-            roll = self.dice.dice("8d6", extra_dice=slot - 3)
+            roll = (self.roller(actor, private=not any(self.visible(target) for target in targets))
+                    if self.grid.lighting_enabled else self.dice).dice("8d6", extra_dice=slot - 3)
             damaged = []
             for target in targets:
                 self.mark_hostility(actor, [target])
@@ -5587,7 +5883,7 @@ class _Turn:
                 reason = support_target_refusal(self.state, self.grid, actor, target, spell_id, spell)
                 require(reason is None, reason)
             else:
-                self.check_target(actor, target, spell, visible=spell_id != "fire_bolt" or bool(self.grid.fog_cloud_cells))
+                self.check_target(actor, target, spell, visible=spell_id != "fire_bolt" or bool(self.grid.fog_cloud_cells) or self.grid.lighting_enabled)
             if spell_id == "hold_person":
                 require(self.actors[target].get("creature_type") == "humanoid", "nonhumanoid_target")
         if spell_id in ("fire_bolt", "guiding_bolt"):
@@ -5617,7 +5913,8 @@ class _Turn:
                 self.event("bless_applied", actor, person, summary=f"{self.name(person)}获得了祝福。")
         elif spell_id == "hold_person":
             context = self.spell_save_context(actor, spell_id, dc, cast)
-            failed = [n for n in targets if not self.spell_save(n, "wis", context)]
+            details = {"spell_id": "hold_person"} if self.grid.lighting_enabled else {}
+            failed = [n for n in targets if not self.spell_save(n, "wis", context, **details)]
             if failed:
                 context.pop("owner")
                 self.add_effect(spell_id, actor, failed, concentration=True, duration_sec=spell.duration_sec,
@@ -5634,7 +5931,8 @@ class _Turn:
         context = {"ready_attack": True} if ready_attack else {}
         effect = self.spell_save_context(actor, "sacred_flame", 8 + attack_bonus, cast or {})
         if not self.spell_save(target, "dex", effect, **context):
-            roll = self.dice.dice("1d8", extra_dice=self.cantrip_extra(actor))
+            roller = self.roller(actor, target) if self.grid.lighting_enabled else self.dice
+            roll = roller.dice("1d8", extra_dice=self.cantrip_extra(actor))
             if self.damage(actor, target, roll.total, "radiant", rolls=[roll]):
                 return self.offer_rebuke(actor, target, after)
         return after
@@ -5670,14 +5968,23 @@ class _Turn:
     def fire_bolt_surface(self, actor, spell, slot, bonus, args, options):
         require("target" not in args and "targets" not in args, "invalid_targets")
         surface = args.get("surface")
-        require("surface" not in args or surface in ("oil", "web"), "invalid_surface")
+        require("surface" not in args or surface in ("oil", "web", "brazier"), "invalid_surface")
         dest = position(args["pos"])
+        if surface == "brazier":
+            target = next((key for key, row in self.state["objects"].items()
+                           if row.get("kind") == "brazier" and row.get("pos") == list(dest)), None)
+            reason = brazier_refusal(self.state, self.grid, actor, target, "fire_bolt", self.rules,
+                                    metamagic=options.get("metamagic"))
+            require(reason is None, reason)
+            self.fire_bolt_brazier(actor, target, spell, bonus, options)
+            return
         patch = self.oil_at(dest)
         if surface != "web" and patch is not None and "ignited_by" not in patch:
             origin = self.actors[actor]["pos"]
             require(distance_ft(origin, dest) <= spell.range_ft and self.grid.has_clear_path(origin, dest),
                     "unreachable_oil")
-            require(surface is None or visible_cell(self.state, self.grid, actor, dest), "unreachable_oil")
+            require(surface is None and not self.grid.lighting_enabled
+                    or visible_cell(self.state, self.grid, actor, dest), "unreachable_oil")
             self.spend_spell(actor, "fire_bolt", spell, slot, **options)
             self.ignite_oil(actor, patch)
             return
@@ -5707,6 +6014,30 @@ class _Turn:
         if hit:
             self.ignite_web(dest)
 
+    def fire_bolt_brazier(self, actor, target, spell, bonus, options):
+        obj = self.state["objects"][target]
+        cover = self.grid.cover_bonus(self.actors[actor]["pos"], obj["pos"])
+        cast = self.spend_spell(actor, "fire_bolt", spell, 0, **options)
+        aim = effect_key(self.state, actor, "steady_aim")
+        mockery = effect_key(self.state, actor, "vicious_mockery")
+        innate = (sorcerer_spell(self.actors[actor], "fire_bolt") and innate_sorcery_remaining(self.state, actor))
+        conditions = self.conditions(actor)
+        natural, total, rolls = self.test_roll(
+            actor, bonus, advantage=aim is not None or "invisible" in conditions or innate, bless=True,
+            disadvantage=mockery is not None or bool(conditions & {"poisoned", "frightened", "prone", "restrained"}),
+        )
+        self.mark_attack_roll(actor)
+        self.consume_mockery(actor, mockery)
+        if aim is not None:
+            self.remove_effect(aim, "attack_roll")
+        ac = obj["ac"] + cover
+        hit = natural == 20 or natural != 1 and total >= ac
+        self.event("attack_hit" if hit else "attack_missed", actor, target, rolls=rolls,
+                   total=total, target_ac=ac, brazier_ignite=True, surface="brazier", lit=hit, spell_id="fire_bolt", **cast,
+                   summary=f"{self.name(actor)}的火焰箭{'命中' if hit else '未命中'}{obj['name']}。")
+        if hit:
+            self.set_brazier(actor, target, True)
+
     def spiritual_target(self, actor, args):
         if "target" not in args:
             require("pos" in args, "invalid_targets")
@@ -5725,8 +6056,11 @@ class _Turn:
             return
         modifier, bonus = self.spellcasting(actor)
         self.mark_hostility(actor, [target])
-        self.settled_events = []
+        if self.settled_events is None or not self.grid.lighting_enabled:
+            self.settled_events = []
+        summon = self.state["summons"].get(f"spiritual_weapon:{actor}", {})
         self.start_attack(actor, target, {
+            **({"cast_id": summon["cast_id"]} if "cast_id" in summon else {}),
             "spell_id": "spiritual_weapon", "reach_ft": 5, "attack_bonus": bonus,
             "damage": "1d8", "damage_modifier": modifier, "damage_type": "force", "extra_dice": slot - 2,
         }, after=after, origin=pos)
@@ -5735,14 +6069,14 @@ class _Turn:
         self.keys(args, "spell_id", "slot_level", "target", "pos")
         target = self.spiritual_target(actor, args)
         origin = position(self.actors[actor]["pos"])
-        occupied = self.occupied(None)
+        occupied = self.summon_occupants(actor)
         target_pos = self.actors[target]["pos"] if target else None
         sighted = "blinded" not in self.conditions(actor)
 
         def legal(cell):
             return (sighted and cell in self.grid.cells and cell not in self.grid.movement_blocked
                     and cell not in occupied and distance_ft(origin, cell) <= spell.range_ft
-                    and self.grid.can_see(origin, cell) and self.grid.has_clear_path(origin, cell)
+                    and visible_cell(self.state, self.grid, actor, cell) and self.grid.has_clear_path(origin, cell)
                     and spiritual_reaches(self.grid, cell, target_pos))
 
         if "pos" in args:
@@ -5752,18 +6086,26 @@ class _Turn:
             dest = min((cell for cell in self.grid.cells if legal(cell)),
                        key=lambda cell: (distance_ft(origin, cell), cell), default=None)
             require(dest is not None, "no_weapon_space")
-        self.spend_spell(actor, "spiritual_weapon", spell, slot)
+        cast = self.spend_spell(actor, "spiritual_weapon", spell, slot)
         concentration = self.add_effect("spiritual_weapon", actor, [], concentration=True,
-                                        duration_sec=spell.duration_sec)
+                                        duration_sec=spell.duration_sec, **cast)
         summon_id = f"spiritual_weapon:{actor}"
         summon = self.state["summons"][summon_id] = {
             "id": summon_id, "kind": "spiritual_weapon", "name": spell.zh, "owner": actor, "pos": list(dest),
             "slot_level": slot, "created_turn": self.state["turn_id"],
-            "expires_at_sec": self.state["clock_sec"] + spell.duration_sec, "concentration": concentration,
+            "expires_at_sec": self.state["clock_sec"] + spell.duration_sec, "concentration": concentration, **cast,
         }
         self.event("summon_created", actor, summon_id, pos=list(dest), expires_at_sec=summon["expires_at_sec"],
+                   public=not self.grid.lighting_enabled or self.cell_known_to_player(dest), **cast,
                    summary=f"{self.name(actor)}在 {dest} 召唤了灵体武器。")
         self.spiritual_attack(actor, target, dest, slot)
+
+    def summon_occupants(self, actor):
+        if not self.grid.lighting_enabled:
+            return self.occupied(None)
+        return {position(row["pos"]) for other, row in self.actors.items()
+                if row.get("pos") is not None and not row.get("dead")
+                and actor_visible(self.state, self.grid, actor, other)}
 
     def command_spiritual_weapon(self, actor, args):
         self.keys(args, "summon_id", "target", "pos")
@@ -5775,15 +6117,14 @@ class _Turn:
         target = self.spiritual_target(actor, args)
         target_pos = self.actors[target]["pos"] if target else None
         start = position(summon["pos"])
-        caster = position(self.actors[actor]["pos"])
-        occupied = self.occupied(None)
+        occupied = self.summon_occupants(actor)
         costs, _ = self.grid.walk_costs(
             start, occupied=occupied, max_cost=SPIRITUAL_WEAPON_MOVE_FT, flying=True,
         )
 
         def legal(cell):
             return (cell in costs and cell not in occupied and cell not in self.grid.movement_blocked
-                    and "blinded" not in self.conditions(actor) and self.grid.can_see(caster, cell)
+                    and visible_cell(self.state, self.grid, actor, cell)
                     and spiritual_reaches(self.grid, cell, target_pos))
 
         if "pos" in args:
@@ -5799,6 +6140,7 @@ class _Turn:
             self.spend(actor, "bonus")
         summon.update(pos=list(dest), commanded_turn=self.state["turn_id"])
         self.event("summon_controlled", actor, summon_id, pos=list(dest),
+                   public=not self.grid.lighting_enabled or self.cell_known_to_player(dest),
                    summary=f"{self.name(actor)}指挥灵体武器来到 {dest}。" if dest != start
                    else f"{self.name(actor)}指挥灵体武器。")
         after = None if self.combat() else {"kind": "exploration_tick", "seconds": 6}
@@ -5870,6 +6212,18 @@ class _Turn:
                 summary["survived"] = event.payload["survived"]
             # A multi-ray window can omit its hit details while earlier party actions still need their facts.
             fields = _COMPANION_SETTLED_FIELDS.get(event.kind, ()) if companion_mode else ()
+            if self.grid.lighting_enabled or event.kind.startswith("bardic_inspiration_"):
+                fields += {
+                    "concentration_save": ("dc", "success", "broken", "spell_name", "spell_id"),
+                    "bardic_inspiration_used": ("before_total", "die_roll", "after_total", "outcome", "test_kind"),
+                    "bardic_inspiration_granted": ("die", "remaining_sec", "uses"),
+                    "attack_hit": ("bardic_inspiration", "bardic_inspiration_total", "brazier_ignite", "lit"),
+                    "attack_missed": ("bardic_inspiration", "bardic_inspiration_total", "brazier_ignite", "lit"),
+                    "brazier_changed": ("lit",),
+                    "saving_throw": ("spell_id", "dc", "success", "bardic_inspiration", "bardic_inspiration_total"),
+                    "summon_created": ("cast_id",),
+                    "summon_ended": ("reason",),
+                }.get(event.kind, ())
             facts = {key: event.payload[key] for key in fields if key in event.payload}
             party_fact = companion_mode and event.kind in (
                 "stabilize_check", "stabilized", "death_save", "healed", "condition_removed", "lay_on_hands",
@@ -6040,6 +6394,12 @@ def spell_available(state, actor, spell_id, spell, slot, *, free=False, metamagi
     if spell.level and row.get("quickened_turn") == state["turn_id"]:
         return False
     cost = "bonus" if metamagic == "quickened" else spell.cost
+    daily = row.get("daily_spells", {}).get(spell_id)
+    if daily is not None:
+        return (row.get("team") == "hostile" and not free and metamagic is None
+                and daily.get("uses", 0) > 0 and slot == spell.level == daily.get("level")
+                and not conditions_for(state, actor) & _NO_ACTION and row["resources"][cost]
+                and spell_id in row.get("spells", ()) and _spell_components(row, spell, spell_id))
     return (not conditions_for(state, actor) & _NO_ACTION and row["resources"][cost]
             and rage_state(state, actor) is None
             and spell_id in row.get("spells", ()) and _spell_components(row, spell, spell_id)

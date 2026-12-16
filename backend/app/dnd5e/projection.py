@@ -19,7 +19,9 @@ from .kernel import (
     stable_recovery_refusal, steady_aim_refusal, tactical_grid,
     druid_area, druid_feature_refusal, moonbeam_move_available, owned_effect, shillelagh_available,
     trap_disarm_refusal, vicious_mockery_target_refusal, web_footprint, wild_shape_uses,
-    help_refusal, party_target_refusal, rescue_refusal, stabilize_refusal, support_target_refusal, web_ignitable,
+    brazier_refusal, companion_stance_refusal, help_refusal, inspiration_refusal, party_target_refusal,
+    received_inspiration, rescue_refusal, stabilize_refusal, support_target_refusal, visible_cell, visible_surface,
+    web_ignitable,
 )
 
 _CONDITIONS_ZH = {
@@ -182,7 +184,7 @@ def _visible_barriers(state, grid, origin, visible):
                 gx = next(iter(xs))
                 grate_side = "e" if origin[0] <= gx else "w"
         for cell in barrier_cells:
-            if not grid.can_see_surface(origin, cell):
+            if not visible_surface(state, grid, state.get("player_id", "pc"), cell):
                 continue
             if grate_side and cell in visible:
                 # A visible grate cell is its own anchor, even if adjacent tiles are occluded.
@@ -206,9 +208,10 @@ def _visible_barriers(state, grid, origin, visible):
     return barriers
 
 
-def _public_walk_costs(state, player_id, grid, origin, visible, fog_front):
-    if (origin is None or state.get("pending") or state.get("ending") or not is_active(state, player_id)
-            or effective_speed(state, player_id) <= 0):
+def _public_walk_costs(state, player_id, grid, origin, visible, fog_front, *, spatial_only=False):
+    if origin is None or not spatial_only and (state.get("pending") or state.get("ending")
+                                               or not is_active(state, player_id)
+                                               or effective_speed(state, player_id) <= 0):
         return {}
     companion = encounters.companion(state)
     occupied = {position(row["pos"]) for key, row in state["actors"].items()
@@ -219,13 +222,30 @@ def _public_walk_costs(state, player_id, grid, origin, visible, fog_front):
     # Fog tiles can be entered but cannot reveal a route or a hidden Grease area behind the fog face.
     public_grid = TacticalGrid(state["grid"], objects=state["objects"])
     public_grid.difficult.update(grid.difficult.intersection(visible))
-    allowance = max(0, state["actors"][player_id]["resources"]["movement_ft"]) if state["mode"] == "turn_based" else None
+    allowance = (max(0, state["actors"][player_id]["resources"]["movement_ft"])
+                 if not spatial_only and state["mode"] == "turn_based" else None)
     costs, _ = public_grid.walk_costs(origin, occupied=occupied - friendly, allowed=visible | fog_front,
                                       terminal=fog_front, max_cost=allowance, extra_ft=crawl_cost(state, player_id))
     costs.pop(origin, None)
     for cell in friendly:
         costs.pop(cell, None)
     return costs
+
+
+def public_connections(state, player_id=None, rules=DEFAULT_RULES):
+    """Reachable, confirmed entrances without joining the companion's view."""
+    player_id = player_id or state["player_id"]
+    player = state["actors"][player_id]
+    if player.get("pos") is None:
+        return []
+    grid = tactical_grid(state)
+    origin = position(player["pos"])
+    visible = {cell for cell in grid.cells if visible_cell(state, grid, player_id, cell)}
+    costs = _public_walk_costs(state, player_id, grid, origin, visible, set(), spatial_only=True)
+    return [{"id": key, "name": zone.get("name", key)} for key, zone in state["zones"].items()
+            if key != player.get("zone") and zone.get("bounds") and any(
+                all(lo <= value <= hi for value, (lo, hi) in zip(cell, zip(*zone["bounds"]))) for cell in costs
+            )]
 
 
 def _area_anchor_ok(footprint, grid, origin, anchor, range_ft):
@@ -310,6 +330,17 @@ def _companion_vitals(state):
     }
 
 
+def _inspiration_fields(state, player_id, grid):
+    die = received_inspiration(state, "ally")
+    if not grid.lighting_enabled and die is None:
+        return {}
+    effect = state["effects"].get(die)
+    held = ({"die": effect["die"], "remaining_sec": effect["expires_at_sec"] - state["clock_sec"]}
+            if effect is not None else None)
+    return {"bardic_inspiration": held,
+            "can_grant_bardic_inspiration": inspiration_refusal(state, grid, player_id, "ally") is None}
+
+
 def _companion_fields(state, player_id, grid):
     if (ally := encounters.companion(state)) is None:
         return {}
@@ -322,7 +353,11 @@ def _companion_fields(state, player_id, grid):
     }
     if ally.get("role_label"):
         companion["role_label"] = ally["role_label"]
+    if grid.lighting_enabled or "companion_stance" in state:
+        companion.update(stance=state.get("companion_stance", "balanced"),
+                         can_change_stance=companion_stance_refusal(state, player_id) is None)
     if visible:
+        companion.update(_inspiration_fields(state, player_id, grid))
         zone = state["zones"].get(ally.get("zone"), {})
         if "name" in zone:
             companion["zone_name"] = zone["name"]
@@ -336,7 +371,12 @@ def _companion_fields(state, player_id, grid):
                       for key, pool in ally.get("features", {}).items()
                       if isinstance(pool, dict) and {"name", "uses", "max_uses"} <= pool.keys()],
         )
-    return {"companion": companion, "can_advance_rescue": rescue_refusal(state, player_id) is None}
+    view = {"companion": companion, "can_advance_rescue": rescue_refusal(state, player_id) is None}
+    if "can_change_stance" in companion:
+        view["can_change_companion_stance"] = companion["can_change_stance"]
+    if grid.lighting_enabled or "can_grant_bardic_inspiration" in companion:
+        view["can_grant_bardic_inspiration"] = companion.get("can_grant_bardic_inspiration", False)
+    return view
 
 
 def _companion_token_fields(state, player_id, grid, target, ready, rules):
@@ -353,6 +393,7 @@ def _companion_token_fields(state, player_id, grid, target, ready, rules):
         "restorable_conditions": restorable,
         "shield_of_faith": effect_key(state, target, "shield_of_faith") is not None,
         "longstrider": longstrider_effect(state, target) is not None,
+        **_inspiration_fields(state, player_id, grid),
     }
     if not ready or conditions_for(state, player_id) & _NO_ACTION:
         return fields
@@ -381,19 +422,23 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     player = state["actors"][player_id]
     origin = position(player["pos"]) if player.get("pos") is not None else None
     sighted = origin is not None and "blinded" not in conditions_for(state, player_id)
-    visible = {cell for cell in grid.cells if grid.can_see(origin, cell)} if sighted else set()
+    visible = {cell for cell in grid.cells if visible_cell(state, grid, player_id, cell)} if sighted else set()
     fog_front = grid.visible_fog_front(origin) if sighted else set()
+    if grid.lighting_enabled and sighted:
+        fog_front = {cell for cell in fog_front
+                     if grid.effective_light(origin, cell, player.get("darkvision_ft", 0)) != "dark"}
+    ice = set(map(position, state["grid"].get("ice_cells", ()))) if grid.lighting_enabled else set()
     if origin in grid.obscured:
         fog_front.add(origin)
     # Keep sensed creature cells clickable without disclosing the terrain,
     # objects or undiscovered traps behind heavy obscurement.
     sensed = {position(row["pos"]) for key, row in state["actors"].items()
-              if key != player_id and player.get("wild_shape_form")
+              if key != player_id and (player.get("wild_shape_form") or grid.lighting_enabled)
               and blindsight_reaches(state, grid, player_id, origin, row.get("pos"))}
     actor_cells = visible | sensed
     rendered = actor_cells | fog_front
     static_difficult = set(map(position, state["grid"].get("difficult", ())))
-    walking = _public_walk_costs(state, player_id, grid, origin, visible, fog_front)
+    walking = _public_walk_costs(state, player_id, grid, origin, visible, set() if grid.lighting_enabled else fog_front)
     ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
     spirit_moves, spirit_targets = _spirit_options(state, player_id, grid, visible) if ready else (set(), set())
     area_spells = ((spell_id, footprint) for spell_id, footprint in
@@ -446,6 +491,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                "obscured": cell in fog_front or cell in sensed - visible,
                "reachable": cell in walking, "spirit_move_ok": cell in spirit_moves,
                "grease_ok": False, "web_ok": False, "entangle_ok": False, "web_ignitable": False}
+        if grid.lighting_enabled:
+            row["light"] = grid.effective_light(origin, cell, player.get("darkvision_ft", 0))
+            if cell in ice and cell in visible:
+                row["terrain"] = "ice"
         if cell in visible:
             if cell in grid.cover:
                 row["cover_bonus"] = grid.cover[cell]
@@ -479,6 +528,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
                       "reachable": False, "grease_ok": False, "spirit_move_ok": False,
                       "web_ok": False, "entangle_ok": False, "web_ignitable": False,
+                      **({"light": grid.effective_light(origin, origin, player.get("darkvision_ft", 0))}
+                         if grid.lighting_enabled else {}),
                       **({"lands_aid_ok": True} if can_aid and origin in grid.cells
                          and grid.has_clear_path(origin, origin) else {}),
                       **({"lands_aid_ally_ok": aid_ally in grid.circle_cells(origin, 10)}
@@ -488,6 +539,13 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
 
     def in_view(row):
         return row.get("pos") is not None and position(row["pos"]) in visible
+
+    def concentration_view(row):
+        effect = state["effects"].get(row.get("concentration"))
+        if effect is None:
+            return None
+        spell = rules.spells.get(effect["kind"])
+        return {"spell_id": effect["kind"], "spell_name": spell.zh if spell else effect["kind"]}
 
     tokens = [
         {"id": key, "pos": list(row["pos"]), "kind": "pc" if key == player_id else
@@ -512,6 +570,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             if knows_mockery else {}),
          **({**_companion_vitals(state), "unconscious": "unconscious" in conditions_for(state, key)}
             if ally is not None and key == "ally" else {}),
+         **({"concentration": concentration_view(row)} if grid.lighting_enabled and row.get("team") == "hostile" else {}),
          **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
@@ -520,7 +579,12 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     ]
     tokens.extend(
         {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key),
-         "hand_liftable": ready and _hand_liftable(state, player_id, key, rules)}
+         "hand_liftable": ready and _hand_liftable(state, player_id, key, rules),
+         **({"object_kind": "brazier", "lit": bool(row.get("lit")),
+             "light_ok": ready and brazier_refusal(state, grid, player_id, key, "light", rules) is None,
+             "extinguish_ok": ready and brazier_refusal(state, grid, player_id, key, "extinguish", rules) is None,
+             "fire_bolt_light_ok": ready and brazier_refusal(state, grid, player_id, key, "fire_bolt", rules) is None}
+            if grid.lighting_enabled and row.get("kind") == "brazier" else {})}
         for key, row in sorted(state["objects"].items())
         if in_view(row) and not row.get("hidden") and not row.get("spent") and not row.get("worn_by")
         and row.get("holder") in (None, row.get("zone"))
@@ -529,7 +593,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         {"id": key, "pos": list(row["pos"]), "kind": "summon",
          "label": row.get("name") or ("法师之手" if row["kind"] == "mage_hand" else "召唤物")}
         for key, row in sorted(state["summons"].items())
-        if in_view(row) and row["owner"] == player_id
+        if in_view(row) and (row["owner"] == player_id or grid.lighting_enabled and row["kind"] == "spiritual_weapon"
+                            and actor_visible(state, grid, player_id, row["owner"]))
     )
     tokens.extend(
         {"id": key, "pos": list(trap["pos"]), "kind": "trap", "label": trap["name"], "armed": trap["armed"],
@@ -779,6 +844,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
         **_companion_fields(state, player_id, grid),
+        **({"lighting_enabled": True} if grid.lighting_enabled else {}),
         **druid,
         **({"bardic_inspiration": {"current": inspiration["uses"], "max": inspiration["max_uses"],
                                    "die": bardic_die(actor)}}
@@ -887,7 +953,7 @@ def project_rolls(events, player_id=None):
     for event in events:
         if not event.public or not event.rolls or event.kind == "attack_roll":
             continue
-        label = _ROLL_LABELS.get(event.kind, "掷骰")
+        label = "诗人激励" if event.kind == "bardic_inspiration_used" else _ROLL_LABELS.get(event.kind, "掷骰")
         if event.payload.get("ready_attack"):
             label = "预备戏法豁免" if event.kind == "saving_throw" else "预备攻击"
         spell_id = event.payload.get("spell_id")
@@ -915,6 +981,19 @@ def project_rolls(events, player_id=None):
                              "wild_shape", "shillelagh", "help", "pack_tactics"):
                     if event.payload.get(flag):
                         record[flag] = True
+                if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):
+                    record["bardic_inspiration"] = True
+                    record["bardic_inspiration_total"] = event.payload.get(
+                        "after_total", event.payload.get("bardic_inspiration_total", roll.total)
+                    )
+                if event.kind == "concentration_save" and "broken" in event.payload:
+                    record["concentration_save"] = True
+                if spell_id in ("hold_person", "spiritual_weapon"):
+                    record[spell_id] = True
+                if event.payload.get("weapon_id") == "pact_blade":
+                    record["pact_blade"] = True
+                if event.payload.get("brazier_ignite"):
+                    record["brazier_ignite"] = True
                 if event.kind == "stabilize_check":
                     record["stabilize"] = True
                 if event.kind == "frenzy":
@@ -957,7 +1036,9 @@ def project_rolls(events, player_id=None):
                     record["outcome"] = "fumble" if roll.kept == (1,) else "miss"
                 elif isinstance(event.payload.get("success"), bool):
                     record["outcome"] = "success" if event.payload["success"] else "failure"
-                if type(event.payload.get("dc")) is int and (player_id is None or event.actor_id == player_id):
+                if type(event.payload.get("dc")) is int and (
+                    player_id is None or event.actor_id == player_id or record.get("concentration_save")
+                ):
                     record["target_dc"] = event.payload["dc"]
                 if type(event.payload.get("target_ac")) is int and player_id is not None and event.target_id == player_id:
                     record["target_ac"] = event.payload["target_ac"]
