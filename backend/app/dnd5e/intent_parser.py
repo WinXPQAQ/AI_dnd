@@ -65,6 +65,11 @@ _QUALIFIED_MACE = re.compile(rf"{_MACE_LABEL}|\+[^,。;]{{0,5}}钉头锤|钉头�
 _INSPIRATION = r"(?:灵感之源|font_?of_?inspiration)"
 _INSPIRATION_GAIN = r"(?:恢复|回复|回补|换取?|转换为)(?:[1一]次)?(?:诗人)?激励"
 _M23_WINDOW = re.compile(r"震慑击|直觉闪避|stunning_?strike|uncanny_?dodge", re.IGNORECASE)
+_GUARDIANS = r"(?:灵体守卫|spirit_?guardians)"
+_SHIELD_PLUS = r"(?:\+1盾牌?|加一盾牌|魔法盾牌|shield_plus_1)"
+_COUNTERSPELL = r"(?:反制法术|法术反制|放弃反制|跳过反制|counter_?spell)"
+_M24 = re.compile(rf"(?P<counterspell>{_COUNTERSPELL})|(?P<spirit_guardians>{_GUARDIANS})"
+                  rf"|(?P<shield_plus_1>{_SHIELD_PLUS}|盾牌?\+|\+[^,。;]{{1,5}}盾|shield_plus_\d+)", re.IGNORECASE)
 _HEX = r"(?:脆弱诅咒|hex)"
 _SLOT_SUFFIX = r"(?:(?:契约)?(?:法术)?位)?"
 _HEX_ABILITIES = {"力量": "str", "敏捷": "dex", "体质": "con", "智力": "int", "感知": "wis", "魅力": "cha"}
@@ -489,6 +494,11 @@ def m23_clause(text: str) -> bool:
                 and re.search(r"束|分射|分别|双发|、|和|与|及", compact))
 
 
+def m24_clause(text: str) -> str | None:
+    match = _M24.search(re.sub(r"\s+", "", normalize("NFKC", text)))
+    return match.lastgroup if match else None
+
+
 def _sorcerer_extension(first, tail, connector):
     """Keep a grant and its restrictions together, even if a modifier is invalid."""
     if not tail or not _SORCERER.search(first + tail):
@@ -566,7 +576,7 @@ def split_clauses(text: str, *, companion=False) -> tuple[str, str | None]:
     # Keep a reaction request, second target or competing stance attached so
     # a malformed instruction cannot leave an executable prefix.
     compact = re.sub(r"\s+", "", normalized)
-    if (_PROGRESSION.search(compact) or _POTION_USE.search(compact) or m23_clause(compact)
+    if (_PROGRESSION.search(compact) or _POTION_USE.search(compact) or m23_clause(compact) or _M24.search(compact)
             or _SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact)
             or _BARD_FEATURE.search(compact) or "姿态" in compact or _brazier_clause(compact)):
         return normalized, None
@@ -682,6 +692,7 @@ def tactical_clause(text: str) -> bool:
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause) and not tactical_clause(clause)
                 and not progression_clause(clause) and not potion_clause(clause) and not m23_clause(clause)
+                and not m24_clause(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
                 and not monk_clause(clause) and not sorcerer_clause(clause) and not bard_clause(clause)
                 and not mentions_druid(clause))
@@ -760,6 +771,7 @@ class ParsedIntent:
     weapon_instance_id: str | None = None
     beams: tuple[tuple[TargetRef, int], ...] = ()
     dispel_area: str | None = None
+    excluded_actor_ids: tuple[str, ...] = ()
 
 
 def _ready_args(compact, state, rules):
@@ -1110,8 +1122,43 @@ _CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.patte
 _DISPEL_AREAS = {
     "web": r"蛛网术?", "fog_cloud": _FOG, "moonbeam": _MOON, "grease": r"油腻术",
     "entangle": _ENTANGLE, "spiritual_weapon": _SPIRIT, "faerie_fire": _FAERIE_FIRE,
+    "spirit_guardians": _GUARDIANS,
     "area": r"魔法效果|魔法区域|法术效果|区域",
 }
+
+
+def _m24_args(compact, subject, state, rules):
+    """Bind one complete item or self-cast order, including any named exemption."""
+    if (state.get("meta") or {}).get("m24_rules") is not True or subject == "counterspell":
+        return {}
+    if subject == "shield_plus_1":
+        match = re.fullmatch(
+            rf"{_ACTION_LEAD}(?:(?P<take>{_ACTIONS['take']})|(?P<equip>装备|举起|戴上|穿戴)"
+            rf"|(?P<unequip>卸下|取下|收起)){_SHIELD_PLUS}", compact, re.IGNORECASE)
+        if not match:
+            return {}
+        return {"action": "interact_object", "verb": match.lastgroup, "target": TargetRef(names=(subject,), direct=True)}
+
+    if re.search(_DISPEL, compact, re.IGNORECASE):
+        args = _tier_spell_args(compact, state, rules)
+        return args if args.get("dispel_area") == "spirit_guardians" else {}
+    spell = rf"(?:{_GUARDIANS}|《{_GUARDIANS}》)"
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:结束|停止|解除|放弃|取消)(?:对)?{spell}(?:的?专注)?", compact, re.IGNORECASE):
+        return {"action": "end_concentration", "spell_id": "spirit_guardians"}
+    # Party identity is fixed at creation. Protecting an ally must not probe
+    # their current location, health or visibility.
+    cast = r"(?:施放|施展|释放|开启|使用|用)"
+    slot = rf"(?:升环(?:到|至)?)?({_N})环(?:法术位|位)?"
+    match = re.fullmatch(
+        rf"{_ACTION_LEAD}{cast}?(?:{slot}(?:{cast}|的)?)?{spell}"
+        rf"(?:,?(?:并且?)?(?:保护|排除)(?:自己[和与、])?{_ally_label(state)})?", compact, re.IGNORECASE)
+    if not match:
+        return {}
+    level = _number(match[1]) if match[1] else 3
+    if not 3 <= level <= 9:
+        return {}
+    excluded = ("pc", "ally") if state.get("companion_id") else ("pc",)
+    return {"action": "cast_spell", "spell_id": "spirit_guardians", "slot_level": level, "excluded_actor_ids": excluded}
 
 
 def _tier_spell_args(compact, state, rules):
@@ -2425,6 +2472,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if _M23_WINDOW.search(compact):
         # These are decisions inside an existing pending window, never Dodge.
         return intent()
+    if protected := _M24.search(compact):
+        return intent(**_m24_args(compact, protected.lastgroup, state, rules))
     if _PROGRESSION.search(compact):
         return intent(**(_attunement_args(compact, state) if "同调" in compact else _level_up_args(compact, state)))
     if _slot_cap(state) == 3:
