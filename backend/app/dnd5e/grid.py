@@ -234,11 +234,11 @@ class TacticalGrid:
                    for side in sides if side not in self.total_cover and self._open(a, side) and self._open(side, b))
 
     def path(self, origin, target, *, occupied=(), radius_center=None, radius_ft=None,
-             extra_ft=0, first_blocked=None):
+             extra_ft=0, first_blocked=None, pass_through=()):
         origin, target = position(origin), position(target)
         best, previous = self.walk_costs(
             origin, target=target, occupied=occupied, radius_center=radius_center,
-            radius_ft=radius_ft, extra_ft=extra_ft, first_blocked=first_blocked,
+            radius_ft=radius_ft, extra_ft=extra_ft, first_blocked=first_blocked, pass_through=pass_through,
         )
         if target not in best:
             return None
@@ -250,9 +250,10 @@ class TacticalGrid:
 
     def walk_costs(self, origin, *, target=None, occupied=(), radius_center=None, radius_ft=None,
                    extra_ft=0, first_blocked=None, allowed=None, terminal=(),
-                   max_cost=None, flying=False):
+                   max_cost=None, flying=False, pass_through=()):
         occupied = {position(p) for p in occupied}
-        if origin not in self.cells or target in occupied:
+        pass_through = {position(p) for p in pass_through}
+        if origin not in self.cells or target in occupied or target in pass_through:
             return {}, {}
         best = {origin: 0}
         previous = {}
