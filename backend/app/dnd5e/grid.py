@@ -153,6 +153,18 @@ class TacticalGrid:
         return sorted(cell for cell in self.cells if (cell[0] - x) ** 2 + (cell[1] - y) ** 2 <= radius ** 2
                       and self.has_clear_path(center, cell))
 
+    def square_cover(self, anchor, side_ft):
+        """Map cells in a southwest-anchored square to their cover bonuses."""
+        x, y = position(anchor)
+        count = side_ft // CELL_FEET
+        covered = {}
+        for dx in range(count):
+            for dy in range(count):
+                cell = (x + dx, y + dy)
+                if (cover := self.cover_bonus(anchor, cell)) is not None:
+                    covered[cell] = cover
+        return covered
+
     def cone_cover(self, origin, direction, length_ft):
         """Map covered cell centers to their Dexterity-save cover bonuses."""
         origin = position(origin)
