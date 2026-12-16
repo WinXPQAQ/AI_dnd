@@ -22,6 +22,7 @@ from .intent_parser import (
     ParsedIntent,
     Strike,
     TargetRef,
+    bard_clause,
     devotion_clause,
     illusion_args,
     is_look,
@@ -296,8 +297,13 @@ def _interaction_target(turn, actor, intent, objects):
 _DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
 _RANGER_SPELLS = ("hunters_mark", "longstrider", "entangle")
 _WARLOCK_SPELLS = ("eldritch_blast", "hex", "hellish_rebuke")
+_BARD_SPELLS = {
+    "vicious_mockery": "mockery_target", "healing_word": "healing_word_self",
+    "faerie_fire": "invalid_faerie_fire_anchor", "shatter": "invalid_shatter_anchor",
+}
 _WINDOW_ONLY = ("hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
-                "deflect_redirect", "pass_redirect")
+                "deflect_redirect", "pass_redirect", "cutting_words_attack", "pass_cutting_words_attack",
+                "cutting_words_damage", "pass_cutting_words_damage")
 
 
 def _valid_ref(ref):
@@ -432,7 +438,7 @@ def _propose(turn, actor, intent: ParsedIntent):
     pending = state.get("pending")
     if pending:
         # Only the engine sees the raw action_id. Never accept a copied button
-        # as player text, including the pass option in either deflection window.
+        # as player text, including the pass option in either stage of a reaction.
         if any(opt.get("command_kind") in _WINDOW_ONLY
                or str(opt.get("option_id", "")).startswith(_WINDOW_ONLY) for opt in pending["options"]):
             return
@@ -444,7 +450,8 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     # Re-bind protected instructions at the authorization boundary, including
     # when a stale intent has lost its modifier or gained a different recipient.
-    if (intent.spell_id == "divine_smite" or intent.feature_id in ("paladins_smite", "sorcery_points")
+    if (intent.spell_id == "divine_smite"
+            or intent.feature_id in ("paladins_smite", "sorcery_points", "bardic_inspiration", "cutting_words")
             or intent.feature_id in _WINDOW_ONLY or intent.spell_id in _WINDOW_ONLY):
         return
     protected = (intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
@@ -452,10 +459,12 @@ def _propose(turn, actor, intent: ParsedIntent):
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
                  or devotion_clause(text) or ranger_clause(text) or intent.free or intent.spell_id in _RANGER_SPELLS
                  or warlock_clause(text) or intent.spell_id in _WARLOCK_SPELLS or intent.repel
+                 or bard_clause(text) or intent.spell_id in _BARD_SPELLS
+                 or pc.get("class_id") == "bard" and action in ("attack", "ready")
                  or sorcerer_clause(text) or intent.feature_id in SORCERER_FEATURES
                  or intent.spell_id == "burning_hands" or intent.direction is not None
                  or intent.metamagic is not None or intent.heightened_target is not None
-                 or pc.get("class_id") == "sorcerer" and action in ("cast_spell", "mage_hand", "use_feature")
+                 or pc.get("class_id") in ("sorcerer", "bard") and action in ("cast_spell", "mage_hand", "use_feature")
                  or monk_clause(text) or intent.feature_id in MONK_FEATURES or intent.strikes
                  or intent.spend_focus is not None or (pc.get("class_id") == "monk" and action == "attack")
                  or intent.ability is not None or action in ("move_hex", "recover_consciousness")
@@ -527,6 +536,14 @@ def _bound_choices(turn, actor, intent):
         if effect.get("kind") == intent.spell_id and effect.get("owner") == actor:
             yield command(action)
         return
+    if action == "cast_spell" and intent.spell_id in _BARD_SPELLS:
+        if intent.spell_id not in pc.get("spells", ()):
+            return
+        if intent.spell_id == "vicious_mockery":
+            target = _opponent(turn, actor, intent.target)
+            if target and turn.is_enemy(actor, target):
+                yield command(action, spell_id=intent.spell_id, target=target)
+            return
     if action == "recover_consciousness":
         if projection.project_view(state, actor, turn.rules).get("can_recover_stable") is True:
             yield command(action)
@@ -595,13 +612,14 @@ def _bound_choices(turn, actor, intent):
                 and "rage" in pc.get("features", {})):
             yield command(action, feature_id=intent.feature_id)
         return
-    if intent.spell_id in ("fog_cloud", "entangle"):
+    if intent.spell_id in ("fog_cloud", "entangle", "faerie_fire", "shatter"):
         # A point in fog can be targeted without seeing it. Do not infer a
         # creature, a nearby square or a different level when preview fails.
         if (intent == ParsedIntent(text, intent.unexecuted_clause, "cast_spell", spell_id=intent.spell_id,
                                    point=intent.point, slot_level=intent.slot_level)
                 and isinstance(intent.point, tuple) and len(intent.point) == 2
-                and all(type(n) is int for n in intent.point) and intent.slot_level in (1, 2)):
+                and all(type(n) is int for n in intent.point) and intent.slot_level in (1, 2)
+                and (intent.spell_id != "shatter" or intent.slot_level == 2)):
             yield command(action, spell_id=intent.spell_id, pos=list(intent.point), slot_level=intent.slot_level)
         return
     if action == "ready":
@@ -730,6 +748,8 @@ def _bound_choices(turn, actor, intent):
         return
     if action == "cast_spell" and intent.spell_id in SUPPORT_SPELLS:
         friends = intent.target.names
+        if intent.spell_id == "healing_word" and pc.get("class_id") == "bard" and friends != (actor,):
+            return
         if not intent.target.direct or not friends or any(
             turn.actors[k].get("team") != pc.get("team") or not turn.visible(k) or "dead" in turn.conditions(k)
             for k in friends
@@ -1120,6 +1140,26 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
                     reason = "invalid_metamagic"
                 else:
                     reason = "invalid_sorcery"
+        elif intent.feature_id in ("cutting_words", "bardic_inspiration"):
+            reason = "inspiration_window_only"
+        elif (reason == "no_choice" and intent.action == "end_concentration"
+              and intent.spell_id in (*_RANGER_SPELLS, "hex", "faerie_fire")):
+            reason = "wrong_concentration"
+        elif (intent.spell_id in _BARD_SPELLS and intent.action != "ready"
+              and (intent.spell_id != "healing_word" or pc.get("class_id") == "bard")):
+            # These casts must not acquire a fresh action or slot budget via the
+            # host's six-second exploration retry. Leave other casters' chips alone.
+            if reason in ("no_choice", "invalid_spell_point"):
+                reason = _BARD_SPELLS[intent.spell_id]
+            elif reason in ("resource_spent", "spell_unavailable"):
+                if intent.slot_level and pc.get("slot_turn") == state["turn_id"]:
+                    reason = "slot_already_used"
+                elif intent.spell_id == "healing_word" and not pc["resources"]["bonus"]:
+                    reason = "bonus_spent"
+                elif intent.spell_id != "healing_word" and not pc["resources"]["action"]:
+                    reason = "resource_spent"
+                elif intent.slot_level and not pc["slots"].get(str(intent.slot_level)):
+                    reason = "no_spell_slot"
         elif intent.feature_id in MONK_FEATURES:
             # Never translate these failures to the exploration wait/retry path.
             if reason == "resource_spent":
@@ -1135,9 +1175,6 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
             reason = "hex_transfer_unavailable" if intent.action == "move_hex" else "mark_transfer_unavailable"
         elif intent.action == "recover_consciousness" and reason != "adventure_finished":
             reason = "recovery_unavailable"
-        elif (reason == "no_choice" and intent.action == "end_concentration"
-              and intent.spell_id in (*_RANGER_SPELLS, "hex")):
-            reason = "wrong_concentration"
         elif intent.spell_id == "hex" and intent.action == "cast_spell":
             if reason == "no_choice":
                 reason = "hex_target"
@@ -1234,6 +1271,11 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "inspiration_window_only": "诗人激励不能给自己。受到可见敌人的攻击时，可在反应窗口选择尖刻嘲弄。",
+    "mockery_target": "请为恶言相加指定一名 60 英尺内可见的敌人。",
+    "healing_word_self": "请指定自己为治疗对象，例如「对自己施放治疗真言」。",
+    "invalid_faerie_fire_anchor": "请指定妖火范围的西南起点，例如「在(3,4)施放妖火」。",
+    "invalid_shatter_anchor": "请指定粉碎音波的中心，例如「在(5,4)施放粉碎音波」。",
     "invalid_sorcery": "请单独开启天生魔力或明确转换的环级。造一环位耗 2 点，造二环位耗 3 点，转回术法点时每环得 1 点。",
     "invalid_cone": "燃烧之手需要一个方向、坐标或可见目标。使用极效时，还需指定锥内一名可见目标。",
     "sorcery_points_insufficient": "术法点不足。可消耗法术位转为术法点，或完成长休。",
@@ -1389,6 +1431,9 @@ def _story_facts(result):
                            "martial_arts", "flurry_of_blows", "open_hand_save", "deflect_attacks",
                            "redirect_attack", "redirect_save", "focus_points_restored",
                            "sorcery_points_restored", "metamagic_used", "burning_hands_save",
+                           "bardic_inspiration_restored", "cutting_words_attack", "cutting_words_damage",
+                           "vicious_mockery_save", "vicious_mockery_applied", "vicious_mockery_consumed",
+                           "faerie_fire_save", "faerie_fire_revealed", "shatter_save",
                            "stable_recovered", "pact_slots_restored", "adventure_defeated",
                            "frenzy", "weapon_landed", "lay_on_hands", "sacred_weapon_started")
             or event.kind in spell_effects
@@ -1485,7 +1530,7 @@ def _story_facts(result):
               and previous == ("short_rest", actor, None)
               or kind == "short_rest_healing" and previous == ("focus_points_restored", actor, None)):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
-        elif kind == "sorcery_points_restored" and previous == ("long_rest", actor, None):
+        elif kind in ("sorcery_points_restored", "bardic_inspiration_restored") and previous == ("long_rest", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "完成了长休")
         elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
             # The search uses second person, while the discovery can name the PC.
@@ -1518,6 +1563,20 @@ def _story_facts(result):
             if damaged_name and lines[-1].startswith(damaged_name + "的") and kind in ("damage", "ember_damage"):
                 summary = summary.removeprefix(damaged_name)
             lines[-1] = lines[-1].removesuffix("。") + "，" + summary
+        elif kind in ("attack_hit", "attack_missed") and previous == ("cutting_words_attack", target, actor):
+            # The settled attack carries the visible source, cover and outcome.
+            prefix = lines[-1].removesuffix("。").removesuffix("，改判未命中").removesuffix("，仍然命中")
+            lines[-1] = prefix + "，" + summary
+        elif kind == "cutting_words_damage" and previous == ("attack_hit", target, actor):
+            subject, sep, _ = summary.partition("以尖刻嘲弄")
+            hit = lines[-1].removesuffix("。")
+            if sep and subject and hit.endswith("命中了" + subject):
+                hit = hit.removesuffix("了" + subject)
+            lines[-1] = hit + "，" + summary
+        elif kind == "damage" and previous == ("cutting_words_damage", target, actor):
+            if damaged_name and damaged_name + "以尖刻嘲弄" in lines[-1]:
+                summary = summary.removeprefix(damaged_name)
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif (kind in ("damage", "hunters_mark_damage", "colossus_slayer", "hex_damage")
               and previous == ("attack_hit", actor, target)
               and earlier != ("hidden_ended", actor, None)):
@@ -1548,7 +1607,8 @@ def _story_facts(result):
             lines[-1] = summary.removesuffix("。") + "，" + lines[-1].removeprefix(name)
         elif kind in ("healed", "bless_applied") and previous == ("spell_cast", actor, None):
             if actor == target:
-                lines[-1] = _join_fact(lines[-1], summary, "施放了")
+                separator = "消耗 " if "消耗 " in lines[-1] else "施放了"
+                lines[-1] = _join_fact(lines[-1], summary, separator)
             else:
                 lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif kind in ("guiding_bolt_marked", "undead_turn_ended") and previous == ("damage", actor, target):
@@ -1590,6 +1650,10 @@ def _feedback(result, *, structured=False):
         player = result.state.get("player_id", "pc")
         commands = {o.command_kind for o in window.options} if window and window.responder_id == player else set()
         if window and window.kind == "reaction":
+            if "cutting_words_attack" in commands:
+                return "这一击原本会命中。是否消耗反应和一次诗人激励，用尖刻嘲弄降低攻击检定？天然 20 仍会命中。"
+            if "cutting_words_damage" in commands:
+                return "攻击已命中。是否消耗反应和一次诗人激励，用尖刻嘲弄削减本次伤害？"
             if "deflect_attacks" in commands:
                 return "你被命中了。是否消耗反应使用拨挡攻击？"
             if "hellish_rebuke" in commands:

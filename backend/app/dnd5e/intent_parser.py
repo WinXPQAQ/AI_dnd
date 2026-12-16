@@ -67,8 +67,17 @@ _HEX_CHOICE = re.compile(
 )
 _REBUKE = re.compile(r"炼狱叱喝|hellish_?rebuke|pass_rebuke", re.IGNORECASE)
 _WARLOCK = re.compile(rf"{_BLAST}|{_REPELLING}|斥力|repel|{_HEX}|诅咒|{_REBUKE.pattern}|苏醒|恢复意识|醒来", re.IGNORECASE)
+_MOCKERY = r"(?:恶言相加|vicious_?mockery)"
+_HEALING_WORD = r"(?:治[疗愈]真言|healing_?word)"
+_FAERIE_FIRE = r"(?:妖火术?|faerie_?fire)"
+_SHATTER = r"(?:粉碎音波|shatter)"
+_BARD_SPELL = re.compile(rf"{_MOCKERY}|{_HEALING_WORD}|{_FAERIE_FIRE}|{_SHATTER}", re.IGNORECASE)
+_BARD_FEATURE = re.compile(
+    r"(?P<cutting_words>尖刻嘲弄|cutting_?words)|(?P<bardic_inspiration>诗人激励|bardic_?inspiration)"
+    r"|万事通|jack_?of_?all_?trades", re.IGNORECASE,
+)
 SUPPORT_SPELLS = frozenset({"bless", "healing_word", "cure_wounds"})
-READY_CANTRIPS = ("fire_bolt", "sacred_flame", "eldritch_blast")
+READY_CANTRIPS = ("fire_bolt", "sacred_flame", "eldritch_blast", "vicious_mockery")
 _FEATURES = {
     "second_wind": r"(?:回气|重振精神|second_?wind)(?:恢复生命值|疗伤|自疗)?",
     "action_surge": r"(?:动作如潮|action_?surge)",
@@ -333,7 +342,7 @@ def _direct_reference(compact, spell, actor_weapons, action):
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
     like '的武器'/'的匕首'/'的灯油瓶' never degrade into targeting the owner."""
     if action in ("shove", "scorching_ray", "grapple", "spiritual_weapon", "weapon_target", "hunters_mark",
-                  "eldritch_blast", "hex"):
+                  "eldritch_blast", "hex", "vicious_mockery"):
         # These grammars already isolate each individual creature argument.
         return bool(re.fullmatch(_ENEMY_LABEL, compact))
     cleaned = compact.rstrip("。！!，,")
@@ -409,7 +418,7 @@ _NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|拉�
                 rf"|{_WRESTLE}|{_AIM}|{_SPIRIT}|召唤|指挥|操控"
                 rf"|{_MANEUVER_WORDS}|撬|解锁|射击|偷袭"
                 r"|发动|开启|回气|重振精神|动作如潮|恢复回合制|继续战斗|回到回合制|起身|站起来"
-                r"|驱散|引导神力|祝福术|疗伤术|治疗真言|圣火术|曳光弹"
+                rf"|驱散|引导神力|祝福术|疗伤术|{_BARD_SPELL.pattern}|圣火术|曳光弹"
                 r"|[向往朝][东西南北左右](?:方|边)?(?:走|移动|退|挪))")
 _BOUNDARY = re.compile(
     rf"[。；;！!]+|然后|接着|之后再|随后|接下来|并(?:且)?(?!使?用奥术回想)(?=\s*(?:趁机|立即|立刻|再)?{_NEXT_ACTION})"
@@ -440,6 +449,21 @@ def _sorcerer_extension(first, tail, connector):
     return bool("指定" in first and not re.match(rf"{_ACTION_LEAD}(?:{_NEXT_ACTION}|等待|长休|闪避)", fragment))
 
 
+def _bard_extension(first, tail, connector):
+    """Keep an attached second target, level or payment with the original cast."""
+    if not tail or not _BARD_SPELL.search(first + tail):
+        return False
+    boundary = _BOUNDARY.search(tail, 1)
+    fragment = normalize("NFKC", tail[:boundary.start()] if boundary else tail)
+    if connector.startswith("并") and _BARD_SPELL.search(first + fragment):
+        return True
+    if not _BARD_SPELL.search(first):
+        return False
+    return bool(re.match(
+        rf"(?:再|改为|改用)?(?:追加|指定|选定|目标|还有|免费|升环|消耗|花费|(?:用|使用)?{_N}环|{_CELL})", fragment,
+    ) or re.match(r"(?:再)?(?:给|为|对|向|在)", fragment) and not re.search(_NEXT_ACTION, fragment))
+
+
 def split_clauses(text: str) -> tuple[str, str | None]:
     """Normalize only the executable human clause. Control IDs stay byte-exact."""
     normalized = _normalize(text)
@@ -447,7 +471,7 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         return normalized, None
     # Decisions made after a hit or damage cannot be prepaid in an action tail.
     compact = re.sub(r"\s+", "", normalized)
-    if _SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact):
+    if _SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact) or _BARD_FEATURE.search(compact):
         return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
     lead = re.match(r"\s*(?:我\s*)?再", text)
@@ -457,7 +481,7 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         # The attack and its consecration, or the condition to remove, form
         # one instruction. A malformed modifier must not authorize the prefix.
         first, next_part = (re.sub(r"\s+", "", part) for part in (head, tail))
-        if _sorcerer_extension(first, next_part, match[0]):
+        if _sorcerer_extension(first, next_part, match[0]) or _bard_extension(first, next_part, match[0]):
             continue
         # A second strike, technique or payment belongs to the same grant.
         # Even an invalid qualifier must not leave an executable cheaper prefix.
@@ -527,10 +551,15 @@ def sorcerer_clause(text: str) -> bool:
     return bool(_SORCERER.search(re.sub(r"\s+", "", normalize("NFKC", text))))
 
 
+def bard_clause(text: str) -> bool:
+    compact = re.sub(r"\s+", "", normalize("NFKC", text))
+    return bool(_BARD_SPELL.search(compact) or _BARD_FEATURE.search(compact))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
-                and not monk_clause(clause) and not sorcerer_clause(clause))
+                and not monk_clause(clause) and not sorcerer_clause(clause) and not bard_clause(clause))
 
 
 @dataclass(frozen=True)
@@ -605,7 +634,8 @@ def _ready_args(compact, state, rules):
     pc = state["actors"][state.get("player_id", "pc")]
     for key in READY_CANTRIPS:
         spell = rules.spells.get(key)
-        if (spell and label == spell.zh) or (key == "eldritch_blast" and re.fullmatch(_BLAST, label, re.IGNORECASE)):
+        if ((spell and label == spell.zh) or (key == "eldritch_blast" and re.fullmatch(_BLAST, label, re.IGNORECASE))
+                or (key == "vicious_mockery" and re.fullmatch(_MOCKERY, label, re.IGNORECASE))):
             if near or key not in pc.get("spells", ()) or match["attack"] == "射击":
                 return {}
             if response not in (None, "攻击", "反击", "施放", "释放") and not (
@@ -724,9 +754,14 @@ def _actor_list(labels, state):
 
 def _support_ref(compact, state, spell_id, spell):
     # Only Bless defaults to self. A failed name match never becomes a self-cast.
-    lead = r"(?:我|现在|先|再|请|直接|立刻|立即|尝试|帮我)*"
-    name = "(?:" + "|".join(map(re.escape, (spell.zh, spell_id, spell.name.replace(" ", "")))) + ")"
-    cast = rf"(?:使用|用|施放|释放|施展|来个)?(?:升环)?(?:{_N}环)?{name}"
+    if spell_id == "healing_word":
+        level = rf"(?:升环(?:到|至)?)?{_N}环(?:法术位|位)?"
+        lead = rf"(?:帮我)?{_BONUS_LEAD}(?:(?:用|使用|消耗)?{level})?"
+        cast = rf"(?:使用|用|施放|释放|施展|来个)?(?:{level}(?:施放|释放|施展|的)?)?{_HEALING_WORD}"
+    else:
+        lead = r"(?:我|现在|先|再|请|直接|立刻|立即|尝试|帮我)*"
+        name = "(?:" + "|".join(map(re.escape, (spell.zh, spell_id, spell.name.replace(" ", "")))) + ")"
+        cast = rf"(?:使用|用|施放|释放|施展|来个)?(?:升环)?(?:{_N}环)?{name}"
     healing = spell_id != "bless"
     self_only = r"(?:自疗|回血)" if healing else ""
     if re.fullmatch(lead + cast + self_only, compact, re.IGNORECASE):
@@ -904,7 +939,7 @@ _TERRAIN = {
 _CELL = rf"(?:坐标)?(?:\({_POINT.pattern}\)|\[{_POINT.pattern}\]|{_POINT.pattern})"
 
 
-def _area_point_args(compact, spell):
+def _area_point_args(compact, spell, *, base=1):
     """One explicit grid point. A hidden creature is never a coordinate source."""
     slot = rf"(?:升环(?:到|至)?|升至)?{_N}环(?:法术位)?"
     point = rf"(?:在|向|往|到)?{_CELL}"
@@ -915,11 +950,49 @@ def _area_point_args(compact, spell):
     ):
         return {}
     levels = re.findall(rf"({_N})环", compact)
-    level = _number(levels[0]) if levels else 1
-    if len(levels) > 1 or level not in (1, 2) or "升" in compact and level == 1:
+    level = _number(levels[0]) if levels else base
+    if len(levels) > 1 or not base <= level <= 2 or "升" in compact and level == base:
         return {}
     x, y = _POINT.search(compact).groups()
     return {"action": "cast_spell", "slot_level": level, "point": (int(x), int(y))}
+
+
+def _bard_args(compact, state, rules):
+    """Bind one spell, its complete target and its explicit or base level."""
+    compact = re.sub(rf"《({_BARD_SPELL.pattern})》", r"\1", compact, flags=re.IGNORECASE)
+    if re.fullmatch(
+        rf"{_ACTION_LEAD}(?:结束|停止|解除|放弃|取消)(?:(?:对)?{_FAERIE_FIRE}(?:的?专注)?|专注[:]?{_FAERIE_FIRE})",
+        compact, re.IGNORECASE,
+    ):
+        return {"action": "end_concentration", "spell_id": "faerie_fire"}
+    if "预备" in compact:
+        return _ready_args(compact, state, rules)
+    if _DENY.search(compact) or _EXCLUSION.search(compact) or len(_BARD_SPELL.findall(compact)) != 1:
+        return {}
+    if re.search(_MOCKERY, compact, re.IGNORECASE):
+        args = {"spell_id": "vicious_mockery"}
+        if "环" in compact or _POINT.search(compact):
+            return args
+        cast = rf"(?:使用|用|施放|施展|释放)?(?:戏法)?{_MOCKERY}"
+        aim = r"(?:向|对着?|朝着?|瞄准)"
+        match = (re.fullmatch(rf"{_ACTION_LEAD}{aim}(.+?),?{cast}", compact, re.IGNORECASE)
+                 or re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:攻击|打击|打向|打|{aim})?(.+)", compact, re.IGNORECASE))
+        if not match:
+            return args
+        target = _target(match[1], state, "vicious_mockery", None, rules)
+        return dict(args, action="cast_spell", target=target) if target.direct else args
+    levels = re.findall(rf"({_N})环", compact)
+    if any(level not in ("1", "2", "一", "二", "两") for level in levels):
+        return {}
+    if re.search(_HEALING_WORD, compact, re.IGNORECASE):
+        target = _support_ref(compact, state, "healing_word", rules.spells.get("healing_word"))
+        slot = _number(levels[0]) if levels else 1
+        if len(target.names) != 1 or len(levels) > 1 or "升" in compact and slot != 2:
+            return {"spell_id": "healing_word"}
+        return {"action": "cast_spell", "spell_id": "healing_word", "slot_level": slot, "target": target}
+    if re.search(_FAERIE_FIRE, compact, re.IGNORECASE):
+        return dict(_area_point_args(compact, _FAERIE_FIRE), spell_id="faerie_fire")
+    return dict(_area_point_args(compact, _SHATTER, base=2), spell_id="shatter")
 
 
 def _mark_args(compact, state, rules, *, spell_id="hunters_mark"):
@@ -1679,6 +1752,10 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if not text:
         return intent()
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if feature := _BARD_FEATURE.search(compact):
+        return intent(feature_id=feature.lastgroup)
+    if _BARD_SPELL.search(compact):
+        return intent(**_bard_args(compact, state, rules))
     if _SORCERER.search(compact):
         return _sorcerer_intent(intent(), compact, state, rules)
     if _MONK.search(compact):
