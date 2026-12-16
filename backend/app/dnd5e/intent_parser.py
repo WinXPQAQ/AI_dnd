@@ -482,11 +482,40 @@ def m25_clause(state, text):
     return None
 
 
+M26_SPELLS = {
+    "lightning_bolt": r"(?:闪电束|lightning_?bolt)",
+    "silence": r"(?:沉默术|silence)",
+    "spike_growth": r"(?:荆棘丛生|尖刺生长|spike_?growth)",
+    "aid": r"(?:援助术|(?a:(?<![a-z0-9_])aid(?![a-z0-9_])))",
+}
+_WAND_ID = "wand_of_magic_missiles"
+_WAND = r"(?:(?:魔法)?飞弹魔杖|魔杖|wand_?of_?magic_?missiles)"
+_M26 = re.compile("|".join(f"(?P<{key}>{label})" for key, label in M26_SPELLS.items()), re.I)
+
+
+def m26_clause(state, text):
+    """Reserve the original order, even when an earlier verb would be executable."""
+    if (state.get("meta") or {}).get("m26_rules") is not True:
+        return None
+    normalized = normalize("NFKC", text)
+    compact = re.sub(r"\s+", "", normalized)
+    if (re.search(rf"{_WAND}|充能|use_?wand", compact, re.I)
+            or re.search(r"(?<![a-z_])(?:wand|charges?)(?![a-z_])", normalized, re.I)):
+        return "wand"
+    if match := _M26.search(compact):
+        return match.lastgroup
+    # Preserve the boundary in "cast Aid" without capturing the druid's Land's Aid.
+    if re.search(M26_SPELLS["aid"], re.sub(r"land\s*['’]?\s*s\s*_?\s*aid", "", normalized, flags=re.I), re.I):
+        return "aid"
+    return None
+
+
 def _spell_ids(text, rules):
     # New spells have their own exact grammar. The shared rules catalogue
     # must not change old saves' generic verb detection or clause boundaries.
     return [key for key, spell in rules.spells.items()
-            if key not in M25_SPELLS and (spell.zh in text or key in text or spell.name.casefold() in text.casefold()
+            if key not in M25_SPELLS and key not in M26_SPELLS
+            and (spell.zh in text or key in text or spell.name.casefold() in text.casefold()
             or key == "mage_hand" and "法术之手" in text
             or key == "minor_illusion" and re.search(r"(?:用|施放|施展|释放)幻象(?:制造|造出|变出)", text))]
 
@@ -507,6 +536,23 @@ _BOUNDARY = re.compile(
     rf"|再(?=\s*(?:{_NEXT_ACTION}|开|拉|放|施|瞬发|极效|燃烧之手))"
 )
 _EXCLUSION = re.compile(r"除了?|以外|之外|排除|而非|而不是|的同伴|不包括|不含")
+_M26_NEXT = re.compile(
+    rf"{_ACTION_LEAD}(?:{_NEXT_ACTION}|等待|长休|结束|退出|切换|查看|释放|摇醒"
+    r"|关门|关闭|同调|升至|升到|升级|装备|卸下|戴上|点燃|熄灭"
+    r"|[对给向为在朝].+?(?:施放|施展|释放|攻击|使用)|dnd5e_)", re.I,
+)
+
+
+def m26_compound(text):
+    """Diagnose rejected protected orders only. Lists and costs aren't extra actions."""
+    compact = re.sub(r"\s+", "", normalize("NFKC", text))
+    if re.search(rf"(?:{'|'.join(_MODES.values())})(?:战斗)?回合制|继续战斗|恢复回合制|回到回合制", compact):
+        return True
+    lead = re.match(_ACTION_LEAD, compact).end()
+    for boundary in re.finditer(r"然后|接着|之后|随后|接下来|再+|并且?|后|且|[。;!,]+", compact):
+        if boundary.start() > lead and _M26_NEXT.match(compact, boundary.end()):
+            return True
+    return False
 
 
 def m23_clause(text: str) -> bool:
@@ -799,6 +845,8 @@ class ParsedIntent:
     dispel_area: str | None = None
     excluded_actor_ids: tuple[str, ...] = ()
     action_source: str | None = None
+    charges: int | None = None
+    dart_targets: tuple[TargetRef, ...] = ()
 
 
 def _ready_args(compact, state, rules):
@@ -1283,7 +1331,81 @@ def _m25_args(compact, subject, state, rules):
     return {}
 
 
-def _tier_spell_args(compact, state, rules):
+def _wand_args(compact, state):
+    """Resolve each named allocation once, then keep its position in the volley."""
+    wand = rf"(?:{_WAND}|《{_WAND}》)"
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:{_ACTIONS['take']}){wand}", compact, re.I):
+        return {"action": "interact_object", "verb": "take", "target": TargetRef(names=(_WAND_ID,), direct=True)}
+    match = re.fullmatch(
+        rf"{_ACTION_LEAD}(?:使用|用){wand}消耗([123一二两三])点?充能(?:,?攻击(.+)|,(.+))", compact, re.I)
+    if not match:
+        return {}
+    charges = _number(match[1])
+    targets = []
+    if match[2]:
+        target = _named_creature(match[2], state)
+        if not target:
+            return {}
+        targets = [target] * (charges + 2)
+    else:
+        for part in re.split("[、,]", match[3]):
+            allocation = re.fullmatch(r"(.+?)(?<!\d)([12345一二两三四五])枚", part)
+            if not allocation:
+                return {}
+            target = _named_creature(allocation[1], state)
+            if not target or target in targets:
+                return {}
+            targets.extend([target] * _number(allocation[2]))
+        if len(targets) != charges + 2:
+            return {}
+    return {"action": "use_wand", "item_id": _WAND_ID, "charges": charges, "dart_targets": tuple(targets)}
+
+
+def _m26_args(compact, subject, state, rules):
+    """Names bind to saved identities. Only the runner decides visibility and eligibility."""
+    if subject == "wand":
+        return _wand_args(compact, state)
+    name = M26_SPELLS[subject]
+    spell = rf"(?:{name}|《{name}》)"
+    if subject in ("silence", "spike_growth"):
+        if re.search(_DISPEL, compact, re.I):
+            args = _tier_spell_args(compact, state, rules, areas={subject: spell})
+            return args if args.get("dispel_area") == subject and args.get("point") else {}
+        if re.fullmatch(rf"{_ACTION_LEAD}(?:结束|停止|解除|取消|放弃)(?:对)?{spell}(?:的?专注)?", compact, re.I):
+            return {"action": "end_concentration", "spell_id": subject}
+    if subject == "lightning_bolt":
+        aim, selector = r"(?:朝|向)", rf"(?:{_CELL}|[东西][南北]?|[南北])"
+    elif subject == "aid":
+        member = rf"(?:自己|我自己|自身|本人|我|pc|{_ally_label(state)})"
+        aim, selector = r"(?:对|给|为)", rf"(?:全队|{member}(?:(?:和|与|、|,|以及|及){member})?)"
+    else:
+        aim, selector = r"(?:在|向|对)", _CELL
+    slot = r"(?:升环(?:到|至)?)?(?P<level>[二两三四五2-5])环(?:法术位|位)?"
+    cast = rf"(?:施放|施展|释放|使用|用)?(?:{slot}(?:的|施放|施展|释放)?)?{spell}"
+    target = rf"{aim}(?P<label>{selector})"
+    match = (re.fullmatch(rf"{_ACTION_LEAD}{target},?{cast}", compact, re.I)
+             or re.fullmatch(rf"{_ACTION_LEAD}{cast}[:,]?{target}", compact, re.I)
+             or re.fullmatch(rf"{_ACTION_LEAD}(?:用|使用){slot}{target},?(?:施放|施展|释放){spell}", compact, re.I))
+    if not match:
+        return {}
+    base = 3 if subject == "lightning_bolt" else 2
+    level = _number(match["level"]) if match["level"] else base
+    if level < base:
+        return {}
+    args = {"action": "cast_spell", "spell_id": subject, "slot_level": level}
+    label = match["label"]
+    if subject == "aid":
+        if label == "全队":
+            team = ("pc", "ally") if state.get("companion_id") else ("pc",)
+            return dict(args, target=TargetRef(names=team, direct=True))
+        target = _actor_list(label, state)
+        return dict(args, target=target) if target.names and set(target.names) <= {"pc", "ally"} else {}
+    if point := _POINT.search(label):
+        return dict(args, point=tuple(map(int, point.groups())))
+    return dict(args, direction=_CONE_DIRECTIONS[label])
+
+
+def _tier_spell_args(compact, state, rules, *, areas=_DISPEL_AREAS):
     """Bind one public selector. An area label is never a raw effect id."""
     dispel = bool(re.search(_DISPEL, compact, re.IGNORECASE))
     spell = _DISPEL if dispel else _FIREBALL
@@ -1302,7 +1424,7 @@ def _tier_spell_args(compact, state, rules):
         point = tuple(map(int, coords[0])) if len(coords) == 1 else None
         if point and re.fullmatch(_CELL, label):
             return dict(args, point=point, dispel_area="area")
-        for key, pattern in _DISPEL_AREAS.items():
+        for key, pattern in areas.items():
             area = rf"(?:{pattern}|{key})(?:的?区域)?"
             if point and re.fullmatch(rf"(?:{_CELL}的?{area}|{area}(?:在|位于)?{_CELL})", label, re.IGNORECASE):
                 return dict(args, point=point, dispel_area=key)
@@ -2439,7 +2561,7 @@ def _metamagic_spell(compact, state, rules):
     return replace(parsed, slot_level=slot or None)
 
 
-def _sorcerer_intent(empty, compact, state, rules):
+def _sorcerer_intent(empty, compact, state, rules, *, bolt=False):
     if _DENY.search(compact) or _EXCLUSION.search(re.sub(_DISPEL, "", compact, flags=re.IGNORECASE)):
         return empty
     if feature := _sorcerer_feature(compact, _slot_cap(state)):
@@ -2447,8 +2569,10 @@ def _sorcerer_intent(empty, compact, state, rules):
 
     # Peel a single complete modifier, then restore the original clause for
     # authorization. A second marker, bad price or unknown suffix must fail.
-    compact = re.sub(rf"《({_META_NAMES})》", r"\1", compact, flags=re.I)
-    if re.search(r"(?<![123一二两三升])环|[\d.+一二两三四五六七八九十-][123一二两三]环", compact):
+    names = _META_NAMES if not bolt else M26_SPELLS["lightning_bolt"]
+    compact = re.sub(rf"《({names})》", r"\1", compact, flags=re.I)
+    levels = "345三四五" if bolt else "123一二两三"
+    if re.search(rf"(?<![{levels}升])环|[\d.+一二两三四五六七八九十-][{levels}]环", compact):
         return empty
     modifier = _METAMAGIC.search(compact)
     meta = modifier.lastgroup if modifier else None
@@ -2458,7 +2582,7 @@ def _sorcerer_intent(empty, compact, state, rules):
         # Also accept “朝东施放燃烧之手，极效指定甲”. Keep the entire
         # cast and target clause subject to the same validation as prefix notation.
         if (meta == "heightened" and before.endswith(",")
-                and re.search(rf"{_BURNING_HANDS}|{_SHATTER}|{_FIREBALL}", before, re.IGNORECASE)
+                and (bolt or re.search(rf"{_BURNING_HANDS}|{_SHATTER}|{_FIREBALL}", before, re.IGNORECASE))
                 and after.startswith(("指定", "选定", "选择"))):
             before, after = "", before + after
         lead = _BONUS_LEAD if meta == "quickened" else _ACTION_LEAD
@@ -2472,8 +2596,8 @@ def _sorcerer_intent(empty, compact, state, rules):
             after = after[:payment.start()]
         # Allow a modifier before the whole instruction or immediately
         # before a cast. It cannot bisect a name, a level or a direction.
-        cast = r"(?:使用|用|施放|施展|释放|召唤)?(?:(?:升环(?:到|至)?)?[123一二两三]环(?:法术位|位)?(?:施放|的)?)?"
-        if before and not re.match(rf"{cast}(?:{_META_NAMES})", after, re.I):
+        cast = rf"(?:使用|用|施放|施展|释放|召唤)?(?:(?:升环(?:到|至)?)?[{levels}]环(?:法术位|位)?(?:施放|的)?)?"
+        if before and not re.match(rf"{cast}(?:{names})", after, re.I):
             return empty
         if meta == "heightened" and (choice := re.search(
             r",?(?:并且?)?(?:指定|选定|选择)(?:极效目标|目标)?(?:为|:)?(.+)$", after,
@@ -2485,7 +2609,11 @@ def _sorcerer_intent(empty, compact, state, rules):
             if re.fullmatch(rf"{cast}(?:定身术|圣火术)", before + after):
                 after += choice[1]
         compact = before + after
-    if re.search(_BURNING_HANDS, compact, re.I):
+    if bolt:
+        if not meta or not (args := _m26_args(compact, "lightning_bolt", state, rules)):
+            return empty
+        parsed = replace(empty, **args)
+    elif re.search(_BURNING_HANDS, compact, re.I):
         args = _burning_hands_args(compact, state)
         if not args:
             return empty
@@ -2502,7 +2630,7 @@ def _sorcerer_intent(empty, compact, state, rules):
                 designated = parsed.target
             elif parsed.target.names and parsed.target.names != designated.names:
                 return empty
-        elif parsed.spell_id not in _SAVE_AREAS or not designated:
+        elif not designated or not bolt and parsed.spell_id not in _SAVE_AREAS:
             return empty
     return replace(parsed, clause=empty.clause, unexecuted_clause=empty.unexecuted_clause,
                    metamagic=meta, heightened_target=designated)
@@ -2581,8 +2709,28 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
     if state.get("pending"):
         return ParsedIntent(text, None, "control")
+    if subject := m26_clause(state, text):
+        # A disguised machine ID still needs the original protection marker
+        # at the rejection boundary. It must never turn into a real button.
+        if not (normalized := _normalize(text)):
+            return ParsedIntent(text, None)
+        text = normalized
+        compact = re.sub(r"\s+", "", text).rstrip("!。")
+        if _METAMAGIC.search(compact):
+            empty = ParsedIntent(text, None)
+            if subject == "lightning_bolt":
+                return _sorcerer_intent(empty, compact, state, rules, bolt=True)
+            if subject in ("silence", "spike_growth") and re.search(_DISPEL, compact, re.I):
+                parsed = _sorcerer_intent(empty, compact, state, rules)
+                if parsed.spell_id == "dispel_magic" and parsed.dispel_area == subject:
+                    return parsed
+            return empty
+        return ParsedIntent(text, None, **_m26_args(compact, subject, state, rules))
     if subject := m25_clause(state, text):
-        text = _normalize(text)
+        normalized = _normalize(text)
+        if not normalized and (state.get("meta") or {}).get("m26_rules") is True:
+            return ParsedIntent(text, None)
+        text = normalized
         compact = re.sub(r"\s+", "", text).rstrip("!。")
         return ParsedIntent(text, None, **_m25_args(compact, subject, state, rules))
     text, tail = split_clauses(text, companion=bool(state.get("companion_id")))

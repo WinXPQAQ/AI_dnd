@@ -22,6 +22,7 @@ from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
     M25_SPELLS,
+    M26_SPELLS,
     MONK_FEATURES,
     RAGE_FEATURES,
     READY_CANTRIPS,
@@ -41,6 +42,8 @@ from .intent_parser import (
     m23_clause,
     m24_clause,
     m25_clause,
+    m26_clause,
+    m26_compound,
     mentions_druid,
     monk_clause,
     named_targets,
@@ -263,12 +266,16 @@ def _turn_undead_targets(turn, actor, ref):
     return list(ref.names) if all(eligible(k) for k in ref.names) else []
 
 
+def _casting_hand(hand, text):
+    return not hand or bool(re.search("重新(?:施|召)|重施|再施|施放|施展|释放|召唤", text))
+
+
 def _hand_choices(state, actor, intent, objects, obj_id, dest):
     text, verb = intent.clause, intent.verb
     origin = state["actors"][actor]["pos"]
     hand_id = "mage_hand:" + actor
     hand = state["summons"].get(hand_id)
-    casting = not hand or bool(re.search("重新(?:施|召)|重施|再施|施放|施展|释放|召唤", text))
+    casting = _casting_hand(hand, text)
     if re.search("攻击|打击|打人|伤害|激活|启动魔法|偷|解锁|开锁|搜身|佩戴|掏|扒窃|抢", text):
         return
     if verb == "drop":
@@ -405,8 +412,10 @@ _DRUID_FEATURES = ("wild_shape", "end_wild_shape", "lands_aid", "wild_resurgence
 _DRUID_SPELLS = ("shillelagh", "starry_wisp", "ray_of_frost", "thunderwave", "moonbeam")
 _BITES = ("wolf_bite", "giant_wolf_spider_bite")
 _EXCHANGES = {"font_of_inspiration": "bard", "wild_resurgence_shape": "druid", "wild_resurgence_slot": "druid"}
+_WAND = "wand_of_magic_missiles"
+_M26_AREAS = ("silence", "spike_growth")
 _DISPEL_AREAS = ("web", "grease", "fog_cloud", "moonbeam", "entangle", "faerie_fire", "spiritual_weapon",
-                 "spirit_guardians")
+                 "spirit_guardians", *_M26_AREAS)
 _WINDOW_ONLY = ("use_ready", "pass_ready",
                 "hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
                 "deflect_redirect", "pass_redirect", "cutting_words_attack", "pass_cutting_words_attack",
@@ -580,6 +589,16 @@ def _valid_advancement(intent):
 
 
 def _valid_allocation(intent):
+    if type(intent.dart_targets) is not tuple:
+        return False
+    if intent.action == "use_wand":
+        if (type(intent.item_id) is not str or intent.item_id != _WAND
+                or type(intent.charges) is not int or not 1 <= intent.charges <= 3
+                or len(intent.dart_targets) != intent.charges + 2
+                or any(not _valid_ref(ref) for ref in intent.dart_targets)):
+            return False
+    elif intent.charges is not None or intent.dart_targets:
+        return False
     if type(intent.excluded_actor_ids) is not tuple or (intent.excluded_actor_ids and (
             intent.action != "cast_spell" or intent.spell_id != "spirit_guardians"
             or intent.excluded_actor_ids not in (("pc",), ("pc", "ally")))):
@@ -618,6 +637,8 @@ def _invalid_intent(intent):
             or intent.beneficiary is not None and (type(intent.beneficiary) is not str
                 or intent.beneficiary != "ally" or intent.action != "interact_object" or intent.verb != "drink")
             or intent.verb is not None and type(intent.verb) is not str
+            or intent.item_id is not None and type(intent.item_id) is not str
+            or intent.destination_object is not None and type(intent.destination_object) is not str
             or intent.unexecuted_clause is not None and type(intent.unexecuted_clause) is not str
             or intent.stance is not None and (type(intent.stance) is not str
                 or intent.stance not in ("balanced", "guard", "aggressive")
@@ -651,10 +672,20 @@ def _invalid_intent(intent):
             or intent.slot_level is not None and type(intent.slot_level) is not int)
 
 
+def _m26(state):
+    return (state.get("meta") or {}).get("m26_rules") is True
+
+
+def _m26_binding(intent):
+    return (intent.action == "use_wand" or intent.spell_id in M26_SPELLS
+            or intent.dispel_area in _M26_AREAS or _WAND in intent.target.names
+            or _WAND in (intent.item_id, intent.destination_object))
+
+
 def _propose(turn, actor, intent: ParsedIntent):
     text, action = intent.clause, intent.action
     state = turn.state
-    if strict_player_scope(state) and actor != "pc":
+    if (strict_player_scope(state) or _m26(state)) and actor != "pc":
         return
     pc = turn.actors[actor]
 
@@ -667,7 +698,7 @@ def _propose(turn, actor, intent: ParsedIntent):
     if pending:
         # Only the engine sees the raw action_id. Never accept a copied button
         # as player text, including the pass option in either stage of a reaction.
-        if strict_player_scope(state) or any(opt.get("command_kind") in _WINDOW_ONLY
+        if _m26(state) or strict_player_scope(state) or any(opt.get("command_kind") in _WINDOW_ONLY
                or str(opt.get("option_id", "")).startswith(_WINDOW_ONLY) for opt in pending["options"]):
             return
         if pending["responder_id"] == actor and intent == ParsedIntent(text, None, "control"):
@@ -676,6 +707,15 @@ def _propose(turn, actor, intent: ParsedIntent):
                 if text == f"dnd5e_pending:{pid}:{oid}":
                     yield command("respond", pending_id=pid, option_id=oid)
         return
+    # Reparse in both directions. A stale volley must not become a normal
+    # spell, and an ordinary prefix cannot carry a protected action in its tail.
+    if intent.unexecuted_clause and m26_clause(state, intent.unexecuted_clause):
+        return
+    protected26 = m26_clause(state, text)
+    if protected26 or _m26_binding(intent):
+        if (not protected26 or intent.unexecuted_clause is not None
+                or intent != parse_intent(text, state, turn.rules)):
+            return
     # Re-bind protected instructions at the authorization boundary, including
     # when a stale intent has lost its modifier or gained a different recipient.
     if (intent.spell_id == "divine_smite"
@@ -718,6 +758,7 @@ def _propose(turn, actor, intent: ParsedIntent):
                                                 or potion_clause(intent.unexecuted_clause)):
         return
     protected = (complete or tactical or action == "short_rest" or state.get("companion_id") and _party_intent(intent)
+                 or _m26(state) and intent.spell_id == "magic_missile"
                  or intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
                  or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
@@ -751,7 +792,7 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     if action is None or action == "look":
         return
-    if _sorcery_refusal(turn, actor, intent):
+    if _silenced(state, actor, intent, turn.rules) or _sorcery_refusal(turn, actor, intent):
         return
     if intent.feature_id in SORCERER_FEATURES:
         args = {"feature_id": intent.feature_id}
@@ -781,7 +822,8 @@ def _propose(turn, actor, intent: ParsedIntent):
         # In particular, never turn an existing Mage Hand command into a new cast.
         if candidate.kind != "cast_spell" or candidate.args.get("spell_id") != intent.spell_id:
             continue
-        if ("heightened_target" in modifiers and intent.spell_id not in ("grease", "web", "entangle", "shatter", "fireball")
+        if ("heightened_target" in modifiers
+                and intent.spell_id not in ("grease", "web", "entangle", "shatter", "fireball", "lightning_bolt")
                 and modifiers["heightened_target"] != candidate.args.get("target")):
             continue
         yield replace(candidate, args={**candidate.args, **modifiers})
@@ -807,6 +849,8 @@ def _dispel_args(turn, actor, intent):
         if row.get("dispel_ok") is not True or not isinstance(handle, str) or not handle:
             continue
         kind = "spiritual_weapon" if row["kind"] == "summon" else row["kind"]
+        if kind in _M26_AREAS and not _m26(turn.state):
+            continue
         if kind not in _DISPEL_AREAS or intent.dispel_area not in (kind, "area"):
             continue
         if intent.point is not None and list(intent.point) not in row.get("cells", [row.get("pos")]):
@@ -832,6 +876,52 @@ def _beam_args(turn, actor, intent):
     return beams
 
 
+def _m26_spell_args(turn, actor, intent):
+    pc = turn.actors[actor]
+    key = intent.spell_id
+    spell = turn.rules.spells.get(key)
+    if (not spell or pc.get("level", 1) < 5 or key not in pc.get("spells", ())
+            or intent.slot_level is None or not spell.level <= intent.slot_level <= 5):
+        return None
+    if key == "aid":
+        # Pass the entire roster to the kernel. In particular, never shrink a
+        # lost party to its visible subset or infer a missing target from HP.
+        targets = list(intent.target.names)
+        if any(k not in turn.actors or not turn.visible(k) or turn.actors[k].get("hidden")
+               or "hidden" in turn.conditions(k) for k in targets if k != actor):
+            return None
+        if not kernel.aid_targets_refusal(turn.state, turn.grid, actor, targets):
+            return {"targets": targets}
+    elif key in _M26_AREAS:
+        if kernel.m26_area_anchor_ok(turn.state, turn.grid, actor, intent.point, spell):
+            return {"pos": list(intent.point)}
+    elif key == "lightning_bolt":
+        # Coordinates select a heading, not a terminal square. A direction
+        # remains legal even with no visible targets along the ray.
+        heading = intent.direction
+        if intent.point is not None:
+            if (heading is not None or intent.point not in turn.grid.cells
+                    or not kernel.visible_cell(turn.state, turn.grid, actor, intent.point)):
+                return None
+            heading = grid.line_direction(pc["pos"], intent.point)
+        if heading in grid.COMPASS_DIRECTIONS:
+            return {"direction": heading}
+
+
+def _wand_targets(turn, actor, intent):
+    # Resolve every dart before checking charges. An unavailable identity
+    # and a hidden one must not select different rejection messages.
+    targets = []
+    for ref in intent.dart_targets:
+        if not (key := _opponent(turn, actor, ref)):
+            return None
+        targets.append(key)
+    remaining = turn.state["objects"].get(_WAND, {}).get("charges")
+    if (type(remaining) is int and 0 <= remaining <= 7 and hasattr(kernel, "wand_targets_refusal")
+            and not kernel.wand_targets_refusal(turn.state, turn.grid, actor, intent.charges, targets)):
+        return targets
+
+
 def _bound_choices(turn, actor, intent):
     text, action = intent.clause, intent.action
     state = turn.state
@@ -841,6 +931,10 @@ def _bound_choices(turn, actor, intent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
+    if action == "use_wand":
+        if _m26(state) and (targets := _wand_targets(turn, actor, intent)):
+            yield command(action, item_id=_WAND, charges=intent.charges, targets=targets)
+        return
     if action == "shake_awake":
         if target := _opponent(turn, actor, intent.target, any_team=True):
             yield command(action, target=target)
@@ -889,7 +983,8 @@ def _bound_choices(turn, actor, intent):
         # A named release must not drop a different spell after a stale click.
         effect = turn.effects.get(pc.get("concentration"), {})
         if effect.get("kind") == intent.spell_id and effect.get("owner") == actor:
-            args = {"spell_id": intent.spell_id} if intent.spell_id in M25_SPELLS else {}
+            named = intent.spell_id in M25_SPELLS or intent.spell_id in _M26_AREAS
+            args = {"spell_id": intent.spell_id} if named else {}
             yield command(action, **args)
         return
     if intent.feature_id in _EXCHANGES:
@@ -918,6 +1013,10 @@ def _bound_choices(turn, actor, intent):
             yield command(action, pos=list(intent.point))
         return
     if pc.get("wild_shape_form") and (action == "cast_spell" or action == "ready" and intent.spell_id):
+        return
+    if action == "cast_spell" and intent.spell_id in M26_SPELLS:
+        if _m26(state) and (args := _m26_spell_args(turn, actor, intent)):
+            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, **args)
         return
     if action == "cast_spell" and intent.spell_id in M25_SPELLS:
         if (pc.get("level", 1) < 5 or intent.spell_id not in pc.get("spells", ())
@@ -1249,7 +1348,9 @@ def _bound_choices(turn, actor, intent):
         return
     if action == "interact_illusion":
         effects = [key for key, effect in turn.effects.items()
-                   if effect["kind"] == "minor_illusion" and minor_illusion.perceives(turn, actor, effect)]
+                   if effect["kind"] == "minor_illusion" and minor_illusion.perceives(turn, actor, effect)
+                   and (effect["form"] != "sound" or not _m26(state) or "silence" not in turn.rules.spells
+                        or turn.grid.sound_path(origin, effect["pos"]))]
         if key := unique(effects):
             yield command(action, action=intent.verb, effect_id=key)
         return
@@ -1378,7 +1479,8 @@ _IMMUTABLE_AMBIENCE = {
 
 def describe_surroundings(state, text, rules=DEFAULT_RULES):
     """Zero-cost read-only orientation based strictly on visible grid projection."""
-    if state.get("pending") or not isinstance(text, str) or m25_clause(state, text):
+    if (state.get("pending") or not isinstance(text, str)
+            or m26_clause(state, text) or m25_clause(state, text)):
         return None
     clause, tail = split_clauses(text, companion=bool(state.get("companion_id")))
     # Compound looks go through run_turn so the engine can persist the tail on
@@ -1508,6 +1610,21 @@ class _Preview:
         raise _WouldRoll
 
 
+def _silenced(state, actor, intent, rules):
+    if not _m26(state) or "silence" not in rules.spells:
+        return False
+    if intent.action == "mage_hand":
+        if not _casting_hand(state["summons"].get("mage_hand:" + actor), intent.clause):
+            return False
+        key = "mage_hand"
+    elif intent.action in ("cast_spell", "ready"):
+        key = intent.spell_id
+    else:
+        return False
+    spell = rules.spells.get(key)
+    return bool(spell and "V" in spell.components and kernel.actor_silenced(state, actor))
+
+
 def _legal_choices(state, intent, rules):
     # The kernel expands a one-element list into a volley. An explicit split
     # must never spend the other rays on that one target implicitly.
@@ -1518,7 +1635,8 @@ def _legal_choices(state, intent, rules):
     actor = state.get("player_id", "pc")
     # The preview kernel expects a serialized window. In-memory windows
     # likewise belong to the host, never to the text or model path.
-    if state.get("pending") and (strict_player_scope(state) or isinstance(state["pending"], PendingWindow)):
+    if state.get("pending") and (_m26(state) or strict_player_scope(state)
+                                 or isinstance(state["pending"], PendingWindow)):
         return (), "pending_decision"
     if state.get("ending") and not (intent.action == "interact_object" and intent.verb == "take"):
         return (), "adventure_finished"
@@ -1528,6 +1646,14 @@ def _legal_choices(state, intent, rules):
             and intent.weapons and state["objects"].get("shield_plus_1", {}).get("worn_by") == actor
             and set(intent.weapons).issubset(getattr(kernel, "TWO_HANDED_WEAPONS", ()))):
         return (), "two_handed_blocked_by_shield"
+    scene = kernel._Turn(state, rules, _Preview())
+    # Resolve a named Heightened target before testing the caster's budget.
+    # Even in Silence an unseen identity must look just like an unknown one.
+    if (_m26(state) and intent.spell_id == "lightning_bolt" and intent.heightened_target
+            and not _opponent(scene, actor, intent.heightened_target, any_team=True)):
+        return (), "invalid_heightened_target"
+    if _silenced(state, actor, intent, rules):
+        return (), "silenced"
     if intent.spell_id == "spiritual_weapon":
         weapon = state["summons"].get(f"spiritual_weapon:{actor}")
         if intent.action == "command_summon":
@@ -1535,7 +1661,6 @@ def _legal_choices(state, intent, rules):
                 return (), "no_spiritual_weapon"
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
-    scene = kernel._Turn(state, rules, _Preview())
     if (state.get("meta") or {}).get("m25_rules") is True:
         pc = scene.actors[actor]
         effect = scene.effects.get(pc.get("concentration"), {})
@@ -1631,12 +1756,14 @@ def _select(registry, text, candidates):
 def run_turn(state, text, request_id, *, registry, rng, rules=DEFAULT_RULES, state_version=None):
     """Resolve one input. Only the host persists the result and caches request IDs."""
     version = state["state_version"] if state_version is None else state_version
+    # Host validation precedes parsing. These failures must never advance time.
+    early = {"no_auto_wait": True} if _m26(state) else {}
     if type(version) is not int or version != state["state_version"]:
-        return Resolution("rejected", state, reason="stale_snapshot")
+        return Resolution("rejected", state, reason="stale_snapshot", trace=early)
     if not isinstance(request_id, str) or not request_id.strip() or request_id in state["receipts"]:
-        return Resolution("rejected", state, reason="invalid_request_id")
+        return Resolution("rejected", state, reason="invalid_request_id", trace=early)
     if not isinstance(text, str) or not 0 < len(text.strip()) <= 512:
-        return Resolution("rejected", state, reason="no_choice")
+        return Resolution("rejected", state, reason="no_choice", trace=early)
     intent = parse_intent(text, state, rules)
     result = _resolve_intent(state, intent, request_id, registry, rng, rules, version)
     if intent.unexecuted_clause:
@@ -1812,10 +1939,52 @@ def _m25_refusal(subject, intent, reason):
     }.get(subject, reason)
 
 
+def _m26_refusal(subject, intent, reason):
+    if reason not in ("no_choice", "invalid_target", "unseen_target", "invalid_spell_point",
+                      "invalid_dispel_effect", "total_cover", "out_of_range", "invalid_direction"):
+        return reason
+    if intent.action == "end_concentration":
+        return "wrong_concentration"
+    if intent.spell_id == "dispel_magic" or "解除魔法" in intent.clause:
+        return "dispel_target"
+    if subject == "silence" and re.search("仪式|ritual", intent.clause, re.I):
+        return "silence_ritual"
+    if subject == "lightning_bolt" and re.search("极效|heightened", intent.clause, re.I):
+        return "invalid_heightened_target"
+    if subject == "wand":
+        return "wand_pickup" if intent.verb == "take" else "invalid_wand_volley"
+    return {
+        "lightning_bolt": "invalid_lightning_direction",
+        "silence": "invalid_silence_center",
+        "spike_growth": "invalid_spike_growth_center",
+        "aid": "invalid_aid_target",
+    }.get(subject, reason)
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
-        return Resolution("rejected", state, reason="no_choice")
+        return Resolution("rejected", state, reason="no_choice", trace={"no_auto_wait": True} if _m26(state) else {})
+    subject = m26_clause(state, text)
+    if _m26(state):
+        # Only diagnose failed parses. A volley, roster or Tactical Shift
+        # can contain punctuation or a conjunction within one legal action.
+        if (not state.get("pending") and intent.action is None
+                and (subject or m25_clause(state, text)) and m26_compound(text)):
+            return Resolution("rejected", state, reason="compound_action", trace={"no_auto_wait": True})
+        if (intent.unexecuted_clause and m26_clause(state, intent.unexecuted_clause)
+                or subject and intent != parse_intent(text, state, rules)
+                or not subject and _m26_binding(intent)):
+            return Resolution("rejected", state, reason="no_choice", trace={"no_auto_wait": True})
+    result = _resolve_bound(state, intent, request_id, registry, rng, rules, version)
+    if not result.ok and (subject or _m26(state) and (state.get("pending") or result.reason == "silenced")):
+        # Includes failed model selection, stale proposals and kernel rejections.
+        return replace(result, trace={**result.trace, "no_auto_wait": True})
+    return result
+
+
+def _resolve_bound(state, intent, request_id, registry, rng, rules, version):
+    text = intent.clause
     if intent.action == "look":
         return Resolution("rejected", state, reason="read_only_look")
     if intent.action == "choose_slot":
@@ -1826,6 +1995,10 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         subject = m25_clause(state, text)
         if state.get("pending"):
             reason = "pending_decision"
+        elif protected := m26_clause(state, text):
+            reason = _m26_refusal(protected, intent, reason)
+        elif reason == "silenced":
+            return Resolution("rejected", state, reason=reason)
         elif reason == "haste_concentration_conflict" or subject:
             reason = _m25_refusal(subject, intent, reason)
             return Resolution("rejected", state, reason=reason, trace={"no_auto_wait": True})
@@ -2001,6 +2174,20 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "compound_action": "这条指令包含多个行动，本次都未执行。请一次只提交一个行动。",
+    "invalid_lightning_direction": "请从八个方向中选一个，或指定与自己横、竖、斜线对齐的其他可见格，如「朝东北施放闪电束」。",
+    "silence_ritual": "当前只能用主动作和法术位施放沉默术，不能以仪式施放。",
+    "invalid_silence_center": "请指定 120 尺内可见且路径畅通的一个中心格，如「在(6,3)施放沉默术」。",
+    "invalid_spike_growth_center": "请指定 150 尺内可见且路径畅通的一个中心格，如「在(6,3)施放荆棘丛生」。",
+    "invalid_aid_target": "请指定 30 尺内可见且路径畅通的队员。本次未施放。",
+    "wand_pickup": "请指定可见且能触及的魔法飞弹魔杖。",
+    "wand_unavailable": "当前无法使用魔法飞弹魔杖。请确认已持有它且能施法。",
+    "invalid_wand_charges": "请指定消耗 1、2 或 3 点充能。",
+    "insufficient_wand_charges": "魔杖的剩余充能不足，请重新指定消耗点数。",
+    "wand_action_unavailable": "启动魔杖需要普通主动作，不能使用加速或动作如潮的额外动作。",
+    "invalid_wand_targets": "请将每枚飞弹都分配给 120 尺内可见且路径畅通的敌人。",
+    "invalid_wand_volley": "请用持有的魔法飞弹魔杖消耗 1、2 或 3 点充能，将对应的 3、4 或 5 枚飞弹全部分配给 120 尺内可见且路径畅通的敌人。",
+    "silenced": "你在沉默区域内，不能施放需要言语成分的法术。",
     "invalid_hypnotic_pattern_anchor": "请指定 120 尺内可见且路径畅通的西南格，如「在(6,3)施放催眠图纹」。图纹向东北覆盖 6×6 格。",
     "invalid_shake_target": "请用主动作摇醒 5 尺内可见、可触及且受催眠图纹影响的另一生物。",
     "invalid_haste_target": "请指定自己或 30 尺内可见、清醒的同行战友，如「给自己施放加速术」。",
@@ -2272,7 +2459,7 @@ def _story_facts(result):
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save",
                                 "hellish_rebuke_save", "open_hand_save", "redirect_save", "burning_hands_save",
-                                "fireball_save", "stunning_strike_save"):
+                                "fireball_save", "lightning_bolt_save", "stunning_strike_save"):
             summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|推击|击倒|蛛网|陷阱|纠缠(?:术)?)?豁免)",
                              lambda m: adjudicator.ABILITY_NAMES[m[1].lower()], summary)
         if kind in ("damage", "ember_damage"):
