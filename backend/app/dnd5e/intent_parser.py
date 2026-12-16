@@ -97,6 +97,7 @@ _FEATURES = {
     "action_surge": r"(?:动作如潮|action_?surge)",
 }
 _ACTION_LEAD = r"(?:我|想|要|先|现在|请|直接|立刻|立即|再次?|尝试|试着|原地)*"
+_LANDMARK_MOVE = re.compile(rf"{_ACTION_LEAD}(?:前往|走到|走向|走进|进入|回到|返回|去|移动到|靠近|走近)(.+)")
 _HIDE = "隐匿|潜行|躲藏|躲藏?起来|藏起来|隐藏自己"
 _DASH = "疾走|疾跑|冲刺"
 _DISENGAGE = "撤离|脱离接触"
@@ -123,6 +124,11 @@ _CURE = r"(?:疗伤术|治疗术|cure_?wounds)"
 _BLESS = r"(?:祝福术|bless)"
 _SUPPORT = rf"(?:{_CURE}|{_BLESS}|{_HEALING_WORD}|{_RESTORE}|{_FAITH}|{_HANDS}|{_STRIDER}|{_AID})"
 _COMPANION = re.compile(rf"{_ALLY_MENTION}|{_DELEGATE}|协助|干扰|稳定(?!瞄准)|救援|{_SUPPORT}", re.I)
+_STANCES = {"均衡": "balanced", "护卫": "guard", "进攻": "aggressive"}
+_BRAZIER = re.compile(r"火盆|炭盆|brazier", re.IGNORECASE)
+_FIRE_BOLT = r"(?:火焰箭|《火焰箭》|「火焰箭」|fire_?bolt)"
+_IGNITE = r"(?:点燃|点亮|引燃|重新点燃)"
+_IGNITION_COORD = re.compile(rf"{_FIRE_BOLT}(?:远程)?{_IGNITE}(?:坐标|[-(\[\d])", re.IGNORECASE)
 _AIM = r"(?:稳瞄|稳定瞄准|steady_?aim)"
 _GRAB = r"(?:擒抱|擒住|抓住|抱住|擒拿)"
 _LET_GO = r"(?:放开|松开|松手|解除擒抱)"
@@ -216,6 +222,10 @@ def _label_index(rows):
                 if not isinstance(raw, str) or not raw.strip():
                     continue
                 label = re.sub(r"\s+", "", normalize("NFKC", raw))
+                # A generic noun or a command in the seed's aliases must not
+                # bind an arbitrary fixture, including as a movement landmark.
+                if rank and row.get("kind") == "brazier" and label in ("火盆", "炭盆", "熄灭火盆"):
+                    continue
                 if label not in index or index[label][0] > rank:
                     index[label] = (rank, [])
                 best, keys = index[label]
@@ -512,14 +522,21 @@ def _companion_extension(first, tail, connector):
     ))
 
 
+def _brazier_clause(compact):
+    return _BRAZIER.search(compact) or (_IGNITION_COORD.search(compact)
+                                        and "蛛网" not in compact and not _OIL.search(compact))
+
+
 def split_clauses(text: str, *, companion=False) -> tuple[str, str | None]:
     """Normalize only the executable human clause. Control IDs stay byte-exact."""
     normalized = _normalize(text)
     if normalized.startswith("dnd5e_") or not normalized:
         return normalized, None
-    # Decisions made after a hit or damage cannot be prepaid in an action tail.
+    # Keep a reaction request, second target or competing stance attached so
+    # a malformed instruction cannot leave an executable prefix.
     compact = re.sub(r"\s+", "", normalized)
-    if _SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact) or _BARD_FEATURE.search(compact):
+    if (_SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact)
+            or _BARD_FEATURE.search(compact) or "姿态" in compact or _brazier_clause(compact)):
         return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
     lead = re.match(r"\s*(?:我\s*)?再", text)
@@ -615,8 +632,15 @@ def companion_clause(text: str) -> bool:
     return bool(_COMPANION.search(re.sub(r"\s+", "", normalize("NFKC", text))))
 
 
+def tactical_clause(text: str) -> bool:
+    """Include malformed attempts so they cannot be replaced by an unrelated action."""
+    compact = re.sub(r"\s+", "", normalize("NFKC", text))
+    return bool(_brazier_clause(compact) or "姿态" in compact
+                or re.search(r"诗人激励|bardic_?inspiration", compact, re.IGNORECASE))
+
+
 def is_look(clause):
-    return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
+    return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause) and not tactical_clause(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
                 and not monk_clause(clause) and not sorcerer_clause(clause) and not bard_clause(clause)
                 and not mentions_druid(clause))
@@ -630,7 +654,7 @@ class TargetRef:
     creature_kind: str | None = None
     nearest: bool = False
     direct: bool = False
-    # Only lamp oil accepts an implicit patch, never as a fallback for an unbound actor.
+    # A surface is explicit. Never infer one when a creature reference fails.
     ground: str | None = None
 
 
@@ -687,6 +711,7 @@ class ParsedIntent:
     damage_targets: tuple[TargetRef, ...] = ()
     heal_self: bool = False
     heal_ally: bool = False
+    stance: str | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -1510,6 +1535,57 @@ def _disarm_ref(compact, state):
     return TargetRef(names=tuple(names), coords=coords, direct=bool(names))
 
 
+def _brazier_ref(label, state, *, landmark=False):
+    """Bind a name and coordinate together. Only the runner sees public availability."""
+    if landmark:
+        label = re.sub(r"的?(?:旁边?|面前|跟前|附近|前|边)$", "", label)
+    coords = ()
+    cell = (re.fullmatch(rf"(?:位于|在)?{_CELL}(?:处|上)?的?(?P<name>.+)", label)
+            or re.fullmatch(rf"(?P<name>.+?){_CELL}", label))
+    if cell:
+        coords = (tuple(map(int, _POINT.search(label).groups())),)
+        label = cell["name"]
+    names = ()
+    if label in ("火盆", "炭盆", "brazier"):
+        if landmark and not coords:
+            return None
+    else:
+        # A hidden fixture's name must not outrank a visible fixture's alias.
+        names = tuple(key for key, obj in state["objects"].items()
+                      if obj.get("kind") == "brazier" and label in _label_index({key: obj}))
+        if not names:
+            return None
+    return TargetRef(names=names, coords=coords, direct=True, ground="brazier_landmark" if landmark else "brazier")
+
+
+def _brazier_args(compact, state):
+    if match := _LANDMARK_MOVE.fullmatch(compact):
+        target = _brazier_ref(match[1], state, landmark=True)
+        return {"action": "move", "target": target} if target else {}
+    cast = rf"(?:用|使用|施放|释放|施展)?{_FIRE_BOLT}"
+    if re.fullmatch(rf"{_ACTION_LEAD}{cast}(?:远程)?{_IGNITE}{_CELL}", compact, re.IGNORECASE):
+        point = tuple(map(int, _POINT.search(compact).groups()))
+        return {"action": "cast_spell", "spell_id": "fire_bolt", "point": point,
+                "target": TargetRef(ground="ignition", coords=(point,), direct=True)}
+
+    aim = rf"(?:远程)?(?:{_IGNITE}|攻击|打向|射向|打)"
+    tool = r"(?:(?:使用|用|以|拿)(?:随身的?|我的)?火绒盒(?:来)?)?"
+    extinguish = r"(?:熄灭|扑灭|熄掉|熄)"
+    for lead, verb, args in (
+        (rf"{_ACTION_LEAD}{cast}", aim, {"action": "cast_spell", "spell_id": "fire_bolt"}),
+        (rf"{_BONUS_LEAD}{tool}", _IGNITE, {"action": "interact_object", "verb": "light"}),
+        (_ACTION_LEAD, extinguish, {"action": "interact_object", "verb": "extinguish"}),
+    ):
+        match = (re.fullmatch(rf"{lead}{verb}(.+)", compact, re.IGNORECASE)
+                 or re.fullmatch(rf"{lead}(?:把|将)(.+?){verb}", compact, re.IGNORECASE))
+        if not match and "spell_id" in args:
+            match = re.fullmatch(rf"{_ACTION_LEAD}(?:对|向|朝)(.+?){cast}", compact, re.IGNORECASE)
+        if match:
+            target = _brazier_ref(match[1], state)
+            return dict(args, target=target) if target else {}
+    return {}
+
+
 def _web_fire(compact):
     cast = r"(?:用|使用|施放|释放|施展)?火焰箭"
     aim = r"(?:点燃|引燃|攻击|打向|射向|打)"
@@ -1934,7 +2010,28 @@ def _companion_args(compact, state, rules):
     """Parse one PC action. A reference to a companion is never a change of actor."""
     if _DENY.search(compact):
         return {}
+    if "姿态" in compact:
+        change = r"(?:切换[为到至]?|改用|改[成为]|采用|保持|设为|调整为)"
+        stance = rf"(?P<stance>{'|'.join(_STANCES)})"
+
+        def stance_request(subject):
+            return (re.fullmatch(rf"{_ACTION_LEAD}让?{subject}{change}{stance}(?:战术)?姿态", compact)
+                    or re.fullmatch(rf"{_ACTION_LEAD}(?:把|将)?{subject}的?(?:战术)?姿态{change}{stance}", compact))
+
+        # A preference expressed by role needs no live actor lookup.
+        if match := stance_request(_ALLY_ROLE) or stance_request(_ally_label(state)):
+            return {"action": "set_companion_stance", "stance": _STANCES[match["stance"]]}
+        return {}
     ally = _ally_label(state)
+    if "诗人激励" in compact:
+        inspiration = r"(?:一枚)?(?:诗人激励|《诗人激励》)骰?"
+        grant = r"(?:给|给予|授予|赋予|发给)"
+        if re.fullmatch(
+            rf"{_BONUS_LEAD}(?:{grant}{ally}(?:使用|发动)?{inspiration}|(?:对|为|向){ally}(?:使用|发动|{grant}){inspiration}"
+            rf"|(?:把|将|使用)?{inspiration}{grant}{ally})", compact,
+        ):
+            return {"action": "grant_bardic_inspiration", "target": TargetRef(names=("ally",), direct=True)}
+        return {}
     if re.fullmatch(rf"{_ACTION_LEAD}(?:推进救援|等待{ally}救援)", compact):
         return {"action": "advance_rescue"}
     if (re.fullmatch(rf"{_ACTION_LEAD}(?:使用|用)?(?:协助动作)?稳定(?:濒死的?)?{ally}(?:的?伤势)?", compact)
@@ -2002,6 +2099,15 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent(**_bard_args(compact, state, rules))
     if _SORCERER.search(compact):
         return _sorcerer_intent(intent(), compact, state, rules)
+    if "姿态" in compact:
+        return intent()
+    if _BRAZIER.search(compact):
+        return intent(**_brazier_args(compact, state))
+    # Reserve even malformed coordinates before generic mode switches. Leave
+    # explicit Web and oil casts to their own exact grammars below.
+    if (_IGNITION_COORD.search(compact) and (state.get("grid", {}).get("lighting") or {}).get("enabled") is True
+            and not _web_fire(compact) and _ground_reference(compact, "cast_spell", "fire_bolt") != "point"):
+        return intent(**_brazier_args(compact, state))
     if _MONK.search(compact):
         return intent(**_monk_args(compact, state, rules))
     if _SMITE.search(compact):
@@ -2148,7 +2254,7 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if re.search("研究|调查|触碰|摸|碰触|检查", text) and re.search("幻[象像影]|影像|声音", text):
         return intent("interact_illusion", verb="touch" if re.search("触|摸", text) else "study")
 
-    if match := re.fullmatch(rf"{_ACTION_LEAD}(?:前往|走到|走向|走进|进入|回到|返回|去|移动到|靠近|走近)(.+)", compact):
+    if match := _LANDMARK_MOVE.fullmatch(compact):
         location = _landmark(match[1], state)
         if location is not None:
             return intent("move", **location) if location else intent()
