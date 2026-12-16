@@ -887,6 +887,9 @@ def _m26_spell_args(turn, actor, intent):
         # Pass the entire roster to the kernel. In particular, never shrink a
         # lost party to its visible subset or infer a missing target from HP.
         targets = list(intent.target.names)
+        if any(k not in turn.actors or not turn.visible(k) or turn.actors[k].get("hidden")
+               or "hidden" in turn.conditions(k) for k in targets if k != actor):
+            return None
         if not kernel.aid_targets_refusal(turn.state, turn.grid, actor, targets):
             return {"targets": targets}
     elif key in _M26_AREAS:
@@ -913,7 +916,8 @@ def _wand_targets(turn, actor, intent):
         if not (key := _opponent(turn, actor, ref)):
             return None
         targets.append(key)
-    if (hasattr(kernel, "wand_targets_refusal")
+    remaining = turn.state["objects"].get(_WAND, {}).get("charges")
+    if (type(remaining) is int and 0 <= remaining <= 7 and hasattr(kernel, "wand_targets_refusal")
             and not kernel.wand_targets_refusal(turn.state, turn.grid, actor, intent.charges, targets)):
         return targets
 
@@ -1345,7 +1349,7 @@ def _bound_choices(turn, actor, intent):
     if action == "interact_illusion":
         effects = [key for key, effect in turn.effects.items()
                    if effect["kind"] == "minor_illusion" and minor_illusion.perceives(turn, actor, effect)
-                   and (effect["form"] != "sound" or not _m26(state)
+                   and (effect["form"] != "sound" or not _m26(state) or "silence" not in turn.rules.spells
                         or turn.grid.sound_path(origin, effect["pos"]))]
         if key := unique(effects):
             yield command(action, action=intent.verb, effect_id=key)

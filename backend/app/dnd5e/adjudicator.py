@@ -263,9 +263,15 @@ def _shared_damage(events, group, spell, caster, source, damage_type):
     formula = f"{count}d{sides}"
     if len(rolls) == 1:
         event = events[rolls[0]]
-        if event.actor_id != caster or len(event.rolls) != 1 or event.rolls[0].formula != formula:
+        if event.actor_id != caster:
             return ""
-        total = event.rolls[0].total
+        if spell == "lightning_bolt" and not event.rolls and event.payload.get("carried") is True:
+            # The carrier retains a public roll marker, but never rolls again.
+            total = event.payload.get("shared_total")
+        elif len(event.rolls) == 1 and event.rolls[0].formula == formula:
+            total = event.rolls[0].total
+        else:
+            return ""
     elif not rolls and source.payload.get("carried") is True:
         # The original die was already projected before the reaction. Never
         # reconstruct its result from HP loss or the number of saving throws.
