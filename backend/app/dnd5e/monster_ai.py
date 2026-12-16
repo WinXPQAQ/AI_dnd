@@ -15,9 +15,14 @@ def advance(turn):
     for _ in range(budget):
         if pending := turn.state["pending"]:
             actor = pending["responder_id"]
-            if not _controlled(turn, actor):
+            if actor == turn.state.get("player_id") or not _controlled(turn, actor):
                 return
             option = _reaction(pending, companion=actor == "ally" and encounter.companion(turn.state) is not None)
+            frame = pending["continuation"]
+            if (actor == "ally" and frame.get("cutting_words_responder") == turn.state.get("player_id")
+                    and frame["natural"] != 20 and frame["total"] < turn.ac(actor, frame["cover"]) + 5):
+                option = next((row["option_id"] for row in pending["options"]
+                               if row["option_id"].split(":", 1)[0] == "shield"), option)
             turn.execute(Command("respond", actor, {
                 "pending_id": pending["pending_id"], "option_id": option,
             }))

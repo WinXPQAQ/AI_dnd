@@ -121,6 +121,49 @@ CLASSES = {
 
 EQUIPMENT = {
     "potion_of_healing": {"name": "Potion of Healing", "zh": "治疗药水", "cost": "bonus", "healing": "2d4+2"},
+    "potion_of_greater_healing": {
+        "zh": "强效治疗药水", "cost": "bonus", "healing": "4d4+4", "summary": "恢复 4d4+4 点生命值。",
+    },
+    "cloak_of_protection": {
+        "zh": "防护斗篷",
+        "summary": "同调并穿戴时，护甲等级与所有豁免各 +1。",
+    },
+    "stone_of_good_luck": {
+        "zh": "幸运石",
+        "summary": "同调并随身时，属性检定、被动察觉与所有豁免各 +1。",
+    },
+}
+
+M22_MAGIC_ITEMS = frozenset({"potion_of_greater_healing", "cloak_of_protection", "stone_of_good_luck"})
+
+LEVEL_FOUR_FEATS = {
+    "ability_score_improvement": {"name": "属性提升", "summary": "一项属性 +2 或两项属性各 +1，上限 20。"},
+    "alert": {"name": "警觉", "summary": "先攻加熟练，可在新遭遇首行动前与可见战友交换先攻。"},
+    "savage_attacker": {"name": "凶猛攻击者", "summary": "每回合一次，武器命中时将武器伤害骰掷两组择高。"},
+}
+
+PRIMARY_ABILITIES = {
+    "barbarian": "str", "fighter": "str", "paladin": "str", "ranger": "dex", "rogue": "dex", "monk": "dex",
+    "cleric": "wis", "druid": "wis", "wizard": "int", "bard": "cha", "sorcerer": "cha", "warlock": "cha",
+}
+
+LEVEL_FOUR_SPELLS = {
+    "bard": ("minor_illusion", "thunderwave"),
+    "cleric": ("hold_person",),
+    "druid": ("cure_wounds",),
+    "sorcerer": ("ray_of_frost", "shatter"),
+    "warlock": ("minor_illusion", "burning_hands"),
+    "wizard": ("ray_of_frost", "burning_hands", "shatter"),
+}
+
+LEVEL_FOUR_SPELL_CAPS = {
+    "bard": (3, 7), "cleric": (4, 7), "druid": (3, 7), "sorcerer": (5, 7), "wizard": (4, 7),
+    "paladin": (0, 5), "ranger": (0, 5), "warlock": (3, 5),
+}
+
+LEVEL_FOUR_POOL_GAINS = {
+    "fighter": ("second_wind", 1), "paladin": ("lay_on_hands", 5),
+    "monk": ("monks_focus", 1), "sorcerer": ("sorcery_points", 1),
 }
 
 WEAPONS = {
