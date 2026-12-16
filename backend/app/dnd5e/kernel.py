@@ -47,6 +47,14 @@ _HEIGHTENABLE_SPELLS = frozenset({
 })
 METAMAGIC_COST = 2
 _PHYSICAL_DAMAGE = {"bludgeoning", "piercing", "slashing"}
+_COMPANION_SETTLED_FIELDS = {
+    "stabilize_check": ("dc", "success"),
+    "death_save": ("success", "stable", "dead"),
+    "attack_hit": ("help", "pack_tactics"),
+    "attack_missed": ("help", "pack_tactics"),
+    "healed": ("amount",),
+    "condition_removed": ("condition",),
+}
 _DAMAGE_NAMES = {
     "acid": "酸蚀", "bludgeoning": "钝击", "cold": "寒冷", "fire": "火焰", "force": "力场",
     "lightning": "闪电", "necrotic": "黯蚀", "piercing": "穿刺", "poison": "毒素", "psychic": "心灵",
@@ -5812,6 +5820,7 @@ class _Turn:
         next_frame = continuation.get("after") or {}
         is_ray = next_frame.get("kind") == "scorching_rays"
         keep_facts = not is_ray or next_frame.get("carry_hit_facts")
+        companion_mode = encounter.companion(self.state) is not None
         completed = self.events[:self.pending_event_cutoff]
         # Preserve only the public shared result. The original dice have already been projected.
         shared_totals = {(e.payload["cast_id"], e.payload.get("pulse_id")): e.rolls[0].total for e in completed
@@ -5824,7 +5833,10 @@ class _Turn:
                        "target_id": event.target_id, "summary": event.summary}
             if event.kind == "undead_fortitude_save":
                 summary["survived"] = event.payload["survived"]
-            party_fact = encounter.companion(self.state) is not None and event.kind in (
+            # A multi-ray window can omit its hit details while earlier party actions still need their facts.
+            fields = _COMPANION_SETTLED_FIELDS.get(event.kind, ()) if companion_mode else ()
+            facts = {key: event.payload[key] for key in fields if key in event.payload}
+            party_fact = companion_mode and event.kind in (
                 "stabilize_check", "stabilized", "death_save", "healed", "condition_removed", "lay_on_hands",
                 "shield_of_faith", "longstrider_applied", "lesser_restoration", "health_loss", "help_granted",
                 "stable_recovered",
@@ -5840,7 +5852,7 @@ class _Turn:
                                             "spell_slot_created", "spell_slot_converted", "sorcery_points_restored",
                                             "cutting_words_attack", "cutting_words_damage", "bardic_inspiration_restored",
                                             "wild_shape_started", "wild_shape_ended", "wild_shape_restored")):
-                facts = {key: event.payload[key] for key in (
+                facts.update({key: event.payload[key] for key in (
                     "weapon_id", "thrown", "reckless", "ready_attack", "cover_bonus", "critical", "amount",
                     "sacred_weapon", "free", "slot_level", "raw_amount", "damage_type", "spell_id",
                     "distance_ft", "from_pos", "to_pos", "temp_hp", "strike_index", "technique", "applied",
@@ -5850,14 +5862,14 @@ class _Turn:
                     "slots_left", "sorcery_points", "duration_sec", "dc_bonus", "uses", "innate_sorcery",
                     "pulse_id", "feature_id", "wild_shape", "shillelagh", "form_id", "form_name", "light_radius_ft",
                     "speed_penalty_ft",
-                ) if key in event.payload}
+                ) if key in event.payload})
                 if event.kind in ("burning_hands_save", "vicious_mockery_save", "faerie_fire_save", "shatter_save",
                                   "lands_aid_save", "thunderwave_save", "moonbeam_save"):
                     facts.update({key: event.payload[key] for key in ("dc", "danger_sense", "construct_disadvantage")
                                   if key in event.payload})
                 if event.kind == "cutting_words_attack":
                     facts.update({key: event.payload[key] for key in ("hit", "original_total", "total")})
-                if encounter.companion(self.state) is not None:
+                if companion_mode:
                     facts.update({key: event.payload[key] for key in (
                         "help", "pack_tactics", "stable", "dead", "condition", "dc", "hp_after", "mode", "points_spent",
                         "source_feature",
@@ -5865,8 +5877,8 @@ class _Turn:
                 group = (facts.get("cast_id"), facts.get("pulse_id"))
                 if event.kind in ("spell_cast", "lands_aid_save", "moonbeam_save") and group in shared_totals:
                     facts["shared_total"] = shared_totals[group]
-                if facts:
-                    summary["facts"] = facts
+            if facts:
+                summary["facts"] = facts
             self.settled_events.append(summary)
         carrier = next_frame if is_ray else continuation
         carrier["settled_events"] = self.settled_events
