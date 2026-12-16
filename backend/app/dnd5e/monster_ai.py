@@ -155,6 +155,9 @@ def next_command(turn, actor):
         goal = position(row["ai_last_seen"])
     else:
         return end
+    if row.get("ai") == "cultist_fanatic" and sees_player:
+        if command := _fanatic_spell(turn, actor, player):
+            return command
     distance = distance_ft(origin, goal)
     resources = row["resources"]
     attacks = turn.attack_profiles(actor)
@@ -187,11 +190,47 @@ def next_command(turn, actor):
     return end
 
 
+def _fanatic_spell(turn, actor, target):
+    from .kernel import spiritual_reaches, spiritual_weapon_refusal, visible_cell
+
+    row = turn.actors[actor]
+    origin, dest = row["pos"], turn.actors[target]["pos"]
+    if row.get("concentration"):
+        summon_id = f"spiritual_weapon:{actor}"
+        summon = turn.state["summons"].get(summon_id)
+        if spiritual_weapon_refusal(turn.state, actor, summon) is not None:
+            return None
+        costs, _ = turn.grid.walk_costs(summon["pos"], occupied=turn.summon_occupants(actor),
+                                        max_cost=20, flying=True)
+        for cell in sorted(costs, key=lambda cell: (costs[cell], cell)):
+            if visible_cell(turn.state, turn.grid, actor, cell) and spiritual_reaches(turn.grid, cell, dest):
+                return Command("command_summon", actor, {"summon_id": summon_id, "target": target, "pos": list(cell)})
+        return None
+    # The first solo turn establishes pressure without locking down the only character.
+    if (encounter.companion(turn.state) is not None or turn.state["encounter"]["round"] > 1):
+        spell = turn.rules.spells["hold_person"]
+        if (turn.can_cast(actor, "hold_person", spell, 2)
+                and turn.actors[target].get("creature_type") == "humanoid"
+                and distance_ft(origin, dest) <= spell.range_ft and turn.grid.has_clear_path(origin, dest)):
+            return Command("cast_spell", actor, {"spell_id": "hold_person", "target": target})
+    spell = turn.rules.spells["spiritual_weapon"]
+    if not turn.can_cast(actor, "spiritual_weapon", spell, 2):
+        return None
+    occupied = turn.summon_occupants(actor)
+    for cell in sorted(turn.grid.cells, key=lambda cell: (distance_ft(origin, cell), cell)):
+        if (cell not in occupied and cell not in turn.grid.movement_blocked
+                and distance_ft(origin, cell) <= spell.range_ft
+                and visible_cell(turn.state, turn.grid, actor, cell) and turn.grid.has_clear_path(origin, cell)
+                and spiritual_reaches(turn.grid, cell, dest)):
+            return Command("cast_spell", actor, {"spell_id": "spiritual_weapon", "target": target, "pos": list(cell)})
+    return None
+
+
 def _known_occupants(turn, actor):
     """Route approach and retreat from the same actor's perception."""
     from .kernel import actor_visible
 
-    if encounter.companion(turn.state) is None:
+    if turn.private_dice is None:
         return turn.occupied(actor)
     return {position(other["pos"]) for key, other in turn.actors.items()
             if key != actor and other.get("pos") is not None and not other.get("dead")
@@ -304,8 +343,11 @@ def follow_path(turn, prior):
     goal = turn.actors[player]["pos"]
     meta = state.get("meta")
     anchors = meta.get("companion_follow_anchors", {}) if isinstance(meta, dict) else {}
-    anchor_for = {(6, 5): "side_door", (7, 5): "side_room", (5, 7): "north_door", (5, 8): "final_room"}
-    anchor = anchors.get(anchor_for.get(position(goal)))
+    if isinstance(anchors, list):
+        anchor = next((row["ally"] for row in anchors if row["pc"] == goal), None)
+    else:
+        anchor_for = {(6, 5): "side_door", (7, 5): "side_room", (5, 7): "north_door", (5, 8): "final_room"}
+        anchor = anchors.get(anchor_for.get(position(goal)))
     preferred = [position(anchor)] if anchor is not None else []
     standing = position(ally["pos"])
     if (standing in preferred or (not preferred and distance_ft(standing, goal) == 5
@@ -413,11 +455,20 @@ def companion_command(turn, actor):
     if turn.actors[player]["hp"] == 0 and not turn.actors[player].get("stable"):
         if command := _door_aid(turn, actor, player):
             return command
+    stance = state.get("companion_stance", "balanced")
     origin = row["pos"]
     targets = sorted((other for other in encounter.living_hostiles(state, state["encounter"]["order"])
                       if _can_target(turn, actor, other) and "dead" not in turn.conditions(other)
                       and turn.visible(other) and actor_visible(state, turn.grid, actor, other)),
-                     key=lambda other: (distance_ft(origin, turn.actors[other]["pos"]), other))
+                     key=lambda other: (turn.actors[other]["hp"] if stance == "aggressive" else 0,
+                                        distance_ft(origin, turn.actors[other]["pos"]), other))
+    if stance == "guard":
+        if turn.speed(actor) and distance_ft(origin, turn.actors[player]["pos"]) > 5:
+            if path := _companion_route(turn, turn.actors[player]["pos"], row["resources"]["movement_ft"]):
+                return Command("move", actor, {"path": path})
+        for target in targets:
+            if not turn.effect_on(target, "helped") and help_refusal(state, turn.grid, actor, target) is None:
+                return Command("help", actor, {"target": target})
     for target in targets:
         dest = turn.actors[target]["pos"]
         reach = distance_ft(origin, dest)
@@ -432,7 +483,7 @@ def companion_command(turn, actor):
             if (spell_available(state, actor, "vicious_mockery", spell, 0)
                     and vicious_mockery_target_refusal(state, turn.grid, actor, target, spell) is None):
                 return Command("cast_spell", actor, {"spell_id": "vicious_mockery", "target": target})
-        if (row.get("class_id") == "fighter" and not turn.effect_on(target, "helped")
+        if (stance == "balanced" and row.get("class_id") == "fighter" and not turn.effect_on(target, "helped")
                 and turn.actors[player]["hp"] > 0 and turn.actors[player].get("class_id") == "rogue"
                 and help_refusal(state, turn.grid, actor, target) is None):
             return Command("help", actor, {"target": target})
@@ -500,6 +551,10 @@ def _flee(turn, actor, caster):
 def _approach(turn, actor, origin, target, reach, allowance, occupied):
     if allowance <= 0:
         return []
+    from .kernel import visible_cell
+
+    allowed = ({cell for cell in turn.grid.cells if visible_cell(turn.state, turn.grid, actor, cell)}
+               if turn.grid.lighting_enabled else None)
     radius = reach // 5
     candidates = [
         (target[0] + dx, target[1] + dy)
@@ -510,7 +565,7 @@ def _approach(turn, actor, origin, target, reach, allowance, occupied):
     for cell in candidates:
         if not turn.grid.has_clear_path(cell, target):
             continue
-        path = turn.grid.path(origin, cell, occupied=occupied)
+        path = turn.grid.path(origin, cell, occupied=occupied, allowed=allowed)
         if not path:
             continue
         length = 0
@@ -526,11 +581,15 @@ def _approach(turn, actor, origin, target, reach, allowance, occupied):
 
 
 def _retreat(turn, actor, origin, target, reach, allowance, occupied):
+    from .kernel import visible_cell
+
+    allowed = ({cell for cell in turn.grid.cells if visible_cell(turn.state, turn.grid, actor, cell)}
+               if turn.grid.lighting_enabled else None)
     options = []
     for cell in turn.grid.cells:
         if distance_ft(cell, target) <= reach or distance_ft(origin, cell) > allowance:
             continue
-        path = turn.grid.path(origin, cell, occupied=occupied)
+        path = turn.grid.path(origin, cell, occupied=occupied, allowed=allowed)
         if path:
             cost = sum(turn.step_cost(actor, a, b) for a, b in zip([origin, *path], path))
             if cost <= allowance:
