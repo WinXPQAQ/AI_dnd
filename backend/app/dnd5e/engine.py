@@ -925,7 +925,12 @@ class Dnd5eEngine:
                 return f"魔法 +{obj['attack_bonus_mod']}"
             if obj.get("magical") and obj.get("shield"):
                 return "已装备·AC+3" if obj.get("worn_by") == "pc" else "魔法盾牌·未装备"
-            if obj.get("wand") and isinstance(obj.get("charges"), int):
+            if (
+                obj.get("wand")
+                and type(obj.get("charges")) is int
+                and type(obj.get("max_charges", 7)) is int
+                and 0 <= obj["charges"] <= obj.get("max_charges", 7)
+            ):
                 return f"充能 {obj['charges']}/{obj.get('max_charges', 7)}"
             if obj.get("equipment_id") == "revivify_diamond":
                 return "300gp 耗材"
