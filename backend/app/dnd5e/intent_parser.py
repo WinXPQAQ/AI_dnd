@@ -116,6 +116,13 @@ _ACTIONS = {
 _MODES = {"enter_turn_based": "进入|切到|切换到|开启|开始|打开",
           "exit_turn_based": "退出|关闭|结束|离开|取消"}
 _SPIRIT = r"(?:灵体武器|spiritual_?weapon)"
+_ALLY_ROLE = r"(?:(?:我的?)?(?:战友|队友|同伴|盟友))"
+_ALLY_MENTION = rf"(?:{_ALLY_ROLE}|顾砚|沈清和|夜雀|江弦|ally)"
+_DELEGATE = rf"(?:让|叫|命令|指挥|指使|派|操控|控制)(?!{_SPIRIT}|法[师术]之手|mage_?hand|它|手|那只手)"
+_CURE = r"(?:疗伤术|治疗术|cure_?wounds)"
+_BLESS = r"(?:祝福术|bless)"
+_SUPPORT = rf"(?:{_CURE}|{_BLESS}|{_HEALING_WORD}|{_RESTORE}|{_FAITH}|{_HANDS}|{_STRIDER}|{_AID})"
+_COMPANION = re.compile(rf"{_ALLY_MENTION}|{_DELEGATE}|协助|干扰|稳定(?!瞄准)|救援|{_SUPPORT}", re.I)
 _AIM = r"(?:稳瞄|稳定瞄准|steady_?aim)"
 _GRAB = r"(?:擒抱|擒住|抓住|抱住|擒拿)"
 _LET_GO = r"(?:放开|松开|松手|解除擒抱)"
@@ -494,7 +501,18 @@ def _druid_extension(first, tail, connector):
     ))
 
 
-def split_clauses(text: str) -> tuple[str, str | None]:
+def _companion_extension(first, tail, connector):
+    """An appended order, beneficiary or payment cannot leave a cheaper executable prefix."""
+    remaining = normalize("NFKC", tail)
+    if re.search(rf"{_ALLY_MENTION}|{_DELEGATE}", remaining, re.I):
+        return True
+    return companion_clause(first) and bool(connector.startswith(("并", "再")) or re.match(
+        rf"(?:再)?(?:改为|改成|改用|换成|追加|还有|自己|给|为|对|向|目标|指定|治疗|恢复|解除|免费|"
+        rf"消耗|花费|升环|(?:用|使用)?{_N}(?:环|点))", remaining,
+    ))
+
+
+def split_clauses(text: str, *, companion=False) -> tuple[str, str | None]:
     """Normalize only the executable human clause. Control IDs stay byte-exact."""
     normalized = _normalize(text)
     if normalized.startswith("dnd5e_") or not normalized:
@@ -511,6 +529,8 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         # The attack and its consecration, or the condition to remove, form
         # one instruction. A malformed modifier must not authorize the prefix.
         first, next_part = (re.sub(r"\s+", "", part) for part in (head, tail))
+        if companion and next_part and _companion_extension(first, next_part, match[0]):
+            return normalized, None
         if (_sorcerer_extension(first, next_part, match[0]) or _bard_extension(first, next_part, match[0])
                 or _druid_extension(first, next_part, match[0])):
             continue
@@ -591,6 +611,10 @@ def mentions_druid(text: str) -> bool:
     return bool(_DRUID.search(re.sub(r"\s+", "", normalize("NFKC", text))))
 
 
+def companion_clause(text: str) -> bool:
+    return bool(_COMPANION.search(re.sub(r"\s+", "", normalize("NFKC", text))))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
@@ -662,6 +686,7 @@ class ParsedIntent:
     shillelagh: bool = False
     damage_targets: tuple[TargetRef, ...] = ()
     heal_self: bool = False
+    heal_ally: bool = False
 
 
 def _ready_args(compact, state, rules):
@@ -779,10 +804,22 @@ def _interaction_ref(compact, state, verb):
     return TargetRef(), None
 
 
+def _ally_label(state):
+    """Only a saved companion can supply names. Bind even when out of sight."""
+    ally = state.get("actors", {}).get("ally")
+    if not state.get("companion_id") or not ally or not ally.get("name"):
+        return r"(?!)"
+    name = re.escape(ally["name"])
+    return rf"(?:{_ALLY_ROLE}?{name}|{_ALLY_ROLE}|ally)"
+
+
 def _actor_list(labels, state):
     """Bind every complete name before visibility filtering. Never drop a bad list member."""
     actor = state.get("player_id", "pc")
     index = _label_index(_actor_rows(state))
+    if state.get("companion_id"):
+        # In 沈清和和自己 only the second 和 separates the two recipients.
+        labels = re.sub(_ally_label(state), "ally", labels)
     names = []
     for label in ([labels] if labels in index else re.split(r"、|,|和|与|以及|及", labels)):
         if label in ("我", "自己", "我自己", "自身", "本人"):
@@ -833,12 +870,13 @@ def _devotion_support(compact, state):
     match = hands or spell
     if not match:
         return {}
-    recipient = _actor_list(match["who"] or "自己", state)
-    if recipient.names != (actor,):
-        return {}
+    label = match["who"]
     rest = match["rest"]
-    if not match["who"]:
-        rest = re.sub(r"^(?:给|对|为)?(?:我自己|自己|自身|本人)", "", rest)
+    if not label and (suffix := re.match(rf"(?:给|对|为)?(我自己|自己|自身|本人|{_ally_label(state)})", rest)):
+        label, rest = suffix[1], rest[suffix.end():]
+    recipient = _actor_list(label or "自己", state)
+    if recipient.names != (actor,) and not (state.get("companion_id") and recipient.names == ("ally",)):
+        return {}
     args = {"target": recipient}
     if hands:
         args.update(action="use_feature", feature_id="lay_on_hands")
@@ -1052,19 +1090,21 @@ def _lands_aid_args(compact, state, rules):
     if not match or len(_POINT.findall(compact)) != 1:
         return args
     text = match["targets"]
-    heal = r"(?:治疗|治愈|医治)(?:我自己|自己|自身|我)|自疗"
+    ally = _ally_label(state)
+    heal = rf"(?:治疗|治愈|医治)(?:我自己|自己|自身|我|{ally})|自疗"
     if re.fullmatch(heal, text):
-        targets, self_heal = (), True
+        targets, healing = (), text
     elif attack := re.fullmatch(rf"(?:攻击|打击|伤害)(.+?)(,?(?:并且?|同时|和)(?:{heal}))?", text):
         labels = re.split(r"、|,|和|与|以及|及", attack[1])
         targets = tuple(_target(label, state, "weapon_target", None, rules) for label in labels)
         if not all(ref.direct for ref in targets) or len(set(targets)) != len(targets):
             return args
-        self_heal = bool(attack[2])
+        healing = attack[2]
     else:
         return args
+    ally_heal = bool(healing and re.search(ally, healing))
     return dict(args, action="use_feature", point=tuple(map(int, _POINT.search(compact).groups())),
-                damage_targets=targets, heal_self=self_heal)
+                damage_targets=targets, heal_self=bool(healing) and not ally_heal, heal_ally=ally_heal)
 
 
 def _druid_attack(compact, state, rules):
@@ -1364,7 +1404,11 @@ def _ranger_args(compact, state, rules):
             return {}
         target = _actor_list(label or "自己", state)
         slot = _number(level) if level else 1
-        if target.names != (state.get("player_id", "pc"),) or slot not in (1, 2):
+        actor = state.get("player_id", "pc")
+        if state.get("companion_id") and slot == 2 and set(target.names) == {actor, "ally"}:
+            target = TargetRef(names=(actor, "ally"), direct=True)
+        elif slot not in (1, 2) or (target.names != (actor,)
+                                     and not (state.get("companion_id") and target.names == ("ally",))):
             return {}
         return {"action": "cast_spell", "spell_id": "longstrider", "slot_level": slot, "target": target}
     return _mark_args(compact, state, rules)
@@ -1886,11 +1930,59 @@ def _sorcerer_intent(empty, compact, state, rules):
                    metamagic=meta, heightened_target=designated)
 
 
+def _companion_args(compact, state, rules):
+    """Parse one PC action. A reference to a companion is never a change of actor."""
+    if _DENY.search(compact):
+        return {}
+    ally = _ally_label(state)
+    if re.fullmatch(rf"{_ACTION_LEAD}(?:推进救援|等待{ally}救援)", compact):
+        return {"action": "advance_rescue"}
+    if (re.fullmatch(rf"{_ACTION_LEAD}(?:使用|用)?(?:协助动作)?稳定(?:濒死的?)?{ally}(?:的?伤势)?", compact)
+            or re.fullmatch(rf"{_ACTION_LEAD}(?:帮|给|为){ally}稳定伤势", compact)):
+        return {"action": "stabilize", "target": TargetRef(names=("ally",), direct=True)}
+    if help_match := re.fullmatch(rf"{_ACTION_LEAD}(?:使用|用)?协助(?:动作)?{ally}?干扰(.+)", compact):
+        enemy = _target(help_match[1], state, "weapon_target", None, rules)
+        return {"action": "help", "target": enemy} if enemy.direct else {}
+
+    compact = re.sub(rf"《({_SUPPORT})》", r"\1", compact, flags=re.I)
+    if re.search(_AID, compact, re.I):
+        return _lands_aid_args(compact, state, rules)
+    if not re.search(_SUPPORT, compact, re.I):
+        return {}
+    # Normalize "用2环对沈清和和自己施放大步奔行" to the same single payment
+    # position as "对战友施放2环…". Duplicate payments remain invalid.
+    levels = re.findall(rf"({_N})环", compact)
+    if len(levels) > 1 or levels and levels[0] not in ("1", "2", "一", "二", "两"):
+        return {}
+    compact = re.sub(
+        rf"^({_ACTION_LEAD})(?:使用|用|消耗)?({_N}环)(?:法术位|位)?((?:给|对|为|向).+?(?:施放|释放|施展|使用))",
+        r"\1\3\2", compact,
+    )
+    if re.search(_STRIDER, compact, re.I):
+        return _ranger_args(compact, state, rules)
+    if re.search(rf"{_HANDS}|{_FAITH}|{_RESTORE}", compact, re.I):
+        return _devotion_support(compact, state)
+    if re.search(_HEALING_WORD, compact, re.I):
+        spell = "healing_word"
+    else:
+        spell = "cure_wounds" if re.search(_CURE, compact, re.I) else "bless"
+    compact = compact.replace("治疗术", "疗伤术")
+    if spell not in rules.spells:
+        return {}
+    target = _support_ref(compact, state, spell, rules.spells[spell])
+    slot = _number(levels[0]) if levels else 1
+    if (not target.names or not set(target.names) <= {state.get("player_id", "pc"), "ally"}
+            or spell != "bless" and len(target.names) != 1
+            or slot not in (1, 2) or "升" in compact and slot != 2):
+        return {}
+    return {"action": "cast_spell", "spell_id": spell, "slot_level": slot, "target": target}
+
+
 def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
     if state.get("pending"):
         return ParsedIntent(text, None, "control")
-    text, tail = split_clauses(text)
+    text, tail = split_clauses(text, companion=bool(state.get("companion_id")))
 
     def intent(action=None, **parts):
         return ParsedIntent(text, tail, action, **parts)
@@ -1900,6 +1992,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if not text:
         return intent()
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if state.get("companion_id") and companion_clause(compact):
+        return intent(**_companion_args(compact, state, rules))
     if feature := _BARD_FEATURE.search(compact):
         return intent(feature_id=feature.lastgroup)
     if _DRUID.search(compact):

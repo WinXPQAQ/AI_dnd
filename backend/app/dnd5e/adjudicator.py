@@ -81,6 +81,11 @@ def check_snapshot(state: dict, command: Command) -> None:
 def authorize(state: dict, proposal: dict, *, actor_id: str, request_id: str,
               state_version: int, choices: Iterable[Command]) -> Command:
     """Match a complete, server-issued choice. Never merge args across choices."""
+    if state.get("companion_id"):
+        # Only the host can authenticate a pending button's original action_id.
+        # Autonomous turns and authenticated responses go straight to the kernel.
+        require(actor_id == state.get("player_id") == "pc", "not_authorized")
+        require(state.get("pending") is None, "pending_decision")
     require(isinstance(proposal, dict) and proposal.keys() == {"tool", "args"}
             and isinstance(proposal["tool"], str) and isinstance(proposal["args"], dict),
             "invalid_proposal")
@@ -148,6 +153,54 @@ _SAVE_DAMAGE = {"burning_hands": "fire", "shatter": "thunder", "vicious_mockery"
 _SPELL_SAVES = {f"{spell}_save" for spell in _SAVE_DAMAGE} | {"faerie_fire_save"}
 _SHARED_ROLLS = {f"{spell}_damage" for spell in _SAVE_DAMAGE if spell != "vicious_mockery"}
 _AREA_NAMES = {"lands_aid": "大地之助", "moonbeam": "月华之光"}
+_SUPPORT_RESULTS = {"healing_word": "healed", "cure_wounds": "healed",
+                    "lesser_restoration": "lesser_restoration", "shield_of_faith": "shield_of_faith",
+                    "longstrider": "longstrider_applied"}
+
+
+def _support_cast(events, group, cast_index, spell, actors):
+    """Join a public party spell only to results of that cast and pulse."""
+    cast = events[cast_index]
+    effects = [i for i in group.get(_SUPPORT_RESULTS[spell], ()) if i > cast_index
+               and events[i].actor_id == cast.actor_id and events[i].target_id in ("pc", "ally")
+               and events[i].payload.get("spell_id", spell) == spell]
+    limit = 2 if spell == "longstrider" and cast.payload.get("slot_level") == 2 else 1
+    if not effects or len(effects) > limit:
+        return
+    names = [actors.get(events[i].target_id, {}).get("name") for i in effects]
+    if not all(names) or len({events[i].target_id for i in effects}) != len(effects):
+        return
+    result = events[effects[0]]
+    if spell == "lesser_restoration":
+        # Only condition_removed can confirm the cure. Keep the binding for it.
+        events[effects[0]] = replace(result, summary=cast.summary)
+        events[cast_index] = None
+        return
+
+    def confirmed(effect, key, bonus, suffix):
+        # Older reaction frames carried only the public result sentence.
+        if key in effect.payload:
+            return effect.payload[key] == bonus
+        return effect.payload.get("carried") is True and effect.summary.endswith(suffix)
+
+    if spell == "longstrider":
+        if not all(confirmed(events[i], "speed_bonus_ft", 10, "移速提高 10 英尺。") for i in effects):
+            return
+        outcome = "、".join(names) + ("的移速各提高" if len(names) == 2 else "的移速提高") + " 10 英尺。"
+    elif spell == "shield_of_faith":
+        if not confirmed(result, "ac_bonus", 2, "护甲等级提高 2。"):
+            return
+        outcome = f"{names[0]}的护甲等级提高 2。"
+    else:
+        amount = result.payload.get("amount")
+        if type(amount) is not int or amount < 0:
+            return
+        subject = names[0] if cast.actor_id != result.target_id else ""
+        outcome = f"{subject}恢复了 {amount} 点生命值。"
+    events[cast_index] = replace(cast, target_id=result.target_id if len(effects) == 1 else None,
+                                 summary=cast.summary.removesuffix("。") + "，" + outcome)
+    for i in effects:
+        events[i] = None
 
 
 def _shared_damage(events, group, spell, caster, source):
@@ -286,7 +339,8 @@ def _cast_events(result):
         if meta and (meta.actor_id != cast.actor_id or meta.payload.get("spell_id") != cast.payload.get("spell_id")):
             meta = None
         spell = cast.payload.get("spell_id")
-        if not meta and spell not in _SAVE_DAMAGE and spell not in ("faerie_fire", "healing_word"):
+        support = result.state.get("companion_id") and spell in _SUPPORT_RESULTS
+        if not support and not meta and spell not in _SAVE_DAMAGE and spell not in ("faerie_fire", "healing_word"):
             continue
         line = _cast_line(cast, meta, result.state.get("actors", {}))
         if line:
@@ -296,6 +350,8 @@ def _cast_events(result):
             events[casts[0]] = replace(cast, summary=line)
             if meta:
                 events[metas[0]] = None
+            if support:
+                _support_cast(events, group, casts[0], spell, result.state.get("actors", {}))
     return (event for event in events if event is not None)
 
 
@@ -445,7 +501,7 @@ _READY_FACTS = {
 }
 
 
-def _tactical_summary(event, summary):
+def _tactical_summary(event, summary, *, party=False):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
@@ -543,6 +599,12 @@ def _tactical_summary(event, summary):
                             ("innate_sorcery", "天生魔力"), ("shillelagh", "橡棍术")):
             if event.payload.get(flag) is True and label not in summary:
                 labels.append(label)
+        if party and event.actor_id in ("pc", "ally"):
+            # A consumed source may have cancelled disadvantage. Do not claim
+            # the final roll had advantage or repeat it for help_consumed.
+            for flag, label in (("help", "协助"), ("pack_tactics", "集群战术")):
+                if event.payload.get(flag) is True and label not in summary:
+                    labels.append(label)
     elif event.kind == "saving_throw" or event.kind.endswith("_save"):
         if event.kind in _SPELL_SAVES:
             summary = re.sub(r"(DEX|CON|WIS)(?=豁免)", lambda m: ABILITY_NAMES[m[1].lower()], summary)
@@ -585,7 +647,7 @@ def _tactical_summary(event, summary):
     return summary
 
 
-def narration_rows(result: Resolution):
+def _narration_events(result: Resolution):
     """Expose only committed summaries and the keys needed to group adjacent events."""
     if result.status != "committed":
         return
@@ -593,6 +655,7 @@ def narration_rows(result: Resolution):
     self_healer = None
     traps = result.state.get("traps", {})
     player = result.state.get("player_id", "pc")
+    party = bool(result.state.get("companion_id"))
     druid = result.state.get("actors", {}).get(player, {}).get("class_id") == "druid"
 
     def disclosed(event):
@@ -607,7 +670,11 @@ def narration_rows(result: Resolution):
                 return traps.get(trap_id, {}).get("discovered") is True
         return True
 
-    # A hidden event also breaks a sequence of otherwise adjacent public steps.
+    if party:
+        # Inserting an unseen AI step must not change the grouping of public
+        # facts. Visibility is fixed at event time, not at the end of the turn.
+        result = replace(result, events=tuple(e for e in result.events
+                                              if disclosed(e) or e.public is True and e.kind in _SHARED_ROLLS))
     batches = groupby(_cast_events(result), key=disclosed)
     facts = (fact for visible, batch in batches if visible for fact in _group_summaries(batch))
     for event, summary in facts:
@@ -617,7 +684,7 @@ def narration_rows(result: Resolution):
             if event.summary:
                 found = any(e.kind == "trap_discovered" and disclosed(e) for e in result.events)
                 text = "你仔细搜查了周围。" if found else "你仔细搜查了周围，没有新的发现。"
-                yield event.kind, event.actor_id, None, text, None
+                yield replace(event, target_id=None, payload={}), text
             continue
         # Fortitude changes the result of this damage packet only. A later
         # hit in the same command can still drop the same creature.
@@ -642,7 +709,7 @@ def narration_rows(result: Resolution):
                      "faerie_fire": "妖火", "moonbeam": "月华之光"}.get(event.payload.get("effect"))
             if spell:
                 summary = f"你结束了对{spell}的专注。"
-        summary = _tactical_summary(event, summary)
+        summary = _tactical_summary(event, summary, party=party)
         if druid and summary:
             if event.kind == "damage" and event.target_id == player:
                 absorbed = event.payload.get("absorbed")
@@ -654,6 +721,8 @@ def narration_rows(result: Resolution):
         # Never look up the private target list to augment either event.
         if event.kind == "faerie_fire_save" and summary and event.payload.get("success") is False:
             summary = summary.removesuffix("。") + "，身上泛起微光。"
+        if not summary and event.kind == "help_expired" and party:
+            summary = "协助创造的攻击机会已结束。"
         if not summary:
             continue
         if (event.kind == "attack_hit" and event.payload.get("spell_id") == "eldritch_blast"
@@ -670,6 +739,74 @@ def narration_rows(result: Resolution):
                 summary = f"{name}恢复了 {amount} 点生命值。"
         healing_word = event.kind == "spell_cast" and event.payload.get("spell_id") == "healing_word"
         self_healer = event.actor_id if healing_word or event.kind in ("potion_used", "lay_on_hands") else None
+        yield event, summary
+
+
+def _paired_aid(lead, result):
+    """A check, spell or feature alone does not establish successful treatment."""
+    if lead.actor_id != result.actor_id:
+        return False
+    if any(lead.payload.get(k) != result.payload.get(k) for k in ("cast_id", "pulse_id")):
+        return False
+    if result.kind == "lands_aid_heal":
+        return (lead.kind == "feature_used" and lead.payload.get("feature_id") == "lands_aid"
+                and bool(lead.payload.get("cast_id")))
+    if lead.target_id != result.target_id:
+        return False
+    if result.kind == "stabilized":
+        return lead.kind == "stabilize_check" and lead.payload.get("success") is True
+    if result.kind == "healed":
+        return lead.kind == "lay_on_hands" and lead.payload.get("mode", "heal") == "heal"
+    if result.kind == "condition_removed" and result.payload.get("source_feature", lead.kind) == lead.kind:
+        if lead.kind == "lay_on_hands":
+            return lead.payload.get("mode") == "cure_poison" and result.payload.get("condition") == "poisoned"
+        return lead.kind == "lesser_restoration" and result.payload.get("condition") == lead.payload.get("condition")
+    return False
+
+
+def _party_summaries(facts, actors):
+    """Combine only public facts with matching helper and beneficiary IDs."""
+    previous = None
+    for event, summary in facts:
+        actor, target, data = event.actor_id, event.target_id, event.payload
+        if event.kind == "help_granted":
+            summary = summary.replace("为队友创造攻击机会", "协助队友在下次攻击该目标时获得优势")
+        elif event.kind == "stabilize_check" and type(data.get("success")) is bool:
+            dc = "（DC 10）" if data.get("dc") == 10 else ""
+            outcome = "成功" if data["success"] else "失败"
+            summary = summary.removesuffix("。") + f"{dc}，检定{outcome}。"
+        elif event.kind == "death_save" and type(data.get("success")) is bool:
+            outcome = "成功" if data["success"] else "失败"
+            if data.get("dead") is True:
+                outcome += "，已经阵亡"
+            elif data.get("stable") is True:
+                outcome += "，伤势已稳定"
+            summary = summary.removesuffix("。").replace("进行了死亡豁免", "的死亡豁免") + outcome + "。"
+        elif event.kind == "short_rest_healing" and summary.startswith("消耗 "):
+            summary = actors.get(actor, {}).get("name", "") + summary
+        elif event.kind in ("healed", "lands_aid_heal"):
+            gain = data.get("amount")
+            name = actors.get(target, {}).get("name")
+            if name and type(gain) is int and gain >= 0:
+                summary = f"{name}恢复了 {gain} 点生命值。"
+        if previous:
+            lead, line = previous
+            if event.kind == "adventure_defeated" and lead.kind == "death_save" and lead.payload.get("dead"):
+                previous = lead, line.replace("，已经阵亡。", "。")
+            if _paired_aid(lead, event):
+                summary = line.removesuffix("。") + "，" + summary
+            else:
+                yield previous
+        previous = event, summary
+    if previous:
+        yield previous
+
+
+def narration_rows(result: Resolution):
+    facts = _narration_events(result)
+    if result.state.get("companion_id"):
+        facts = _party_summaries(facts, result.state.get("actors", {}))
+    for event, summary in facts:
         yield event.kind, event.actor_id, event.target_id, summary, event.payload.get("strike_index")
 
 
