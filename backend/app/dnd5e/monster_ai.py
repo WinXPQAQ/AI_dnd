@@ -69,6 +69,9 @@ def _reaction(pending):
     for option in options:
         if option["option_id"] in ("opportunity_attack", "use_ready"):
             return option["option_id"]
+    for option in options:
+        if option["option_id"] in ("pass_deflect", "pass_redirect"):
+            return option["option_id"]
     if pending["kind"] == "decision":
         return options[0]["option_id"]
     if any(option["option_id"] == "pass_rebuke" for option in options):

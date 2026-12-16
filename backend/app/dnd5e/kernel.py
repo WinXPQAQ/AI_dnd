@@ -16,7 +16,7 @@ import json
 from math import ceil
 
 from . import encounter
-from .compendium import DEFAULT_RULES, full_caster_slots
+from .compendium import DEFAULT_RULES, MONK_WEAPONS, full_caster_slots
 from .dice import Roller
 from .grid import TacticalGrid, distance_ft, position
 from .types import AuthoritativeEvent, Command, DiceRng, PendingOption, PendingWindow, Resolution, RngRoll
@@ -34,6 +34,13 @@ _LESSER_RESTORATION_CONDITIONS = {"blinded", "deafened", "paralyzed", "poisoned"
 _RESTORED_CONDITION_NAMES = {"blinded": "目盲", "deafened": "耳聋", "paralyzed": "麻痹", "poisoned": "中毒"}
 SPIRITUAL_WEAPON_MOVE_FT = 20
 _SIZE_RANK = {size: rank for rank, size in enumerate(("tiny", "small", "medium", "large", "huge", "gargantuan"))}
+_MONK_BONUS_FEATURES = ("martial_arts", "flurry_of_blows", "patient_defense", "step_of_the_wind")
+_PHYSICAL_DAMAGE = {"bludgeoning", "piercing", "slashing"}
+_DAMAGE_NAMES = {
+    "acid": "酸蚀", "bludgeoning": "钝击", "cold": "寒冷", "fire": "火焰", "force": "力场",
+    "lightning": "闪电", "necrotic": "黯蚀", "piercing": "穿刺", "poison": "毒素", "psychic": "心灵",
+    "radiant": "光耀", "slashing": "挥砍", "thunder": "雷鸣",
+}
 
 
 class IllegalCommand(ValueError):
@@ -228,8 +235,59 @@ def restorable_conditions(state, actor):
     return conditions_for(state, actor) & _LESSER_RESTORATION_CONDITIONS
 
 
+def unarmored_monk(row, trait):
+    return (row.get("class_id") == "monk" and trait in row.get("traits", ())
+            and row.get("armor_category") in (None, "none") and not row.get("shield"))
+
+
+def martial_arts_die(row):
+    if not unarmored_monk(row, "martial_arts"):
+        return None
+    held = set(row.get("weapons", ())) | {attack["id"].split(":", 1)[0] for attack in row.get("attacks", ())}
+    held.update(weapon for weapon, count in row.get("weapon_counts", {}).items() if count > 0)
+    held.difference_update(weapon for weapon, count in row.get("weapon_counts", {}).items() if count <= 0)
+    if held - MONK_WEAPONS - {"unarmed"}:
+        return None
+    return monk_martial_die(row)
+
+
+def monk_martial_die(row):
+    level = row.get("level", 1)
+    return 12 if level >= 17 else 10 if level >= 11 else 8 if level >= 5 else 6
+
+
+def monk_focus(row):
+    return row.get("features", {}).get("monks_focus") if row.get("class_id") == "monk" else None
+
+
+def monk_focus_dc(row):
+    return 8 + proficiency_bonus(row) + ability_modifier(row, "wis")
+
+
+def monk_bonus_refusal(state, actor, feature_id, *, spend_focus=False):
+    row = state["actors"][actor]
+    if state["mode"] != "turn_based" or encounter.status(state) != "active" or not is_active(state, actor):
+        return "not_active_turn"
+    if row["hp"] <= 0 or conditions_for(state, actor) & _NO_ACTION:
+        return "incapacitated"
+    focus = monk_focus(row)
+    if feature_id == "martial_arts":
+        if martial_arts_die(row) is None:
+            return "feature_unavailable"
+    elif focus is None:
+        return "feature_unavailable"
+    if not row["resources"]["bonus"]:
+        return "bonus_spent"
+    if (feature_id == "flurry_of_blows" or spend_focus) and focus["uses"] < 1:
+        return "focus_insufficient"
+    return None
+
+
 def armor_class(state, actor):
-    return (state["actors"][actor]["ac"]
+    row = state["actors"][actor]
+    base = (10 + ability_modifier(row, "dex") + ability_modifier(row, "wis")
+            if unarmored_monk(row, "unarmored_defense") else row["ac"])
+    return (base
             + (5 if effect_key(state, actor, "shield") else 0)
             + (2 if effect_key(state, actor, "shield_of_faith") else 0))
 
@@ -422,7 +480,7 @@ def crawl_cost(state, actor):
 def movement_allowance(state, actor):
     row = state["actors"][actor]
     stride = longstrider_effect(state, actor)
-    speed = max(0, row["speed_ft"] + (stride["speed_bonus_ft"] if stride else 0) - 5 * exhaustion_level(row))
+    speed = max(0, base_speed(row) + (stride["speed_bonus_ft"] if stride else 0) - 5 * exhaustion_level(row))
     return speed // 2 if row.get("dragging") and "prone" not in conditions_for(state, actor) else speed
 
 
@@ -430,6 +488,18 @@ def effective_speed(state, actor):
     if conditions_for(state, actor) & _NO_MOVEMENT or effect_key(state, actor, "steady_aim_lock"):
         return 0
     return movement_allowance(state, actor)
+
+
+def base_speed(row):
+    speed = row["speed_ft"]
+    if unarmored_monk(row, "unarmored_movement") and (level := row.get("level", 1)) >= 2:
+        speed += 10 + 5 * min(4, (level - 2) // 4)
+    return speed
+
+
+def dodge_active(state, actor):
+    return (effect_key(state, actor, "dodge") is not None
+            and not conditions_for(state, actor) & _NO_ACTION and effective_speed(state, actor) > 0)
 
 
 def blindsight_reaches(state, grid, viewer, origin, dest):
@@ -562,7 +632,7 @@ def _initialize_actor(source):
     if "hit_die" in actor:
         actor.setdefault("max_hit_dice", actor.get("level", 1))
         actor.setdefault("hit_dice", actor["max_hit_dice"])
-    actor.setdefault("resources", _new_resources(actor["speed_ft"]))
+    actor.setdefault("resources", _new_resources(base_speed(actor)))
     actor.setdefault("conditions", [])
     if actor.get("pos") is not None:
         actor["pos"] = list(position(actor["pos"]))
@@ -871,7 +941,7 @@ class _Turn:
         total = None
         if not failed:
             advantage = (ability == "str" and rage_state(self.state, actor) is not None
-                         or ability == "dex" and self.effect_on(actor, "dodge") or self.danger_sense(actor, ability))
+                         or ability == "dex" and dodge_active(self.state, actor) or self.danger_sense(actor, ability))
             _, total, rolls = self.test_roll(actor, self.save_modifier(actor, ability) + extra, bless=True,
                                              advantage=advantage,
                                              disadvantage=ability == "dex" and "restrained" in conditions)
@@ -996,7 +1066,7 @@ class _Turn:
             elif effect["kind"] == "rage":
                 effect["expires_at_sec"] = min(effect["expires_at_sec"], self.state["clock_sec"] + 6)
             elif effect["kind"] in ("shield", "dodge", "disengage", "help", "steady_aim", "steady_aim_lock", "ready",
-                                    "reckless_attack"):
+                                    "reckless_attack", "open_hand_addle"):
                 self.remove_effect(effect_id, "encounter_ended")
         self.record_encounter_end(actor, current["encounter_id"], current.get("template_id"),
                                   current.get("label", "遭遇战"), outcome, current["round"])
@@ -1394,8 +1464,13 @@ class _Turn:
         recovery = self.arcane_recovery_plan(actor, args["recover_slots"]) if "recover_slots" in args else {}
         self.explore_seconds(3600)
         row = self.actors[actor]
+        focus = monk_focus(row)
+        focus_before = focus["uses"] if focus is not None else 0
         self.recharge(actor, "short_rest")
         self.event("short_rest", actor, seconds=3600, summary=f"{self.name(actor)}完成了短休。")
+        if focus is not None and (restored := focus["uses"] - focus_before) > 0:
+            self.event("focus_points_restored", actor, restored=restored, current=focus["uses"], max=focus["max_uses"],
+                       summary=f"{self.name(actor)}恢复了 {restored} 点专注。")
         if (level := pact_slot_level(row)) is not None:
             rank = str(level)
             maximum = row.get("max_slots", row["slots"])[rank]
@@ -1494,8 +1569,90 @@ class _Turn:
         self.event("rage_started", actor, reason="bonus_action", uses=feature["uses"],
                    summary=f"{self.name(actor)}进入了狂暴。")
 
+    def monk_strike_target(self, actor, target, *, hostile=False):
+        require(isinstance(target, str) and target in self.actors and target != actor
+                and self.actors[target]["hp"] > 0 and (not hostile or self.is_enemy(actor, target)),
+                "invalid_target")
+        self.attack_geometry(actor, target, {"reach_ft": 5})
+        require(actor_visible(self.state, self.grid, actor, target), "unseen_target")
+
+    def use_monk_feature(self, actor, feature_id, args):
+        spend_focus = feature_id == "flurry_of_blows"
+        if feature_id in ("patient_defense", "step_of_the_wind"):
+            self.keys(args, "feature_id", "spend_focus")
+            spend_focus = args.get("spend_focus")
+            require(type(spend_focus) is bool, "invalid_spend_focus")
+        reason = monk_bonus_refusal(self.state, actor, feature_id, spend_focus=spend_focus)
+        require(reason is None, reason)
+        row = self.actors[actor]
+        if feature_id == "martial_arts":
+            self.keys(args, "feature_id", "target")
+            self.monk_strike_target(actor, args.get("target"))
+        elif feature_id == "flurry_of_blows":
+            self.keys(args, "feature_id", "strikes")
+            strikes = args.get("strikes")
+            require(isinstance(strikes, list) and len(strikes) == 2, "invalid_flurry_strikes")
+            for strike in strikes:
+                require(isinstance(strike, dict), "invalid_flurry_strikes")
+                self.keys(strike, "target", "technique", "push_ft")
+                self.monk_strike_target(actor, strike.get("target"), hostile=True)
+                technique = strike.get("technique")
+                if "technique" in strike:
+                    require(technique in ("addle", "push", "topple")
+                            and "open_hand_technique" in row.get("traits", ()), "invalid_open_hand_technique")
+                if "push_ft" in strike:
+                    require(technique == "push" and type(strike["push_ft"]) is int
+                            and strike["push_ft"] in (5, 10, 15), "invalid_push_distance")
+        self.spend(actor, "bonus")
+        if spend_focus:
+            monk_focus(row)["uses"] -= 1
+        if feature_id == "martial_arts":
+            target = args["target"]
+            self.event(feature_id, actor, strike_index=0, summary=f"{self.name(actor)}施展了武艺附赠徒手打击。")
+            self.mark_hostility(actor, [target])
+            self.start_attack(actor, target, {**self.weapon_attack_profile(actor, "unarmed"), "strike_index": 0})
+        elif feature_id == "flurry_of_blows":
+            self.event(feature_id, actor, spend_focus=True, summary=f"{self.name(actor)}消耗 1 点专注发动疾风连击。")
+            self.settled_events = []
+            self.resume({"kind": "flurry_of_blows", "actor": actor, "strikes": strikes, "strike_index": 0})
+        else:
+            if feature_id == "patient_defense":
+                maneuvers = ("disengage", "dodge") if spend_focus else ("disengage",)
+                name, benefit = "坚毅防御", "撤离并闪避" if spend_focus else "撤离"
+            else:
+                maneuvers = ("dash", "disengage") if spend_focus else ("dash",)
+                name, benefit = "疾步如风", "疾走并撤离" if spend_focus else "疾走"
+            for maneuver in maneuvers:
+                self.apply_maneuver(actor, maneuver)
+            cost = "消耗 1 点专注，" if spend_focus else "免费"
+            self.event(feature_id, actor, spend_focus=spend_focus, maneuvers=list(maneuvers),
+                       summary=f"{self.name(actor)}施展{name}，{cost}{benefit}。")
+
+    def flurry_strike(self, frame):
+        actor = frame["actor"]
+        if self.conditions(actor) & _NO_ACTION or not frame["strikes"]:
+            return None
+        strike, *remaining = frame["strikes"]
+        index = frame["strike_index"]
+        after = {**frame, "strikes": remaining, "strike_index": index + 1}
+        target = strike["target"]
+        try:
+            self.monk_strike_target(actor, target, hostile=True)
+        except IllegalCommand:
+            return after
+        profile = {**self.weapon_attack_profile(actor, "unarmed"), "flurry_of_blows": True, "strike_index": index}
+        if "technique" in strike:
+            profile["technique"] = strike["technique"]
+        if strike.get("technique") == "push":
+            profile["push_ft"] = strike.get("push_ft", 15)
+        self.mark_hostility(actor, [target])
+        return self.attack_frame(actor, target, profile, after=after)
+
     def use_feature(self, actor, args):
         feature_id = args.get("feature_id")
+        if feature_id in _MONK_BONUS_FEATURES:
+            self.use_monk_feature(actor, feature_id, args)
+            return
         if feature_id == "lay_on_hands":
             self.lay_on_hands(actor, args)
             return
@@ -2211,13 +2368,16 @@ class _Turn:
             self.event("maneuver", actor, maneuver=kind, cost_ft=cost, summary=f"{self.name(actor)}站了起来。")
             return
         self.spend(actor, "bonus" if bonus else "action")
+        self.apply_maneuver(actor, kind)
+        maneuver_zh = {"dash": "疾走", "disengage": "撤离", "dodge": "闪避"}.get(kind, kind)
+        self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{maneuver_zh}。")
+
+    def apply_maneuver(self, actor, kind):
         if kind == "dash":
             self.actors[actor]["resources"]["movement_ft"] += self.speed(actor)
         else:
             phase = "start" if kind == "dodge" else "end"
             self.add_effect(kind, actor, [actor], turn_boundary=[actor, phase])
-        maneuver_zh = {"dash": "疾走", "disengage": "撤离", "dodge": "闪避"}.get(kind, kind)
-        self.event("maneuver", actor, maneuver=kind, summary=f"{self.name(actor)}执行了{maneuver_zh}。")
 
     def hide(self, actor, resource, *, exploration):
         row = self.actors[actor]
@@ -2315,6 +2475,7 @@ class _Turn:
             row = self.actors[reactor]
             if (reactor in (actor, dragged) or reactor in processed or row.get("team") == self.actors[actor].get("team")
                     or not row["resources"]["reaction"] or self.conditions(reactor) & _NO_ACTION
+                    or self.effect_on(reactor, "open_hand_addle")
                     or not actor_visible(self.state, self.grid, reactor, actor)):
                 continue
             for profile in self.attack_profiles(reactor).values():
@@ -2424,6 +2585,8 @@ class _Turn:
                 frame = self.attack_aftermath(frame)
             elif kind == "repelling_blast":
                 frame = self.repelling_step(frame)
+            elif kind == "flurry_of_blows":
+                frame = self.flurry_strike(frame)
             elif kind == "rebuke_queue":
                 frame = self.rebuke_queue(frame)
             elif kind == "missiles":
@@ -2487,6 +2650,12 @@ class _Turn:
         if frame["kind"] == "hellish_rebuke":
             self.resume(self.respond_rebuke(actor, frame, option))
             return
+        if frame["kind"] == "deflect_attacks":
+            self.resume(self.respond_deflect(actor, frame, choice))
+            return
+        if frame["kind"] == "deflect_redirect":
+            self.resume(self.respond_redirect(actor, frame, option))
+            return
         if frame["kind"] == "divine_smite":
             attack = frame["attack"]
             require(actor == attack["actor"] and any(
@@ -2538,6 +2707,25 @@ class _Turn:
                 if ability == "finesse":
                     profile["finesse"] = True
             profiles[name] = profile
+        if row.get("class_id") == "monk":
+            die = martial_arts_die(row)
+            profiles["unarmed"] = dict(self.rules.weapons["unarmed"], weapon_id="unarmed")
+            for name, profile in profiles.items():
+                weapon = profile["weapon_id"]
+                if weapon != "unarmed" and (not die or weapon not in MONK_WEAPONS):
+                    continue
+                spec = self.rules.weapons[weapon]
+                ability = self.weapon_ability(actor, "finesse") if die else "str"
+                modifier = self.modifier(actor, ability)
+                profile.update(attack_ability=ability, attack_bonus=self.proficiency(actor) + modifier,
+                               damage_modifier=modifier)
+                if die:
+                    profile.pop("flat_damage", None)
+                    base_dice = profile.get("damage", spec.get("damage", "1d0"))
+                    base_sides = base_dice.removeprefix("1d")
+                    if base_dice.startswith("1d") and base_sides.isdecimal() and int(base_sides) <= die:
+                        profile["damage"] = f"1d{die}"
+                    profile["martial_arts"] = True
         for weapon_id in list(profiles):
             profile = profiles[weapon_id]
             base = profile["weapon_id"]
@@ -2773,7 +2961,9 @@ class _Turn:
         self.spend(actor, "action")
         self.reveal(actor, kind)
         self.mark_hostility(actor, [target])
-        dc = 8 + self.modifier(actor, "str") + self.proficiency(actor)
+        strength = self.modifier(actor, "str")
+        modifier = max(strength, self.modifier(actor, "dex")) if martial_arts_die(self.actors[actor]) else strength
+        dc = 8 + modifier + self.proficiency(actor)
         ability = max(("str", "dex"), key=lambda ability: self.save_modifier(target, ability))
         saved = self.saving_throw(target, ability, dc, kind=f"{kind}_save", source=actor, **context)
         return saved, dc
@@ -2948,7 +3138,8 @@ class _Turn:
                         or "prone" in defender and distance > 5 or not seeing
                         or grapple is not None and self.effects[grapple]["owner"] != target
                         or threatened or ranged and distance > profile["range_ft"]
-                        or self.effect_on(target, "dodge") and seen and self.speed(target) > 0)
+                        or dodge_active(self.state, target) and seen and ("blinded" not in defender or blind_sensed)
+                        and ("invisible" not in attacker or blind_sensed))
         natural, total, rolls = self.test_roll(actor, profile["attack_bonus"] + sacred_bonus, advantage=advantage,
                                                disadvantage=disadvantage, bless=True)
         self.mark_attack_roll(actor)
@@ -2957,11 +3148,15 @@ class _Turn:
         hit = natural == 20 or natural != 1 and total >= self.ac(target, cover)
         smite_pending = hit and bool(self.smite_options(actor, profile))
         shield_pending = hit and bool(self.shield_slots(target))
+        deflect_pending = (hit and self.can_deflect(target)
+                           and (profile["damage_type"] in _PHYSICAL_DAMAGE
+                                or profile.get("extra_damage_type") in _PHYSICAL_DAMAGE))
         if smite_pending and self.settled_events is None:
             self.settled_events = []
         before_roll = len(self.events)
-        self.event("attack_roll", actor, target, rolls=rolls, total=total, public=not (smite_pending or shield_pending),
-                   summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
+        if not deflect_pending:
+            self.event("attack_roll", actor, target, rolls=rolls, total=total, public=not (smite_pending or shield_pending),
+                       summary=f"{self.name(actor)}对{self.name(target)}的攻击掷出 {total}。")
         self.reveal(actor, "attack_roll")
         if mark is not None:
             self.remove_effect(mark, "attack_roll")
@@ -3000,11 +3195,15 @@ class _Turn:
             details["sacred_weapon"] = True
         if profile.get("ready_attack"):
             details["ready_attack"] = True
+        for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique"):
+            if key in profile:
+                details[key] = profile[key]
+        strike = ("第一击" if profile["strike_index"] == 0 else "第二击") if profile.get("flurry_of_blows") else "攻击"
         rolls = [_roll_record(row) for row in frame.get("attack_rolls", ())]
         hit = natural == 20 or natural != 1 and total >= target_ac
         if not hit:
             self.event("attack_missed", actor, target, rolls=rolls, target_ac=target_ac, **details,
-                       summary=f"{self.name(actor)}的攻击落空。")
+                       summary=f"{self.name(actor)}的{strike}落空。")
             if profile.get("thrown"):
                 self.land_weapon(actor, target, weapon_id, sacred=frame.get("sacred_weapon"))
             return frame["after"]
@@ -3017,8 +3216,10 @@ class _Turn:
         critical = natural == 20 or (frame["distance"] <= 5 and bool(
             self.conditions(target) & {"paralyzed", "unconscious"}))
         mode = rolls[0].mode if rolls else ("advantage" if frame.get("advantage") else "normal")
+        first_hit_event = len(self.events)
         self.event("attack_hit", actor, target, rolls=rolls, target_ac=target_ac, critical=critical, **details,
-                   summary=f"{self.name(actor)}命中了{self.name(target)}。")
+                   summary=(f"{self.name(actor)}的{strike}命中了{self.name(target)}。" if profile.get("flurry_of_blows")
+                            else f"{self.name(actor)}命中了{self.name(target)}。"))
         if smite:
             self.spend_spell(actor, "divine_smite", self.rules.spells["divine_smite"], smite["slot_level"], free=smite["free"])
             if smite["free"]:
@@ -3068,11 +3269,128 @@ class _Turn:
             self.event("divine_smite", actor, target, rolls=[roll], critical=critical, damage_type="radiant",
                        raw_amount=roll.total, **smite, summary=f"{self.name(actor)}以至圣斩追加 {roll.total} 点光耀伤害。")
             bonus_damage.append((roll.total, "radiant", ()))
-        spell_details = {"spell_id": "eldritch_blast"} if details.get("spell_id") else {}
-        did_damage = self.damage(actor, target, amount, profile["damage_type"], rolls=rolls, critical=critical,
-                                 bonus_damage=bonus_damage, **spell_details)
         after = {"kind": "attack_aftermath", "actor": actor, "target": target, "profile": profile,
                  "sacred_weapon": frame.get("sacred_weapon"), "after": frame["after"]}
+        packets = [(amount, profile["damage_type"], rolls), *bonus_damage]
+        damage_details = {key: value for key, value in details.items() if key in (
+            "spell_id", "martial_arts", "flurry_of_blows", "strike_index", "technique"
+        )}
+        if self.can_deflect(target) and any(raw > 0 and kind in _PHYSICAL_DAMAGE for raw, kind, _ in packets):
+            hit_events = self.events[first_hit_event:]
+            del self.events[first_hit_event:]
+            if self.settled_events is None:
+                self.settled_events = []
+            self.window("reaction", target, "你被击中了。是否拨挡攻击？", [
+                PendingOption("deflect_attacks", "拨挡攻击", "deflect_attacks"),
+                PendingOption("pass_deflect", "放弃", "pass_deflect"),
+            ], {"kind": "deflect_attacks", "source": actor, "critical": critical, "after": after,
+                "packets": [{"amount": max(0, raw), "damage_type": kind, "rolls": [die.to_dict() for die in dice]}
+                            for raw, kind, dice in packets],
+                "hit_events": [event.to_dict() for event in hit_events], "details": damage_details})
+            return None
+        return self.finish_attack_damage(actor, target, packets, critical, damage_details, after)
+
+    def finish_attack_damage(self, actor, target, packets, critical, details, after):
+        (amount, kind, rolls), *bonus_damage = packets
+        did_damage = self.damage(actor, target, amount, kind, rolls=rolls, critical=critical,
+                                 bonus_damage=bonus_damage, **details)
+        return self.offer_rebuke(actor, target, after) if did_damage else after
+
+    def can_deflect(self, actor):
+        row = self.actors[actor]
+        return (row.get("class_id") == "monk" and "deflect_attacks" in row.get("traits", ())
+                and row["hp"] > 0 and row["resources"]["reaction"] and not self.conditions(actor) & _NO_ACTION)
+
+    def respond_deflect(self, actor, frame, choice):
+        after = frame["after"]
+        packets = frame["packets"]
+        types = list(dict.fromkeys(packet["damage_type"] for packet in packets if packet["amount"] > 0))
+        self.events.extend(_event_record(event) for event in frame["hit_events"])
+        fully_deflected = False
+        reduction_event = None
+        if choice == "deflect_attacks":
+            require(self.can_deflect(actor), "deflect_unavailable")
+            self.spend(actor, "reaction")
+            modifier = self.modifier(actor, "dex") + self.actors[actor].get("level", 1)
+            roll = self.dice.dice(f"1d10{modifier:+d}")
+            budget = max(0, roll.total)
+            # Start with the physical packet when a nonphysical primary has a physical rider.
+            first = next(i for i, packet in enumerate(packets)
+                         if packet["amount"] > 0 and packet["damage_type"] in _PHYSICAL_DAMAGE)
+            order = [packets[first], *packets[:first], *packets[first + 1:]]
+            for packet in order:
+                deducted = min(packet["amount"], budget)
+                packet["amount"] -= deducted
+                budget -= deducted
+            reduced = max(0, roll.total) - budget
+            reduction_event = len(self.events)
+            self.event("deflect_attacks", actor, rolls=[roll], reduced=reduced,
+                       **{key: frame["details"][key] for key in ("strike_index", "technique") if key in frame["details"]})
+            fully_deflected = not any(packet["amount"] for packet in packets)
+        decoded = [(packet["amount"], packet["damage_type"], [_roll_record(roll) for roll in packet["rolls"]])
+                   for packet in packets]
+        damage_start = len(self.events)
+        after = self.finish_attack_damage(frame["source"], actor, decoded, frame["critical"], frame["details"], after)
+        if reduction_event is not None:
+            remaining = sum(event.payload["amount"] for event in self.events[damage_start:]
+                            if event.kind == "damage" and event.target_id == actor)
+            event = self.events[reduction_event]
+            summary = f"{self.name(actor)}拨挡攻击，实际减免 {reduced} 点伤害，剩余 {remaining} 点。"
+            self.events[reduction_event] = replace(event, summary=summary, payload={**event.payload, "remaining": remaining})
+        if fully_deflected:
+            reach = 5 if "reach_ft" in frame["after"]["profile"] else 60
+            return self.offer_redirect(actor, reach, types, after)
+        return after
+
+    def redirect_cover(self, actor, target, reach):
+        origin, dest = self.actors[actor]["pos"], self.actors[target]["pos"]
+        if (actor != target and self.actors[target]["hp"] > 0 and "dead" not in self.conditions(target)
+                and origin is not None and dest is not None and distance_ft(origin, dest) <= reach
+                and actor_visible(self.state, self.grid, actor, target)):
+            return self.grid.cover_bonus(origin, dest)
+        return None
+
+    def offer_redirect(self, actor, reach, damage_types, after):
+        focus = monk_focus(self.actors[actor])
+        if focus is None or focus["uses"] < 1:
+            return after
+        options = []
+        for target in self.actors:
+            if self.redirect_cover(actor, target, reach) is None:
+                continue
+            for kind in damage_types:
+                name = _DAMAGE_NAMES.get(kind, kind)
+                options.append(PendingOption(f"deflect_redirect:{len(options)}",
+                                             f"反制偏转 → {self.name(target)}（{name}，1 点专注）",
+                                             "deflect_redirect", {"target": target, "damage_type": kind}))
+        if not options:
+            return after
+        self.window("decision", actor, "伤害已完全拨挡。是否消耗 1 点专注反制偏转？",
+                    [*options, PendingOption("pass_redirect", "放弃", "pass_redirect")],
+                    {"kind": "deflect_redirect", "reach": reach, "after": after})
+        return None
+
+    def respond_redirect(self, actor, frame, option):
+        after = frame["after"]
+        if option["option_id"] == "pass_redirect":
+            return after
+        target, kind = option["args"]["target"], option["args"]["damage_type"]
+        cover = self.redirect_cover(actor, target, frame["reach"])
+        row = self.actors[actor]
+        focus = monk_focus(row)
+        require(focus is not None and focus["uses"] >= 1 and not self.conditions(actor) & _NO_ACTION,
+                "redirect_unavailable")
+        require(cover is not None, "invalid_redirect_target")
+        focus["uses"] -= 1
+        name = _DAMAGE_NAMES.get(kind, kind)
+        self.event("redirect_attack", actor, target, spend_focus=True, damage_type=kind,
+                   summary=f"{self.name(actor)}消耗 1 点专注，对{self.name(target)}发动反制偏转（{name}）。")
+        if self.saving_throw(target, "dex", monk_focus_dc(row), kind="redirect_save", source=actor,
+                             extra=cover, cover_bonus=cover, damage_type=kind, deflect_redirect=True):
+            return after
+        modifier = self.modifier(actor, "dex")
+        roll = self.dice.dice(f"2d{monk_martial_die(row)}{modifier:+d}")
+        did_damage = self.damage(actor, target, roll.total, kind, rolls=[roll], deflect_redirect=True)
         return self.offer_rebuke(actor, target, after) if did_damage else after
 
     def attack_aftermath(self, frame):
@@ -3096,6 +3414,36 @@ class _Turn:
             origin, start = self.actors[actor]["pos"], self.actors[target]["pos"]
             return {"kind": "repelling_blast", "actor": actor, "target": target, "from_pos": start,
                     "path": self.grid.repelling_path(origin, start, profile["repel_ft"]), "after": frame["after"]}
+        if (profile.get("technique") and not self.conditions(actor) & _NO_ACTION
+                and self.actors[target]["hp"] > 0 and "dead" not in self.conditions(target)):
+            return self.open_hand_technique(frame)
+        return frame["after"]
+
+    def open_hand_technique(self, frame):
+        actor, target, profile = frame["actor"], frame["target"], frame["profile"]
+        technique = profile["technique"]
+        context = {"technique": technique, "strike_index": profile["strike_index"], "open_hand": True}
+        if technique == "addle":
+            if not self.effect_on(target, "open_hand_addle"):
+                self.add_effect("open_hand_addle", actor, [target], event_target=target, turn_boundary=[target, "start"])
+            self.event("open_hand_addle", actor, target, applied=True, **context,
+                       summary=f"{self.name(target)}受到扰乱，到下回合开始前无法发动借机攻击。")
+        else:
+            ability = "str" if technique == "push" else "dex"
+            saved = self.saving_throw(target, ability, monk_focus_dc(self.actors[actor]), kind="open_hand_save",
+                                      source=actor, **context)
+            if not saved and technique == "push":
+                origin, start = self.actors[actor]["pos"], self.actors[target]["pos"]
+                return {"kind": "repelling_blast", "actor": actor, "target": target, "from_pos": start,
+                        "path": self.grid.repelling_path(origin, start, profile["push_ft"]), "after": frame["after"],
+                        "open_hand": context}
+            if not saved:
+                row = self.actors[target]
+                applied = "prone" not in (self.conditions(target) | set(row.get("condition_immunities", ())))
+                if applied:
+                    row["conditions"].append("prone")
+                self.event("open_hand_topple", actor, target, applied=applied, **context,
+                           summary=f"{self.name(target)}被散打技法击倒。" if applied else "")
         return frame["after"]
 
     def repelling_step(self, frame):
@@ -3114,9 +3462,12 @@ class _Turn:
         self.refresh_grapples()
         self.refresh_web_targets()
         self.refresh_hidden()
-        self.event("repelling_blast", actor, target, distance_ft=5, to_pos=dest,
+        open_hand = frame.get("open_hand")
+        technique_name = "散打技法" if open_hand else "斥力魔爆"
+        self.event("open_hand_push" if open_hand else "repelling_blast", actor, target, distance_ft=5, to_pos=dest,
                    public=self.cell_known_to_player(dest), **({"from_pos": before} if before_known else {}),
-                   summary=f"{self.name(target)}被斥力魔爆推退 5 英尺。")
+                   **({"applied": True, **open_hand} if open_hand else {}),
+                   summary=f"{self.name(target)}被{technique_name}推退 5 英尺。")
         self.expire_hand()
         self.enter_ground(target, position(before))
         if module := _optional_rules("minor_illusion"):
@@ -3924,11 +4275,16 @@ class _Turn:
                 summary["survived"] = event.payload["survived"]
             if keep_facts and event.kind in ("attack_hit", "attack_missed", "weapon_landed", "damage", "divine_smite",
                                             "hunters_mark_damage", "colossus_slayer", "hex_damage", "repelling_blast",
-                                            "dark_ones_blessing", "hellish_rebuke_save"):
+                                            "dark_ones_blessing", "hellish_rebuke_save", "focus_points_restored",
+                                            "martial_arts", "flurry_of_blows", "open_hand_save", "open_hand_addle",
+                                            "open_hand_push", "open_hand_topple", "deflect_attacks", "redirect_attack",
+                                            "redirect_save", "patient_defense", "step_of_the_wind"):
                 facts = {key: event.payload[key] for key in (
                     "weapon_id", "thrown", "reckless", "ready_attack", "cover_bonus", "critical", "amount",
                     "sacred_weapon", "free", "slot_level", "raw_amount", "damage_type", "spell_id",
-                    "distance_ft", "from_pos", "to_pos", "temp_hp",
+                    "distance_ft", "from_pos", "to_pos", "temp_hp", "strike_index", "technique", "applied",
+                    "reduced", "remaining", "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect",
+                    "success", "spend_focus", "restored", "current", "max",
                 ) if key in event.payload}
                 if facts:
                     summary["facts"] = facts
