@@ -47,6 +47,10 @@ SPELLS = {
     "dispel_magic": Spell("Dispel Magic", "解除魔法", 3, "action", 120, True, components="VS"),
     "counterspell": Spell("Counterspell", "反制法术", 3, "reaction", 60, True, components="S"),
     "spirit_guardians": Spell("Spirit Guardians", "灵体守卫", 3, "action", 0, True, True, 600, "VSM"),
+    "lightning_bolt": Spell("Lightning Bolt", "闪电束", 3, "action", 0, True, components="VSM"),
+    "silence": Spell("Silence", "沉默术", 2, "action", 120, True, True, 600, "VS"),
+    "spike_growth": Spell("Spike Growth", "荆棘丛生", 2, "action", 150, True, True, 600, "VSM"),
+    "aid": Spell("Aid", "援助术", 2, "action", 30, True, False, 28800, "VSM"),
     "hypnotic_pattern": Spell("Hypnotic Pattern", "催眠图纹", 3, "action", 120, True, True, 60, "SM"),
     "haste": Spell("Haste", "加速术", 3, "action", 30, True, True, 60, "VSM"),
     "revivify": Spell("Revivify", "回生术", 3, "action", 5, True, components="VSM"),
@@ -83,7 +87,7 @@ SPELLS = {
 }
 
 SORCERER_SPELLS = frozenset({
-    "counterspell", "hypnotic_pattern", "haste",
+    "counterspell", "hypnotic_pattern", "haste", "lightning_bolt",
     "burning_hands", "dispel_magic", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
     "mage_hand", "magic_missile", "minor_illusion", "misty_step", "ray_of_frost", "scorching_ray", "shatter",
     "shield", "thunderwave", "web",
@@ -191,6 +195,16 @@ M25_LEVEL_FIVE_SPELLS = {
     "warlock": ("hypnotic_pattern",),
     "cleric": ("revivify",),
     "druid": ("revivify",),
+}
+
+M26_LEVEL_FIVE_SPELLS = {
+    "wizard": ("lightning_bolt",),
+    "sorcerer": ("lightning_bolt",),
+    "bard": ("silence", "aid"),
+    "cleric": ("silence", "aid"),
+    "druid": ("spike_growth", "aid"),
+    "paladin": ("aid",),
+    "ranger": ("silence", "spike_growth", "aid"),
 }
 
 LEVEL_FOUR_SPELL_CAPS = {

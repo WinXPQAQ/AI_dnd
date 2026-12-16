@@ -288,6 +288,21 @@ def _party_target(turn, actor):
     return min(choices)[-1] if choices else None
 
 
+def _known_spikes(turn, actor):
+    from .kernel import active_area_effects, m26_enabled
+
+    if not m26_enabled(turn.state):
+        return set()
+    return {position(cell) for effect in active_area_effects(turn.state, "spike_growth")
+            if actor in effect["recognized_by"] for cell in effect["cells"]}
+
+
+def _movement_grid(turn, actor):
+    from .kernel import m26_enabled, tactical_grid
+
+    return tactical_grid(turn.state, observer=actor) if m26_enabled(turn.state) else turn.grid
+
+
 def _safe_party_cells(turn):
     from .kernel import actor_visible, visible_cell
 
@@ -314,7 +329,7 @@ def _safe_party_cells(turn):
     occupied = {position(row["pos"]) for key, row in turn.actors.items()
                 if key not in (player, "ally") and row.get("pos") is not None and not row.get("dead")
                 and actor_visible(state, grid, player, key)}
-    return safe - occupied
+    return safe - occupied - _known_spikes(turn, "ally")
 
 
 def _companion_route(turn, goal, allowance, *, prefer=(), reach=5, avoid=()):
@@ -334,7 +349,7 @@ def _companion_route(turn, goal, allowance, *, prefer=(), reach=5, avoid=()):
                    if row.get("pos") is not None and row.get("holder") in (None, row.get("zone"))
                    and not row.get("hidden") and not row.get("spent")
                    and visible_cell(turn.state, turn.grid, player, row["pos"]))
-    costs, previous = turn.grid.walk_costs(origin, allowed=safe, max_cost=allowance,
+    costs, previous = _movement_grid(turn, "ally").walk_costs(origin, allowed=safe, max_cost=allowance,
                                            extra_ft=crawl_cost(turn.state, "ally"))
     candidates = [(cell not in prefer, max(0, distance_ft(cell, dest) - reach), cost, cell)
                   for cell, cost in costs.items()
@@ -442,9 +457,10 @@ def _door_aid(turn, actor, patient):
              if edge.get("kind") == "door" and not edge.get("closed") for cell in edge["cells"]}
     trail = _safe_party_cells(turn) - {goal}
     remaining = row["resources"]["movement_ft"]
+    grid = _movement_grid(turn, actor)
     if origin in doors and row.get("moved_turn") == turn.state["turn_id"]:
         for cell in sorted(trail - doors):
-            cost = turn.step_cost(actor, origin, cell)
+            cost = turn.step_cost(actor, origin, cell, grid=grid)
             if cost and cost <= remaining:
                 return Command("move", actor, {"path": [list(cell)]})
     elif (row["resources"]["action"] and row.get("moved_turn") != turn.state["turn_id"]
@@ -452,7 +468,8 @@ def _door_aid(turn, actor, patient):
         for cell in sorted(doors & trail):
             if distance_ft(cell, goal) != 5 or not turn.grid.has_clear_path(cell, goal):
                 continue
-            there, back = turn.step_cost(actor, origin, cell), turn.step_cost(actor, cell, origin)
+            there = turn.step_cost(actor, origin, cell, grid=grid)
+            back = turn.step_cost(actor, cell, origin, grid=grid)
             if there and back and there + back <= remaining:
                 return Command("move", actor, {"path": [list(cell)]})
     return None
@@ -541,8 +558,9 @@ def companion_command(turn, actor):
                      and turn.visible(key) and actor_visible(state, turn.grid, actor, key)
                      for key, other in turn.actors.items())
         if origin in friends or shared:
+            grid = _movement_grid(turn, actor)
             exits = [(cost, cell) for cell in _safe_party_cells(turn) - friends
-                     if (cost := turn.step_cost(actor, origin, cell)) is not None
+                     if (cost := turn.step_cost(actor, origin, cell, grid=grid)) is not None
                      and cost <= row["resources"]["movement_ft"]]
             if exits:
                 return Command("move", actor, {"path": [list(min(exits)[1])]})
@@ -637,6 +655,8 @@ def _flee(turn, actor, caster):
 
     origin, source = position(row["pos"]), position(caster_pos)
     occupied = _known_occupants(turn, actor)
+    grid = _movement_grid(turn, actor)
+    spikes = _known_spikes(turn, actor)
     allowance = row["resources"]["movement_ft"]
     costs, previous = {origin: 0}, {}
     queue = [(0, origin)]
@@ -648,9 +668,9 @@ def _flee(turn, actor, caster):
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 dest = cell[0] + dx, cell[1] + dy
-                if dest in occupied or distance_ft(dest, source) < distance:
+                if dest in occupied or dest in spikes or distance_ft(dest, source) < distance:
                     continue
-                step = turn.step_cost(actor, cell, dest)
+                step = turn.step_cost(actor, cell, dest, grid=grid)
                 if step is not None and cost + step <= allowance and cost + step < costs.get(dest, allowance + 1):
                     costs[dest] = cost + step
                     previous[dest] = cell
@@ -672,6 +692,8 @@ def _approach(turn, actor, origin, target, reach, allowance, occupied):
 
     allowed = ({cell for cell in turn.grid.cells if visible_cell(turn.state, turn.grid, actor, cell)}
                if turn.grid.lighting_enabled else None)
+    grid = _movement_grid(turn, actor)
+    avoid = _known_spikes(turn, actor)
     radius = reach // 5
     candidates = [
         (target[0] + dx, target[1] + dy)
@@ -682,13 +704,13 @@ def _approach(turn, actor, origin, target, reach, allowance, occupied):
     for cell in candidates:
         if not turn.grid.has_clear_path(cell, target):
             continue
-        path = turn.grid.path(origin, cell, occupied=occupied, allowed=allowed)
+        path = grid.path(origin, cell, occupied=occupied | avoid, allowed=allowed)
         if not path:
             continue
         length = 0
         prefix = []
         for src, dest in zip([origin, *path], path):
-            length += turn.step_cost(actor, src, dest)
+            length += turn.step_cost(actor, src, dest, grid=grid)
             if length > allowance:
                 break
             prefix.append(dest)
@@ -702,13 +724,15 @@ def _retreat(turn, actor, origin, target, reach, allowance, occupied):
 
     allowed = ({cell for cell in turn.grid.cells if visible_cell(turn.state, turn.grid, actor, cell)}
                if turn.grid.lighting_enabled else None)
+    grid = _movement_grid(turn, actor)
+    avoid = _known_spikes(turn, actor)
     options = []
-    for cell in turn.grid.cells:
+    for cell in grid.cells:
         if distance_ft(cell, target) <= reach or distance_ft(origin, cell) > allowance:
             continue
-        path = turn.grid.path(origin, cell, occupied=occupied, allowed=allowed)
+        path = grid.path(origin, cell, occupied=occupied | avoid, allowed=allowed)
         if path:
-            cost = sum(turn.step_cost(actor, a, b) for a, b in zip([origin, *path], path))
+            cost = sum(turn.step_cost(actor, a, b, grid=grid) for a, b in zip([origin, *path], path))
             if cost <= allowance:
                 options.append((cost, cell, path))
     return min(options)[2] if options else []

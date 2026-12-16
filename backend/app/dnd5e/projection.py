@@ -7,7 +7,7 @@ from .compendium import (
     DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, MONK_WEAPONS, PRIMARY_ABILITIES,
     TWO_HANDED_WEAPONS, WILD_SHAPE_FORMS,
 )
-from .grid import TacticalGrid, compass_direction, distance_ft, position
+from .grid import TacticalGrid, compass_direction, distance_ft, line_direction, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _NO_ACTION, _optional_rules, ability_modifier,
     actor_visible, armor_class, bard_area, bardic_die, bardic_inspiration, blindsight_reaches, can_roll_death_save,
@@ -32,6 +32,7 @@ from .kernel import (
     spirit_guardians_cells, worn_shield, m25_enabled, haste_action_available, haste_target_refusal,
     hypnotic_pattern_anchor_ok, revivify_target_refusal, shake_awake_refusal, tactical_shift_refusal,
     half_speed_paths, shield_in_use,
+    actor_silenced, aid_effect, aid_targets_refusal, m26_area_anchor_ok, m26_enabled, wand_instance, wand_refusal,
 )
 
 _CONDITIONS_ZH = {
@@ -46,6 +47,8 @@ _ROLL_LABELS = {
     "spirit_guardians_damage": "灵体守卫伤害", "life_drain_save": "生命汲取豁免",
     "ghoul_paralysis_save": "食尸鬼麻痹豁免",
     "hypnotic_pattern_save": "催眠图纹豁免", "cunning_strike_save": "诡诈打击豁免",
+    "lightning_bolt_damage": "闪电束伤害", "lightning_bolt_save": "闪电束豁免",
+    "spike_growth_damage": "荆棘丛生伤害", "wand_exhaustion": "魔杖耗尽检定", "wand_recharged": "魔杖破晓回充",
     "fireball_damage": "火球术伤害", "fireball_save": "火球术豁免", "dispel_magic": "解除魔法检定",
     "stunning_strike_save": "震慑击豁免", "sear_undead": "灼烧不死",
     "initiative": "先攻", "attack_hit": "攻击", "attack_missed": "攻击",
@@ -388,6 +391,24 @@ def _m25_token_fields(state, player, grid, target, rules, *, ready):
     return fields
 
 
+def _m26_can_cast(state, player, rules, spell_id):
+    spell = rules.spells.get(spell_id)
+    return (m26_enabled(state) and not state.get("pending") and not state.get("ending") and is_active(state, player)
+            and spell is not None and any(spell_available(state, player, spell_id, spell, rank)
+                                          for rank in range(spell.level, 6)))
+
+
+def _m26_actor_fields(state, actor, *, include_silence=False, include_duration=True):
+    fields = {}
+    if include_silence and actor_silenced(state, actor):
+        fields["silenced"] = True
+    if effect := aid_effect(state, actor):
+        fields["aid_bonus"] = effect["bonus"]
+        if include_duration:
+            fields["aid_remaining_sec"] = effect["expires_at_sec"] - state["clock_sec"]
+    return fields
+
+
 def _companion_fields(state, player_id, grid, rules):
     if (ally := encounters.companion(state)) is None:
         return {}
@@ -405,6 +426,7 @@ def _companion_fields(state, player_id, grid, rules):
                          can_change_stance=companion_stance_refusal(state, player_id) is None)
     if visible:
         companion.update(_inspiration_fields(state, player_id, grid))
+        companion.update(_m26_actor_fields(state, "ally", include_silence=True))
         if m25_enabled(state):
             for key in ("haste", "haste_lethargy"):
                 if effect_key(state, "ally", key):
@@ -478,6 +500,8 @@ def _companion_token_fields(state, player_id, grid, target, ready, rules):
 
 def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     """Project visible tiles and public command eligibility without changing the state."""
+    if m26_enabled(state):
+        grid = tactical_grid(state, observer=player_id)
     player = state["actors"][player_id]
     origin = position(player["pos"]) if player.get("pos") is not None else None
     sighted = origin is not None and "blinded" not in conditions_for(state, player_id)
@@ -556,6 +580,9 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             and any(spell_available(state, player_id, "thunderwave", wave, slot) for slot in (1, 2))):
         wave_cells = {cell for direction in ("n", "e", "s", "w") for cell in grid.forward_cube_cells(origin, direction)}
     pattern_available = _m25_can_cast(state, player_id, rules, "hypnotic_pattern")
+    lightning = _m26_can_cast(state, player_id, rules, "lightning_bolt")
+    m26_areas = {spell_id: rules.spells[spell_id] for spell_id in ("silence", "spike_growth")
+                 if _m26_can_cast(state, player_id, rules, spell_id)}
     shift_cells = (half_speed_paths(state, grid, player_id)
                    if tactical_shift_refusal(state, grid, player_id) is None else {})
     new_areas = []
@@ -608,6 +635,12 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             row["fireball_ok"] = fireball_anchor_ok(state, grid, player_id, cell)
         if pattern_available and cell in visible:
             row["hypnotic_pattern_ok"] = hypnotic_pattern_anchor_ok(state, grid, player_id, cell)
+        if cell in visible:
+            if lightning and line_direction(origin, cell):
+                row["lightning_bolt_ok"] = True
+            for spell_id, spell in m26_areas.items():
+                if m26_area_anchor_ok(state, grid, player_id, cell, spell):
+                    row[f"{spell_id}_ok"] = True
         if cell in shift_cells:
             row["tactical_shift_ok"] = True
         cells.append(row)
@@ -660,6 +693,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          **({"concentration": concentration_view(row)} if grid.lighting_enabled and row.get("team") == "hostile" else {}),
          **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {}),
          **_m25_token_fields(state, player_id, grid, key, rules, ready=ready),
+         **_m26_actor_fields(state, key, include_silence=True, include_duration=False),
          **({"dispel_ok": dispel_target_ok(state, grid, player_id, key)} if dispel_available else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
@@ -671,6 +705,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          "hand_liftable": ready and _hand_liftable(state, player_id, key, rules),
          **({"object_kind": "magic_item", "equipment_id": "mace_plus_1", "requires_attunement": False}
             if m23_enabled(state) and row.get("equipment_id") == "mace_plus_1" else {}),
+         **({"object_kind": "magic_item", "equipment_id": "wand_of_magic_missiles", "requires_attunement": False}
+            if m26_enabled(state) and row.get("equipment_id") == "wand_of_magic_missiles" else {}),
          **({"object_kind": "magic_item", "equipment_id": "shield_plus_1", "requires_attunement": False}
             if m24_enabled(state) and row.get("equipment_id") == "shield_plus_1" else {}),
          **({"object_kind": "brazier", "lit": bool(row.get("lit")),
@@ -737,7 +773,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                     area["remaining_sec"] = max(0, fire["expires_at_sec"] - state["clock_sec"])
                 areas.append(area)
             continue
-        if row["kind"] not in ("grease", "oil", "entangle"):
+        public_m26_area = (m26_enabled(state) and (
+            row["kind"] == "silence" or row["kind"] == "spike_growth" and player_id in row["recognized_by"]
+        ))
+        if not public_m26_area and row["kind"] not in ("grease", "oil", "entangle"):
             continue
         remaining = row["expires_at_sec"] - state["clock_sec"] if "expires_at_sec" in row else None
         # Tactical burning oil persists until the owner's final turn ends, even if the round clock hits zero.
@@ -807,6 +846,9 @@ def _m22_fields(state, player, grid, rules):
         if m25_enabled(state) and tier_two(state, player):
             notes["fighter"] = ["回气时可以战术转移。武器精通未启用。"]
             notes["rogue"] = ["偷袭命中后可用诡诈打击绊倒或撤退。"]
+        if m26_enabled(state) and tier_two(state, player):
+            notes["ranger"] = ["五级新增二环法术沉默术、荆棘丛生与援助术。"]
+            notes["paladin"] = ["五级新增二环法术援助术。"]
         if class_id in notes:
             progression["notes"] = notes[class_id]
         fields["progression"] = progression
@@ -825,7 +867,8 @@ def _m22_fields(state, player, grid, rules):
         weapon = weapon_instance(state, player, oid)
         shield = m24_enabled(state) and obj.get("equipment_id") == "shield_plus_1"
         ring = m25_enabled(state) and obj.get("equipment_id") == "ring_of_protection"
-        if ((not weapon and not shield and not ring and obj.get("equipment_id") not in M22_MAGIC_ITEMS)
+        wand = wand_instance(state, player, oid)
+        if ((not weapon and not shield and not ring and not wand and obj.get("equipment_id") not in M22_MAGIC_ITEMS)
                 or obj.get("holder") != player
                 or obj.get("spent") or obj.get("hidden")):
             continue
@@ -844,6 +887,10 @@ def _m22_fields(state, player, grid, rules):
         if item["equipment_id"] == "potion_of_greater_healing":
             item["can_drink"] = potion_refusal(state, grid, player, oid, player, rules) is None
             item["can_feed_ally"] = potion_refusal(state, grid, player, oid, "ally", rules) is None
+        if wand:
+            item.update(wand=True, active=True, charges=wand["charges"], max_charges=wand["max_charges"],
+                        can_use_wand=wand_refusal(state, player, oid) is None,
+                        summary="消耗 1 至 3 点充能施放魔法飞弹。破晓回充。")
         items.append(item)
     if items:
         fields["magic_items"] = items
@@ -876,6 +923,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "spell_save_dc": 8 + spell_attack + innate_active if spell_attack is not None else None,
         "spell_attack_bonus": spell_attack, "proficiency_bonus": modifiers,
         **_drained_hp_fields(state, actor),
+        **_m26_actor_fields(state, player_id),
         "abilities": {ability: actor.get("abilities", {}).get(ability, 10) for ability in sorted(ABILITIES)},
     }
     if actor.get("class_name"):
@@ -1067,6 +1115,22 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             m25_fields["can_tactical_shift"] = True
         if any(token.get("can_revivify") for token in tactical_map["tokens"]):
             m25_fields["can_revivify_ally"] = True
+    m26_fields = {}
+    if m26_enabled(state):
+        if actor_silenced(state, player_id):
+            m26_fields["silenced"] = True
+        if effect := aid_effect(state, player_id):
+            m26_fields["aid"] = {"bonus": effect["bonus"], "remaining_sec": effect["expires_at_sec"] - clock}
+        if _m26_can_cast(state, player_id, rules, "lightning_bolt"):
+            m26_fields["can_lightning_bolt"] = True
+        for spell_id in ("silence", "spike_growth"):
+            if any(cell.get(f"{spell_id}_ok") for cell in tactical_map["cells"]):
+                m26_fields[f"can_{spell_id}"] = True
+        if _m26_can_cast(state, player_id, rules, "aid"):
+            if aid_targets_refusal(state, grid, player_id, [player_id]) is None:
+                m26_fields["can_aid"] = True
+            if aid_targets_refusal(state, grid, player_id, ["ally"]) is None:
+                m26_fields["can_aid_ally"] = True
     illuminated = [token["id"] for token in tactical_map["tokens"] if token.get("faerie_fire")]
     shapes = wild_shape_uses(actor)
     shape = owned_effect(state, player_id, "wild_shape")
@@ -1106,6 +1170,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "objective": project_objective(state, player_id),
         **_companion_fields(state, player_id, grid, rules),
         **m25_fields,
+        **m26_fields,
         **_m22_fields(state, player_id, grid, rules),
         **({"lighting_enabled": True} if grid.lighting_enabled else {}),
         **druid,
@@ -1239,6 +1304,8 @@ def project_rolls(events, player_id=None):
             label = "炼狱叱喝"
         elif spell_id == "vicious_mockery" and event.kind == "damage":
             label = "恶言相加"
+        elif event.kind == "damage" and event.payload.get("wand_of_magic_missiles"):
+            label = "魔法飞弹魔杖"
         if event.payload.get("flurry_of_blows"):
             label = "疾风连击"
         elif event.payload.get("martial_arts"):
@@ -1258,7 +1325,8 @@ def project_rolls(events, player_id=None):
                              "cloak_of_protection", "stone_of_good_luck", "alert_feat", "fireball", "dispel_magic",
                              "stunning_strike", "uncanny_dodge", "sear_undead", "magical_weapon",
                              "counterspell", "spirit_guardians", "life_drain", "ghoul_paralysis",
-                             "hypnotic_pattern", "haste", "cunning_strike", "ring_of_protection"):
+                             "hypnotic_pattern", "haste", "cunning_strike", "ring_of_protection",
+                             "lightning_bolt", "spike_growth", "wand_of_magic_missiles"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):

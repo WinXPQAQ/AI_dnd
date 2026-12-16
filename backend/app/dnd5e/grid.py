@@ -25,6 +25,13 @@ def compass_direction(origin, target):
     return ("n" if dy > 0 else "s") + ("e" if dx > 0 else "w")
 
 
+def line_direction(origin, target):
+    dx, dy = (b - a for a, b in zip(position(origin), position(target)))
+    if not (dx or dy) or dx and dy and abs(dx) != abs(dy):
+        return None
+    return compass_direction(origin, target)
+
+
 def position(value) -> Position:
     if not isinstance(value, (tuple, list)) or len(value) != 2 or any(type(n) is not int for n in value):
         raise ValueError("a grid cell must contain two integer coordinates")
@@ -233,6 +240,24 @@ class TacticalGrid:
         """Centers swept along a ray, or None when it crosses total cover."""
         ray = self._ray(origin, target)
         return ray if ray is not None and not self.total_cover.intersection(ray) else None
+
+    def line_cover(self, origin, direction, length_ft=100):
+        x, y = position(origin)
+        dx, dy = COMPASS_DIRECTIONS[direction]
+        cells = {}
+        for step in range(1, length_ft // CELL_FEET + 1):
+            cell = (x + step * dx, y + step * dy)
+            cover = self.cover_bonus(origin, cell)
+            if cover is None:
+                break
+            cells[cell] = cover
+        return cells
+
+    silence_cells = frozenset()
+
+    def sound_path(self, origin, target):
+        ray = self.center_path(origin, target)
+        return ray is not None and not self.silence_cells.intersection((position(origin), *ray))
 
     def cone_cover(self, origin, direction, length_ft):
         """Map covered cell centers to their Dexterity-save cover bonuses."""
