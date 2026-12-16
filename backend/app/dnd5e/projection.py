@@ -25,6 +25,8 @@ from .kernel import (
     received_inspiration, rescue_refusal, stabilize_refusal, support_target_refusal, visible_cell, visible_surface,
     known_footing, web_ignitable,
     advancement_class, attunement_refusal, attuned_item_active, attuned_items, level_four_hp_delta, level_up_refusal,
+    attack_action_remaining, dispel_effect_handle, dispel_target_ok, fireball_anchor_ok, m23_enabled, tier_two,
+    tier_two_conversion_refusal, weapon_instance,
     m22_enabled, potion_refusal, private_ally_initiative,
 )
 
@@ -36,6 +38,8 @@ _CONDITIONS_ZH = {
 }
 
 _ROLL_LABELS = {
+    "fireball_damage": "火球术伤害", "fireball_save": "火球术豁免", "dispel_magic": "解除魔法检定",
+    "stunning_strike_save": "震慑击豁免", "sear_undead": "灼烧不死",
     "initiative": "先攻", "attack_hit": "攻击", "attack_missed": "攻击",
     "saving_throw": "豁免", "concentration_save": "专注豁免", "ability_check": "属性检定",
     "damage": "伤害", "healed": "治疗", "death_save": "死亡豁免", "short_rest_healing": "生命骰",
@@ -448,6 +452,21 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     static_difficult = set(map(position, state["grid"].get("difficult", ())))
     walking = _public_walk_costs(state, player_id, grid, origin, footing, set() if grid.lighting_enabled else fog_front)
     ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
+    tier = tier_two(state, player_id)
+    fireball = rules.spells.get("fireball")
+    dispel = rules.spells.get("dispel_magic")
+    fireball_available = tier and ready and fireball and any(
+        spell_available(state, player_id, "fireball", fireball, slot) for slot in range(3, 10)
+    )
+    dispel_available = tier and ready and dispel and any(
+        spell_available(state, player_id, "dispel_magic", dispel, slot) for slot in range(3, 10)
+    )
+
+    def dispel_fields(key, effect):
+        if tier and (handle := dispel_effect_handle(state, grid, player_id, key, effect)):
+            return {"effect_id": handle, "dispel_ok": bool(dispel_available)}
+        return {}
+
     spirit_moves, spirit_targets = _spirit_options(state, player_id, grid, visible) if ready else (set(), set())
     area_spells = ((spell_id, footprint) for spell_id, footprint in
                    (("grease", grease_footprint), ("web", web_footprint), ("entangle", web_footprint)))
@@ -531,6 +550,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                     row["lands_aid_ally_ok"] = aid_ally in footprint
             except IllegalCommand:
                 row[flag] = False
+        if fireball_available and cell in visible:
+            row["fireball_ok"] = fireball_anchor_ok(state, grid, player_id, cell)
         cells.append(row)
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
@@ -579,7 +600,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          **({**_companion_vitals(state), "unconscious": "unconscious" in conditions_for(state, key)}
             if ally is not None and key == "ally" else {}),
          **({"concentration": concentration_view(row)} if grid.lighting_enabled and row.get("team") == "hostile" else {}),
-         **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {})}
+         **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {}),
+         **({"dispel_ok": dispel_target_ok(state, grid, player_id, key)} if dispel_available else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
         or (row.get("pos") is not None and position(row["pos"]) in actor_cells
@@ -588,6 +610,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     tokens.extend(
         {"id": key, "pos": list(row["pos"]), "kind": "object", "label": row.get("name", key),
          "hand_liftable": ready and _hand_liftable(state, player_id, key, rules),
+         **({"object_kind": "magic_item", "equipment_id": "mace_plus_1", "requires_attunement": False}
+            if m23_enabled(state) and row.get("equipment_id") == "mace_plus_1" else {}),
          **({"object_kind": "brazier", "lit": bool(row.get("lit")),
              "light_ok": ready and brazier_refusal(state, grid, player_id, key, "light", rules) is None,
              "extinguish_ok": ready and brazier_refusal(state, grid, player_id, key, "extinguish", rules) is None,
@@ -602,7 +626,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     )
     tokens.extend(
         {"id": key, "pos": list(row["pos"]), "kind": "summon",
-         "label": row.get("name") or ("法师之手" if row["kind"] == "mage_hand" else "召唤物")}
+         "label": row.get("name") or ("法师之手" if row["kind"] == "mage_hand" else "召唤物"),
+         **({"dispel_ok": bool(dispel_available and dispel_effect_handle(
+             state, grid, player_id, row["concentration"], state["effects"][row["concentration"]]
+         ))} if tier and row.get("concentration") in state["effects"] else {})}
         for key, row in sorted(state["summons"].items())
         if in_view(row) and (row["owner"] == player_id or grid.lighting_enabled and row["kind"] == "spiritual_weapon"
                             and actor_visible(state, grid, player_id, row["owner"]))
@@ -613,25 +640,26 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         for key, trap in sorted(state.get("traps", {}).items()) if trap.get("discovered") and in_view(trap)
     )
     areas = []
-    for row in state["effects"].values():
+    for effect_id, row in state["effects"].items():
         if row["kind"] == "moonbeam":
             footprint = grid.circle_cells(row["pos"], 5)
             covered = sorted(visible.intersection(footprint))
             if covered:
-                areas.append({"kind": "moonbeam", "cells": [list(cell) for cell in covered],
+                areas.append({"kind": "moonbeam", "cells": [list(cell) for cell in covered], **dispel_fields(effect_id, row),
                               "remaining_sec": max(0, row["expires_at_sec"] - state["clock_sec"])})
             continue
         if row["kind"] == "fog_cloud":
             covered = sorted(fog_front.intersection(map(position, row["cells"])))
             remaining = row["expires_at_sec"] - state["clock_sec"]
             if covered and remaining > 0:
-                areas.append({"kind": "fog_cloud", "cells": [list(cell) for cell in covered], "remaining_sec": remaining})
+                areas.append({"kind": "fog_cloud", "cells": [list(cell) for cell in covered], "remaining_sec": remaining,
+                              **dispel_fields(effect_id, row)})
             continue
         if row["kind"] == "web":
             burning = {position(fire["pos"]): fire for fire in row.get("burning", {}).values()}
             intact = visible.intersection(map(position, row["cells"])) - burning.keys()
             if intact:
-                areas.append({"kind": "web", "cells": [list(cell) for cell in sorted(intact)],
+                areas.append({"kind": "web", "cells": [list(cell) for cell in sorted(intact)], **dispel_fields(effect_id, row),
                               "remaining_sec": row["expires_at_sec"] - state["clock_sec"]})
             for cell in sorted(visible.intersection(burning)):
                 fire = burning[cell]
@@ -650,7 +678,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
         covered = sorted(visible.intersection(map(position, footprint)))
         if covered and (remaining is None or remaining > 0):
             kind = "burning_oil" if row["kind"] == "oil" and "ignited_by" in row else row["kind"]
-            area = {"kind": kind, "cells": [list(cell) for cell in covered]}
+            area = {"kind": kind, "cells": [list(cell) for cell in covered], **dispel_fields(effect_id, row)}
             if remaining is not None:
                 area["remaining_sec"] = remaining
             areas.append(area)
@@ -662,8 +690,14 @@ def _m22_fields(state, player, grid, rules):
         return {}
     actor = state["actors"][player]
     class_id = advancement_class(actor)
-    fields = {"can_level_up": level_up_refusal(state, grid, player) is None}
-    if fields["can_level_up"]:
+    next_level = 5 if m23_enabled(state) and actor.get("level") == 4 else 4
+    fields = {"can_level_up": level_up_refusal(state, grid, player, next_level) is None}
+    if fields["can_level_up"] and next_level == 5:
+        fields["level_up_info"] = {
+            "target_level": 5, "hp_preview_base": level_four_hp_delta(actor, {}),
+            "summary": "已公开解锁北门。可将熟练加值提升至+3并获得五级职业能力。",
+        }
+    elif fields["can_level_up"]:
         primary = PRIMARY_ABILITIES[class_id]
         labels = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
         fields["level_up_info"] = {
@@ -674,7 +708,7 @@ def _m22_fields(state, player, grid, rules):
         }
     if feats := actor.get("feats"):
         fields["feats"] = [{"id": key, **LEVEL_FOUR_FEATS[key]} for key in feats if key in LEVEL_FOUR_FEATS]
-    if actor.get("level", 1) == 4:
+    if actor.get("level", 1) in (4, 5):
         notes = {
             "barbarian": ["武器精通上限 3，本模组尚未启用武器精通。"],
             "fighter": ["武器精通上限 4，本模组尚未启用武器精通。"],
@@ -684,9 +718,22 @@ def _m22_fields(state, player, grid, rules):
             "paladin": ["本模组开放四种一环圣武士法术。"],
             "wizard": ["法术书扩充燃烧之手与粉碎音波，保留既有法术。"],
         }
-        progression = {"class_level": 4}
+        progression = {"class_level": actor["level"]}
         if class_id in LEVEL_FOUR_SPELL_CAPS:
             progression["cantrip_cap"], progression["prepared_cap"] = LEVEL_FOUR_SPELL_CAPS[class_id]
+        if tier_two(state, player):
+            if "prepared_cap" in progression:
+                progression["prepared_cap"] += 2 if class_id in ("bard", "cleric", "druid", "sorcerer", "wizard") else 1
+            notes.update(
+                barbarian=["武器精通上限仍为 3，本模组暂未启用。"],
+                fighter=["战术转移与武器精通不在本切片内。"],
+                paladin=["忠实坐骑和奉献誓言五级常备法术不在本切片内。"],
+                ranger=["准备上限为 6，本切片暂无新增二环游侠法术。"],
+                rogue=["诡诈打击不在本切片内。"],
+                warlock=["祈唤容量为 5，臭云术不在本切片内。"],
+                sorcerer=["龙族常备恐惧术与飞行术不在本切片内。"],
+                wizard=["短休记忆法术换备不在本切片内。"],
+            )
         if class_id in notes:
             progression["notes"] = notes[class_id]
         fields["progression"] = progression
@@ -702,7 +749,8 @@ def _m22_fields(state, player, grid, rules):
 
     items = []
     for oid, obj in state["objects"].items():
-        if (obj.get("equipment_id") not in M22_MAGIC_ITEMS or obj.get("holder") != player
+        weapon = weapon_instance(state, player, oid)
+        if ((not weapon and obj.get("equipment_id") not in M22_MAGIC_ITEMS) or obj.get("holder") != player
                 or obj.get("spent") or obj.get("hidden")):
             continue
         item = item_view(oid, obj)
@@ -711,6 +759,8 @@ def _m22_fields(state, player, grid, rules):
             can_attune=attunement_refusal(state, grid, player, oid) is None,
             can_unattune=attunement_refusal(state, grid, player, oid, remove=True) is None,
         )
+        if weapon:
+            item.update(weapon_id="mace", weapon_instance_id=oid, active=True, summary="武器命中和伤害各 +1。")
         if item["equipment_id"] == "potion_of_greater_healing":
             item["can_drink"] = potion_refusal(state, grid, player, oid, player, rules) is None
             item["can_feed_ally"] = potion_refusal(state, grid, player, oid, "ally", rules) is None
@@ -779,11 +829,16 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     if staff:
         for weapon in weapons:
             if weapon["id"] == staff["weapon_id"]:
-                weapon.update(damage_dice="1d8", damage_type="force")
+                weapon.update(damage_dice="1d10" if tier_two(state, player_id, "druid") else "1d8", damage_type="force")
     arts_die = martial_arts_die(actor)
     if actor.get("class_id") == "monk" and "unarmed" not in known_weapons:
         weapons.append({"id": "unarmed", "name": "徒手打击", "damage_type": "bludgeoning",
                         **({"damage_dice": f"1d{arts_die}"} if arts_die else {})})
+    if m23_enabled(state):
+        for oid in state["objects"]:
+            if item := weapon_instance(state, player_id, oid):
+                weapons.append({"id": "mace", "instance_id": oid, "name": item["name"], "magical": True,
+                                "damage_dice": f"1d{arts_die or 6}", "damage_type": "bludgeoning"})
     sheet["weapons"] = weapons
     initiative = []
     if encounter:
@@ -940,10 +995,18 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "created_spell_slots": dict(actor.get("created_spell_slots", {})),
         "spell_attack_advantage": innate_active,
         "can_innate_sorcery": sorcery_feature_refusal(state, player_id, "innate_sorcery") is None,
-        "can_create_spell_slot_levels": [rank for rank in (1, 2)
+        "can_create_spell_slot_levels": [rank for rank in (1, 2, 3)
                                          if sorcery_feature_refusal(state, player_id, "create_spell_slot", rank) is None],
-        "can_convert_spell_slot_levels": [rank for rank in (1, 2)
+        "can_convert_spell_slot_levels": [rank for rank in (1, 2, 3)
                                           if sorcery_feature_refusal(state, player_id, "convert_spell_slot", rank) is None],
+        **({"can_font_of_inspiration_slots": [rank for rank in (1, 2, 3) if tier_two_conversion_refusal(
+            state, player_id, "font_of_inspiration", rank
+        ) is None]} if tier_two(state, player_id, "bard") else {}),
+        **({"can_wild_resurgence_shape_slots": [rank for rank in (1, 2, 3) if tier_two_conversion_refusal(
+            state, player_id, "wild_resurgence_shape", rank
+        ) is None], "can_wild_resurgence_slot": tier_two_conversion_refusal(
+            state, player_id, "wild_resurgence_slot"
+        ) is None} if tier_two(state, player_id, "druid") else {}),
         "can_quicken_spell": metamagic_refusal(state, player_id, "quickened") is None,
         "can_heighten_spell": metamagic_refusal(state, player_id, "heightened") is None,
         "focus_points": {"current": focus["uses"], "max": focus["max_uses"]} if focus is not None else None,
@@ -1016,6 +1079,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             "extra_action": available and resources.get("extra_action", False),
             "reaction": available and resources["reaction"],
             "movement_remaining_ft": max(0, resources["movement_ft"]) if speed > 0 else 0, "movement_max_ft": speed,
+            **({"attack_action_remaining": remaining_attacks}
+               if (remaining_attacks := attack_action_remaining(state, player_id)) else {}),
             "leveled_slot_used_this_turn": actor.get("slot_turn") == state["turn_id"],
             "quickened_used_this_turn": actor.get("quickened_turn") == state["turn_id"],
         },
@@ -1060,7 +1125,8 @@ def project_rolls(events, player_id=None):
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
                              "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades",
                              "wild_shape", "shillelagh", "help", "pack_tactics", "savage_attacker", "greater_healing",
-                             "cloak_of_protection", "stone_of_good_luck", "alert_feat"):
+                             "cloak_of_protection", "stone_of_good_luck", "alert_feat", "fireball", "dispel_magic",
+                             "stunning_strike", "uncanny_dodge", "sear_undead", "magical_weapon"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):
