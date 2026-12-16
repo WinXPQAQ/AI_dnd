@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from . import encounter as encounters
 from .compendium import DEFAULT_RULES
-from .grid import TacticalGrid, distance_ft, position
+from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
     actor_visible, armor_class, can_roll_death_save, conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
-    exhaustion_level, fog_cloud_anchor_ok,
+    exhaustion_level, fog_cloud_anchor_ok, innate_sorcery_remaining,
     frenzy_available, grease_footprint, hex_move_refusal, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
     hunters_mark_target_refusal, is_active, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
-    martial_arts_die, monk_bonus_refusal, monk_focus, monk_focus_dc, pact_slot_level,
+    martial_arts_die, metamagic_refusal, monk_bonus_refusal, monk_focus, monk_focus_dc, pact_slot_level,
     proficiency_bonus, quarry_effect, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
     reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
-    spiritual_reaches, spiritual_weapon_refusal, stable_recovery_refusal, steady_aim_refusal, tactical_grid,
+    sorcerer_trait, sorcery_feature_refusal, sorcery_points, spiritual_reaches, spiritual_weapon_refusal,
+    stable_recovery_refusal, steady_aim_refusal, tactical_grid,
     trap_disarm_refusal, web_footprint,
     web_ignitable,
 )
@@ -39,6 +40,7 @@ _ROLL_LABELS = {
     "hunters_mark_damage": "猎人印记伤害", "colossus_slayer": "巨像杀手伤害",
     "hex_damage": "脆弱诅咒", "hellish_rebuke_save": "炼狱叱喝豁免",
     "open_hand_save": "散打技法", "deflect_attacks": "拨挡攻击", "redirect_save": "反制偏转",
+    "burning_hands_save": "燃烧之手豁免", "burning_hands_damage": "燃烧之手伤害",
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
@@ -331,6 +333,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                       "reachable": False, "grease_ok": False, "spirit_move_ok": False,
                       "web_ok": False, "entangle_ok": False, "web_ignitable": False})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
+    has_burning_hands = "burning_hands" in player.get("spells", ())
 
     def in_view(row):
         return row.get("pos") is not None and position(row["pos"]) in visible
@@ -340,7 +343,12 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          "hostile" if row.get("team") == "hostile" else "ally", "label": row.get("name", key),
          "hp": row["hp"], "max_hp": row["max_hp"], "prone": "prone" in conditions_for(state, key),
          "grappled": "grappled" in conditions_for(state, key), "spirit_attack_ok": key in spirit_targets,
-         "restrained": "restrained" in conditions_for(state, key)}
+         "restrained": "restrained" in conditions_for(state, key),
+         **({"burning_hands_ok": (key != player_id and row.get("team") == "hostile"
+                                 and encounters.in_play(row) and origin is not None
+                                 and (direction := compass_direction(origin, row["pos"])) is not None
+                                 and position(row["pos"]) in grid.cone_cover(origin, direction, 15))}
+            if has_burning_hands else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
         or (in_view(row) and actor_visible(state, grid, player_id, key))
@@ -412,11 +420,14 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     latest = state.get("encounter") or (completed[-1] if completed else {})
     modifiers = proficiency_bonus(actor)
     spell_attack = ability_modifier(actor, actor["spell_ability"]) + modifiers if actor.get("spell_ability") else None
+    innate_pool = actor.get("features", {}).get("innate_sorcery") if sorcerer_trait(actor, "innate_sorcery") else None
+    innate_remaining = innate_sorcery_remaining(state, player_id) if innate_pool is not None else 0
+    innate_active = innate_remaining > 0
     sheet = {
         "id": player_id, "name": actor.get("name", player_id), "level": actor.get("level", 1),
         "hp": actor["hp"], "max_hp": actor["max_hp"], "temp_hp": actor.get("temp_hp", 0),
         "ac": armor_class(state, player_id),
-        "spell_save_dc": 8 + spell_attack if spell_attack is not None else None,
+        "spell_save_dc": 8 + spell_attack + innate_active if spell_attack is not None else None,
         "spell_attack_bonus": spell_attack, "proficiency_bonus": modifiers,
         "abilities": {ability: actor.get("abilities", {}).get(ability, 10) for ability in sorted(ABILITIES)},
     }
@@ -550,6 +561,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     pact = ({"slot_level": pact_level, "current": actor["slots"].get(str(pact_level), 0),
              "max": max_slots[str(pact_level)]} if pact_level is not None else None)
     focus = monk_focus(actor)
+    points = sorcery_points(actor)
     def monk_action(feature, *, spend=False):
         return ready and monk_bonus_refusal(state, player_id, feature, spend_focus=spend) is None
 
@@ -563,6 +575,19 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
+        "innate_sorcery": ({"current": innate_pool["uses"], "max": innate_pool["max_uses"],
+                            "active": innate_active, "remaining_sec": innate_remaining}
+                           if innate_pool is not None else None),
+        "sorcery_points": {"current": points["uses"], "max": points["max_uses"]} if points else None,
+        "created_spell_slots": dict(actor.get("created_spell_slots", {})),
+        "spell_attack_advantage": innate_active,
+        "can_innate_sorcery": sorcery_feature_refusal(state, player_id, "innate_sorcery") is None,
+        "can_create_spell_slot_levels": [rank for rank in (1, 2)
+                                         if sorcery_feature_refusal(state, player_id, "create_spell_slot", rank) is None],
+        "can_convert_spell_slot_levels": [rank for rank in (1, 2)
+                                          if sorcery_feature_refusal(state, player_id, "convert_spell_slot", rank) is None],
+        "can_quicken_spell": metamagic_refusal(state, player_id, "quickened") is None,
+        "can_heighten_spell": metamagic_refusal(state, player_id, "heightened") is None,
         "focus_points": {"current": focus["uses"], "max": focus["max_uses"]} if focus is not None else None,
         "martial_arts_die": arts_die,
         "monk_focus_dc": monk_focus_dc(actor) if focus is not None else None,
@@ -633,6 +658,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             "reaction": available and resources["reaction"],
             "movement_remaining_ft": max(0, resources["movement_ft"]) if speed > 0 else 0, "movement_max_ft": speed,
             "leveled_slot_used_this_turn": actor.get("slot_turn") == state["turn_id"],
+            "quickened_used_this_turn": actor.get("quickened_turn") == state["turn_id"],
         },
         "spell_slots": {
             str(rank): {"current": actor["slots"].get(str(rank), 0), "max": max_slots.get(str(rank), 0)}
@@ -686,6 +712,16 @@ def project_rolls(events, player_id=None):
                     record["hex"] = True
                 if event.kind == "deflect_attacks":
                     record["deflect_attacks"] = True
+                if spell_id == "burning_hands":
+                    record["burning_hands"] = True
+                if event.payload.get("innate_sorcery"):
+                    record["innate_sorcery"] = True
+                if event.payload.get("metamagic") == "quickened":
+                    record["metamagic_quickened"] = True
+                if event.payload.get("heightened") or event.kind == "burning_hands_damage" and event.payload.get(
+                    "metamagic"
+                ) == "heightened":
+                    record["metamagic_heightened"] = True
                 if cover := event.payload.get("cover_bonus"):
                     record["cover_bonus"] = cover
                 if event.kind == "attack_hit":

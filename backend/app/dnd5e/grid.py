@@ -7,6 +7,21 @@ from heapq import heappop, heappush
 
 Position = tuple[int, int]
 CELL_FEET = 5
+COMPASS_DIRECTIONS = {
+    "n": (0, 1), "ne": (1, 1), "e": (1, 0), "se": (1, -1),
+    "s": (0, -1), "sw": (-1, -1), "w": (-1, 0), "nw": (-1, 1),
+}
+
+
+def compass_direction(origin, target):
+    dx, dy = (b - a for a, b in zip(position(origin), position(target)))
+    if dx == dy == 0:
+        return None
+    if dx * dx + 2 * abs(dx * dy) < dy * dy:
+        return "n" if dy > 0 else "s"
+    if dy * dy + 2 * abs(dx * dy) < dx * dx:
+        return "e" if dx > 0 else "w"
+    return ("n" if dy > 0 else "s") + ("e" if dx > 0 else "w")
 
 
 def position(value) -> Position:
@@ -137,6 +152,23 @@ class TacticalGrid:
         radius = radius_ft / CELL_FEET
         return sorted(cell for cell in self.cells if (cell[0] - x) ** 2 + (cell[1] - y) ** 2 <= radius ** 2
                       and self.has_clear_path(center, cell))
+
+    def cone_cover(self, origin, direction, length_ft):
+        """Map covered cell centers to their Dexterity-save cover bonuses."""
+        origin = position(origin)
+        vx, vy = COMPASS_DIRECTIONS[direction]
+        length = length_ft // CELL_FEET
+        max_depth_sq = length * length * (vx * vx + vy * vy)
+        footprint = {}
+        for dx in range(-length, length + 1):
+            for dy in range(-length, length + 1):
+                depth = dx * vx + dy * vy
+                lateral = abs(dx * vy - dy * vx)
+                if 0 < depth and depth * depth <= max_depth_sq and 2 * lateral <= depth:
+                    cell = (origin[0] + dx, origin[1] + dy)
+                    if (cover := self.cover_bonus(origin, cell)) is not None:
+                        footprint[cell] = cover
+        return footprint
 
     def has_clear_path_to_surface(self, origin, target) -> bool:
         cells = self._ray(origin, target)

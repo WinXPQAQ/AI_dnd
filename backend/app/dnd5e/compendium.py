@@ -37,6 +37,7 @@ class Spell:
 
 SPELLS = {
     "bless": Spell("Bless", "祝福术", 1, "action", 30, True, True, 60, "VSM"),
+    "burning_hands": Spell("Burning Hands", "燃烧之手", 1, "action", 0, True, components="VS"),
     "cure_wounds": Spell("Cure Wounds", "疗伤术", 1, "action", 0, True, components="VS"),
     "divine_smite": Spell("Divine Smite", "至圣斩", 1, "bonus", 0, True, components="V"),
     "entangle": Spell("Entangle", "纠缠术", 1, "action", 90, True, True, 60, "VS"),
@@ -67,6 +68,11 @@ SPELLS = {
     "suggestion": Spell("Suggestion", "暗示术", 2, "action", 30, concentration=True, duration_sec=28800, components="VM"),
 }
 
+SORCERER_SPELLS = frozenset({
+    "burning_hands", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
+    "mage_hand", "magic_missile", "minor_illusion", "misty_step", "scorching_ray", "shield", "web",
+})
+
 
 def spell_entry(spell_id):
     return SPELLS[spell_id]
@@ -95,6 +101,7 @@ CLASSES = {
     "ranger": {"hit_die": 10, "saving_throws": ("str", "dex"), "spell_ability": "wis"},
     "warlock": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
     "monk": {"hit_die": 8, "saving_throws": ("str", "dex")},
+    "sorcerer": {"hit_die": 6, "saving_throws": ("con", "cha"), "spell_ability": "cha"},
 }
 
 EQUIPMENT = {
