@@ -44,6 +44,7 @@ SPELLS = {
     "eldritch_blast": Spell("Eldritch Blast", "魔能爆", 0, "action", 120, True, components="VS"),
     "faerie_fire": Spell("Faerie Fire", "妖火", 1, "action", 60, True, True, 60, "V"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
+    "dispel_magic": Spell("Dispel Magic", "解除魔法", 3, "action", 120, True, components="VS"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
@@ -77,7 +78,7 @@ SPELLS = {
 }
 
 SORCERER_SPELLS = frozenset({
-    "burning_hands", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
+    "burning_hands", "dispel_magic", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
     "mage_hand", "magic_missile", "minor_illusion", "misty_step", "ray_of_frost", "scorching_ray", "shatter",
     "shield", "thunderwave", "web",
 })
@@ -154,6 +155,14 @@ LEVEL_FOUR_SPELLS = {
     "sorcerer": ("ray_of_frost", "shatter"),
     "warlock": ("minor_illusion", "burning_hands"),
     "wizard": ("ray_of_frost", "burning_hands", "shatter"),
+}
+
+EXTRA_ATTACK_CLASSES = frozenset({"barbarian", "fighter", "paladin", "ranger", "monk"})
+
+LEVEL_FIVE_SPELLS = {
+    "bard": ("dispel_magic",), "cleric": ("dispel_magic",), "druid": ("dispel_magic",),
+    "paladin": ("lesser_restoration",), "sorcerer": ("fireball", "dispel_magic"),
+    "warlock": ("fireball", "dispel_magic"), "wizard": ("fireball", "dispel_magic"),
 }
 
 LEVEL_FOUR_SPELL_CAPS = {
