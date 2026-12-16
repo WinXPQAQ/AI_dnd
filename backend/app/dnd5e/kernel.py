@@ -1160,6 +1160,11 @@ class _Turn:
             "encounter_id": encounter_id, "status": "active", "template_id": template_id, "label": label,
             "roster": roster, "order": order, "index": 0, "round": 1, "scores": scores,
         }
+        # A sorcerer who wins initiative keeps the opener's casting limits.
+        # Another creature's first turn must allow the opener to react.
+        if order[0] != actor and self.state["turn_id"] in (
+                self.actors[actor].get("quickened_turn"), self.actors[actor].get("leveled_cast_turn")):
+            self.state["turn_id"] += 1
         self._turn_boundary(order[0], "start", reset_resources=False)
         self.event("mode_changed", actor, mode="turn_based", summary="进入回合制。")
 
@@ -3361,6 +3366,9 @@ class _Turn:
         if innate:
             frame["innate_sorcery"] = True
         if shield_pending:
+            # Entering a room may also open Shield before the sorcerer casts.
+            if self.settled_events is None and self.actors[target].get("class_id") == "sorcerer":
+                self.settled_events = []
             if self.settled_events is not None:
                 self.pending_event_cutoff = before_roll
             self.shield_window(target, frame, {"attack": [roll.to_dict() for roll in rolls]})
@@ -3938,6 +3946,10 @@ class _Turn:
 
     def record_spell_cast(self, actor, spell_id, spell, slot, metamagic, heightened_target=None, **details):
         cast = {}
+        if self.settled_events is None and (metamagic or spell_id == "burning_hands"
+                                            or sorcerer_spell(self.actors[actor], spell_id)):
+            # An exploration opener can reach a Shield window during automatic initiative.
+            self.settled_events = []
         if metamagic or spell_id == "burning_hands":
             cast["cast_id"] = f"cast:{self.state['event_seq'] + 1}"
         if metamagic:
@@ -4583,8 +4595,11 @@ class _Turn:
         next_frame = continuation.get("after") or {}
         is_ray = next_frame.get("kind") == "scorching_rays"
         keep_facts = not is_ray or next_frame.get("carry_hit_facts")
-        cutoff = self.pending_event_cutoff
-        for event in self.events[:cutoff]:
+        completed = self.events[:self.pending_event_cutoff]
+        # Preserve only the public shared result. The original dice have already been projected.
+        cone_totals = {e.payload["cast_id"]: e.rolls[0].total for e in completed
+                       if e.public and e.kind == "burning_hands_damage" and e.rolls}
+        for event in completed:
             if not event.public or not event.summary or event.kind == "attack_roll":
                 continue
             summary = {"kind": event.kind, "actor_id": event.actor_id,
@@ -4609,6 +4624,10 @@ class _Turn:
                     "metamagic", "cost", "gained", "direction", "heightened", "half", "cast_id",
                     "slots_left", "sorcery_points", "duration_sec", "dc_bonus", "uses", "innate_sorcery",
                 ) if key in event.payload}
+                if event.kind == "burning_hands_save":
+                    facts.update({key: event.payload[key] for key in ("dc", "danger_sense") if key in event.payload})
+                if event.kind == "spell_cast" and facts.get("cast_id") in cone_totals:
+                    facts["shared_total"] = cone_totals[facts["cast_id"]]
                 if facts:
                     summary["facts"] = facts
             self.settled_events.append(summary)

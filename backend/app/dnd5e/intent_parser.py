@@ -1613,6 +1613,11 @@ def _sorcerer_intent(empty, compact, state, rules):
     designated = None
     if meta:
         before, after = compact[:modifier.start()], compact[modifier.end():]
+        # Also accept “朝东施放燃烧之手，极效指定甲”. Keep the entire
+        # cast and target clause subject to the same validation as prefix notation.
+        if (meta == "heightened" and before.endswith(",") and re.search(_BURNING_HANDS, before, re.I)
+                and after.startswith(("指定", "选定", "选择"))):
+            before, after = "", before + after
         lead = _BONUS_LEAD if meta == "quickened" else _ACTION_LEAD
         before = re.sub(rf"^{lead}", "", before, count=1)
         price = r"[2二两]点?术法点"

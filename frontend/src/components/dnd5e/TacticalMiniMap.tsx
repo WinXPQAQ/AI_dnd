@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
 import {
@@ -643,6 +643,15 @@ export function TacticalMiniMap({
 }: TacticalMiniMapProps) {
   const [selectedPos, setSelectedPos] = useState<[number, number] | null>(null);
 
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+
+  // Keep the grid and then its selected action list in view inside a short HUD.
+  useLayoutEffect(() => {
+    const section = selectedPos ? actionsRef.current : canvasRef.current;
+    section?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selectedPos]);
+
   if (!map.cells || map.cells.length === 0) return null;
 
   let minX = Infinity;
@@ -711,7 +720,7 @@ export function TacticalMiniMap({
       data-testid="dnd-tactical-map"
       aria-label={onPrefillCommand ? '2D 战术态势图（点击可见格快速填入指令）' : '2D 战术态势图'}
     >
-      <div className={styles.canvasBox}>
+      <div ref={canvasRef} className={styles.canvasBox}>
         <svg
           className={styles.svg}
           width={Math.round(width * 1.25)}
@@ -1017,7 +1026,7 @@ export function TacticalMiniMap({
       </div>
 
       {selectedInfo && interactive && onPrefillCommand && (
-        <div className={styles.actionBar} data-testid="dnd-map-action-bar">
+        <div ref={actionsRef} className={styles.actionBar} data-testid="dnd-map-action-bar">
           <div className={styles.actionHead}>
             <span className={styles.actionTitle}>{selectedInfo.title}</span>
             <button

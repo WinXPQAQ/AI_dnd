@@ -164,7 +164,11 @@ def _cone_results(events, group, cast):
     level = cast.payload.get("slot_level")
     if not shared and cast.payload.get("carried") is True and type(level) is int and level in (1, 2):
         # A resumed cast retains its rank. Never infer the total from damage taken.
-        shared = f"，共享 {level + 2}d6 火焰伤害骰"
+        total = cast.payload.get("shared_total")
+        if type(total) is int and level + 2 <= total <= 6 * (level + 2):
+            shared = f"，共享火焰伤害骰 {level + 2}d6 掷出 {total} 点"
+        else:
+            shared = f"，共享 {level + 2}d6 火焰伤害骰"
     for i in group.get("damage", ()):
         damage = events[i]
         amount = damage.payload.get("amount")
