@@ -172,6 +172,14 @@ def _route_occupants(turn, actor, *, observation=False):
     return blocked, occupied
 
 
+def _route_grid(turn, actor):
+    # Use the same terrain the mover knows as the final move command.
+    if not _m26(turn.state):
+        return turn.grid
+    viewer = turn.state.get("player_id") if turn.actors[actor].get("team") == "party" else actor
+    return kernel.tactical_grid(turn.state, observer=viewer)
+
+
 def _zone_destination(turn, actor, zid):
     if not zid:
         return None
@@ -180,10 +188,11 @@ def _zone_destination(turn, actor, zid):
     blocked, occupied = _route_occupants(turn, actor)
     zone = zones[zid]
     candidates = []
-    for cell in sorted(turn.grid.cells):
+    grid = _route_grid(turn, actor)
+    for cell in sorted(grid.cells):
         if cell == tuple(origin) or cell in occupied or not _in_zone(cell, zone):
             continue
-        path = turn.grid.path(origin, cell, occupied=blocked)
+        path = grid.path(origin, cell, occupied=blocked)
         if path is not None:
             candidates.append((len(path), cell))
     return list(min(candidates)[1]) if candidates else None
@@ -203,9 +212,10 @@ def _destination(turn, actor, intent, objects, target):
         return dest
     blocked, occupied = _route_occupants(turn, actor)
     nearby = []
-    for cell in sorted(turn.grid.cells):
+    grid = _route_grid(turn, actor)
+    for cell in sorted(grid.cells):
         if distance_ft(cell, dest) == 5 and cell not in occupied:
-            path = turn.grid.path(origin, cell, occupied=blocked)
+            path = grid.path(origin, cell, occupied=blocked)
             if path is not None:
                 # Prefer a face-on approach to doors when two routes are equally short.
                 diagonal = cell[0] != dest[0] and cell[1] != dest[1]

@@ -659,7 +659,7 @@ def actor_silenced(state, actor):
 
 
 def aid_effect(state, actor):
-    if not m26_enabled(state) or state["actors"][actor].get("dead"):
+    if not m26_enabled(state):
         return None
     return max((effect for effect in active_area_effects(state, "aid") if actor in effect["targets"]),
                key=lambda effect: (effect["bonus"], effect["expires_at_sec"]), default=None)
@@ -675,10 +675,14 @@ def m26_area_anchor_ok(state, grid, actor, point, spell):
             and visible_cell(state, grid, actor, point) and grid.has_clear_path(origin, point))
 
 
+def _m26_hidden(state, actor):
+    row = state["actors"][actor]
+    return (row.get("hidden") or "hidden" in row.get("conditions", ())
+            or effect_key(state, actor, "hidden") is not None)
+
+
 def _m26_target_visible(state, grid, viewer, target):
-    row = state["actors"][target]
-    return (not row.get("hidden") and "hidden" not in row.get("conditions", ())
-            and effect_key(state, target, "hidden") is None and actor_visible(state, grid, viewer, target))
+    return not _m26_hidden(state, target) and actor_visible(state, grid, viewer, target)
 
 
 def aid_targets_refusal(state, grid, actor, targets):
@@ -1517,6 +1521,8 @@ def blindsight_reaches(state, grid, viewer, origin, dest):
 def actor_visible(state, grid, viewer, actor):
     if viewer is None or actor == viewer:
         return True
+    if m26_enabled(state) and _m26_hidden(state, actor):
+        return False
     origin = state["actors"].get(viewer, {}).get("pos")
     dest = state["actors"][actor].get("pos")
     return (blindsight_reaches(state, grid, viewer, origin, dest)
@@ -2772,8 +2778,9 @@ class _Turn:
         require(self.state["mode"] == "exploration" and type(seconds) is int and 0 < seconds <= 86400, "invalid_wait")
         if encounter.companion(self.state) is not None:
             require(self.actors[actor]["hp"] > 0, "incapacitated")
-        self.explore_seconds(seconds)
-        self.event("time_advanced", actor, seconds=seconds)
+        elapsed = self.explore_seconds(seconds, stop_on_aid=True)
+        summary = f"等待在 {elapsed} 秒后中断。" if elapsed < seconds else ""
+        self.event("time_advanced", actor, seconds=elapsed, summary=summary)
 
     def recover_consciousness(self, actor, args):
         self.keys(args)
@@ -2793,32 +2800,32 @@ class _Turn:
         hours = self.roller(actor).dice("1d4").total
         self.actors[actor]["stable_recover_at_sec"] = self.state["clock_sec"] + 3600 * hours
 
-    def explore_seconds(self, seconds, *, refresh=True, rescue=False):
-        previous_tick = self.state["clock_sec"] // 6
-        until = self.state["clock_sec"] + seconds
+    def explore_seconds(self, seconds, *, refresh=True, rescue=False, stop_on_aid=False):
+        start = self.state["clock_sec"]
+        previous_tick = start // 6
+        until = start + seconds
         for actor, row in self.actors.items():
             cell = row.get("pos")
             if cell is not None and (fire := burning_web_at(self.state, cell)) and fire["expires_at_sec"] <= until:
                 self.burning_web_damage(actor)
-        # A long wait, march or rest cannot freeze a dying companion. In
-        # explicit rescue the companion acts before the two death saves.
-        ally = encounter.companion(self.state)
-        if ally is not None and not rescue and not self.state.get("encounter"):
-            tick = (previous_tick + 1) * 6
-            # An unseen death-save sequence lasts at most five rolls. Split
-            # those same clock boundaries even for a healthy lost companion,
-            # or public summon expirations can change order and disclose it.
-            split = self.grid.lighting_enabled and not self.visible("ally")
-            while tick <= until and (
-                split and tick <= (previous_tick + 5) * 6
-                or ally["hp"] == 0 and ally.get("death_saves")
-                and not ally.get("stable") and "dead" not in self.conditions("ally")
-            ):
-                self.advance_clock(tick - self.state["clock_sec"])
-                self.death_save("ally")
-                tick += 6
+        # Aid can drop a resting character to zero. Resolve each expiration
+        # at its own clock boundary, then process any subsequent death saves.
+        if m26_enabled(self.state):
+            deadlines = {effect["expires_at_sec"] for effect in self.effects.values()
+                         if effect["kind"] == "aid" and self.state["clock_sec"] < effect["expires_at_sec"] < until}
+            pc = self.state.get("player_id")
+            for deadline in sorted(deadlines):
+                active = stop_on_aid and pc in self.actors and self.actors[pc]["hp"] > 0
+                self.explore_until(deadline, rescue)
+                if active and self.actors[pc]["hp"] == 0:
+                    # Preserve manual rescue/death saves. The companion cannot
+                    # collect a full rest when the party stopped partway.
+                    if self.rest_interruptions is not None:
+                        self.rest_interruptions.update((pc, "ally"))
+                    until = deadline
+                    break
         if not seconds or self.state["clock_sec"] < until:
-            self.advance_clock(until - self.state["clock_sec"])
+            self.explore_until(until, rescue)
         ticks = self.state["clock_sec"] // 6 - previous_tick
         if ticks and encounter.status(self.state) != "paused":
             # An actual exploration interval can start a fresh action window. A
@@ -2831,6 +2838,33 @@ class _Turn:
             if refresh:
                 for person, row in self.actors.items():
                     row["resources"] = _new_resources(self.speed(person))
+        return self.state["clock_sec"] - start
+
+    def explore_until(self, until, rescue):
+        start = self.state["clock_sec"]
+        previous_tick = start // 6
+        # A long wait, march or rest cannot freeze a dying companion. In
+        # explicit rescue the companion acts before the two death saves.
+        ally = encounter.companion(self.state)
+        if ally is not None and not rescue and not self.state.get("encounter"):
+            tick = (previous_tick + 1) * 6
+            # An unseen death-save sequence lasts at most five rolls. Split
+            # those same clock boundaries even for a healthy lost companion,
+            # or public summon expirations can change order and disclose it.
+            split = (self.grid.lighting_enabled or m26_enabled(self.state)) and not self.visible("ally")
+            while tick <= until and (
+                split and tick <= (previous_tick + 5) * 6
+                or ally["hp"] == 0 and ally.get("death_saves")
+                and not ally.get("stable") and "dead" not in self.conditions("ally")
+            ):
+                # A fall caused by Aid expiring on this tick starts saves on the next one.
+                was_downed = ally["hp"] == 0
+                self.advance_clock(tick - self.state["clock_sec"])
+                if was_downed or not m26_enabled(self.state):
+                    self.death_save("ally")
+                tick += 6
+        if start == until or self.state["clock_sec"] < until:
+            self.advance_clock(until - self.state["clock_sec"])
 
     def advance_clock(self, seconds):
         self.refresh_attunements()
@@ -3365,14 +3399,15 @@ class _Turn:
         companion = self.resting_companion(actor)
         self.rest_interruptions = set() if target is not None or m22_enabled(self.state) else None
         try:
-            self.explore_seconds(3600)
+            elapsed = self.explore_seconds(3600, stop_on_aid=True)
             interrupted = self.rest_interruptions or set()
         finally:
             self.rest_interruptions = None
         if actor in interrupted or (target is not None and attunement_refusal(
             self.state, self.grid, actor, target, remove=remove
         )):
-            self.event("short_rest_interrupted", actor, summary=f"{self.name(actor)}的短休中断。")
+            details = {"seconds": elapsed} if elapsed < 3600 else {}
+            self.event("short_rest_interrupted", actor, summary=f"{self.name(actor)}的短休中断。", **details)
             if companion and companion not in interrupted and self.resting_companion(actor):
                 self.apply_short_rest(companion, self.hit_dice_left(companion), {})
             return
@@ -3891,12 +3926,13 @@ class _Turn:
         ally_last = self.actors[companion].get("last_long_rest_at_sec") if companion else None
         self.rest_interruptions = set() if m24_enabled(self.state) else None
         try:
-            self.explore_seconds(8 * 3600)
+            elapsed = self.explore_seconds(8 * 3600, stop_on_aid=True)
             interrupted = self.rest_interruptions or set()
         finally:
             self.rest_interruptions = None
         if actor in interrupted or m24_enabled(self.state) and self.actors[actor]["hp"] <= 0:
-            self.event("long_rest_interrupted", actor, summary=f"{self.name(actor)}的长休中断。")
+            details = {"seconds": elapsed} if elapsed < 8 * 3600 else {}
+            self.event("long_rest_interrupted", actor, summary=f"{self.name(actor)}的长休中断。", **details)
         else:
             self.apply_long_rest(actor)
         if (companion and companion not in interrupted
@@ -8210,6 +8246,8 @@ class _Turn:
         elif delta < 0:
             row["hp"] = max(0, min(row["max_hp"], before + delta))
         if delta < 0 and (row["max_hp"] == 0 or before > 0 and row["hp"] == 0):
+            if self.rest_interruptions is not None:
+                self.rest_interruptions.add(target)
             row.pop("stable", None)
             row.pop("stable_recover_at_sec", None)
             if row["max_hp"] == 0 or not row.get("death_saves"):

@@ -914,7 +914,7 @@ class Dnd5eEngine:
             and not actor.get("dead")
             and (actor.get("hp", 1) > 0 or aid == "ally" or actor.get("team") == "party")
         ]
-        def _item_state(obj: dict[str, Any]) -> str:
+        def _item_state(oid: str, obj: dict[str, Any]) -> str:
             if obj.get("requires_attunement"):
                 if obj.get("attuned_to") == "pc":
                     if obj.get("wearable") and obj.get("worn_by") == "pc":
@@ -925,19 +925,14 @@ class Dnd5eEngine:
                 return f"魔法 +{obj['attack_bonus_mod']}"
             if obj.get("magical") and obj.get("shield"):
                 return "已装备·AC+3" if obj.get("worn_by") == "pc" else "魔法盾牌·未装备"
-            if (
-                obj.get("wand")
-                and type(obj.get("charges")) is int
-                and type(obj.get("max_charges", 7)) is int
-                and 0 <= obj["charges"] <= obj.get("max_charges", 7)
-            ):
-                return f"充能 {obj['charges']}/{obj.get('max_charges', 7)}"
+            if kernel.wand_instance(self.state, "pc", oid) is not None:
+                return f"充能 {obj['charges']}/{obj['max_charges']}"
             if obj.get("equipment_id") == "revivify_diamond":
                 return "300gp 耗材"
             return f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""
 
         inventory = [
-            {"id": oid, "name": obj.get("name", oid), "state": _item_state(obj)}
+            {"id": oid, "name": obj.get("name", oid), "state": _item_state(oid, obj)}
             for oid, obj in (self.state.get("objects") or {}).items()
             if obj.get("holder") == "pc" and not obj.get("spent")
         ]

@@ -52,6 +52,7 @@ export function explicitSlotZh(slot: number): string {
 export function canOfferShieldOfFaith(dnd: Dnd5eView | undefined, slot: number | null): boolean {
   return Boolean(
     dnd &&
+      !dnd.silenced &&
       (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
       dnd.actor.prepared?.some((s) => s.includes('虔诚护盾')) &&
       slot !== null &&
@@ -63,6 +64,7 @@ export function canOfferShieldOfFaith(dnd: Dnd5eView | undefined, slot: number |
 export function canOfferHuntersMarkFree(dnd: Dnd5eView | undefined): boolean {
   return Boolean(
     dnd &&
+      !dnd.silenced &&
       (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
       (dnd.favored_enemy_uses?.current ?? 0) > 0 &&
       dnd.actor.prepared?.some((s) => s.includes('猎人印记')) &&
@@ -73,6 +75,7 @@ export function canOfferHuntersMarkFree(dnd: Dnd5eView | undefined): boolean {
 export function canOfferHuntersMarkPaid(dnd: Dnd5eView | undefined, slot: number | null): boolean {
   return Boolean(
     dnd &&
+      !dnd.silenced &&
       (dnd.economy.bonus_action || (!tracksTurnEconomy(dnd) && !dnd.economy.action)) &&
       (dnd.favored_enemy_uses?.current ?? 0) === 0 &&
       dnd.actor.prepared?.some((s) => s.includes('猎人印记')) &&
@@ -84,6 +87,7 @@ export function canOfferHuntersMarkPaid(dnd: Dnd5eView | undefined, slot: number
 export function canOfferLongstrider(dnd: Dnd5eView | undefined, slot: number | null): boolean {
   return Boolean(
     dnd &&
+      !dnd.silenced &&
       (!tracksTurnEconomy(dnd) || dnd.economy.action) &&
       dnd.actor.prepared?.some((s) => s.includes('大步奔行')) &&
       slot !== null &&
@@ -94,6 +98,7 @@ export function canOfferLongstrider(dnd: Dnd5eView | undefined, slot: number | n
 export function canOfferHex(dnd: Dnd5eView | undefined, slot: number | null): boolean {
   return Boolean(
     dnd &&
+      !dnd.silenced &&
       dnd.economy.bonus_action &&
       !dnd.economy.leveled_slot_used_this_turn &&
       dnd.actor.prepared?.some((s) => s.includes('脆弱诅咒')) &&
@@ -404,7 +409,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasLongstrider = canOfferLongstrider(dnd, slot1Level);
     const hasHex = canOfferHex(dnd, slot1Level);
     const hasScorchingRay = prepared.some((s) => s.includes('灼热射线')) && hasSlot2;
-    const hasSpiritualWeaponSpell = canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
+    const hasSpiritualWeaponSpell = !isSilenced && canBonusAct && prepared.some((s) => s.includes('灵体武器')) && hasSlot2;
     const spiritualWeapon = dnd.summons.find(
       (s) => s.kind === 'spiritual_weapon' || s.name.includes('灵体武器'),
     );
@@ -413,7 +418,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const hasGrease = prepared.some((s) => s.includes('油腻')) && hasSlot1;
     const hasGuidingBolt = prepared.some((s) => s.includes('曳光')) && hasSlot1;
     const hasBless = canMagicAct && prepared.some((s) => s.includes('祝福')) && hasSlot1 && !dnd.concentration;
-    const hasHealingWord = canBonusAct && prepared.some((s) => s.includes('治疗真言')) && hasSlot1;
+    const hasHealingWord = !isSilenced && canBonusAct && prepared.some((s) => s.includes('治疗真言')) && hasSlot1;
     const hasCureWounds = canMagicAct && prepared.some((s) => s.includes('疗伤')) && hasSlot1;
     const mapTokens = dnd.tactical_map?.tokens ?? [];
     const mapCells = dnd.tactical_map?.cells ?? [];
@@ -684,6 +689,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             }
           }
           if (
+            !isSilenced &&
             dnd.can_quicken_spell &&
             !dnd.economy.leveled_slot_used_this_turn &&
             !dnd.economy.quickened_used_this_turn &&
@@ -1016,19 +1022,19 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         }
       }
       if (dnd.can_ready && !hostile) {
-        if (isWizard) {
+        if (!isSilenced && isWizard) {
           chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
-        } else if (isSorcerer && cantrips.some((s) => s.includes('火焰箭'))) {
+        } else if (!isSilenced && isSorcerer && cantrips.some((s) => s.includes('火焰箭'))) {
           chips.push({ label: '预备火焰箭', text: '预备火焰箭，有敌人现身就射击', kind: 'item' });
-        } else if (isWarlock && cantrips.some((s) => s.includes('魔能爆'))) {
+        } else if (!isSilenced && isWarlock && cantrips.some((s) => s.includes('魔能爆'))) {
           chips.push({ label: '预备魔能爆', text: '预备魔能爆，有敌人现身就施放', kind: 'item' });
-        } else if (isCleric) {
+        } else if (!isSilenced && isCleric) {
           chips.push({ label: '预备圣火术', text: '预备圣火术，有敌人现身就施放', kind: 'item' });
         } else if (isRanger && hasLongbow) {
           chips.push({ label: '预备长弓', text: '预备长弓，有敌人现身就射击', kind: 'combat_attack' });
         } else if (isBard && hasShortbow) {
           chips.push({ label: '预备短弓', text: '预备短弓，有敌人现身就射击', kind: 'combat_attack' });
-        } else if (isDruid && !inWildShape && cantrips.some((s) => s.includes('星辰微光') || s.includes('星光微曳'))) {
+        } else if (!isSilenced && isDruid && !inWildShape && cantrips.some((s) => s.includes('星辰微光') || s.includes('星光微曳'))) {
           chips.push({ label: '预备星辰微光', text: '预备星辰微光，有敌人现身就施放', kind: 'item' });
         } else if (!inWildShape && primaryMelee) {
           chips.push({
@@ -1204,7 +1210,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         });
       }
       const lightableBrazierCombat = mapTokens.find(
-        (t) => t.kind === 'object' && (t.light_ok || t.fire_bolt_light_ok),
+        (t) => t.kind === 'object' && (t.light_ok || (!isSilenced && t.fire_bolt_light_ok)),
       );
       if (lightableBrazierCombat && chips.length < 4) {
         chips.push({
@@ -1340,13 +1346,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-      } else if (canMagicAct && hand?.holding) {
+      } else if (canAction && hand?.holding) {
         chips.push({
           label: `法师之手放下${hand.holding}`,
           text: `让法师之手把${hand.holding}放在我脚下`,
           kind: 'item',
         });
-      } else if (canMagicAct) {
+      } else if (canAction && hand) {
         if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
           chips.push({
             label: `法师之手取${visibleKeyTok.label}`,
@@ -1402,13 +1408,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-      } else if (canMagicAct && hand?.holding) {
+      } else if (canAction && hand?.holding) {
         chips.push({
           label: `法师之手放下${hand.holding}`,
           text: `让法师之手把${hand.holding}放在我脚下`,
           kind: 'item',
         });
-      } else if (canMagicAct && hand) {
+      } else if (canAction && hand) {
         if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
           chips.push({
             label: `法师之手取${visibleKeyTok.label}`,
@@ -1475,13 +1481,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-      } else if (canMagicAct && hand?.holding) {
+      } else if (canAction && hand?.holding) {
         chips.push({
           label: `法师之手放下${hand.holding}`,
           text: `让法师之手把${hand.holding}放在我脚下`,
           kind: 'item',
         });
-      } else if (canMagicAct && hand) {
+      } else if (canAction && hand) {
         if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
           chips.push({
             label: `法师之手取${visibleKeyTok.label}`,
@@ -1575,13 +1581,13 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             kind: 'item',
           });
         }
-      } else if (canMagicAct && hand?.holding) {
+      } else if (canAction && hand?.holding) {
         chips.push({
           label: `法师之手放下${hand.holding}`,
           text: `让法师之手把${hand.holding}放在我脚下`,
           kind: 'item',
         });
-      } else if (canMagicAct && hand) {
+      } else if (canAction && hand) {
         if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
           chips.push({
             label: `法师之手取${visibleKeyTok.label}`,
@@ -2062,7 +2068,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       });
     }
     const lightableBrazierExplore = mapTokens.find(
-      (t) => t.kind === 'object' && (t.light_ok || t.fire_bolt_light_ok),
+      (t) => t.kind === 'object' && (t.light_ok || (!isSilenced && t.fire_bolt_light_ok)),
     );
     if (lightableBrazierExplore && chips.length < 4) {
       chips.push({

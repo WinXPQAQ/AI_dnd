@@ -176,7 +176,7 @@ function buildTileActions(
     if (cellInfo?.web_ok && slot2 !== null) {
       chips.push({ label: `施放${p2}蛛网术`, command: `在(${x},${y})施放${p2}蛛网术` });
     }
-    if (cellInfo?.web_ignitable) {
+    if (!isSilenced && cellInfo?.web_ignitable) {
       chips.push({ label: '点燃蛛网', command: `用火焰箭点燃(${x},${y})的蛛网` });
     }
     if (cellInfo?.entangle_ok && (isDruid ? canDruidMagicAct && druidSlot1 !== null : slot1 !== null)) {
@@ -427,7 +427,7 @@ function buildTileActions(
         if (swReachable) {
           chips.push({ label: '灵体武器攻击', command: `让灵体武器攻击${hostile.label}` });
         }
-      } else if (prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
+      } else if (!isSilenced && prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
         chips.push({ label: `${p2}召唤灵体武器`, command: `对${hostile.label}施放${p2}灵体武器` });
       }
     }
@@ -529,6 +529,7 @@ function buildTileActions(
       }
     }
     if (
+      !isSilenced &&
       dnd?.can_quicken_spell &&
       !dnd.economy.leveled_slot_used_this_turn &&
       !dnd.economy.quickened_used_this_turn
@@ -857,11 +858,11 @@ function buildTileActions(
       chips.push({ label: `${lsp}大步奔行`, command: `对自己施放${lsp}大步奔行` });
     }
     if (dnd?.can_ready && inCombat) {
-      if (cantrips.some((s) => s.includes('火焰箭'))) {
+      if (!isSilenced && cantrips.some((s) => s.includes('火焰箭'))) {
         chips.push({ label: '预备火焰箭', command: '预备火焰箭，有敌人现身就射击' });
-      } else if (cantrips.some((s) => s.includes('魔能爆'))) {
+      } else if (!isSilenced && cantrips.some((s) => s.includes('魔能爆'))) {
         chips.push({ label: '预备魔能爆', command: '预备魔能爆，有敌人现身就施放' });
-      } else if (cantrips.some((s) => s.includes('圣火'))) {
+      } else if (!isSilenced && cantrips.some((s) => s.includes('圣火'))) {
         chips.push({ label: '预备圣火术', command: '预备圣火术，有敌人现身就施放' });
       }
       const melee = weapons.find(
@@ -911,7 +912,7 @@ function buildTileActions(
     if (!inWildShape && injured && (!inCombat || canBonusAct) && hasHealingPotion) {
       chips.push({ label: '喝治疗药水', command: '喝下治疗药水' });
     }
-    if (!inWildShape && injured && prepared.some((s) => s.includes('治疗真言'))) {
+    if (!inWildShape && !isSilenced && injured && prepared.some((s) => s.includes('治疗真言'))) {
       if (dnd?.actor.class_name === '吟游诗人' || isDruid) {
         const strictSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
         if (dnd.economy.bonus_action && strictSlot1 !== null) {
@@ -952,14 +953,15 @@ function buildTileActions(
   // Moving Hex can spend the bonus without spending a slot. A fresh main
   // action prevents the exploration host from auto-waiting for the bonus.
   const mistyBonus = dnd?.economy.bonus_action || (!tracked && !dnd?.economy.action);
-  const canTeleport = !grate && !obscured && mistyBonus && slot2 !== null &&
+  const canTeleport = !isSilenced && !grate && !obscured && mistyBonus && slot2 !== null &&
     distFt <= 30 && prepared.some((s) => s.includes('迷踪步'));
 
   if (objectsAtCell.length > 0) {
     const objNames = objectsAtCell.map((item) => item.label).join('、');
     const label = pc ? `${pc.label} · ${objNames}` : objNames;
     const title = `${label} (${x},${y}) · ${distFt}ft`;
-    const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
+    const canUseMageHand = canAnyMagicAct && cantrips.some((s) => s.includes('法师之手')) &&
+      (!isSilenced || dnd?.summons?.some((s) => s.kind === 'mage_hand'));
     const relicId = dnd?.objective?.relic_id;
     const watchLever = objectsAtCell.some((item) => item.id === 'gate_lever' || item.id === 'seal_lever');
     const unlocked = ['open_door', 'claim_relic', 'defeat_guardian'].includes(dnd?.objective?.kind ?? '');
@@ -984,7 +986,7 @@ function buildTileActions(
         if (item.extinguish_ok) {
           chips.unshift({ label: `熄灭${item.label}`, command: `熄灭${item.label}` });
         }
-        if (item.fire_bolt_light_ok) {
+        if (!isSilenced && item.fire_bolt_light_ok) {
           chips.push({ label: `火焰箭点燃${item.label}`, command: `用火焰箭点燃${item.label}` });
         }
         const canApproachBrazier = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate;
@@ -1001,7 +1003,7 @@ function buildTileActions(
             addedMove = true;
           }
         }
-        if (hasMageHand && canMagicAct && distFt <= 30) {
+        if (canUseMageHand && distFt <= 30) {
           const handVerb = item.label.includes('绳') ? '拉动' : '拨动';
           chips.push({ label: `法师之手${handVerb}`, command: `让法师之手${handVerb}${item.label}` });
         }
@@ -1025,7 +1027,7 @@ function buildTileActions(
         const canHandLift =
           item.hand_liftable !== undefined
             ? item.hand_liftable
-            : hasMageHand && canMagicAct && distFt <= 30;
+            : canUseMageHand && distFt <= 30;
         if (canHandLift) {
           chips.push({
             label: objectsAtCell.length > 1 ? `法师之手取${item.label}` : '法师之手拾取',
@@ -1074,7 +1076,7 @@ function buildTileActions(
     chips.push({ label: '迷踪步传送', command: `用迷踪步传送到(${x},${y})` });
   }
   if (!grate && !obscured && canBonusAct) {
-    if (!spiritualWeapon && prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
+    if (!isSilenced && !spiritualWeapon && prepared.some((s) => s.includes('灵体武器')) && slot2 !== null && distFt <= 60) {
       chips.push({ label: `${p2}召唤灵体武器`, command: `在(${x},${y})施放${p2}灵体武器` });
     } else if (
       spiritualWeapon?.pos &&
@@ -1089,7 +1091,7 @@ function buildTileActions(
   if (!inWildShape && !grate && canMainAct && oilName && distFt <= 5 && !oilAt(map, x, y)) {
     chips.push({ label: '泼洒灯油', command: `把${oilName}泼在(${x},${y})` });
   }
-  if (canMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
+  if (canAnyMagicAct && cantrips.some((s) => s.includes('次级幻象')) && distFt <= 30 && chips.length < 4) {
     chips.push({ label: '次级幻象', command: `用次级幻象在(${x},${y})制造一个木箱` });
   }
   if (grate && !chips.length) return { title, chips, note: '栅栏占据此格，无法在此落脚' };

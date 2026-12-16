@@ -579,7 +579,9 @@ export function DndStatusHud({
               )}
               {dnd.companion.conditions && dnd.companion.conditions.length > 0 && (
                 <span className={styles.companionCond}>
-                  {dnd.companion.conditions.join('·')}
+                  {dnd.companion.conditions
+                    .map((id) => dnd.companion?.silenced && id === 'deafened' ? '耳聋' : id)
+                    .join('·')}
                 </span>
               )}
               {dnd.companion.hasted && (
