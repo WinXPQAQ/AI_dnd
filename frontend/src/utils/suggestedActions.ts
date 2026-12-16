@@ -293,7 +293,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
     const tracked = tracksTurnEconomy(dnd);
     const canMagicAct = !tracked || dnd.economy.action;
-    const canWeaponAct = canMagicAct || dnd.economy.extra_action;
+    const canWeaponAct =
+      canMagicAct || Boolean(dnd.economy.extra_action) || Boolean(dnd.economy.attack_action_remaining);
     const canBonusAct = !tracked || dnd.economy.bonus_action;
     const features = dnd.features ?? [];
     const hasSecondWind = features.some((f) => f.id === 'second_wind' && f.uses > 0);
@@ -1797,11 +1798,20 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     }
 
     if (dnd.can_level_up) {
-      chips.unshift({
-        label: '升至4级·属性提升',
-        text: '升至4级并选择属性提升',
-        kind: 'upgrade',
-      });
+      const targetLvl = dnd.level_up_info?.target_level ?? dnd.actor.level + 1;
+      if (targetLvl >= 5) {
+        chips.unshift({
+          label: '升至5级',
+          text: '升至5级',
+          kind: 'upgrade',
+        });
+      } else {
+        chips.unshift({
+          label: '升至4级·属性提升',
+          text: '升至4级并选择属性提升',
+          kind: 'upgrade',
+        });
+      }
     }
     const attunableHeld = (dnd.magic_items ?? []).filter((it) => it.can_attune);
     for (const item of attunableHeld.slice(0, 2)) {
@@ -1848,6 +1858,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         t.kind === 'object' &&
         (t.id === 'cloak_of_protection' ||
           t.id === 'stone_of_good_luck' ||
+          t.id === 'mace_plus_1' ||
           t.requires_attunement) &&
         distFtTo(t.pos) <= 5,
     );

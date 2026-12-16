@@ -9,7 +9,7 @@
     "summary": "风雪孤塔中，邪教狂信徒借暗影与冰面据守卫厅与塔顶祭坛。点燃火盆驱散黑暗、善用石柱掩护，攻破施法首领的专注夺回寒鸦冰晶圣印。",
     "level_range": [
       1,
-      4
+      5
     ],
     "theme": "ember_road",
     "objective_spec": {
@@ -142,7 +142,9 @@
       }
     ],
     "m22_rules": true,
-    "milestone_encounter_id": "watch_vanguard"
+    "milestone_encounter_id": "watch_vanguard",
+    "m23_rules": true,
+    "level5_door_id": "north_door"
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -208,7 +210,7 @@
         "西侧偏室",
         "补给室"
       ],
-      "scene": "狭小避风的药房石窗透入清冷微光，木架与药案上放着哨塔霜铁钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）与药房灯油壶（0,5），木柜旁搭着一件防护斗篷（0,6）并搁着一枚幸运石（1,7）。",
+      "scene": "狭小避风的药房石窗透入清冷微光，木架与药案上放着哨塔霜铁钥匙（1,6）、治疗药水（1,4）、强效治疗药水（0,4）与药房灯油壶（0,5），木柜旁搭着防护斗篷（0,6）、搁着幸运石（1,7）并斜倚着一柄 +1 钉头锤（0,7）。",
       "ambience": "干草药与冷松脂的气息混在微凉的空气里。",
       "light": "dim",
       "bounds": [
@@ -1043,6 +1045,31 @@
       "requires_attunement": true,
       "wearable": false,
       "attuned_to": null,
+      "worn_by": null
+    },
+    "mace_plus_1": {
+      "id": "mace_plus_1",
+      "equipment_id": "mace_plus_1",
+      "weapon_id": "mace",
+      "name": "+1 钉头锤",
+      "aliases": [
+        "+1 钉头锤",
+        "+1钉头锤",
+        "加一钉头锤",
+        "魔法钉头锤"
+      ],
+      "holder": "west_apothecary",
+      "zone": "west_apothecary",
+      "pos": [
+        0,
+        7
+      ],
+      "weight_lb": 4.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "attack_bonus_mod": 1,
+      "damage_bonus_mod": 1,
       "worn_by": null
     }
   },

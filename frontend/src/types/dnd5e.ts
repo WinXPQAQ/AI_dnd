@@ -57,6 +57,12 @@ export interface DndRollRecord {
   cloak_of_protection?: boolean;
   stone_of_good_luck?: boolean;
   alert_feat?: boolean;
+  fireball?: boolean;
+  dispel_magic?: boolean;
+  stunning_strike?: boolean;
+  uncanny_dodge?: boolean;
+  sear_undead?: boolean;
+  magical_weapon?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -68,6 +74,7 @@ export interface DndSpellSlotTier {
 export interface DndActionEconomy {
   action: boolean;
   extra_action?: boolean;
+  attack_action_remaining?: number;
   bonus_action: boolean;
   reaction: boolean;
   movement_remaining_ft: number;
@@ -148,9 +155,11 @@ export interface DndActorSheet {
   prepared?: string[];
   weapons?: {
     id: string;
+    instance_id?: string;
     name: string;
     damage_dice?: string;
     damage_type?: string;
+    magical?: boolean;
     quantity?: number;
     thrown_range_ft?: number | null;
     thrown_long_range_ft?: number | null;
@@ -211,6 +220,7 @@ export interface DndTacticalCell {
   lands_aid_ally_ok?: boolean;
   moonbeam_ok?: boolean;
   moonbeam_move_ok?: boolean;
+  fireball_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -273,6 +283,7 @@ export interface DndTacticalToken {
   concentration?: DndConcentration | null;
   can_grant_bardic_inspiration?: boolean;
   bardic_inspiration?: { die: number; remaining_sec: number } | null;
+  dispel_ok?: boolean;
 }
 
 export type DndCompanionStance = 'balanced' | 'guard' | 'aggressive';
@@ -307,6 +318,8 @@ export interface DndTacticalArea {
   kind: 'grease' | 'oil' | 'burning_oil' | 'web' | 'burning_web' | 'fog_cloud' | 'entangle' | 'moonbeam' | string;
   cells: [number, number][];
   remaining_sec?: number;
+  effect_id?: string;
+  dispel_ok?: boolean;
 }
 
 export interface DndTacticalMap {
@@ -325,10 +338,11 @@ export interface DndLevelUpFeatOption {
 
 export interface DndLevelUpInfo {
   target_level: number;
-  primary_ability: string;
-  primary_ability_label: string;
+  primary_ability?: string;
+  primary_ability_label?: string;
   hp_preview_base: number;
-  feat_options: DndLevelUpFeatOption[];
+  feat_options?: DndLevelUpFeatOption[];
+  summary?: string;
 }
 
 export interface DndFeatEntry {
@@ -364,6 +378,8 @@ export interface DndMagicItemView {
   can_unattune: boolean;
   can_drink?: boolean;
   can_feed_ally?: boolean;
+  weapon_id?: string;
+  weapon_instance_id?: string;
   summary: string;
 }
 
@@ -475,6 +491,9 @@ export interface Dnd5eView {
   companion_stance?: DndCompanionStance | string;
   can_change_companion_stance?: boolean;
   can_grant_bardic_inspiration?: boolean;
+  can_font_of_inspiration_slots?: number[];
+  can_wild_resurgence_shape_slots?: number[];
+  can_wild_resurgence_slot?: boolean;
   lighting_enabled?: boolean;
   can_advance_rescue?: boolean;
   can_level_up?: boolean;

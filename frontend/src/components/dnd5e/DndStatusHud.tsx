@@ -256,6 +256,15 @@ export function DndStatusHud({
               额外动作
             </span>
           )}
+          {typeof economy.attack_action_remaining === 'number' && economy.attack_action_remaining > 0 && (
+            <span
+              className={`${styles.pip} ${styles.pipExtra}`}
+              title={`额外攻击：本 Attack 动作还剩 ${economy.attack_action_remaining} 次武器/徒手攻击（中间可移动或切换目标）`}
+              data-testid="dnd-extra-attack-pip"
+            >
+              余 {economy.attack_action_remaining} 击
+            </span>
+          )}
           <span
             className={`${styles.pip} ${economy.bonus_action ? styles.pipBonus : styles.pipSpent}`}
             title={economy.bonus_action ? '附赠动作可用' : '附赠动作已消耗'}
@@ -339,58 +348,82 @@ export function DndStatusHud({
         </div>
       )}
 
-      {dnd.can_level_up && !dnd.pending && !defeated && (
-        <div
-          className={styles.levelUpRow}
-          data-testid="dnd-level-up-banner"
-          aria-label="里程碑升级可用"
-        >
-          <span className={styles.levelUpLabel}>
-            <Sparkles size={12} aria-hidden="true" />
-            <strong>
-              里程碑达成 · 可升至 {dnd.level_up_info?.target_level ?? actor.level + 1} 级
-            </strong>
-            {dnd.level_up_info?.primary_ability_label && (
-              <span className={styles.levelUpHint}>
-                {onPrefillCommand && actor.abilities && Object.values(actor.abilities).every(n => n % 2 === 0)
-                  ? '两项各 +1，调整值不变'
-                  : `主属性：${dnd.level_up_info.primary_ability_label}+2`}
+      {dnd.can_level_up && !dnd.pending && !defeated && (() => {
+        const targetLvl = dnd.level_up_info?.target_level ?? actor.level + 1;
+        const isLv5 = targetLvl >= 5;
+        return (
+          <div
+            className={styles.levelUpRow}
+            data-testid="dnd-level-up-banner"
+            aria-label="里程碑升级可用"
+          >
+            <span className={styles.levelUpLabel}>
+              <Sparkles size={12} aria-hidden="true" />
+              <strong>
+                里程碑达成 · 可升至 {targetLvl} 级
+              </strong>
+              {isLv5 ? (
+                <span className={styles.levelUpHint}>
+                  {dnd.level_up_info?.summary || '熟练加值 +3 · Tier-2 职业特性与戏法/环位跃升'}
+                </span>
+              ) : (
+                dnd.level_up_info?.primary_ability_label && (
+                  <span className={styles.levelUpHint}>
+                    {onPrefillCommand && actor.abilities && Object.values(actor.abilities).every(n => n % 2 === 0)
+                      ? '两项各 +1，调整值不变'
+                      : `主属性：${dnd.level_up_info.primary_ability_label}+2`}
+                  </span>
+                )
+              )}
+            </span>
+            {onPrefillCommand && (
+              <span className={styles.levelUpActions}>
+                {isLv5 ? (
+                  <button
+                    type="button"
+                    className={styles.levelUpBtn}
+                    disabled={busy}
+                    data-testid="dnd-level-up-lv5-btn"
+                    onClick={() => onPrefillCommand('升至5级')}
+                  >
+                    升至 5 级
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.levelUpBtn}
+                      disabled={busy}
+                      data-testid="dnd-level-up-asi-btn"
+                      onClick={() => onPrefillCommand('升至4级并选择属性提升')}
+                    >
+                      属性提升 ({dnd.level_up_info?.primary_ability_label ?? '主属性'}+2)
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.levelUpBtn}
+                      disabled={busy}
+                      data-testid="dnd-level-up-alert-btn"
+                      onClick={() => onPrefillCommand('升至4级并选择警觉专长')}
+                    >
+                      警觉
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.levelUpBtn}
+                      disabled={busy}
+                      data-testid="dnd-level-up-savage-btn"
+                      onClick={() => onPrefillCommand('升至4级并选择凶猛攻击者专长')}
+                    >
+                      凶猛攻击者
+                    </button>
+                  </>
+                )}
               </span>
             )}
-          </span>
-          {onPrefillCommand && (
-            <span className={styles.levelUpActions}>
-              <button
-                type="button"
-                className={styles.levelUpBtn}
-                disabled={busy}
-                data-testid="dnd-level-up-asi-btn"
-                onClick={() => onPrefillCommand('升至4级并选择属性提升')}
-              >
-                属性提升 ({dnd.level_up_info?.primary_ability_label ?? '主属性'}+2)
-              </button>
-              <button
-                type="button"
-                className={styles.levelUpBtn}
-                disabled={busy}
-                data-testid="dnd-level-up-alert-btn"
-                onClick={() => onPrefillCommand('升至4级并选择警觉专长')}
-              >
-                警觉
-              </button>
-              <button
-                type="button"
-                className={styles.levelUpBtn}
-                disabled={busy}
-                data-testid="dnd-level-up-savage-btn"
-                onClick={() => onPrefillCommand('升至4级并选择凶猛攻击者专长')}
-              >
-                凶猛攻击者
-              </button>
-            </span>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {dnd.companion && (
         <div
@@ -968,12 +1001,13 @@ export function DndStatusHud({
                   {actor.weapons
                     .map((w) => {
                       const dmg = w.damage_dice ? `${w.name}(${w.damage_dice})` : w.name;
+                      const mag = w.magical && !w.name.includes('+1') ? '[魔法+1]' : '';
                       const qty = typeof w.quantity === 'number' ? `×${w.quantity}` : '';
                       const thr =
                         typeof w.thrown_range_ft === 'number'
                           ? `[投掷${w.thrown_range_ft}/${w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft]`
                           : '';
-                      return `${dmg}${qty}${thr}`;
+                      return `${dmg}${mag}${qty}${thr}`;
                     })
                     .join(' · ')}
                 </span>

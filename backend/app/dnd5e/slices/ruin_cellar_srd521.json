@@ -9,7 +9,7 @@
     "summary": "暴雨夜躲入荒废修道院地窖，却撞见两只哥布林斥候把守铁栏后的机关密室。",
     "level_range": [
       1,
-      4
+      5
     ],
     "theme": "ember_road",
     "companion_follow_anchors": {
@@ -35,7 +35,9 @@
       ]
     },
     "m22_rules": true,
-    "milestone_encounter_id": "cellar_scouts"
+    "milestone_encounter_id": "cellar_scouts",
+    "m23_rules": true,
+    "level5_door_id": "vault_door"
   },
   "clock_sec": 0,
   "auto_monsters": true,

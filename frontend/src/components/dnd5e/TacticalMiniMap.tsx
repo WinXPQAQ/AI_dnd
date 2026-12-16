@@ -123,8 +123,10 @@ function buildTileActions(
   const features = dnd?.features ?? [];
   const slot1 = lowestAvailableSlot(dnd, 1);
   const slot2 = lowestAvailableSlot(dnd, 2);
+  const slot3 = lowestAvailableSlot(dnd, 3);
   const p1 = upcastPrefix(slot1, 1);
   const p2 = upcastPrefix(slot2, 2);
+  const p3 = upcastPrefix(slot3, 3);
   const inCombat = dnd?.mode === 'turn_based';
   const tracked = tracksTurnEconomy(dnd);
   const isDruid = dnd?.actor.class_name === '德鲁伊';
@@ -136,7 +138,8 @@ function buildTileActions(
   const druidSlot2 = lowestAvailableSlotNoAutoWait(dnd, 2);
   const dp1 = upcastPrefix(druidSlot1, 1);
   const dp2 = upcastPrefix(druidSlot2, 2);
-  const canWeaponAct = canAct || Boolean(dnd?.economy.extra_action);
+  const canWeaponAct =
+    canAct || Boolean(dnd?.economy.extra_action) || Boolean(dnd?.economy.attack_action_remaining);
   const canBonusAct = !tracked || Boolean(dnd?.economy.bonus_action);
   // Exploration interactions use elapsed time even while initiative is paused.
   const canInteract = !inWildShape && (!inCombat || canWeaponAct);
@@ -172,6 +175,26 @@ function buildTileActions(
     }
     if (cellInfo?.shatter_ok && slot2 !== null) {
       chips.push({ label: `施放${p2}粉碎音波`, command: `在(${x},${y})施放${p2}粉碎音波` });
+    }
+    if (cellInfo?.fireball_ok && slot3 !== null) {
+      chips.push({ label: `施放${p3}火球术`, command: `在(${x},${y})施放${p3}火球术` });
+    }
+    const dispellableArea = map.areas.find(
+      (a) => a.dispel_ok && a.cells.some(([ax, ay]) => ax === x && ay === y),
+    );
+    if (dispellableArea && canMagicAct && slot3 !== null) {
+      const areaZh: Record<string, string> = {
+        web: '蛛网术',
+        fog_cloud: '云雾术',
+        moonbeam: '月华之光',
+        grease: '油腻术',
+        entangle: '纠缠术',
+      };
+      const spellLabel = areaZh[dispellableArea.kind] ?? '魔法效果';
+      chips.push({
+        label: `解除${spellLabel}`,
+        command: `对(${x},${y})的${spellLabel}施放解除魔法`,
+      });
     }
     if (cellInfo?.moonbeam_ok && canDruidMagicAct && druidSlot2 !== null) {
       chips.push({ label: `施放${dp2}月华之光`, command: `在(${x},${y})施放${dp2}月华之光` });
@@ -280,6 +303,9 @@ function buildTileActions(
           chips.push({ label: `${dp1}雷鸣波`, command: `朝${dirZh}施放${dp1}雷鸣波` });
         }
       }
+      if (prepared.some((s) => s.includes('解除魔法')) && hostile.dispel_ok && slot3 !== null) {
+        chips.push({ label: `${p3}解除魔法`, command: `对${hostile.label}施放${p3}解除魔法` });
+      }
       if (prepared.some((s) => s.includes('燃烧之手')) && slot1 !== null && hostile.burning_hands_ok) {
         chips.push({ label: `${p1}燃烧之手`, command: `朝${hostile.label}施放${p1}燃烧之手` });
         const slot1Strict = lowestAvailableSlotNoAutoWait(dnd, 1);
@@ -370,6 +396,10 @@ function buildTileActions(
           (dnd?.actor.class_name === '吟游诗人'
             ? weapons.find((w) => w.id === 'dagger' && isAvailableWeapon(w))
             : weapons.find(isAvailableWeapon));
+        const magicMace = weapons.find((w) => w.magical && isAvailableWeapon(w));
+        if (magicMace && distFt <= 5 && magicMace.name !== melee?.name) {
+          chips.push({ label: `${magicMace.name}攻击`, command: `用${magicMace.name}攻击${hostile.label}` });
+        }
         if (melee && distFt <= 5) {
           if (isDruid && dnd?.shillelagh && melee.id === 'quarterstaff') {
             chips.push({ label: '橡棍术(力场)', command: `用橡棍术力场攻击${hostile.label}` });
@@ -574,6 +604,12 @@ function buildTileActions(
         command: `在(${x},${y})施展大地之助治疗${ally.label}`,
       });
     }
+    if (canMagicAct && ally.dispel_ok && prepared.some((s) => s.includes('解除魔法')) && slot3 !== null) {
+      chips.push({
+        label: `${p3}解除魔法`,
+        command: `对${ally.label}施放${p3}解除魔法`,
+      });
+    }
     if (!inWildShape && !ally.dead && (allyInjured || allyDown) && distFt <= 5 && (!inCombat || canBonusAct)) {
       if (hasGreaterHealingPotion) {
         chips.push({
@@ -671,11 +707,28 @@ function buildTileActions(
     if (dnd?.can_create_spell_slot_levels?.includes(2)) {
       chips.push({ label: '3术法点造2环位', command: '消耗3点术法点创造2环法术位' });
     }
+    if (dnd?.can_create_spell_slot_levels?.includes(3)) {
+      chips.push({ label: '5术法点造3环位', command: '消耗5点术法点创造3环法术位' });
+    }
     if (dnd?.can_convert_spell_slot_levels?.includes(1)) {
       chips.push({ label: '1环位转1术法点', command: '将1环法术位转为术法点' });
     }
     if (dnd?.can_convert_spell_slot_levels?.includes(2)) {
       chips.push({ label: '2环位转2术法点', command: '将2环法术位转为术法点' });
+    }
+    if (dnd?.can_convert_spell_slot_levels?.includes(3)) {
+      chips.push({ label: '3环位转3术法点', command: '将3环法术位转为术法点' });
+    }
+    if (dnd?.can_font_of_inspiration_slots && dnd.can_font_of_inspiration_slots.length > 0) {
+      const s = Math.min(...dnd.can_font_of_inspiration_slots);
+      chips.push({ label: `灵感之源(${s}环回激励)`, command: `消耗${s}环法术位恢复诗人激励` });
+    }
+    if (dnd?.can_wild_resurgence_shape_slots && dnd.can_wild_resurgence_shape_slots.length > 0) {
+      const s = Math.min(...dnd.can_wild_resurgence_shape_slots);
+      chips.push({ label: `荒野复苏(${s}环换变形)`, command: `消耗${s}环法术位发动荒野复苏恢复荒野形态` });
+    }
+    if (dnd?.can_wild_resurgence_slot) {
+      chips.push({ label: '荒野复苏(变形换1环)', command: '消耗荒野形态发动荒野复苏恢复1环法术位' });
     }
     if (inCombat) {
       if (dnd?.can_patient_defense) {

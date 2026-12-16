@@ -291,6 +291,36 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     警觉 +PB
                   </span>
                 )}
+                {roll.fireball && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-fireball">
+                    火球术
+                  </span>
+                )}
+                {roll.dispel_magic && (
+                  <span className={styles.warlockPill} data-testid="dnd-roll-dispel-magic">
+                    解除魔法
+                  </span>
+                )}
+                {roll.stunning_strike && (
+                  <span className={styles.monkPill} data-testid="dnd-roll-stunning-strike">
+                    震慑击
+                  </span>
+                )}
+                {roll.uncanny_dodge && (
+                  <span className={styles.modePill} data-testid="dnd-roll-uncanny-dodge">
+                    直觉闪避
+                  </span>
+                )}
+                {roll.sear_undead && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-sear-undead">
+                    灼烧不死
+                  </span>
+                )}
+                {roll.magical_weapon && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-magical-weapon">
+                    魔法 +1
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

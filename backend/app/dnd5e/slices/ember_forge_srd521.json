@@ -9,7 +9,7 @@
     "summary": "余烬未熄的矮人地库里，大地精战士守着锻厅。利用锻砧和石矮墙作掩护，绕过炽热的炉渣，寻找通往炉心秘库的路。",
     "level_range": [
       1,
-      4
+      5
     ],
     "theme": "ember_road",
     "objective_spec": {
@@ -72,7 +72,9 @@
       ]
     },
     "m22_rules": true,
-    "milestone_encounter_id": "forge_vanguard"
+    "milestone_encounter_id": "forge_vanguard",
+    "m23_rules": true,
+    "level5_door_id": "forge_vault_door"
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -157,7 +159,7 @@
         "工匠偏室",
         "工具房"
       ],
-      "scene": "工具架旁摆着一张焦黑木案，案上放着锻炉黄铜钥匙、偏室灯油壶、一瓶治疗药水与一瓶更澄亮的强效治疗药水；架侧还收着一件织入银丝的防护斗篷与一枚温润幸运石。",
+      "scene": "工具架旁摆着一张焦黑木案，案上放着锻炉黄铜钥匙、偏室灯油壶、一瓶治疗药水与一瓶更澄亮的强效治疗药水；架侧收着一件织入银丝的防护斗篷、一枚温润幸运石与一柄铭刻矮人符文的 +1 钉头锤。",
       "ambience": "壁炉余光摇曳，铁钳与锤头整齐挂在墙上。",
       "light": "dim",
       "bounds": [
@@ -841,6 +843,31 @@
       "requires_attunement": true,
       "wearable": false,
       "attuned_to": null,
+      "worn_by": null
+    },
+    "mace_plus_1": {
+      "id": "mace_plus_1",
+      "equipment_id": "mace_plus_1",
+      "weapon_id": "mace",
+      "name": "+1 钉头锤",
+      "aliases": [
+        "+1 钉头锤",
+        "+1钉头锤",
+        "加一钉头锤",
+        "魔法钉头锤"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        9,
+        3
+      ],
+      "weight_lb": 4.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "attack_bonus_mod": 1,
+      "damage_bonus_mod": 1,
       "worn_by": null
     }
   },

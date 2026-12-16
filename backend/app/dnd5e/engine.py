@@ -526,15 +526,19 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage", "alert_initiative_swap",
+            "stunning_strike", "uncanny_dodge",
         )
         or str(opt.get("option_id", "")) in (
             "pass_ready", "pass_rebuke", "pass_deflect", "pass_redirect",
             "pass_cutting_words_attack", "pass_cutting_words_damage",
             "swap_initiative", "keep_initiative",
+            "stunning_strike", "pass_stunning_strike",
+            "uncanny_dodge", "pass_uncanny_dodge",
         )
         or str(opt.get("option_id", "")).startswith((
             "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "pass_cutting_words", "swap_initiative", "keep_initiative",
+            "stunning_strike", "pass_stunning_strike", "uncanny_dodge", "pass_uncanny_dodge",
         ))
         for opt in options
     )
@@ -674,10 +678,10 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
-        # M22 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
-        # or M22 magic loot (greater_healing_potion / cloak_of_protection / stone_of_good_luck)
-        # onto existing M1-M21 saves. Legacy saves remain byte-for-byte compatible unless the
-        # player explicitly commits a level_up command.
+        # M22/M23 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
+        # meta.m23_rules, level5_door_id, or M22/M23 magic loot (greater_healing_potion /
+        # cloak_of_protection / stone_of_good_luck / mace_plus_1) onto existing saves. Legacy saves
+        # remain byte-for-byte compatible unless the player explicitly commits a level_up command.
         seed_traps = self.dnd_seed.get("traps") or {}
         if seed_traps:
             existing_traps = self.state.setdefault("traps", {})
@@ -861,6 +865,8 @@ class Dnd5eEngine:
                         return "已同调·穿戴"
                     return "已同调"
                 return "需同调"
+            if obj.get("magical") and obj.get("weapon_id") and obj.get("attack_bonus_mod"):
+                return f"魔法 +{obj['attack_bonus_mod']}"
             return f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""
 
         inventory = [
