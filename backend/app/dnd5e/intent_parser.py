@@ -33,10 +33,24 @@ _NAMES = {
     "vault_skeleton": ("祭坛骸骨守卫", "骸骨守卫", "骷髅守卫", "骷髅", "骸骨", "守卫", "骨架"),
     "sealed_scroll": ("封印羊皮纸", "羊皮纸", "密卷", "卷轴"),
 }
-_WEAPONS = {"quarterstaff": "短棍|法杖|木杖|木棍|长棍|手杖", "dagger": "匕首|短刀",
-            "handaxe": "手斧", "greataxe": "巨斧", "javelin": "标枪",
-            "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "longbow": "长弓|弓箭",
-            "mace": "钉头锤|战锤", "unarmed": "徒手|拳"}
+_LEGACY_WEAPONS = {
+    "quarterstaff": "短棍|法杖|木杖|木棍|长棍|手杖", "dagger": "匕首|短刀",
+    "handaxe": "手斧", "greataxe": "巨斧", "javelin": "标枪",
+    "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "longbow": "长弓|弓箭",
+    "mace": "钉头锤|战锤", "unarmed": "徒手|拳",
+}
+_WEAPONS = {**_LEGACY_WEAPONS, "glaive": "长柄刀|长柄大刀|glaive"}
+M27_INSTANCES = {"longsword_plus_1": "longsword", "longbow_plus_1": "longbow"}
+
+
+def m27_enabled(state):
+    return (state.get("meta") or {}).get("m27_rules") is True
+
+
+def _weapon_names(state):
+    return _WEAPONS if m27_enabled(state) else _LEGACY_WEAPONS
+
+
 THROWABLE = ("handaxe", "dagger", "javelin")
 _HANDS = r"(?:圣手治疗|圣手解毒|lay_?on_?hands)"
 _SACRED = r"(?:圣化|光耀|sacred_?weapon)"
@@ -392,7 +406,7 @@ def _target_action(text):
     return None
 
 
-def _direct_reference(compact, spell, actor_weapons, action):
+def _direct_reference(compact, spell, actor_weapons, action, weapon_names):
     """Verify the entire clause decomposes cleanly into known action/spell/weapon words
     plus exactly one enemy reference in a valid target role (either direct creature target
     or explicit oil-pour/fire-bolt location anchor). Equipment/possessed-object suffixes
@@ -406,7 +420,7 @@ def _direct_reference(compact, spell, actor_weapons, action):
         return _spell_creature_clause(cleaned, spell.zh)
     tokens = set(_BARE_ENEMY_FILLERS)
     for base in actor_weapons:
-        if pattern := _WEAPONS.get(base):
+        if pattern := weapon_names.get(base):
             tokens.update(pattern.split("|"))
     vocab = sorted(tokens | _GENERIC_ENEMIES, key=len, reverse=True)
     rest = cleaned
@@ -507,6 +521,34 @@ def m26_clause(state, text):
     # Preserve the boundary in "cast Aid" without capturing the druid's Land's Aid.
     if re.search(M26_SPELLS["aid"], re.sub(r"land\s*['’]?\s*s\s*_?\s*aid", "", normalized, flags=re.I), re.I):
         return "aid"
+    return None
+
+
+_LONG_WEAPON = r"(?:长剑|长弓|long_?sword|long_?bow)"
+_M27_LABEL = re.compile(
+    rf"(?:\+1|加[一1]|魔法|普通|plus_?1){_LONG_WEAPON}|{_LONG_WEAPON}(?:\+1|_?plus_?1)"
+    rf"|long_?(?:sword|bow)|{_WEAPONS['glaive']}", re.I,
+)
+_M27 = re.compile(
+    r"(?P<cleave>顺劈|cleave)"
+    r"|(?P<offhand>迅击|副手|轻型(?:武器)?(?:追加|额外)攻击|nick|off[-_]?hand|light_?attack)"
+    r"|(?P<mastery>精通|换备|master(?:y|ies)|长休.*(?:换成|改为))"
+    rf"|(?P<weapon>{_M27_LABEL.pattern}|(?:\+[^,。;]{{0,5}}|加[一二三\d]){_LONG_WEAPON}|{_LONG_WEAPON}\+)", re.I,
+)
+
+
+def m27_clause(state, text):
+    """Reserve even malformed orders before a control, rest or attack prefix can execute."""
+    if not m27_enabled(state):
+        return None
+    normalized = normalize("NFKC", text)
+    compact = re.sub(r"\s+", "", normalized)
+    if "精通" in compact:
+        return "mastery"
+    if match := _M27.search(compact):
+        return match.lastgroup
+    if re.search(r"(?<![a-z])light(?![a-z])", normalized, re.I):
+        return "offhand"
     return None
 
 
@@ -847,6 +889,7 @@ class ParsedIntent:
     action_source: str | None = None
     charges: int | None = None
     dart_targets: tuple[TargetRef, ...] = ()
+    mastery_swaps: tuple[tuple[str, str], ...] = ()
 
 
 def _ready_args(compact, state, rules):
@@ -886,6 +929,11 @@ def _ready_args(compact, state, rules):
         return {}
     if near and re.fullmatch(_MACE_PLUS, label, re.IGNORECASE):
         return {"action": "ready", "trigger": trigger, "weapons": ("mace",), "weapon_instance_id": "mace_plus_1"}
+    if m27_enabled(state) and label in M27_INSTANCES:
+        base = M27_INSTANCES[label]
+        if throwing or near != (base == "longsword"):
+            return {}
+        return {"action": "ready", "trigger": trigger, "weapons": (base,), "weapon_instance_id": label}
     attacks = {p["id"]: p for p in pc.get("attacks", ())}
     for key in pc.get("weapons", ()):
         attacks.setdefault(key, rules.weapons.get(key, {}))
@@ -898,7 +946,7 @@ def _ready_args(compact, state, rules):
                 continue
         elif not profile.get("reach_ft" if near else "range_ft") or not near and key in THROWABLE:
             continue
-        if label and (label == profile.get("name") or re.fullmatch(_WEAPONS.get(key, ""), label)):
+        if label and (label == profile.get("name") or re.fullmatch(_weapon_names(state).get(key, ""), label)):
             names.append(key)
     if len(names) == 1:
         return {"action": "ready", "trigger": trigger, "weapons": tuple(names), "throwing": throwing}
@@ -922,11 +970,13 @@ def _lockpick_ref(compact, state):
     return TargetRef()
 
 
-def _interaction_ref(compact, state, verb):
+def _interaction_ref(compact, state, verb, *, fixed_id=None):
     """Bind the entire object slot, including an optional key. Unknown modifiers
     must not turn an unavailable door or item into a shorter, familiar alias.
     """
-    index = _label_index(object_rows(state))
+    # A specific magic weapon is a vocabulary entry, even on another map.
+    # Its presence and visibility are checked only after the order is bound.
+    index = {fixed_id: [fixed_id]} if fixed_id else _label_index(object_rows(state))
     if verb == "unlock":
         match = re.fullmatch(
             rf"{_ACTION_LEAD}(?:(?:使用|用|拿)(.+?))?(?:解锁|打开|开锁|开)(.+?)(?:的?锁|的门锁)?", compact,
@@ -1087,7 +1137,8 @@ def _sacred_args(compact, state, rules):
         return {"action": "use_feature", "feature_id": "end_sacred_weapon"}
     activation = r"(?:(?:使用|用|发动|开启|激活)?(?:引导神力[:，,]?)?圣化(?:武器)?(?:,?并且?)?)"
     light = r"(?:(?:,?并且?)?(?:以|转为|改用|使用|用)?光耀(?:伤害)?)"
-    named = "|".join(_WEAPONS.values())
+    names = _weapon_names(state)
+    named = "|".join(names.values())
     strike = (rf"(?P<start>{activation})?(?:使用|用)?(?P<pre>{_THROW})?(?P<weapon>{named})"
               rf"(?P<post>,?(?:并且?)?{_THROW}向?)?(?P<light>{light})?"
               r"(?:(?:,?并且?)?(?P<hit>攻击|打击|挥砍|砍向|刺向|刺击|打向))?")
@@ -1096,7 +1147,7 @@ def _sacred_args(compact, state, rules):
         match = re.fullmatch(rf"{_ACTION_LEAD}(?:向|对着?|朝着?)(?P<target>.+?){strike}", compact)
     if not match or not (match["start"] or match["light"]) or match["pre"] and match["post"]:
         return {}
-    weapon = unique([k for k, pattern in _WEAPONS.items() if re.fullmatch(pattern, match["weapon"])])
+    weapon = unique([k for k, pattern in names.items() if re.fullmatch(pattern, match["weapon"])])
     throwing = bool(match["pre"] or match["post"])
     if not weapon or weapon == "unarmed":
         return {}
@@ -1180,7 +1231,7 @@ def _target(text, state, action, spell_id, rules):
     return TargetRef(
         names=names, zones=hits, coords=coords, nearest=bool(re.search("最近|面前|旁边|身边", compact)),
         creature_kind="哥布林" if "哥布林" in compact else None,
-        direct=_direct_reference(compact, rules.spells.get(spell_id), weapons, action),
+        direct=_direct_reference(compact, rules.spells.get(spell_id), weapons, action, _weapon_names(state)),
         ground=_ground_reference(text, action, spell_id),
     )
 
@@ -1284,9 +1335,13 @@ def _haste_action_args(body, state, rules):
             keys = () if label == "门" and verb != "pull" else _label_index(object_rows(state)).get(label)
             if keys is not None:
                 return {"action": "interact_object", "verb": verb, "target": TargetRef(names=tuple(keys), direct=True)}
-    if _QUALIFIED_MACE.search(body):
+    if m27_clause(state, body) == "weapon":
+        args = _m27_weapon_args(body, state, rules)
+    elif _QUALIFIED_MACE.search(body):
         args = _mace_args(body, state, rules)
     else:
+        if m27_enabled(state):
+            body = re.sub(r"^以(?=长剑|长弓)", "用", body)
         args = _weapon_args(body, state, rules)
     if args.get("action") == "attack" and not any(args.get(k) for k in ("reckless", "sacred_weapon", "sacred_radiant")):
         return args
@@ -1950,7 +2005,7 @@ def _weapon_args(compact, state, rules):
         strike = (rf"(?:(?:把|将|用)?(?:我的|随身的?)?{weapon}{_THROW}|{_THROW}(?:我的|随身的?)?{weapon})"
                   r"(?:攻击|偷袭|打击|打向|砸向)?")
     else:
-        weapon = rf"(?:{'|'.join(_WEAPONS.values())})"
+        weapon = rf"(?:{'|'.join(_weapon_names(state).values())})"
         strike = rf"(?:{weapon})?(?:攻击|挥砍|砍向|砍|挥击|刺向|刺击|打击)"
         if not reckless:
             strike = rf"(?:使用|用)?{strike}"
@@ -1970,7 +2025,7 @@ def _weapon_args(compact, state, rules):
         return {}
     if oil:
         return {"action": "throw", "target": ref, "item_id": item_id}
-    weapons = tuple(key for key, pattern in _WEAPONS.items() if re.search(pattern, match["strike"]))
+    weapons = tuple(key for key, pattern in _weapon_names(state).items() if re.search(pattern, match["strike"]))
     if len(weapons) > 1 or throwing and (not weapons or weapons[0] not in THROWABLE):
         return {}
     return {"action": "attack", "target": ref, "weapons": weapons, "throwing": throwing, "reckless": reckless}
@@ -2003,6 +2058,112 @@ def _mace_args(compact, state, rules):
     if args.get("weapons") != ("mace",):
         return {}
     return dict(args, weapon_instance_id="mace_plus_1") if magic else args
+
+
+def _mastery_weapon(label):
+    # The roster names weapon types, never magic instances or ambiguous 弓箭.
+    return unique([key for key, names in _WEAPONS.items() if key != "unarmed"
+                   and (label.lower() == key or re.fullmatch(names, label))])
+
+
+def _mastery_args(compact, pc):
+    prefix = rf"{_REST_LEAD}长休息?并且?"
+    current = pc.get("mastered_weapon_ids")
+    if not isinstance(current, list) or not current or any(type(k) is not str for k in current):
+        return {}
+    if match := re.fullmatch(rf"{prefix}(?:将|把)?武器精通换备为([^,、]+)[,、]([^,、]+)", compact):
+        # A full loadout can keep one current mastery. Pair only the differences,
+        # preserving old-slot order and the player's order of replacements.
+        new = tuple(map(_mastery_weapon, match.groups()))
+        if pc.get("class_id") not in ("rogue", "ranger", "paladin") or len(current) != 2 or len(set(new)) != 2:
+            return {}
+        swaps = tuple(zip((k for k in current if k not in new), (k for k in new if k not in current)))
+    elif match := re.fullmatch(rf"{prefix}更换武器精通[:,](.+)", compact):
+        pairs = []
+        for part in re.split("[,、]", match[1]):
+            pair = re.fullmatch(r"(?:把|将)?(.+?)换(?:成|为)?(.+)", part)
+            if not pair:
+                return {}
+            pairs.append(tuple(map(_mastery_weapon, pair.groups())))
+        swaps = tuple(pairs)
+    elif match := re.fullmatch(rf"{prefix}(?:把|将)(.+?)精通换[成为](.+)", compact):
+        swaps = (tuple(map(_mastery_weapon, match.groups())),)
+    else:
+        return {}
+    limit = {"fighter": 1, "barbarian": 1, "rogue": 2, "ranger": 2, "paladin": 2}.get(pc.get("class_id"), 0)
+    if (not 0 < len(swaps) <= limit or len(set(current)) != len(current)
+            or any(old not in current or not new or new in current for old, new in swaps)
+            or len(dict(swaps)) != len(swaps) or len({new for _, new in swaps}) != len(swaps)):
+        return {}
+    return {"action": "long_rest", "mastery_swaps": swaps}
+
+
+def _offhand_args(compact, state, rules):
+    match = re.fullmatch(
+        rf"{_ACTION_LEAD}(?:使用|用|以)?(?P<pre>{_THROW})?"
+        rf"(?P<weapon>匕首|短刀|手斧|短剑|dagger|handaxe|shortsword)(?P<post>{_THROW})?"
+        r"(?P<source>迅击|nick|副手攻击|off[-_]?hand(?:attack)?)(?P<target>.+)", compact, re.I,
+    )
+    if not match or match["pre"] and match["post"]:
+        return {}
+    weapon = _mastery_weapon(match["weapon"])
+    source = "nick" if match["source"].lower() in ("迅击", "nick") else "light"
+    thrown = bool(match["pre"] or match["post"])
+    if source == "nick" and weapon != "dagger" or thrown and weapon not in THROWABLE:
+        return {}
+    ref = _target(match["target"], state, "weapon_target", None, rules)
+    if not ref.direct or len(ref.coords) > 1:
+        return {}
+    return {"action": "attack", "target": ref, "weapons": (weapon,), "throwing": thrown, "action_source": source}
+
+
+def _m27_weapon_args(compact, state, rules):
+    matches = list(_M27_LABEL.finditer(compact))
+    if len(matches) != 1:
+        return {}
+    match, = matches
+    label = match[0].lower().replace("_", "")
+    base = ("longsword" if "剑" in label or "sword" in label else
+            "longbow" if "弓" in label or "bow" in label else "glaive")
+    instance = f"{base}_plus_1" if re.search(r"\+|加|魔法|plus", label) else None
+    before, after = compact[:match.start()], compact[match.end():]
+    plain = _WEAPONS[base].split("|")[0]
+    canonical = before + (instance or plain) + after
+    if "预备" in compact:
+        return _ready_args(canonical, state, rules)
+    if _DENY.search(compact) or re.search(_THROW, compact):
+        return {}
+    if instance and re.search(_ACTIONS["take"], compact):
+        ref, _ = _interaction_ref(canonical, state, "take", fixed_id=instance)
+        if not ref.direct or ref.names != (instance,):
+            return {}
+        hand = bool(re.match(rf"{_ACTION_LEAD}{_HAND_LEAD}", compact, re.I))
+        return {"action": "mage_hand" if hand else "interact_object", "verb": "take",
+                "target": ref, "spell_id": "mage_hand" if hand else None}
+    if instance and (move := _LANDMARK_MOVE.fullmatch(canonical)):
+        return {"action": "move", "destination_object": instance} if move[1] == instance else {}
+    if base == "longbow":
+        if re.search(r"挥砍|砍|挥击|刺|鲁莽|圣化|光耀", compact):
+            return {}
+        after = re.sub(r"^射[击向]", "攻击", after)
+    parse = _sacred_args if re.search(_SACRED, compact, re.I) else _weapon_args
+    args = parse(re.sub(r"以$", "用", before) + plain + after, state, rules)
+    if args.get("weapons") != (base,):
+        return {}
+    return dict(args, weapon_instance_id=instance)
+
+
+def _m27_args(compact, subject, state, rules):
+    if subject == "mastery":
+        return _mastery_args(compact, state["actors"]["pc"])
+    if subject == "offhand" and not _DENY.search(compact):
+        return _offhand_args(compact, state, rules)
+    if subject == "weapon":
+        if re.search(_HASTE_SOURCE, compact):
+            return _m25_args(compact, "haste_action", state, rules) if m25_clause(state, compact) else {}
+        return _m27_weapon_args(compact, state, rules)
+    # Cleave is a host decision. Even the exact button text is not a grant.
+    return {}
 
 
 def _short_rest_args(compact, state, *, payments_only=False):
@@ -2709,6 +2870,11 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
     if state.get("pending"):
         return ParsedIntent(text, None, "control")
+    if subject := m27_clause(state, text):
+        if not (normalized := _normalize(text)) or normalized.startswith("dnd5e_"):
+            return ParsedIntent(text, None)
+        compact = re.sub(r"\s+", "", normalized).rstrip("!。")
+        return ParsedIntent(normalized, None, **_m27_args(compact, subject, state, rules))
     if subject := m26_clause(state, text):
         # A disguised machine ID still needs the original protection marker
         # at the rejection boundary. It must never turn into a real button.
@@ -2971,7 +3137,7 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         ref, item_id = _interaction_ref(compact, state, verb)
         return intent(action, verb=verb, target=ref, item_id=item_id, spell_id=spell_id)
 
-    weapons = tuple(k for k, pat in _WEAPONS.items() if re.search(pat, compact))
+    weapons = tuple(k for k, pat in _weapon_names(state).items() if re.search(pat, compact))
     if weapons and action in ("throw", "pour"):
         return intent()
     if len(weapons) > 1 and set(weapons) != {"longbow", "shortbow"}:

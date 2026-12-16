@@ -23,6 +23,7 @@ from .intent_parser import (
     CONTROLS,
     M25_SPELLS,
     M26_SPELLS,
+    M27_INSTANCES,
     MONK_FEATURES,
     RAGE_FEATURES,
     READY_CANTRIPS,
@@ -44,6 +45,8 @@ from .intent_parser import (
     m25_clause,
     m26_clause,
     m26_compound,
+    m27_clause,
+    m27_enabled,
     mentions_druid,
     monk_clause,
     named_targets,
@@ -97,7 +100,8 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
     if not ref.direct or any(len(keys) > 1 for keys in (ref.names, ref.coords, ref.zones)):
         return None
     pc = turn.actors[actor]
-    public_only = strict_player_scope(turn.state) or (turn.state.get("meta") or {}).get("m23_rules") is True
+    public_only = (strict_player_scope(turn.state) or (turn.state.get("meta") or {}).get("m23_rules") is True
+                   or m27_enabled(turn.state))
     enemies = {
         key: row for key, row in turn.actors.items()
         if key != actor and (any_team or row.get("team") != pc.get("team"))
@@ -599,6 +603,11 @@ def _valid_advancement(intent):
 
 
 def _valid_allocation(intent):
+    if type(intent.mastery_swaps) is not tuple or intent.mastery_swaps and (
+            intent.action != "long_rest" or len(intent.mastery_swaps) > 2
+            or any(type(p) is not tuple or len(p) != 2 or any(type(k) is not str for k in p)
+                   for p in intent.mastery_swaps)):
+        return False
     if type(intent.dart_targets) is not tuple:
         return False
     if intent.action == "use_wand":
@@ -629,8 +638,9 @@ def _valid_allocation(intent):
     ):
         return False
     if intent.weapon_instance_id is not None:
-        return (intent.action in ("attack", "ready") and intent.weapons == ("mace",) and not intent.throwing
-                and type(intent.weapon_instance_id) is str and intent.weapon_instance_id == "mace_plus_1")
+        return (intent.action in ("attack", "ready") and not intent.throwing
+                and type(intent.weapon_instance_id) is str
+                and intent.weapons == (_WEAPON_INSTANCES.get(intent.weapon_instance_id),))
     return True
 
 
@@ -639,7 +649,7 @@ def _invalid_intent(intent):
     return (not _valid_ref(intent.target)
             or intent.action is not None and type(intent.action) is not str
             or intent.action_source is not None and (type(intent.action_source) is not str
-                                                     or intent.action_source != "haste")
+                                                     or intent.action_source not in ("haste", "light", "nick"))
             or not _valid_advancement(intent)
             or not _valid_allocation(intent)
             or intent.hit_dice is not None and type(intent.hit_dice) is not int
@@ -692,10 +702,33 @@ def _m26_binding(intent):
             or _WAND in (intent.item_id, intent.destination_object))
 
 
+_WEAPON_INSTANCES = {"mace_plus_1": "mace", **M27_INSTANCES}
+
+
+def _valid_magic_weapon(obj, instance):
+    return (obj.get("id") == obj.get("equipment_id") == instance
+            and obj.get("weapon_id") == M27_INSTANCES[instance] and obj.get("magical") is True
+            and all(type(obj.get(k)) is int and obj[k] == 1 for k in ("attack_bonus_mod", "damage_bonus_mod")))
+
+
+def _m27_binding(intent):
+    return (bool(intent.mastery_swaps) or intent.action_source in ("light", "nick") or "glaive" in intent.weapons
+            or any(key in M27_INSTANCES for key in (intent.weapon_instance_id, intent.destination_object,
+                                                    intent.item_id, *intent.target.names, *intent.weapons)))
+
+
+def _m27_mismatch(state, intent, rules, subject):
+    if intent.unexecuted_clause and m27_clause(state, intent.unexecuted_clause):
+        return True
+    if subject:
+        return intent.unexecuted_clause is not None or intent != parse_intent(intent.clause, state, rules)
+    return _m27_binding(intent)
+
+
 def _propose(turn, actor, intent: ParsedIntent):
     text, action = intent.clause, intent.action
     state = turn.state
-    if (strict_player_scope(state) or _m26(state)) and actor != "pc":
+    if (strict_player_scope(state) or _m26(state) or m27_enabled(state)) and actor != "pc":
         return
     pc = turn.actors[actor]
 
@@ -708,7 +741,7 @@ def _propose(turn, actor, intent: ParsedIntent):
     if pending:
         # Only the engine sees the raw action_id. Never accept a copied button
         # as player text, including the pass option in either stage of a reaction.
-        if _m26(state) or strict_player_scope(state) or any(opt.get("command_kind") in _WINDOW_ONLY
+        if m27_enabled(state) or _m26(state) or strict_player_scope(state) or any(opt.get("command_kind") in _WINDOW_ONLY
                or str(opt.get("option_id", "")).startswith(_WINDOW_ONLY) for opt in pending["options"]):
             return
         if pending["responder_id"] == actor and intent == ParsedIntent(text, None, "control"):
@@ -716,6 +749,8 @@ def _propose(turn, actor, intent: ParsedIntent):
                 pid, oid = pending["pending_id"], option["option_id"]
                 if text == f"dnd5e_pending:{pid}:{oid}":
                     yield command("respond", pending_id=pid, option_id=oid)
+        return
+    if _m27_mismatch(state, intent, turn.rules, m27_clause(state, text)):
         return
     # Reparse in both directions. A stale volley must not become a normal
     # spell, and an ordinary prefix cannot carry a protected action in its tail.
@@ -737,7 +772,7 @@ def _propose(turn, actor, intent: ParsedIntent):
     if intent.unexecuted_clause and m25_clause(state, intent.unexecuted_clause):
         return
     subject = m25_clause(state, text)
-    if (subject or intent.action_source or intent.spell_id in M25_SPELLS
+    if (subject or intent.action_source == "haste" or intent.spell_id in M25_SPELLS
             or action == "shake_awake" or intent.feature_id == "second_wind" and intent.point is not None
             or "ring_of_protection" in intent.target.names):
         if actor != "pc" or not subject or intent != parse_intent(text, state, turn.rules):
@@ -1188,7 +1223,8 @@ def _bound_choices(turn, actor, intent):
     if instance:
         obj = state["objects"].get(instance, {})
         if (obj.get("holder") != actor or obj.get("hidden") or obj.get("spent") or pc.get("wild_shape_form")
-                or obj.get("weapon_id") != "mace" or obj.get("equipment_id") != instance):
+                or instance in M27_INSTANCES and not _valid_magic_weapon(obj, instance)
+                or obj.get("weapon_id") != intent.weapons[0] or obj.get("equipment_id") != instance):
             return
     if action == "ready":
         # A future trigger has no bound victim, coordinates, slot or bonus
@@ -1202,8 +1238,9 @@ def _bound_choices(turn, actor, intent):
                     and intent.spell_id in READY_CANTRIPS and intent.spell_id in pc.get("spells", ())):
                 yield command(action, trigger=intent.trigger, spell_id=intent.spell_id)
         elif instance:
-            if intent.trigger == "hostile_enters_reach":
-                yield command(action, trigger=intent.trigger, weapon_id="mace", weapon_instance_id=instance)
+            weapon, = intent.weapons
+            if intent.trigger == ("hostile_visible" if weapon == "longbow" else "hostile_enters_reach"):
+                yield command(action, trigger=intent.trigger, weapon_id=weapon, weapon_instance_id=instance)
         elif len(intent.weapons) == 1 and intent.weapons[0] != "unarmed":
             weapon = intent.weapons[0]
             profile = turn.attack_profiles(actor).get(weapon, {})
@@ -1228,6 +1265,8 @@ def _bound_choices(turn, actor, intent):
         if not target:
             return
         flags = {}
+        if intent.action_source in ("light", "nick"):
+            flags["action_source"] = intent.action_source
         if intent.throwing:
             flags["thrown"] = True
         if intent.reckless:
@@ -1239,7 +1278,7 @@ def _bound_choices(turn, actor, intent):
         if intent.sacred_radiant:
             flags["sacred_radiant"] = True
         if instance:
-            yield command(action, target=target, weapon_id="mace", weapon_instance_id=instance, **flags)
+            yield command(action, target=target, weapon_id=intent.weapons[0], weapon_instance_id=instance, **flags)
             return
         if intent.weapons == ("unarmed",):
             # The Strength fallback for hasted casters is scoped to this attack.
@@ -1248,7 +1287,7 @@ def _bound_choices(turn, actor, intent):
                 yield command(action, target=target, weapon_id="unarmed", **flags)
             return
         for key, profile in turn.attack_profiles(actor).items():
-            if (":" in key or key == "mace_plus_1" or profile.get("weapon_instance_id")
+            if (":" in key or key in _WEAPON_INSTANCES or profile.get("weapon_instance_id")
                     or intent.weapons and key not in intent.weapons):
                 continue
             if intent.reckless and not intent.throwing and not profile.get("reach_ft"):
@@ -1294,6 +1333,9 @@ def _bound_choices(turn, actor, intent):
                    and (not ref.coords or position(t["pos"]) in ref.coords)]
         if key := unique(matches):
             yield command(action, target=key)
+        return
+    if action == "long_rest" and intent.mastery_swaps:
+        yield command(action, mastery_swaps=[{"from": old, "to": new} for old, new in intent.mastery_swaps])
         return
     if action in ("end_turn", "enter_turn_based", "exit_turn_based", "long_rest", "end_concentration",
                   "search", "escape_web", "escape_entangle"):
@@ -1371,6 +1413,10 @@ def _bound_choices(turn, actor, intent):
     if action == "interact_object" or (action == "mage_hand" and intent.verb):
         if intent.verb == "take":
             for obj_id in _pickup_candidates(state, actor, intent.target, objects):
+                if obj_id in M27_INSTANCES:
+                    obj = objects[obj_id]
+                    if not _valid_magic_weapon(obj, obj_id) or obj.get("spent") or obj.get("holder") == actor:
+                        continue
                 if action == "mage_hand":
                     yield from _hand_choices(state, actor, intent, objects, obj_id, None)
                 else:
@@ -1490,7 +1536,7 @@ _IMMUTABLE_AMBIENCE = {
 def describe_surroundings(state, text, rules=DEFAULT_RULES):
     """Zero-cost read-only orientation based strictly on visible grid projection."""
     if (state.get("pending") or not isinstance(text, str)
-            or m26_clause(state, text) or m25_clause(state, text)):
+            or m27_clause(state, text) or m26_clause(state, text) or m25_clause(state, text)):
         return None
     clause, tail = split_clauses(text, companion=bool(state.get("companion_id")))
     # Compound looks go through run_turn so the engine can persist the tail on
@@ -1645,18 +1691,22 @@ def _legal_choices(state, intent, rules):
     actor = state.get("player_id", "pc")
     # The preview kernel expects a serialized window. In-memory windows
     # likewise belong to the host, never to the text or model path.
-    if state.get("pending") and (_m26(state) or strict_player_scope(state)
+    if state.get("pending") and (m27_enabled(state) or _m26(state) or strict_player_scope(state)
                                  or isinstance(state["pending"], PendingWindow)):
         return (), "pending_decision"
     if state.get("ending") and not (intent.action == "interact_object" and intent.verb == "take"):
         return (), "adventure_finished"
+    scene = kernel._Turn(state, rules, _Preview())
+    # A hidden name must yield the same response as an unknown one even
+    # when a shield or a spent resource would independently block the attack.
+    if intent.action == "attack" and m27_clause(state, intent.clause) and not _opponent(scene, actor, intent.target):
+        return (), "no_choice"
     # The kernel omits these profiles while a shield is worn. Explain that
     # restriction without probing the availability of a requested target.
     if ((state.get("meta") or {}).get("m24_rules") is True and intent.action in ("attack", "ready")
             and intent.weapons and state["objects"].get("shield_plus_1", {}).get("worn_by") == actor
             and set(intent.weapons).issubset(getattr(kernel, "TWO_HANDED_WEAPONS", ()))):
         return (), "two_handed_blocked_by_shield"
-    scene = kernel._Turn(state, rules, _Preview())
     # Resolve a named Heightened target before testing the caster's budget.
     # Even in Silence an unseen identity must look just like an unknown one.
     if (_m26(state) and intent.spell_id == "lightning_bolt" and intent.heightened_target
@@ -1767,7 +1817,7 @@ def run_turn(state, text, request_id, *, registry, rng, rules=DEFAULT_RULES, sta
     """Resolve one input. Only the host persists the result and caches request IDs."""
     version = state["state_version"] if state_version is None else state_version
     # Host validation precedes parsing. These failures must never advance time.
-    early = {"no_auto_wait": True} if _m26(state) else {}
+    early = {"no_auto_wait": True} if _m26(state) or m27_enabled(state) else {}
     if type(version) is not int or version != state["state_version"]:
         return Resolution("rejected", state, reason="stale_snapshot", trace=early)
     if not isinstance(request_id, str) or not request_id.strip() or request_id in state["receipts"]:
@@ -1974,7 +2024,14 @@ def _m26_refusal(subject, intent, reason):
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
-        return Resolution("rejected", state, reason="no_choice", trace={"no_auto_wait": True} if _m26(state) else {})
+        early = {"no_auto_wait": True} if _m26(state) or m27_enabled(state) else {}
+        return Resolution("rejected", state, reason="no_choice", trace=early)
+    protected27 = m27_clause(state, text)
+    if not state.get("pending") and _m27_mismatch(state, intent, rules, protected27):
+        return Resolution("rejected", state, reason="no_choice", trace={"no_auto_wait": True})
+    if protected27 and intent.action is None and not state.get("pending") and (
+            m26_compound(text) or re.search(r"然后|随后|接着|[;；。!！].|(?:再|并且?|,)(?:顺劈|迅击|副手)", text)):
+        return Resolution("rejected", state, reason="compound_action", trace={"no_auto_wait": True})
     subject = m26_clause(state, text)
     if _m26(state):
         # Only diagnose failed parses. A volley, roster or Tactical Shift
@@ -1987,7 +2044,8 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
                 or not subject and _m26_binding(intent)):
             return Resolution("rejected", state, reason="no_choice", trace={"no_auto_wait": True})
     result = _resolve_bound(state, intent, request_id, registry, rng, rules, version)
-    if not result.ok and (subject or _m26(state) and (state.get("pending") or result.reason == "silenced")):
+    if not result.ok and (protected27 or m27_enabled(state) and state.get("pending")
+                          or subject or _m26(state) and (state.get("pending") or result.reason == "silenced")):
         # Includes failed model selection, stale proposals and kernel rejections.
         return replace(result, trace={**result.trace, "no_auto_wait": True})
     return result
@@ -2005,6 +2063,12 @@ def _resolve_bound(state, intent, request_id, registry, rng, rules, version):
         subject = m25_clause(state, text)
         if state.get("pending"):
             reason = "pending_decision"
+        elif protected27 := m27_clause(state, text):
+            if reason == "resource_spent" and intent.action_source == "light":
+                reason = "bonus_spent"
+            elif reason in ("no_choice", "invalid_weapon_instance", "invalid_weapon", "unexpected_arguments"):
+                reason = {"cleave": "window_required", "mastery": "invalid_mastery_swaps",
+                          "offhand": "light_attack_unavailable", "weapon": "weapon_target"}[protected27]
         elif protected := m26_clause(state, text):
             reason = _m26_refusal(protected, intent, reason)
         elif reason == "silenced":
@@ -2184,6 +2248,12 @@ def _resolve_bound(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "mastery_unavailable": "当前职业没有可更换的武器精通。",
+    "nick_unavailable": "迅击需要已精通的匕首。",
+    "invalid_light_weapon": "请指定另一件可用的轻型武器。",
+    "invalid_mastery_swaps": "请在长休时指定已精通的武器和要换入的武器，例如「长休并把长剑精通换成短棍」。",
+    "light_attack_unavailable": "请先用普通攻击动作以轻型武器攻击，再用另一件轻型武器副手攻击或用精通的匕首迅击。每回合只能选一次。",
+    "weapon_target": "请核对武器名称和目标。拾取时应能看见并触及物品，攻击时须持有指定的武器。",
     "compound_action": "这条指令包含多个行动，本次都未执行。请一次只提交一个行动。",
     "invalid_lightning_direction": "请从八个方向中选一个，或指定与自己横、竖、斜线对齐的其他可见格，如「朝东北施放闪电束」。",
     "silence_ritual": "当前只能用主动作和法术位施放沉默术，不能以仪式施放。",
@@ -2417,6 +2487,8 @@ def _join_control(save, result):
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     party = bool(result.state.get("companion_id"))
+    m27 = m27_enabled(result.state)
+    attack_labels = adjudicator.M27_ATTACK_LABELS if m27 else ()
     spell_effects = {"fog_cloud_created": "云雾术", "shield_of_faith": "虔诚护盾",
                      "hunters_mark_applied": "猎人印记", "entangle_created": "纠缠术", "longstrider_applied": "大步奔行",
                      "lesser_restoration": "次级复原术", "divine_smite": "至圣斩", "hex_applied": "脆弱诅咒",
@@ -2454,12 +2526,13 @@ def _story_facts(result):
     finished = False
     damaged_name = ""
     previous_strike = None
-    for kind, actor, target, summary, strike_index in adjudicator.narration_rows(result):
+    for kind, actor, target, summary, strike_index in adjudicator.narration_rows(result, group_attacks=m27):
         # Repeated targets can be identical even when the next fact belongs
         # to a different strike, particularly after a window was resumed.
         if previous_strike is not None and strike_index is not None and strike_index != previous_strike:
             earlier = previous = None
-        previous_strike = strike_index
+        if not (m27 and kind == "hidden_ended" and strike_index is None):
+            previous_strike = strike_index
         if kind == "adventure_completed":
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
@@ -2508,7 +2581,7 @@ def _story_facts(result):
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
             labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力", "狼咬", "巨狼蛛噬咬", "橡棍术",
-                                      "协助", "集群战术", "灵体武器", "契约之刃", "+1 钉头锤")
+                                      "协助", "集群战术", "灵体武器", "契约之刃", "+1 钉头锤", *attack_labels)
                       if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
@@ -2670,17 +2743,30 @@ def _rest_prompt(result, player):
     return (item or "短休中，") + prompt
 
 
+def _ordinary_attack(result):
+    """A carried opening hit must not turn a subsequent Cleave into a normal attack."""
+    m27 = m27_enabled(result.state)
+    for event in reversed(result.events):
+        data = event.payload
+        if (event.public is not True or event.actor_id != "pc" or event.kind not in ("attack_hit", "attack_missed")
+                or type(data.get("event_id")) is int and data["event_id"] < 0):
+            continue
+        haste = data.get("haste") or data.get("action_source") == "haste"
+        if m27:
+            return (not haste and data.get("action_source") in (None, "attack")
+                    and not any(data.get(flag) for flag in ("cleave", "nick", "light_offhand", "ready_attack")))
+        if not haste:
+            return True
+    return False
+
+
 def _feedback(result, *, structured=False):
     """Use only public facts for world claims. Feedback never interpolates model text."""
     facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
         message = " ".join(facts)
         pc = result.state.get("actors", {}).get("pc", {})
-        if (pc.get("attack_action") and kernel.attack_action_remaining(result.state, "pc")
-                and any(e.public is True and e.actor_id == "pc" and e.kind in ("attack_hit", "attack_missed")
-                        and not e.payload.get("haste") and e.payload.get("action_source") != "haste"
-                        and not (type(e.payload.get("event_id")) is int and e.payload["event_id"] < 0)
-                        for e in result.events)):
+        if pc.get("attack_action") and kernel.attack_action_remaining(result.state, "pc") and _ordinary_attack(result):
             message += " 本次攻击动作还可再攻击一次。"
         return message
     if result.status == "pending":
@@ -2708,6 +2794,8 @@ def _feedback(result, *, structured=False):
             if window.responder_id == player and {o.option_id for o in window.options} == {"use_ready", "pass_ready"}:
                 return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
         if window and window.kind == "decision":
+            if "cleave" in commands and player == "pc" and m27_enabled(result.state):
+                return window.prompt or "请选择顺劈的目标，或放弃这次顺劈。"
             if "cunning_strike" in commands:
                 return window.prompt or "你已命中。请选择本击的偷袭方式。"
             if "stunning_strike" in commands:
