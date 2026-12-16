@@ -4552,15 +4552,16 @@ class _Turn:
     def adjacent_ally(self, actor, target):
         team = self.actors[actor].get("team")
         dest = self.actors[target]["pos"]
-        together = self.state.get("encounter") if encounter.companion(self.state) is not None else None
+        order = None
+        if encounter.companion(self.state) is not None:
+            order = (self.state.get("encounter") or {}).get("order", ())
+            if actor not in order or target not in order:
+                return False
         return team is not None and any(
             other not in (actor, target) and row.get("pos") is not None
-            and (encounter.companion(self.state) is None or together is not None
-                 and all(person in together["order"] for person in (actor, target, other))
-                 and self.grid.has_clear_path(row["pos"], dest)
-                 and (team != "party" or self.visible(other)))
             and row.get("team") == team
             and not self.conditions(other) & _NO_ACTION and distance_ft(row["pos"], dest) <= 5
+            and (order is None or other in order and self.visible(other) and self.grid.has_clear_path(row["pos"], dest))
             for other, row in self.actors.items()
         )
 
