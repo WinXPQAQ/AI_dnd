@@ -604,3 +604,106 @@
   color: #bfa978;
   font-weight: 600;
 }
+
+.companionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(20, 42, 62, 0.52);
+  border: 1px solid rgba(120, 184, 240, 0.32);
+  font-size: 0.74rem;
+  color: #dbeafe;
+}
+
+.companionWho {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #bfdbfe;
+}
+
+.companionRole {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  background: rgba(96, 165, 250, 0.2);
+  color: #bae6fd;
+}
+
+.companionStats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.companionHp,
+.companionAc,
+.companionSlot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+.companionSlot {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(147, 197, 253, 0.14);
+  color: #dbeafe;
+}
+
+.companionDownBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  font-weight: 700;
+  font-size: 0.68rem;
+}
+
+.companionDead {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(185, 28, 28, 0.3);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+  font-weight: 700;
+  font-size: 0.68rem;
+}
+
+.companionMissing {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #cbd5e1;
+  font-size: 0.68rem;
+}
+
+.companionCond {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.18);
+  color: #fef08a;
+  font-size: 0.67rem;
+}
+
+.companionRescueTag {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.25);
+  border: 1px solid rgba(52, 211, 153, 0.6);
+  color: #a7f3d0;
+  font-weight: 700;
+  font-size: 0.68rem;
+}

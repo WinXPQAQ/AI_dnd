@@ -87,6 +87,7 @@ function App() {
   const [selectedInspectTurn, setSelectedInspectTurn] = useState<number | null>(null);
   const [customName, setCustomName] = useState('');
   const [selectedClassId, setSelectedClassId] = useState<string>('wizard');
+  const [selectedCompanionId, setSelectedCompanionId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [nearBottom, setNearBottom] = useState(true);
 
@@ -266,18 +267,29 @@ function App() {
     dialogueId?: string,
     storyIdOverride?: string,
     classIdOverride?: string,
+    companionIdOverride?: string | null,
   ) => {
     const targetStoryId = storyIdOverride || selectedStoryId || undefined;
     const activeStory = stories.find((s) => s.id === targetStoryId);
     const presets = activeStory?.character_presets ?? [];
+    const companions = activeStory?.companion_presets ?? [];
     const targetClassId =
       !dialogueId && presets.length > 0
         ? classIdOverride || (presets.some((p) => p.id === selectedClassId) ? selectedClassId : presets[0].id)
         : undefined;
+    const rawCompanionId =
+      companionIdOverride !== undefined ? companionIdOverride : selectedCompanionId;
+    const targetCompanionId =
+      !dialogueId && companions.length > 0 && rawCompanionId && companions.some((c) => c.id === rawCompanionId)
+        ? rawCompanionId
+        : undefined;
     const chosenPreset = targetClassId ? presets.find((p) => p.id === targetClassId) : undefined;
+    const chosenCompanion = targetCompanionId
+      ? companions.find((c) => c.id === targetCompanionId)
+      : undefined;
     const defaultLabel =
-      chosenPreset && chosenPreset.id !== 'wizard'
-        ? `${activeStory?.title || place} · ${chosenPreset.class_name}${chosenPreset.name}`
+      chosenPreset && (chosenPreset.id !== 'wizard' || chosenCompanion)
+        ? `${activeStory?.title || place} · ${chosenPreset.class_name}${chosenPreset.name}${chosenCompanion ? `+${chosenCompanion.name}` : ''}`
         : activeStory?.title || place;
     const ok = await startSession(
       dialogueId
@@ -289,6 +301,7 @@ function App() {
             session_name: customName.trim() || archiveName(defaultLabel),
             ...(targetStoryId ? { story_id: targetStoryId } : {}),
             ...(targetClassId ? { class_id: targetClassId } : {}),
+            ...(targetCompanionId ? { companion_id: targetCompanionId } : {}),
           },
     );
     if (ok) {
@@ -365,21 +378,41 @@ function App() {
           if (presets.length <= 1) return null;
           const activeId = presets.some((p) => p.id === selectedClassId) ? selectedClassId : presets[0].id;
           return (
-            <div className={styles.storySelectRow}>
-              <span>选择职业</span>
-              <select
-                aria-label="选择职业"
-                value={activeId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                data-testid="modal-class-select"
-              >
-                {presets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.name}（{preset.class_name}）
-                  </option>
-                ))}
-              </select>
-            </div>
+            <>
+              <div className={styles.storySelectRow}>
+                <span>选择职业</span>
+                <select
+                  aria-label="选择职业"
+                  value={activeId}
+                  onChange={(e) => setSelectedClassId(e.target.value)}
+                  data-testid="modal-class-select"
+                >
+                  {presets.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.name}（{preset.class_name}）
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(modalStory?.companion_presets?.length ?? 0) > 0 && (
+                <div className={styles.storySelectRow}>
+                  <span>同行战友</span>
+                  <select
+                    aria-label="同行战友"
+                    value={selectedCompanionId ?? ''}
+                    onChange={(e) => setSelectedCompanionId(e.target.value || null)}
+                    data-testid="modal-companion-select"
+                  >
+                    <option value="">单人独行（无战友）</option>
+                    {modalStory!.companion_presets!.map((comp) => (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.name}（{comp.role_label || comp.class_name}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </>
           );
         })()}
         <div className={styles.newArchiveRow}>
@@ -494,8 +527,10 @@ function App() {
           onReturnToGame={activeSessionSummary ? () => setShowMainMenu(false) : undefined}
           selectedClassId={selectedClassId}
           onSelectClass={setSelectedClassId}
-          onStartNew={(storyId, classId) => {
-            void selectArchiveOrStart(undefined, storyId, classId);
+          selectedCompanionId={selectedCompanionId}
+          onSelectCompanion={setSelectedCompanionId}
+          onStartNew={(storyId, classId, companionId) => {
+            void selectArchiveOrStart(undefined, storyId, classId, companionId);
           }}
           onOpenArchive={(id, storyId) => {
             void selectArchiveOrStart(id, storyId);

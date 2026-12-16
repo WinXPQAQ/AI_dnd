@@ -45,6 +45,7 @@ class Story:
     reader: dict
     summary: str
     character_presets: tuple[dict, ...] = ()
+    companion_presets: tuple[dict, ...] = ()
 
     @classmethod
     def load(cls, path: Path) -> Story:
@@ -63,8 +64,21 @@ class Story:
                         "class_name": str(preset.get("class_name") or ""),
                         "summary": str(preset.get("summary") or ""),
                     })
+        raw_companions = (data.get("dnd5e") or {}).get("companion_presets") or {}
+        companions: list[dict] = []
+        if isinstance(raw_companions, dict):
+            for cid, comp in raw_companions.items():
+                if isinstance(comp, dict):
+                    companions.append({
+                        "id": str(comp.get("id") or cid),
+                        "name": str(comp.get("name") or cid),
+                        "class_name": str(comp.get("class_name") or ""),
+                        "role_label": str(comp.get("role_label") or ""),
+                        "summary": str(comp.get("summary") or ""),
+                    })
         return cls(meta["campaign_id"], path, engine,
-                   reader, meta.get("summary") or reader.get("premise", ""), tuple(presets))
+                   reader, meta.get("summary") or reader.get("premise", ""),
+                   tuple(presets), tuple(companions))
 
     def public_info(self) -> dict:
         info: dict = {"id": self.id, "title": self.reader["title"], "engine": self.engine, "summary": self.summary}
@@ -73,6 +87,8 @@ class Story:
             info["theme"] = theme
         if self.character_presets:
             info["character_presets"] = [dict(p) for p in self.character_presets]
+        if self.companion_presets:
+            info["companion_presets"] = [dict(p) for p in self.companion_presets]
         return info
 
 
@@ -199,7 +215,8 @@ def _list_archives(story: Story) -> list:
     return archives
 
 
-def _engine(story: Story, identifier: str, *, class_id: str | None = None) -> GameEngine:
+def _engine(story: Story, identifier: str, *, class_id: str | None = None,
+            companion_id: str | None = None) -> GameEngine:
     key = identifier if story.path == STORY_DIR else (story.path, identifier)
     with _engines_lock:
         if key not in _engines:
@@ -210,6 +227,7 @@ def _engine(story: Story, identifier: str, *, class_id: str | None = None) -> Ga
                     conversation_id=identifier,
                     action_secret=app.secret_key,
                     class_id=class_id,
+                    companion_id=companion_id,
                 )
             else:
                 _engines[key] = GameEngine(str(story.path), conversation_id=identifier, action_secret=app.secret_key)
@@ -318,13 +336,25 @@ def start_session():
             return jsonify(error="找不到这个存档。"), 400
         engine = _engine(story, identifier)
     else:
+        companion_id = data.get("companion_id")
+        if companion_id is not None:
+            if story.engine != "dnd5e" or not story.companion_presets:
+                return jsonify(error="当前剧本不支持选择同行战友。"), 400
+            if not isinstance(companion_id, str) or not companion_id.strip():
+                return jsonify(error="战友预设参数无效。"), 400
+            companion_id = companion_id.strip()
+            valid_companion_ids = {p["id"] for p in story.companion_presets}
+            if companion_id not in valid_companion_ids:
+                return jsonify(error="找不到这个战友预设。"), 400
         archive_label = label
-        if not archive_label and class_id and story.character_presets:
-            preset = next((p for p in story.character_presets if p["id"] == class_id), None)
-            if preset and preset["id"] != "wizard":
-                archive_label = f"{story.reader['title']} · {preset['class_name']}{preset['name']}"
+        if not archive_label and (class_id or companion_id) and story.character_presets:
+            preset = next((p for p in story.character_presets if p["id"] == (class_id or "wizard")), None)
+            comp = next((c for c in story.companion_presets if c["id"] == companion_id), None) if companion_id else None
+            if preset and (preset["id"] != "wizard" or comp):
+                suffix = f"+{comp['name']}" if comp else ""
+                archive_label = f"{story.reader['title']} · {preset['class_name']}{preset['name']}{suffix}"
         identifier = _new_archive(story, archive_label)
-        engine = _engine(story, identifier, class_id=class_id)
+        engine = _engine(story, identifier, class_id=class_id, companion_id=companion_id)
     opening = engine.play_opening_scene() or ""
     payload = engine.session_payload()
     session["game_session_id"] = identifier

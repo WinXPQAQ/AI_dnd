@@ -217,6 +217,13 @@
   stroke-width: 1.4;
 }
 
+.tokAllyDown {
+  fill: #784820;
+  stroke: #fbbf24;
+  stroke-width: 1.8;
+  stroke-dasharray: 3 2;
+}
+
 .tokSummon {
   fill: #2f7f8c;
   stroke: #9ceaf5;
@@ -369,6 +376,11 @@
 
 .legPc {
   background: #2d8f66;
+  border-radius: 50% !important;
+}
+
+.legAlly {
+  background: #3d6fb8;
   border-radius: 50% !important;
 }
 

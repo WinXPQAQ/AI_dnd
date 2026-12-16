@@ -42,6 +42,9 @@ export interface DndRollRecord {
   ray_of_frost?: boolean;
   thunderwave?: boolean;
   moonbeam?: boolean;
+  help?: boolean;
+  stabilize?: boolean;
+  pack_tactics?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -190,6 +193,7 @@ export interface DndTacticalCell {
   faerie_fire_ok?: boolean;
   shatter_ok?: boolean;
   lands_aid_ok?: boolean;
+  lands_aid_ally_ok?: boolean;
   moonbeam_ok?: boolean;
   moonbeam_move_ok?: boolean;
 }
@@ -224,6 +228,48 @@ export interface DndTacticalToken {
   starry_wisp_lit?: boolean;
   ray_of_frost_slowed?: boolean;
   thunderwave_ok?: boolean;
+  can_help?: boolean;
+  helped?: boolean;
+  temp_hp?: number;
+  ac?: number;
+  stable?: boolean;
+  dead?: boolean;
+  unconscious?: boolean;
+  death_save_tally?: { successes: number; failures: number } | null;
+  can_stabilize?: boolean;
+  healing_word_slots?: number[];
+  cure_wounds_slots?: number[];
+  shield_of_faith_slots?: number[];
+  longstrider_slots?: number[];
+  longstrider_both_slots?: number[];
+  lesser_restoration_slots?: number[];
+  restorable_conditions?: string[];
+  lay_on_hands_max?: number;
+  can_lay_on_hands_cure?: boolean;
+  shield_of_faith?: boolean;
+  longstrider?: boolean;
+}
+
+export interface DndCompanionView {
+  id: string;
+  companion_id: 'fighter' | 'cleric' | 'rogue' | 'bard' | string;
+  name: string;
+  class_id: string;
+  class_name: string;
+  role_label?: string;
+  visible: boolean;
+  dead?: boolean;
+  zone_name?: string;
+  hp?: number;
+  max_hp?: number;
+  temp_hp?: number;
+  ac?: number;
+  speed_ft?: number;
+  conditions?: string[];
+  stable?: boolean;
+  death_save_tally?: { successes: number; failures: number } | null;
+  spell_slots?: Record<string, DndSpellSlotTier>;
+  features?: DndFeatureBadge[];
 }
 
 export interface DndTacticalArea {
@@ -337,6 +383,8 @@ export interface Dnd5eView {
   shillelagh?: { weapon_id: string; weapon_name?: string; remaining_sec: number } | null;
   can_shillelagh?: boolean;
   moonbeam?: { pos: [number, number]; remaining_sec: number; can_move: boolean } | null;
+  companion?: DndCompanionView | null;
+  can_advance_rescue?: boolean;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

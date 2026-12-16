@@ -219,6 +219,21 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     月华之光
                   </span>
                 )}
+                {roll.help && (
+                  <span className={styles.rangerPill} data-testid="dnd-roll-help">
+                    协助
+                  </span>
+                )}
+                {roll.stabilize && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-stabilize">
+                    稳定
+                  </span>
+                )}
+                {roll.pack_tactics && (
+                  <span className={styles.druidPill} data-testid="dnd-roll-pack-tactics">
+                    集群战术
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

@@ -33,7 +33,9 @@ interface LandingViewProps {
   onReturnToGame?: () => void;
   selectedClassId?: string;
   onSelectClass?: (classId: string) => void;
-  onStartNew: (storyId?: string, classId?: string) => void;
+  selectedCompanionId?: string | null;
+  onSelectCompanion?: (companionId: string | null) => void;
+  onStartNew: (storyId?: string, classId?: string, companionId?: string | null) => void;
   onOpenArchive: (id: string, storyId?: string) => void;
   onRefreshArchives: () => void;
   onOpenArchivesModal: () => void;
@@ -59,6 +61,8 @@ export function LandingView({
   onReturnToGame,
   selectedClassId,
   onSelectClass,
+  selectedCompanionId = null,
+  onSelectCompanion,
   onStartNew,
   onOpenArchive,
   onRefreshArchives,
@@ -75,6 +79,9 @@ export function LandingView({
   const presets = activeStory?.character_presets ?? [];
   const activePreset =
     presets.find((p) => p.id === selectedClassId) ?? presets[0] ?? null;
+  const companions = activeStory?.companion_presets ?? [];
+  const activeCompanion =
+    selectedCompanionId ? companions.find((c) => c.id === selectedCompanionId) ?? null : null;
   const place =
     stories.length > 1 && activeStory && activeStory.title !== reader?.title
       ? activeStory.title
@@ -185,12 +192,60 @@ export function LandingView({
                 })}
               </div>
             )}
+            {companions.length > 0 && (
+              <div className={styles.companionSection}>
+                <div className={styles.companionHeader}>
+                  <span className={styles.companionTitle}>同行战友（可选 · 默认单人独行）</span>
+                </div>
+                <div
+                  className={styles.companionPicker}
+                  role="radiogroup"
+                  aria-label="选择同行战友"
+                  data-testid="companion-preset-picker"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!activeCompanion}
+                    className={`${styles.companionCard} ${!activeCompanion ? styles.companionCardActive : ''}`}
+                    onClick={() => onSelectCompanion?.(null)}
+                    data-testid="companion-preset-none"
+                  >
+                    <span className={styles.presetHead}>
+                      <strong>单人独行</strong>
+                      <span className={styles.companionBadge}>经典单人</span>
+                    </span>
+                    <span className={styles.presetSummary}>不带同行战友，保持原汁原味单人探索与战斗体验。</span>
+                  </button>
+                  {companions.map((comp) => {
+                    const chosen = activeCompanion?.id === comp.id;
+                    return (
+                      <button
+                        key={comp.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={chosen}
+                        className={`${styles.companionCard} ${chosen ? styles.companionCardActive : ''}`}
+                        onClick={() => onSelectCompanion?.(comp.id)}
+                        data-testid={`companion-preset-${comp.id}`}
+                      >
+                        <span className={styles.presetHead}>
+                          <strong>{comp.name}</strong>
+                          <span className={styles.companionBadge}>{comp.role_label || comp.class_name}</span>
+                        </span>
+                        <span className={styles.presetSummary}>{comp.summary}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className={styles.heroActions}>
               <button
                 type="button"
                 className={styles.coverButton}
                 disabled={loading || busy}
-                onClick={() => onStartNew(activeStory?.id, activePreset?.id)}
+                onClick={() => onStartNew(activeStory?.id, activePreset?.id, activeCompanion?.id ?? null)}
                 data-testid="landing-start-new-btn"
               >
                 <PlusCircle size={18} />
@@ -199,7 +254,7 @@ export function LandingView({
                   : busy
                     ? '正在翻开'
                     : activePreset && presets.length > 1
-                      ? `新建存档 · ${activePreset.name}（${activePreset.class_name}）`
+                      ? `新建存档 · ${activePreset.name}（${activePreset.class_name}）${activeCompanion ? ` + ${activeCompanion.name}` : ''}`
                       : `新建存档 · ${stories.length > 1 && activeStory ? activeStory.title : place}`}
                 <ArrowRight size={18} />
               </button>

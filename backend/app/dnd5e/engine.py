@@ -521,7 +521,7 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         return None
     pid = str(pending.get("pending_id", ""))
     options = pending.get("options", ())
-    strict_window = any(
+    strict_window = bool(state.get("companion_id")) or any(
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage",
@@ -549,10 +549,12 @@ class Dnd5eEngine:
     """Persistent session engine for engine='dnd5e' stories."""
 
     def __init__(self, story_dir: str, *, conversation_id: str, llm: LLMClient | None = None,
-                 action_secret: bytes | str = b"dnd5e", class_id: str | None = None):
+                 action_secret: bytes | str = b"dnd5e", class_id: str | None = None,
+                 companion_id: str | None = None):
         self.story_dir = Path(story_dir).resolve()
         self.session_id = conversation_id
         self.class_id = class_id.strip() if isinstance(class_id, str) and class_id.strip() else None
+        self.companion_id = companion_id.strip() if isinstance(companion_id, str) and companion_id.strip() else None
         self.session_dir = self.story_dir / conversation_id
         self.session_dir.mkdir(parents=True, exist_ok=True)
         self.snapshot_path = self.session_dir / "adventure.json"
@@ -726,6 +728,32 @@ class Dnd5eEngine:
                         seed.setdefault("objects", {}).update(deepcopy(preset["starting_objects"]))
                 if isinstance(preset.get("opening_scene"), str) and preset["opening_scene"].strip():
                     opening = preset["opening_scene"]
+        companions = self.dnd_seed.get("companion_presets")
+        if self.companion_id and isinstance(companions, dict):
+            comp = companions.get(self.companion_id)
+            if isinstance(comp, dict) and isinstance(comp.get("actor"), dict):
+                if seed is self.dnd_seed:
+                    seed = deepcopy(self.dnd_seed)
+                ally_actor = deepcopy(comp["actor"])
+                pc_zone = ((seed.get("actors") or {}).get("pc") or {}).get("zone") or ally_actor.get("zone")
+                ally_actor["id"] = "ally"
+                ally_actor["faction"] = "party"
+                if pc_zone:
+                    ally_actor["zone"] = pc_zone
+                ally_actor["pos"] = list(ally_actor.get("pos") or [1, 4])
+                seed.setdefault("actors", {})["ally"] = ally_actor
+                if isinstance(comp.get("starting_objects"), dict):
+                    seed.setdefault("objects", {}).update(deepcopy(comp["starting_objects"]))
+                for enc in (seed.get("encounters") or {}).values():
+                    if isinstance(enc, dict) and isinstance(enc.get("roster"), list) and "ally" not in enc["roster"]:
+                        idx = enc["roster"].index("pc") + 1 if "pc" in enc["roster"] else 0
+                        enc["roster"].insert(idx, "ally")
+                seed["companion_id"] = self.companion_id
+                if isinstance(opening, str) and opening.strip():
+                    role_txt = comp.get("role_label") or ally_actor.get("class_name") or "战友"
+                    opening = (
+                        f"{opening}\n\n同行战友「{ally_actor['name']}」（{role_txt}）正守在你身侧 (1,4)，随时准备与你并肩作战。"
+                    )
         return seed, opening
 
     def _load_or_init(self) -> None:
@@ -742,6 +770,8 @@ class Dnd5eEngine:
             return
         effective_seed, opening = self._effective_seed_and_opening()
         self.state = kernel.from_seed(effective_seed, self.rules)
+        if self.companion_id and "companion_id" not in self.state:
+            self.state["companion_id"] = self.companion_id
         self._sync_seed_metadata()
         if not opening:
             zone_id = (self.state.get("actors", {}).get("pc") or {}).get("zone", "")
@@ -799,12 +829,21 @@ class Dnd5eEngine:
             {
                 "id": aid,
                 "name": actor.get("name", aid),
-                "role": "敌对" if actor.get("faction") == "hostile" else "同场",
-                "status": f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}",
+                "role": (
+                    "敌对"
+                    if actor.get("faction") == "hostile" or actor.get("team") == "hostile"
+                    else ("战友" if aid == "ally" or actor.get("team") == "party" or actor.get("faction") == "party" else "同场")
+                ),
+                "status": (
+                    ("濒死（稳定）" if actor.get("stable") else f"濒死（0/{actor.get('max_hp', 0)}）")
+                    if actor.get("hp", 0) <= 0
+                    else f"HP {actor.get('hp', 0)}/{actor.get('max_hp', 0)}"
+                ),
             }
             for aid, actor in self.state.get("actors", {}).items()
             if aid in visible_npc_ids and actor.get("zone") == zone_id
-            and actor.get("hp", 1) > 0 and not actor.get("dead")
+            and not actor.get("dead")
+            and (actor.get("hp", 1) > 0 or aid == "ally" or actor.get("team") == "party")
         ]
         inventory = [
             {"id": oid, "name": obj.get("name", oid), "state": f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""}
@@ -812,15 +851,23 @@ class Dnd5eEngine:
             if obj.get("holder") == "pc" and not obj.get("spent")
         ]
         # Project routes around visible occupants only. Hidden blockers are resolved on movement.
+        # Friendly allies can be passed through (SRD p.14), though not ended on.
         connections = []
         pc_pos = pc.get("pos")
         if pc_pos is not None:
             from .grid import TacticalGrid
             tgrid = TacticalGrid(self.state.get("grid") or {}, objects=self.state.get("objects") or {})
-            occupied = {
+            pass_occupied = {
                 tuple(row["pos"])
                 for aid, row in self.state.get("actors", {}).items()
                 if aid in visible_npc_ids and row.get("pos") and row.get("hp", 1) > 0 and not row.get("dead")
+                and aid != "ally" and row.get("team") != "party" and row.get("faction") != "party"
+            }
+            end_occupied = {
+                tuple(row["pos"])
+                for aid, row in self.state.get("actors", {}).items()
+                if aid in visible_npc_ids and row.get("pos") and not row.get("dead")
+                and (row.get("hp", 1) > 0 or aid == "ally" or row.get("team") == "party")
             }
             for zid, z in zones.items():
                 if zid == zone_id:
@@ -830,8 +877,8 @@ class Dnd5eEngine:
                     continue
                 (x0, y0), (x1, y1) = bounds
                 if any(
-                    x0 <= c[0] <= x1 and y0 <= c[1] <= y1 and c not in occupied
-                    and tgrid.path(pc_pos, c, occupied=occupied) is not None
+                    x0 <= c[0] <= x1 and y0 <= c[1] <= y1 and c not in end_occupied
+                    and tgrid.path(pc_pos, c, occupied=pass_occupied) is not None
                     for c in sorted(tgrid.cells)
                 ):
                     connections.append({"id": zid, "name": z.get("name", zid)})

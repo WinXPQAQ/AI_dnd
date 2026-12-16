@@ -68,6 +68,28 @@
             "label": "应对积水礼拜堂中的不死生物，设法开启北侧钟室铁木门"
           }
         }
+      },
+      "companion_follow_anchors": {
+        "start": [
+          1,
+          4
+        ],
+        "side_door": [
+          5,
+          5
+        ],
+        "side_room": [
+          7,
+          6
+        ],
+        "north_door": [
+          5,
+          6
+        ],
+        "final_room": [
+          5,
+          9
+        ]
       }
     },
     "clock_sec": 0,
@@ -2102,6 +2124,463 @@
           "conditions": []
         },
         "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是林青萝，一名 3 级大地结社（极地）德鲁伊（守卫者鳞甲持盾 AC 18，生命值 24/24），此刻站在积水礼拜堂（2,4）的干燥石阶上。你握有 1 环位×4、2 环位×2（DC 13，攻击 +5）与 2 次「荒野形态」（可化身为狼或拥有 10ft 盲视的巨狼蛛，获得 3 点临时生命值；亦可在兽形下继续施展「大地之助」与移动「月华之光」），掌握戏法「橡棍术」「星辰微光」「冷冻射线」，备妥「纠缠术」「治疗真言」「大步奔行」「雷鸣波」「月华之光」「次级复原术」「云雾术」「定身术」，随身携带着法器木棍、盾牌、匕首与一瓶随身灯油。\n\n前方 10 英尺的浅水中（4,4），一具溺水僵尸正缓缓涉水逼近；东侧关着的值房木门后隐约传来骨节碰撞声，北侧是上锁的钟室铁木门。\n\n你可以用自由中文行动——例如「在(4,4)施放月华之光」以光耀之柱压制不死韧性、用「星辰微光」或化身为「巨狼蛛」凭 10ft 盲视穿雾侦敌，也可借「雷鸣波」与「大地之助」破局并夺取裂纹青铜镇钟铃。"
+      }
+    },
+    "companion_presets": {
+      "fighter": {
+        "id": "fighter",
+        "name": "顾砚",
+        "class_name": "战士",
+        "role_label": "铁卫前排",
+        "summary": "3 级铁卫战士 · AC 16 / HP 28 / 长剑+长弓 / 回气×2·动作如潮；前排扛线、贴敌激活队友偷袭与狼形集群战术，并可近身稳定濒死主角。",
+        "actor": {
+          "id": "ally",
+          "name": "顾砚",
+          "faction": "party",
+          "class_id": "fighter",
+          "class_name": "战士",
+          "hit_die": 10,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            1,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 16,
+          "hp": 28,
+          "max_hp": 28,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 16,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 8
+          },
+          "saving_throw_proficiencies": [
+            "str",
+            "con"
+          ],
+          "skill_proficiencies": [
+            "athletics",
+            "perception",
+            "intimidation",
+            "survival"
+          ],
+          "weapons": [
+            {
+              "id": "longsword",
+              "name": "长剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d8",
+              "damage_mod": 3,
+              "damage_type": "slashing",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "longbow",
+              "name": "长弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d8",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                150,
+                600
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "second_wind": {
+              "name": "回气",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            },
+            "action_surge": {
+              "name": "动作如潮",
+              "uses": 1,
+              "max_uses": 1,
+              "recharge": "short_rest"
+            }
+          },
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          }
+        }
+      },
+      "cleric": {
+        "id": "cleric",
+        "name": "沈清和",
+        "class_name": "牧师",
+        "role_label": "援护治疗",
+        "summary": "3 级援护牧师 · AC 18 / HP 24 / 1环×4·2环×2 / 疗伤术·治疗真言·虔诚护盾·次级复原术·圣火术 / 医药 +5；专注急救拉起与前线援护。",
+        "actor": {
+          "id": "ally",
+          "name": "沈清和",
+          "faction": "party",
+          "class_id": "cleric",
+          "class_name": "牧师",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            1,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 18,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 14,
+            "dex": 10,
+            "con": 14,
+            "int": 10,
+            "wis": 16,
+            "cha": 12
+          },
+          "saving_throw_proficiencies": [
+            "wis",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "insight",
+            "medicine",
+            "religion",
+            "perception"
+          ],
+          "spellcasting": {
+            "ability": "wis",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "sacred_flame"
+            ],
+            "prepared": [
+              "bless",
+              "cure_wounds",
+              "healing_word",
+              "guiding_bolt",
+              "spiritual_weapon",
+              "shield_of_faith",
+              "lesser_restoration"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "mace",
+              "name": "钉头锤",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "bludgeoning",
+              "reach_ft": 5,
+              "range_ft": null
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ]
+            }
+          ],
+          "features": {
+            "channel_divinity": {
+              "name": "引导神力",
+              "uses": 2,
+              "max_uses": 2,
+              "short_rest_recover": 1,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          }
+        }
+      },
+      "rogue": {
+        "id": "rogue",
+        "name": "夜雀",
+        "class_name": "游荡者",
+        "role_label": "贴敌偷袭",
+        "summary": "3 级盗贼游荡者 · AC 15 / HP 24 / 短剑+短弓+匕首×2 / 偷袭 +2d6·灵巧动作；配合主角贴敌或协助干扰打出高频精准爆发。",
+        "actor": {
+          "id": "ally",
+          "name": "夜雀",
+          "faction": "party",
+          "class_id": "rogue",
+          "class_name": "游荡者",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            1,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 15,
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 10,
+            "dex": 16,
+            "con": 14,
+            "int": 12,
+            "wis": 12,
+            "cha": 10
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "int"
+          ],
+          "skill_proficiencies": [
+            "stealth",
+            "sleight_of_hand",
+            "acrobatics",
+            "perception"
+          ],
+          "tool_proficiencies": [
+            "thieves_tools"
+          ],
+          "traits": [
+            "cunning_action",
+            "sneak_attack",
+            "steady_aim"
+          ],
+          "weapons": [
+            {
+              "id": "shortsword",
+              "name": "短剑",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": null,
+              "finesse": true
+            },
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 5,
+              "damage_dice": "1d6",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 5,
+              "damage_dice": "1d4",
+              "damage_mod": 3,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "features": {},
+          "conditions": [],
+          "weapon_counts": {
+            "dagger": 1
+          }
+        },
+        "starting_objects": {
+          "thieves_tools_ally": {
+            "id": "thieves_tools_ally",
+            "equipment_id": "thieves_tools",
+            "name": "盗贼工具",
+            "holder": "ally",
+            "zone": "belfry_nave",
+            "pos": [
+              1,
+              4
+            ],
+            "weight_lb": 1.0,
+            "magical": false,
+            "worn_by": "ally"
+          }
+        }
+      },
+      "bard": {
+        "id": "bard",
+        "name": "江弦",
+        "class_name": "吟游诗人",
+        "role_label": "控场急救",
+        "summary": "3 级逸闻吟游诗人 · AC 14 / HP 24 / 1环×4·2环×2 / 恶言相加·治疗真言·妖火显形·大步奔行·次级复原术；远程压制与附赠急救。",
+        "actor": {
+          "id": "ally",
+          "name": "江弦",
+          "faction": "party",
+          "class_id": "bard",
+          "class_name": "吟游诗人",
+          "subclass": "college_of_lore",
+          "hit_die": 8,
+          "level": 3,
+          "zone": "belfry_nave",
+          "pos": [
+            1,
+            4
+          ],
+          "speed_ft": 30,
+          "reach_ft": 5,
+          "ac": 14,
+          "armor_category": "light",
+          "hp": 24,
+          "max_hp": 24,
+          "temp_hp": 0,
+          "proficiency_bonus": 2,
+          "abilities": {
+            "str": 8,
+            "dex": 14,
+            "con": 14,
+            "int": 10,
+            "wis": 12,
+            "cha": 16
+          },
+          "saving_throw_proficiencies": [
+            "dex",
+            "cha"
+          ],
+          "skill_proficiencies": [
+            "perception",
+            "stealth",
+            "persuasion",
+            "performance",
+            "arcana",
+            "insight"
+          ],
+          "skill_expertise": [
+            "perception",
+            "stealth"
+          ],
+          "traits": [
+            "jack_of_all_trades",
+            "bardic_inspiration",
+            "cutting_words",
+            "expertise"
+          ],
+          "spellcasting": {
+            "ability": "cha",
+            "save_dc": 13,
+            "attack_bonus": 5,
+            "slots": {
+              "1": 4,
+              "2": 2
+            },
+            "max_slots": {
+              "1": 4,
+              "2": 2
+            },
+            "cantrips": [
+              "vicious_mockery",
+              "mage_hand"
+            ],
+            "prepared": [
+              "healing_word",
+              "faerie_fire",
+              "longstrider",
+              "shatter",
+              "hold_person",
+              "lesser_restoration"
+            ],
+            "concentration": null
+          },
+          "weapons": [
+            {
+              "id": "shortbow",
+              "name": "短弓",
+              "attack_bonus": 4,
+              "damage_dice": "1d6",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": null,
+              "range_ft": [
+                80,
+                320
+              ]
+            },
+            {
+              "id": "dagger",
+              "name": "匕首",
+              "attack_bonus": 4,
+              "damage_dice": "1d4",
+              "damage_mod": 2,
+              "damage_type": "piercing",
+              "reach_ft": 5,
+              "range_ft": [
+                20,
+                60
+              ],
+              "finesse": true
+            }
+          ],
+          "weapon_counts": {
+            "dagger": 2
+          },
+          "features": {
+            "bardic_inspiration": {
+              "name": "诗人激励",
+              "uses": 3,
+              "max_uses": 3,
+              "recharge": "long_rest"
+            }
+          },
+          "conditions": []
+        }
       }
     }
   }

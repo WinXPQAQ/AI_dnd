@@ -222,7 +222,11 @@ function pickSafeStepChip(
   const cellMap = new Map(map.cells.map((c) => [`${c.pos[0]},${c.pos[1]}`, c]));
   const occupied = new Set(
     map.tokens
-      .filter((t) => (t.kind === 'hostile' || t.kind === 'ally') && (typeof t.hp !== 'number' || t.hp > 0))
+      .filter(
+        (t) =>
+          (t.kind === 'hostile' && (typeof t.hp !== 'number' || t.hp > 0)) ||
+          (t.kind === 'ally' && !t.dead),
+      )
       .map((t) => `${t.pos[0]},${t.pos[1]}`),
   );
   const blocks = (b: DndTacticalBarrier) =>
@@ -274,6 +278,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     if (dnd.actor.hp <= 0) {
       if (dnd.can_recover_stable) {
         return [{ label: '等待苏醒（1d4 小时回 1 HP）', text: '等待苏醒', kind: 'item' }];
+      }
+      if (dnd.can_advance_rescue) {
+        return [{ label: '推进救援', text: '推进救援', kind: 'item' }];
       }
       if (dnd.mode === 'turn_based') {
         return [{ label: '退出回合制', text: '退出回合制', kind: 'inspect' }];
@@ -392,9 +399,65 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const mapCells = dnd.tactical_map?.cells ?? [];
     const mapBarriers = dnd.tactical_map?.barriers ?? [];
     const pcTok = mapTokens.find((t) => t.kind === 'pc');
+    const allyTok = mapTokens.find((t) => t.kind === 'ally' && !t.dead);
     const cellFt = dnd.tactical_map?.cell_ft || 5;
     const cellAt = (pos: [number, number]) =>
       mapCells.find((c) => c.pos[0] === pos[0] && c.pos[1] === pos[1]);
+    const allyInForwardCube = (origin: [number, number], dirZh: string): boolean => {
+      if (!allyTok) return false;
+      const adx = allyTok.pos[0] - origin[0];
+      const ady = allyTok.pos[1] - origin[1];
+      if (dirZh === '北') return ady > 0 && ady <= 3 && Math.abs(adx) <= 1;
+      if (dirZh === '南') return ady < 0 && ady >= -3 && Math.abs(adx) <= 1;
+      if (dirZh === '东') return adx > 0 && adx <= 3 && Math.abs(ady) <= 1;
+      if (dirZh === '西') return adx < 0 && adx >= -3 && Math.abs(ady) <= 1;
+      return false;
+    };
+    const allyInBurningCone = (origin: [number, number], target: [number, number]): boolean => {
+      if (!allyTok) return false;
+      const ax = allyTok.pos[0] - origin[0];
+      const ay = allyTok.pos[1] - origin[1];
+      const adist = Math.max(Math.abs(ax), Math.abs(ay));
+      if (adist === 0 || adist > 3) return false;
+      const vx = target[0] - origin[0];
+      const vy = target[1] - origin[1];
+      return ax * vx + ay * vy > 0;
+    };
+    const prependAllyRescueChips = (list: SuggestedAction[]) => {
+      if (!allyTok) return;
+      const allyDown = typeof allyTok.hp === 'number' && allyTok.hp <= 0;
+      const up = (slot: number, base = 1) =>
+        slot > base ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slot] ?? `${slot}环`) : '';
+      if (allyDown) {
+        if (allyTok.healing_word_slots && allyTok.healing_word_slots.length > 0) {
+          const pref = up(Math.min(...allyTok.healing_word_slots), 1);
+          list.unshift({
+            label: `${pref}治疗真言救${allyTok.label}`,
+            text: `对${allyTok.label}施放${pref}治疗真言`,
+            kind: 'item',
+          });
+        } else if (allyTok.cure_wounds_slots && allyTok.cure_wounds_slots.length > 0) {
+          const pref = up(Math.min(...allyTok.cure_wounds_slots), 1);
+          list.unshift({
+            label: `${pref}疗伤术救${allyTok.label}`,
+            text: `对${allyTok.label}施放${pref}疗伤术`,
+            kind: 'item',
+          });
+        } else if (typeof allyTok.lay_on_hands_max === 'number' && allyTok.lay_on_hands_max > 0) {
+          list.unshift({
+            label: `圣手治疗救${allyTok.label}`,
+            text: `用圣手治疗为${allyTok.label}恢复${allyTok.lay_on_hands_max}点生命`,
+            kind: 'item',
+          });
+        } else if (allyTok.can_stabilize) {
+          list.unshift({
+            label: `稳定战友 · ${allyTok.label}`,
+            text: '稳定战友',
+            kind: 'item',
+          });
+        }
+      }
+    };
     const greaseAllowedAt = (pos: [number, number] | undefined) => {
       if (!hasGrease) return false;
       if (!pos) return true;
@@ -547,7 +610,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           }
         } else if (isSorcerer) {
           if (canMagicAct) {
-            if (hasBurningHands && hasSlot1 && hostileTok?.burning_hands_ok) {
+            if (
+              hasBurningHands &&
+              hasSlot1 &&
+              hostileTok?.burning_hands_ok &&
+              !(pcTok && allyInBurningCone(pcTok.pos, hostileTok.pos))
+            ) {
               chips.push({
                 label: `${p1}燃烧之手 → ${hostile.name}`,
                 text: `朝${hostile.name}施放${p1}燃烧之手`,
@@ -630,6 +698,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
                 const dEnemy = (c.pos[0] - hostileTok.pos[0]) ** 2 + (c.pos[1] - hostileTok.pos[1]) ** 2;
                 const dPc = (c.pos[0] - pcTok.pos[0]) ** 2 + (c.pos[1] - pcTok.pos[1]) ** 2;
                 if (dEnemy > 4 || dPc <= 4) return false;
+                if (allyTok && (c.pos[0] - allyTok.pos[0]) ** 2 + (c.pos[1] - allyTok.pos[1]) ** 2 <= 4) {
+                  return false;
+                }
                 if (dEnemy <= 1) return dEnemy === 0 || openEdge(c.pos, hostileTok.pos);
                 // A foe halfway down the already-validated cast ray is reachable even in a doorway.
                 if (hostileTok.pos.every((n, i) => 2 * n === pcTok.pos[i] + c.pos[i])) return true;
@@ -681,7 +752,11 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             }
           }
         } else if (isDruid) {
-          const safeBeam = pcTok && hostileTok && safeMoonbeamPath(pcTok.pos, hostileTok.pos, dnd.moonbeam?.pos);
+          const safeBeam =
+            pcTok &&
+            hostileTok &&
+            safeMoonbeamPath(pcTok.pos, hostileTok.pos, dnd.moonbeam?.pos) &&
+            (!allyTok || safeMoonbeamPath(allyTok.pos, hostileTok.pos, dnd.moonbeam?.pos));
           if (inWildShape) {
             if (canWeaponAct && hostileRangeFt <= 5) {
               const fid = dnd.wild_shape_form?.form_id;
@@ -759,7 +834,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               else if (dy < 0 && dy >= -3 && Math.abs(dx) <= 1) dirZh = '南';
               else if (dx > 0 && dx <= 3 && Math.abs(dy) <= 1) dirZh = '东';
               else if (dx < 0 && dx >= -3 && Math.abs(dy) <= 1) dirZh = '西';
-              if (dirZh) {
+              if (dirZh && !allyInForwardCube(pcTok.pos, dirZh)) {
                 chips.push({
                   label: `${dp1}雷鸣波（朝${dirZh}）`,
                   text: `朝${dirZh}施放${dp1}雷鸣波`,
@@ -1010,6 +1085,15 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       if (stepChip) {
         chips.push(stepChip);
       }
+      const helpableHostile = visibleHostiles.find((t) => t.can_help);
+      if (allyTok && helpableHostile && chips.length < 4) {
+        chips.push({
+          label: `协助干扰 → ${helpableHostile.label}`,
+          text: `协助战友干扰${helpableHostile.label}`,
+          kind: 'upgrade',
+        });
+      }
+      prependAllyRescueChips(chips);
       return [...chips.slice(0, 4), { label: '退出回合制', text: '退出回合制', kind: 'inspect' }];
     }
 
@@ -1444,7 +1528,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             else if (dy < 0 && dy >= -3 && Math.abs(dx) <= 1) dirZh = '南';
             else if (dx > 0 && dx <= 3 && Math.abs(dy) <= 1) dirZh = '东';
             else if (dx < 0 && dx >= -3 && Math.abs(dy) <= 1) dirZh = '西';
-            if (dirZh) {
+            if (dirZh && !allyInForwardCube(pcTok.pos, dirZh)) {
               chips.push({
                 label: `${dp1}雷鸣波（朝${dirZh}）`,
                 text: `朝${dirZh}施放${dp1}雷鸣波`,
@@ -1701,6 +1785,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     if (dnd.can_short_rest && shortRestBenefit) {
       chips.unshift({ label: '短休恢复', text: '短休', kind: 'item' });
     }
+    prependAllyRescueChips(chips);
     const searchChip: SuggestedAction | null = canWeaponAct
       ? { label: '仔细搜查周围', text: '仔细搜查周围', kind: 'inspect' }
       : null;
@@ -1708,7 +1793,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       dnd.can_enter_turn_based !== undefined
         ? dnd.can_enter_turn_based
         : dnd.encounter_status === 'paused' ||
-          (dnd.encounter_status !== 'ended' && (visibleHostiles.length > 0 || world.npcs.length > 0));
+          (dnd.encounter_status !== 'ended' &&
+            (visibleHostiles.length > 0 || world.npcs.some((n) => n.role === '敌对')));
     if (canEnterTb) {
       return [
         ...chips.slice(0, 4),

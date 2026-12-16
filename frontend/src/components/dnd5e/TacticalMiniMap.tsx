@@ -37,6 +37,7 @@ const PAD = 14;
 
 function shortTokenText(label: string, kind: string): string {
   if (kind === 'pc') return '我';
+  if (kind === 'ally') return '盟';
   if (kind === 'trap') return '陷';
   if (kind === 'summon') return label.includes('灵体') ? '灵' : '手';
   if (kind === 'hostile') {
@@ -68,6 +69,12 @@ function chebyshevFt(a: [number, number], b: [number, number], cellFt: number): 
 }
 
 const SLOT_ZH: Record<number, string> = { 2: '二环', 3: '三环', 4: '四环', 5: '五环' };
+const RESTORE_COND_ZH: Record<string, string> = {
+  blinded: '目盲',
+  deafened: '耳聋',
+  paralyzed: '麻痹',
+  poisoned: '中毒',
+};
 
 function upcastPrefix(slot: number | null, baseLevel = 1): string {
   if (slot !== null && slot > baseLevel) {
@@ -100,6 +107,7 @@ function buildTileActions(
   const [x, y] = pos;
   const chips: TileChip[] = [];
   const hostile = tokensAtCell.find((t) => t.kind === 'hostile');
+  const ally = tokensAtCell.find((t) => t.kind === 'ally');
   const pc = tokensAtCell.find((t) => t.kind === 'pc');
   const objectsAtCell = tokensAtCell.filter((t) => t.kind === 'object');
   const obj = objectsAtCell[0];
@@ -181,6 +189,12 @@ function buildTileActions(
           chips: [{ label: '等待苏醒', command: '等待苏醒' }],
         };
       }
+      if (dnd.can_advance_rescue) {
+        return {
+          title: `${pc.label} (${x},${y}) · 昏迷待救援`,
+          chips: [{ label: '推进救援', command: '推进救援' }],
+        };
+      }
       return {
         title: `${pc.label} (${x},${y}) · 昏迷`,
         chips: [],
@@ -188,9 +202,13 @@ function buildTileActions(
       };
     }
     return {
-      title: hostile ? `${hostile.label} (${x},${y}) · ${distFt}ft` : `坐标 (${x},${y}) · 距 ${distFt}ft`,
-      chips: [],
-      note: '你当前处于昏迷状态，无法采取行动',
+      title: hostile
+        ? `${hostile.label} (${x},${y}) · ${distFt}ft`
+        : ally
+          ? `${ally.label} (${x},${y}) · ${distFt}ft`
+          : `坐标 (${x},${y}) · 距 ${distFt}ft`,
+      chips: dnd.can_advance_rescue ? [{ label: '推进救援', command: '推进救援' }] : [],
+      note: dnd.can_advance_rescue ? undefined : '你当前处于昏迷状态，无法采取行动',
     };
   }
 
@@ -201,7 +219,7 @@ function buildTileActions(
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (cellInfo?.lands_aid_ok && dnd?.can_lands_aid) {
       const pcInSphere = (pcPos[0] - x) ** 2 + (pcPos[1] - y) ** 2 <= 4;
@@ -212,9 +230,25 @@ function buildTileActions(
           command: `在(${x},${y})施展大地之助攻击${hostile.label}并治疗自己`,
         });
       }
+      const visibleAlly = livingTokens.find((t) => t.kind === 'ally' && !t.dead);
+      const allyInjured = Boolean(
+        visibleAlly && typeof visibleAlly.hp === 'number' && typeof visibleAlly.max_hp === 'number' && visibleAlly.hp < visibleAlly.max_hp,
+      );
+      if (cellInfo.lands_aid_ally_ok && visibleAlly && allyInjured) {
+        chips.push({
+          label: `大地之助(伤敌+疗${visibleAlly.label})`,
+          command: `在(${x},${y})施展大地之助攻击${hostile.label}并治疗${visibleAlly.label}`,
+        });
+      }
       chips.push({
         label: '大地之助',
         command: `在(${x},${y})施展大地之助攻击${hostile.label}`,
+      });
+    }
+    if (hostile.can_help) {
+      chips.push({
+        label: '协助干扰',
+        command: `协助战友干扰${hostile.label}`,
       });
     }
     if (inWildShape && cellInfo?.moonbeam_move_ok && dnd?.moonbeam?.can_move) {
@@ -430,6 +464,110 @@ function buildTileActions(
         return { title, chips: [], note: '主动作已用完。恢复回合制并结束本回合后，可在下回合继续攻击。' };
       }
       return { title, chips: [], note: '本回合主动作已消耗，可先移动、使用附赠动作或结束回合' };
+    }
+    return { title, chips };
+  }
+
+  if (ally) {
+    const allyDown = typeof ally.hp === 'number' && ally.hp <= 0;
+    const allyInjured =
+      typeof ally.hp === 'number' && typeof ally.max_hp === 'number' && ally.hp < ally.max_hp;
+    const hpNote =
+      typeof ally.hp === 'number' && typeof ally.max_hp === 'number'
+        ? ` · HP ${ally.hp}/${ally.max_hp}${(ally.temp_hp ?? 0) > 0 ? `(+${ally.temp_hp})` : ''}`
+        : '';
+    const downNote = allyDown
+      ? ally.stable
+        ? ' · 濒死(已稳定)'
+        : ' · 濒死未稳定'
+      : '';
+    const title = `战友 ${ally.label} (${x},${y}) · ${distFt}ft${hpNote}${downNote}${ally.shield_of_faith ? ' · 虔诚护盾' : ''}${ally.longstrider ? ' · 大步奔行' : ''}${ally.prone ? ' · 倒地' : ''}`;
+
+    if (ally.can_stabilize) {
+      chips.push({ label: '稳定战友', command: '稳定战友' });
+    }
+    if (ally.healing_word_slots && ally.healing_word_slots.length > 0) {
+      const s = Math.min(...ally.healing_word_slots);
+      const pref = upcastPrefix(s, 1);
+      chips.push({
+        label: `${pref}治疗真言`,
+        command: `对${ally.label}施放${pref}治疗真言`,
+      });
+    }
+    if (ally.cure_wounds_slots && ally.cure_wounds_slots.length > 0) {
+      const s = Math.min(...ally.cure_wounds_slots);
+      const pref = upcastPrefix(s, 1);
+      chips.push({
+        label: `${pref}疗伤术`,
+        command: `对${ally.label}施放${pref}疗伤术`,
+      });
+    }
+    if (typeof ally.lay_on_hands_max === 'number' && ally.lay_on_hands_max > 0) {
+      chips.push({
+        label: `圣手治疗(+${ally.lay_on_hands_max})`,
+        command: `用圣手治疗为${ally.label}恢复${ally.lay_on_hands_max}点生命`,
+      });
+    }
+    if (ally.can_lay_on_hands_cure) {
+      chips.push({
+        label: '圣手解毒',
+        command: `用圣手治疗为${ally.label}解除中毒`,
+      });
+    }
+    if (
+      ally.lesser_restoration_slots &&
+      ally.lesser_restoration_slots.length > 0 &&
+      ally.restorable_conditions &&
+      ally.restorable_conditions.length > 0
+    ) {
+      const s = Math.min(...ally.lesser_restoration_slots);
+      const pref = upcastPrefix(s, 2);
+      for (const cond of ally.restorable_conditions) {
+        const zh = RESTORE_COND_ZH[cond] ?? cond;
+        chips.push({
+          label: `${pref}次级复原(${zh})`,
+          command: `对${ally.label}施放${pref}次级复原术解除${zh}`,
+        });
+      }
+    }
+    if (ally.shield_of_faith_slots && ally.shield_of_faith_slots.length > 0) {
+      const s = Math.min(...ally.shield_of_faith_slots);
+      const pref = upcastPrefix(s, 1);
+      chips.push({
+        label: `${pref}虔诚护盾`,
+        command: `对${ally.label}施放${pref}虔诚护盾`,
+      });
+    }
+    if (ally.longstrider_slots && ally.longstrider_slots.length > 0) {
+      const s = Math.min(...ally.longstrider_slots);
+      const pref = upcastPrefix(s, 1);
+      chips.push({
+        label: `${pref}大步奔行`,
+        command: `对${ally.label}施放${pref}大步奔行`,
+      });
+    }
+    if (ally.longstrider_both_slots && ally.longstrider_both_slots.length > 0) {
+      const s = Math.min(...ally.longstrider_both_slots);
+      const pref = upcastPrefix(s, 1);
+      chips.push({
+        label: `${pref}双人大步奔行`,
+        command: `用${pref || '二环'}对${ally.label}和自己施放大步奔行`,
+      });
+    }
+    if (cellInfo?.lands_aid_ally_ok && dnd?.can_lands_aid && allyInjured) {
+      chips.push({
+        label: `大地之助疗${ally.label}`,
+        command: `在(${x},${y})施展大地之助治疗${ally.label}`,
+      });
+    }
+    if (!chips.length) {
+      return {
+        title,
+        chips: [],
+        note: allyDown
+          ? `战友「${ally.label}」正处于濒死昏迷状态，靠近至 5ft 可稳定或施放治疗援护。`
+          : `战友「${ally.label}」正位于此格（可穿行但不可停留同格）。`,
+      };
     }
     return { title, chips };
   }
@@ -785,7 +923,11 @@ export function TacticalMiniMap({
   });
 
   const livingTokens = map.tokens.filter(
-    (tok) => tok.kind === 'pc' || typeof tok.hp !== 'number' || tok.hp > 0,
+    (tok) =>
+      tok.kind === 'pc' ||
+      (tok.kind === 'ally' && !tok.dead) ||
+      typeof tok.hp !== 'number' ||
+      tok.hp > 0,
   );
   const pcToken = livingTokens.find((t) => t.kind === 'pc');
   const interactive = Boolean(onPrefillCommand && !busy);
@@ -1109,7 +1251,9 @@ export function TacticalMiniMap({
                     ? styles.tokHostile
                     : tok.kind === 'summon'
                       ? styles.tokSummon
-                      : styles.tokAlly;
+                      : tok.kind === 'ally' && typeof tok.hp === 'number' && tok.hp <= 0
+                        ? styles.tokAllyDown
+                        : styles.tokAlly;
 
               return (
                 <g
@@ -1191,6 +1335,11 @@ export function TacticalMiniMap({
         </span>
         <span className={styles.legend}>
           <i className={styles.legPc} />我
+          {(livingTokens.some((t) => t.kind === 'ally') || Boolean(dnd?.companion)) && (
+            <>
+              <i className={styles.legAlly} />盟
+            </>
+          )}
           <i className={styles.legHostile} />敌
           <i className={styles.legObj} />物
           <i className={styles.legGrease} />油腻

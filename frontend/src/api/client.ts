@@ -25,7 +25,7 @@ import type {
 export type SavedSession = SessionState & { entries: DialogueLine[] };
 export type StartOptions =
   | { dialogue_id: string; story_id?: string }
-  | { session_name: string; story_id?: string; class_id?: string };
+  | { session_name: string; story_id?: string; class_id?: string; companion_id?: string | null };
 
 export interface TurnStreamEvent {
   type: string;

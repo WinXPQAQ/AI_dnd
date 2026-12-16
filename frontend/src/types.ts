@@ -168,6 +168,14 @@ export interface CharacterPresetInfo {
   summary: string;
 }
 
+export interface CompanionPresetInfo {
+  id: string;
+  name: string;
+  class_name: string;
+  role_label?: string;
+  summary: string;
+}
+
 export interface StoryInfo {
   id: string;
   title: string;
@@ -175,6 +183,7 @@ export interface StoryInfo {
   summary: string;
   theme?: 'emberlight' | 'tidepost' | 'night_train' | 'ember_road' | string;
   character_presets?: CharacterPresetInfo[];
+  companion_presets?: CompanionPresetInfo[];
 }
 
 /* ---------- SSE Complete Incremental Changes (v1) ---------- */

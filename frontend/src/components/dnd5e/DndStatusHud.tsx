@@ -18,6 +18,7 @@ import {
   SkipForward,
   Sparkles,
   Swords,
+  Users,
 } from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
 import { TacticalMiniMap } from './TacticalMiniMap';
@@ -317,6 +318,83 @@ export function DndStatusHud({
           </span>
           {!(defeated && objective.label === '冒险战败') && (
             <span className={styles.objectiveLabel}>{objective.label}</span>
+          )}
+        </div>
+      )}
+
+      {dnd.companion && (
+        <div
+          className={styles.companionRow}
+          data-testid="dnd-companion-bar"
+          aria-label="同行战友状态"
+        >
+          <span className={styles.companionWho}>
+            <Users size={12} aria-hidden="true" />
+            <strong>{dnd.companion.name}</strong>
+            <span className={styles.companionRole}>
+              {dnd.companion.role_label || dnd.companion.class_name}
+            </span>
+          </span>
+          {dnd.companion.dead ? (
+            <span className={styles.companionDead} data-testid="dnd-companion-dead">
+              已阵亡
+            </span>
+          ) : !dnd.companion.visible ? (
+            <span
+              className={styles.companionMissing}
+              data-testid="dnd-companion-out-of-sight"
+              title="战友当前不在主角视野内，无法确认实时位置与状态"
+            >
+              失联（视野外）
+            </span>
+          ) : (
+            <span className={styles.companionStats}>
+              {typeof dnd.companion.hp === 'number' && typeof dnd.companion.max_hp === 'number' && (
+                <span
+                  className={
+                    dnd.companion.hp <= 0 ? styles.companionDownBadge : styles.companionHp
+                  }
+                  data-testid="dnd-companion-hp"
+                >
+                  <Heart size={11} aria-hidden="true" />
+                  {dnd.companion.hp}/{dnd.companion.max_hp}
+                  {(dnd.companion.temp_hp ?? 0) > 0 ? ` (+${dnd.companion.temp_hp})` : ''}
+                </span>
+              )}
+              {typeof dnd.companion.ac === 'number' && (
+                <span className={styles.companionAc}>
+                  <Shield size={11} aria-hidden="true" />
+                  AC {dnd.companion.ac}
+                </span>
+              )}
+              {typeof dnd.companion.hp === 'number' && dnd.companion.hp <= 0 && (
+                <span className={styles.companionDownBadge} data-testid="dnd-companion-down">
+                  {dnd.companion.stable
+                    ? '濒死·已稳定'
+                    : dnd.companion.death_save_tally
+                      ? `濒死 胜${dnd.companion.death_save_tally.successes}/败${dnd.companion.death_save_tally.failures}`
+                      : '濒死未稳定'}
+                </span>
+              )}
+              {dnd.companion.conditions && dnd.companion.conditions.length > 0 && (
+                <span className={styles.companionCond}>
+                  {dnd.companion.conditions.join('·')}
+                </span>
+              )}
+              {dnd.companion.spell_slots &&
+                Object.entries(dnd.companion.spell_slots)
+                  .filter(([, tier]) => tier.max > 0)
+                  .map(([lvl, tier]) => (
+                    <span key={lvl} className={styles.companionSlot}>
+                      {lvl}环 {tier.current}/{tier.max}
+                    </span>
+                  ))}
+            </span>
+          )}
+          {dnd.can_advance_rescue && (
+            <span className={styles.companionRescueTag} data-testid="dnd-can-advance-rescue">
+              可推进救援
+            </span>
           )}
         </div>
       )}
