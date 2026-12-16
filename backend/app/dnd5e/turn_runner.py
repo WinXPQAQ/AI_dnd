@@ -37,6 +37,7 @@ from .intent_parser import (
     held_potion,
     illusion_args,
     is_look,
+    m23_clause,
     mentions_druid,
     monk_clause,
     named_targets,
@@ -90,6 +91,7 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
     if not ref.direct or any(len(keys) > 1 for keys in (ref.names, ref.coords, ref.zones)):
         return None
     pc = turn.actors[actor]
+    public_only = strict_player_scope(turn.state) or (turn.state.get("meta") or {}).get("m23_rules") is True
     enemies = {
         key: row for key, row in turn.actors.items()
         if key != actor and (any_team or row.get("team") != pc.get("team"))
@@ -97,7 +99,7 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
         and (not ref.creature_kind or ref.creature_kind in row.get("name", ""))
         and (not ref.coords or tuple(row.get("pos") or ()) in ref.coords)
         and (not ref.zones or row.get("zone") in ref.zones)
-        and (not strict_player_scope(turn.state) or not row.get("hidden") and turn.visible(key))
+        and (not public_only or not row.get("hidden") and turn.visible(key))
     }
     if (ref.names or ref.coords or ref.zones) and len(enemies) != 1:
         return None
@@ -389,11 +391,13 @@ _BARD_SPELLS = {
 _DRUID_FEATURES = ("wild_shape", "end_wild_shape", "lands_aid", "wild_resurgence")
 _DRUID_SPELLS = ("shillelagh", "starry_wisp", "ray_of_frost", "thunderwave", "moonbeam")
 _BITES = ("wolf_bite", "giant_wolf_spider_bite")
+_EXCHANGES = {"font_of_inspiration": "bard", "wild_resurgence_shape": "druid", "wild_resurgence_slot": "druid"}
+_DISPEL_AREAS = ("web", "grease", "fog_cloud", "moonbeam", "entangle", "faerie_fire", "spiritual_weapon")
 _WINDOW_ONLY = ("use_ready", "pass_ready",
                 "hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
                 "deflect_redirect", "pass_redirect", "cutting_words_attack", "pass_cutting_words_attack",
                 "cutting_words_damage", "pass_cutting_words_damage",
-                "alert_initiative_swap", "swap_initiative", "keep_initiative")
+                "alert_initiative_swap", "swap_initiative", "keep_initiative") + adjudicator.M23_WINDOW_ONLY
 
 
 def _valid_ref(ref):
@@ -487,6 +491,9 @@ def _sorcery_refusal(turn, actor, intent):
         # An unknown name fails in the grammar. A hidden name must receive
         # the same refusal even if the caster is also out of actions/points.
         for ref in (intent.target, intent.heightened_target, *intent.ray_targets):
+            if (ref is intent.target and intent.spell_id in ("fireball", "dispel_magic")
+                    and _beneficiaries(turn, actor, ref)):
+                continue
             if (ref and ref.direct and ref.names and not ref.ground
                     and not _opponent(turn, actor, ref, any_team=True)):
                 return "invalid_sorcery"
@@ -540,9 +547,12 @@ def _cone_direction(turn, actor, intent, heightened):
 
 def _valid_advancement(intent):
     increases = intent.ability_increases
-    if type(increases) is not tuple:
+    level = intent.target_level
+    if type(increases) is not tuple or level is not None and (type(level) is not int or level not in (4, 5)):
         return False
     if intent.action != "level_up":
+        return level is None and intent.feat_id is None and not increases
+    if level == 5:
         return intent.feat_id is None and not increases
     if type(intent.feat_id) is not str:
         return False
@@ -555,11 +565,34 @@ def _valid_advancement(intent):
             and sum(value for _, value in increases) == 2)
 
 
+def _valid_allocation(intent):
+    if type(intent.beams) is not tuple:
+        return False
+    if intent.beams:
+        if (intent.action != "cast_spell" or intent.spell_id != "eldritch_blast" or intent.target != TargetRef()
+                or intent.repel or intent.ray_targets or intent.slot_level is not None):
+            return False
+        for beam in intent.beams:
+            if (type(beam) is not tuple or len(beam) != 2 or not _valid_ref(beam[0])
+                    or type(beam[1]) is not int or beam[1] not in (0, 5, 10)):
+                return False
+    if intent.dispel_area is not None and (
+        intent.action != "cast_spell" or intent.spell_id != "dispel_magic" or intent.target != TargetRef()
+        or type(intent.dispel_area) is not str or intent.dispel_area not in (*_DISPEL_AREAS, "area")
+    ):
+        return False
+    if intent.weapon_instance_id is not None:
+        return (intent.action in ("attack", "ready") and intent.weapons == ("mace",) and not intent.throwing
+                and type(intent.weapon_instance_id) is str and intent.weapon_instance_id == "mace_plus_1")
+    return True
+
+
 def _invalid_intent(intent):
     # Dataclass equality alone would accept a float or bool in an integer field.
     return (not _valid_ref(intent.target)
             or intent.action is not None and type(intent.action) is not str
             or not _valid_advancement(intent)
+            or not _valid_allocation(intent)
             or intent.hit_dice is not None and type(intent.hit_dice) is not int
             or type(intent.recover_slots) is not tuple or any(type(n) is not int for n in intent.recover_slots)
             or intent.beneficiary is not None and (type(intent.beneficiary) is not str
@@ -633,8 +666,11 @@ def _propose(turn, actor, intent: ParsedIntent):
                 or intent.target.ground in (*_BRAZIER_GROUNDS, "brazier_landmark") or tactical_clause(text))
     # A failed selection must not leave a valid rest or self-drink prefix.
     complete = (action in (*_ATTUNEMENT, "level_up") or intent.verb == "drink"
+                or intent.feature_id in _EXCHANGES or intent.spell_id == "dispel_magic" or intent.beams
+                or intent.weapon_instance_id or m23_clause(text)
                 or progression_clause(text) or potion_clause(text))
     if intent.unexecuted_clause is not None and (tactical or complete or progression_clause(intent.unexecuted_clause)
+                                                or m23_clause(intent.unexecuted_clause)
                                                 or potion_clause(intent.unexecuted_clause)):
         return
     protected = (complete or tactical or action == "short_rest" or state.get("companion_id") and _party_intent(intent)
@@ -652,7 +688,8 @@ def _propose(turn, actor, intent: ParsedIntent):
                  or any(weapon in _BITES for weapon in intent.weapons)
                  or pc.get("class_id") == "bard" and action in ("attack", "ready")
                  or sorcerer_clause(text) or intent.feature_id in SORCERER_FEATURES
-                 or intent.spell_id == "burning_hands" or intent.direction is not None
+                 or intent.spell_id in ("burning_hands", "fireball") or intent.direction is not None
+                 or "mace" in intent.weapons or "mace_plus_1" in intent.target.names or "钉头锤" in text
                  or intent.metamagic is not None or intent.heightened_target is not None
                  or pc.get("class_id") in ("sorcerer", "bard") and action in ("cast_spell", "mage_hand", "use_feature")
                  or monk_clause(text) or intent.feature_id in MONK_FEATURES or intent.strikes
@@ -700,10 +737,55 @@ def _propose(turn, actor, intent: ParsedIntent):
         # In particular, never turn an existing Mage Hand command into a new cast.
         if candidate.kind != "cast_spell" or candidate.args.get("spell_id") != intent.spell_id:
             continue
-        if ("heightened_target" in modifiers and intent.spell_id not in ("grease", "web", "entangle", "shatter")
+        if ("heightened_target" in modifiers and intent.spell_id not in ("grease", "web", "entangle", "shatter", "fireball")
                 and modifiers["heightened_target"] != candidate.args.get("target")):
             continue
         yield replace(candidate, args={**candidate.args, **modifiers})
+
+
+def _dispel_args(turn, actor, intent):
+    """Bind a single public handle. Never search the private effect table by label or owner."""
+    if not intent.dispel_area:
+        ref = intent.target
+        # Only an explicit friendly name may select the caster or an ally.
+        target = unique(_beneficiaries(turn, actor, ref)) or _opponent(turn, actor, ref)
+        if not target or intent.point is not None:
+            return None
+        origin, cell = turn.actors[actor]["pos"], turn.actors[target]["pos"]
+        if cell and distance_ft(origin, cell) <= 120 and turn.grid.has_clear_path(origin, cell):
+            return {"target": target}
+        return None
+
+    scene = projection.project_tactical_map(turn.state, actor, turn.grid, turn.rules)
+    handles = []
+    for row in (*scene["areas"], *scene["tokens"]):
+        handle = row.get("id") if row["kind"] == "summon" else row.get("effect_id")
+        if row.get("dispel_ok") is not True or not isinstance(handle, str) or not handle:
+            continue
+        kind = "spiritual_weapon" if row["kind"] == "summon" else row["kind"]
+        if kind not in _DISPEL_AREAS or intent.dispel_area not in (kind, "area"):
+            continue
+        if intent.point is not None and list(intent.point) not in row.get("cells", [row.get("pos")]):
+            continue
+        handles.append(handle)
+    if handle := unique(handles):
+        return {"effect_id": handle}
+
+
+def _beam_args(turn, actor, intent):
+    pc = turn.actors[actor]
+    if len(intent.beams) != (2 if pc.get("level", 1) >= 5 else 1):
+        return None
+    beams = []
+    for ref, feet in intent.beams:
+        target = _opponent(turn, actor, ref)
+        if not target or feet and "repelling_blast" not in pc.get("traits", ()):
+            return None
+        dest = turn.actors[target]["pos"]
+        if distance_ft(pc["pos"], dest) > 120 or not turn.grid.has_clear_path(pc["pos"], dest):
+            return None
+        beams.append({"target": target, "repel_ft": feet})
+    return beams
 
 
 def _bound_choices(turn, actor, intent):
@@ -757,6 +839,16 @@ def _bound_choices(turn, actor, intent):
         if effect.get("kind") == intent.spell_id and effect.get("owner") == actor:
             yield command(action)
         return
+    if intent.feature_id in _EXCHANGES:
+        if (action != "use_feature" or pc.get("class_id") != _EXCHANGES[intent.feature_id]
+                or pc.get("level", 1) < 5):
+            return
+        if intent.feature_id == "wild_resurgence_slot":
+            if intent.slot_level is None:
+                yield command(action, feature_id=intent.feature_id)
+        elif intent.slot_level in (1, 2, 3):
+            yield command(action, feature_id=intent.feature_id, slot_level=intent.slot_level)
+        return
     if intent.feature_id in _DRUID_FEATURES:
         if pc.get("class_id") != "druid" or action != "use_feature":
             return
@@ -774,6 +866,11 @@ def _bound_choices(turn, actor, intent):
         return
     if pc.get("wild_shape_form") and (action == "cast_spell" or action == "ready" and intent.spell_id):
         return
+    if action == "cast_spell" and intent.spell_id == "dispel_magic":
+        if (intent.slot_level == 3 and intent.spell_id in pc.get("spells", ())
+                and (args := _dispel_args(turn, actor, intent))):
+            yield command(action, spell_id=intent.spell_id, slot_level=3, **args)
+        return
     if action == "cast_spell" and intent.spell_id in _DRUID_SPELLS:
         spell_id = intent.spell_id
         if spell_id not in pc.get("spells", ()):
@@ -781,10 +878,10 @@ def _bound_choices(turn, actor, intent):
         if spell_id == "shillelagh":
             yield command(action, spell_id=spell_id, weapon_id="quarterstaff")
         elif spell_id == "moonbeam":
-            if intent.point is not None and intent.slot_level == 2:
-                yield command(action, spell_id=spell_id, pos=list(intent.point), slot_level=2)
+            if intent.point is not None and intent.slot_level in (2, 3):
+                yield command(action, spell_id=spell_id, pos=list(intent.point), slot_level=intent.slot_level)
         elif spell_id == "thunderwave":
-            if intent.direction in ("n", "e", "s", "w") and intent.slot_level in (1, 2):
+            if intent.direction in ("n", "e", "s", "w") and intent.slot_level in (1, 2, 3):
                 yield command(action, spell_id=spell_id, direction=intent.direction, slot_level=intent.slot_level)
         else:
             target = _opponent(turn, actor, intent.target)
@@ -808,7 +905,13 @@ def _bound_choices(turn, actor, intent):
             yield command(action, target=target)
         return
     if action == "cast_spell" and intent.spell_id in ("eldritch_blast", "hex"):
-        if intent.spell_id not in pc.get("spells", ()) or not (target := _opponent(turn, actor, intent.target)):
+        if intent.spell_id not in pc.get("spells", ()):
+            return
+        if intent.beams:
+            if beams := _beam_args(turn, actor, intent):
+                yield command(action, spell_id=intent.spell_id, beams=beams)
+            return
+        if not (target := _opponent(turn, actor, intent.target)):
             return
         if intent.spell_id == "hex":
             yield command(action, spell_id="hex", target=target, ability=intent.ability, slot_level=intent.slot_level)
@@ -817,9 +920,12 @@ def _bound_choices(turn, actor, intent):
         if intent.repel:
             if "repelling_blast" not in pc.get("traits", ()):
                 return
-            args["repel"] = True
-            if intent.repel_ft is not None:
-                args["repel_ft"] = intent.repel_ft
+            if pc.get("level", 1) >= 5:
+                args["repel_ft"] = intent.repel_ft or 10
+            else:
+                args["repel"] = True
+                if intent.repel_ft is not None:
+                    args["repel_ft"] = intent.repel_ft
         yield command(action, **args)
         return
     if intent.spell_id in _RANGER_SPELLS and intent.spell_id not in pc.get("spells", ()):
@@ -861,7 +967,7 @@ def _bound_choices(turn, actor, intent):
             return
         args = {"spell_id": intent.spell_id, "slot_level": intent.slot_level}
         if intent.spell_id == "bless" or (
-                intent.spell_id == "longstrider" and intent.slot_level == 2 and friends == (actor, "ally")):
+                intent.spell_id == "longstrider" and intent.slot_level in (2, 3) and friends == (actor, "ally")):
             yield command(action, **args, targets=list(friends))
             return
         if len(friends) != 1:
@@ -886,20 +992,30 @@ def _bound_choices(turn, actor, intent):
         if (intent == ParsedIntent(text, intent.unexecuted_clause, "cast_spell", spell_id=intent.spell_id,
                                    point=intent.point, slot_level=intent.slot_level)
                 and isinstance(intent.point, tuple) and len(intent.point) == 2
-                and all(type(n) is int for n in intent.point) and intent.slot_level in (1, 2)
-                and (intent.spell_id != "shatter" or intent.slot_level == 2)):
+                and all(type(n) is int for n in intent.point) and intent.slot_level in (1, 2, 3)
+                and (intent.spell_id != "shatter" or intent.slot_level >= 2)):
             yield command(action, spell_id=intent.spell_id, pos=list(intent.point), slot_level=intent.slot_level)
         return
+    instance = intent.weapon_instance_id
+    if instance:
+        obj = state["objects"].get(instance, {})
+        if (obj.get("holder") != actor or obj.get("hidden") or obj.get("spent") or pc.get("wild_shape_form")
+                or obj.get("weapon_id") != "mace" or obj.get("equipment_id") != instance):
+            return
     if action == "ready":
         # A future trigger has no bound victim, coordinates, slot or bonus
         # action. Reject a mixed intent rather than dropping its constraints.
         if intent != ParsedIntent(text, intent.unexecuted_clause, "ready", trigger=intent.trigger,
-                                  spell_id=intent.spell_id, weapons=intent.weapons, throwing=intent.throwing):
+                                  spell_id=intent.spell_id, weapons=intent.weapons, throwing=intent.throwing,
+                                  weapon_instance_id=instance):
             return
         if intent.spell_id is not None:
             if (not intent.throwing and not intent.weapons and intent.trigger == "hostile_visible"
                     and intent.spell_id in READY_CANTRIPS and intent.spell_id in pc.get("spells", ())):
                 yield command(action, trigger=intent.trigger, spell_id=intent.spell_id)
+        elif instance:
+            if intent.trigger == "hostile_enters_reach":
+                yield command(action, trigger=intent.trigger, weapon_id="mace", weapon_instance_id=instance)
         elif len(intent.weapons) == 1 and intent.weapons[0] != "unarmed":
             weapon = intent.weapons[0]
             profile = turn.attack_profiles(actor).get(weapon, {})
@@ -914,7 +1030,8 @@ def _bound_choices(turn, actor, intent):
     if (intent.throwing or intent.reckless or intent.sacred_weapon or intent.sacred_radiant) and (
         intent != ParsedIntent(text, intent.unexecuted_clause, "attack", target=intent.target,
                                weapons=intent.weapons, throwing=intent.throwing, reckless=intent.reckless,
-                               sacred_weapon=intent.sacred_weapon, sacred_radiant=intent.sacred_radiant)
+                               sacred_weapon=intent.sacred_weapon, sacred_radiant=intent.sacred_radiant,
+                               weapon_instance_id=instance)
         or len(intent.weapons) > 1 or intent.throwing and unique(intent.weapons) not in THROWABLE
     ):
         return
@@ -933,12 +1050,16 @@ def _bound_choices(turn, actor, intent):
             flags["sacred_weapon"] = True
         if intent.sacred_radiant:
             flags["sacred_radiant"] = True
+        if instance:
+            yield command(action, target=target, weapon_id="mace", weapon_instance_id=instance, **flags)
+            return
         if intent.weapons == ("unarmed",):
             if not pc.get("wild_shape_form") and turn.weapon_attack_profile(actor, "unarmed"):
                 yield command(action, target=target, weapon_id="unarmed", **flags)
             return
         for key, profile in turn.attack_profiles(actor).items():
-            if ":" in key or intent.weapons and key not in intent.weapons:
+            if (":" in key or key == "mace_plus_1" or profile.get("weapon_instance_id")
+                    or intent.weapons and key not in intent.weapons):
                 continue
             if intent.reckless and not intent.throwing and not profile.get("reach_ft"):
                 continue
@@ -952,6 +1073,9 @@ def _bound_choices(turn, actor, intent):
         return
     if action == "level_up":
         if actor == "pc":
+            if intent.target_level == 5:
+                yield command(action, target_level=5)
+                return
             args = {"feat_id": intent.feat_id}
             if intent.ability_increases:
                 args["ability_increases"] = dict(intent.ability_increases)
@@ -1117,6 +1241,15 @@ def _bound_choices(turn, actor, intent):
             if not obj_id:
                 return
         if intent.spell_id == "fireball":
+            if (state.get("meta") or {}).get("m23_rules"):
+                # No inferred destination, no retargeting to an unseen object's namesake.
+                target = target or unique(_beneficiaries(turn, actor, intent.target))
+                point = intent.point or (turn.actors[target]["pos"] if target else None)
+                if (point is not None and intent.slot_level == 3 and intent.spell_id in pc.get("spells", ())
+                        and position(point) in turn.grid.cells and kernel.visible_cell(state, turn.grid, actor, point)
+                        and turn.grid.has_clear_path(origin, point) and distance_ft(origin, point) <= 150):
+                    yield command(action, spell_id="fireball", pos=list(point), slot_level=3)
+                return
             named = named_targets(text, object_rows(state))
             obj_id = unique(named)
             if len(named) > 1 or (intent.point and (named or intent.target.names or intent.target.zones)):
@@ -1521,6 +1654,43 @@ def _potion_refusal(state, pc, intent, reason):
     return "potion_grade" if (state.get("meta") or {}).get("m22_rules") else "cannot_drink"
 
 
+def _tier_two_refusal(state, pc, intent, reason):
+    """Refusing a protected action never authorizes the host's six-second retry."""
+    text = intent.clause
+    if pc.get("wild_shape_form") and intent.action == "cast_spell":
+        return "wild_shape_cannot_cast"
+    if reason in ("spell_unavailable", "resource_spent"):
+        if intent.action == "cast_spell" and intent.slot_level:
+            if pc.get("slot_turn") == state["turn_id"]:
+                return "slot_already_used"
+            if not pc.get("slots", {}).get(str(intent.slot_level)):
+                return "no_spell_slot"
+        if reason == "resource_spent" and (intent.metamagic == "quickened" or intent.feature_id in SORCERER_FEATURES):
+            return "bonus_spent"
+    if intent.feature_id == "lay_on_hands":
+        return _party_refusal(state, pc, intent, reason)
+    if reason not in ("no_choice", "invalid_target", "unseen_target", "feature_unavailable", "invalid_spell_point",
+                      "invalid_sorcery", "invalid_dispel_effect"):
+        return reason
+    if re.search("震慑击|直觉闪避|stunning_?strike|uncanny_?dodge", text, re.IGNORECASE):
+        return "window_required"
+    if intent.feature_id == "font_of_inspiration" or "灵感之源" in text or "诗人激励" in text:
+        return "invalid_font"
+    if intent.feature_id in ("wild_resurgence_slot", "wild_resurgence_shape") or "荒野复苏" in text:
+        return "wild_resurgence_level" if pc.get("level", 1) < 5 else "invalid_resurgence"
+    if intent.spell_id == "dispel_magic" or "解除魔法" in text:
+        return "dispel_target"
+    if intent.spell_id == "fireball" or "火球" in text:
+        return "fireball_anchor"
+    if intent.spell_id == "eldritch_blast" or "魔能爆" in text:
+        return "beam_target"
+    if "术法点" in text:
+        return "invalid_conversion"
+    if "钉头锤" in text:
+        return "mace_target"
+    return reason
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
@@ -1534,10 +1704,16 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif intent.target_level == 5 or progression_clause(text) and re.search(r"[五5５]级", text):
+            if reason in ("no_choice", "level_up_unavailable", "unexpected_arguments", "invalid_feat"):
+                reason = "invalid_level_five"
         elif intent.action in (*_ATTUNEMENT, "level_up") or progression_clause(text):
             if reason == "no_choice":
                 reason = ("attunement_unavailable" if "同调" in text or intent.action in _ATTUNEMENT
                           else "invalid_advancement")
+        elif (m23_clause(text) or intent.feature_id in _EXCHANGES or intent.beams or intent.weapon_instance_id
+              or pc.get("level", 1) >= 5 and intent.spell_id == "eldritch_blast"):
+            reason = _tier_two_refusal(state, pc, intent, reason)
         elif intent.verb == "drink" or potion_clause(text):
             reason = _potion_refusal(state, pc, intent, reason)
         elif (intent.action in _TACTICS or intent.target.ground in _BRAZIER_GROUNDS
@@ -1698,6 +1874,16 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "invalid_level_five": "主角达到 4 级后，请单独输入「升至5级」。这次升级不选择专长或属性。",
+    "level5_door_not_known": "请先确认通往北侧密室的门已解锁，再在安全处升级。",
+    "window_required": "请在命中后的决定或反应窗口中选择使用或放弃。",
+    "invalid_font": "灵感之源需要已消耗的诗人激励和一个可用法术位。请指定消耗的环级。",
+    "invalid_resurgence": "变形次数用尽后，每回合可用一个法术位换一次变形。每长休也可用一次变形恢复一个已耗的一环位。",
+    "invalid_conversion": "创造三环法术位需要 5 点术法点。将三环法术位转回可得 3 点术法点。",
+    "dispel_target": "请指定 120 英尺内一个可见生物，或用格子和法术名明确要解除的魔法效果。",
+    "fireball_anchor": "请为火球术指定 150 英尺内一个可见且没有完全遮挡的格子。",
+    "beam_target": "请指定 120 英尺内的可见目标。五级可对同一目标齐射，或依次指定两束魔能爆的目标。",
+    "mace_target": "请确认要用的是普通钉头锤还是 +1 钉头锤，并指定一个可见目标。",
     "invalid_advancement": "请为主角选择一项四级专长。可选属性提升、警觉或凶猛攻击者。属性提升可给一项属性加 2，或给两项不同属性各加 1。",
     "milestone_not_reached": "清场首场遭遇后，主角可在安全探索时升至 4 级。",
     "level_up_requires_exploration": "请在遭遇结束后回到安全探索状态再升级。",
@@ -1893,8 +2079,8 @@ def _story_facts(result):
                      "lesser_restoration": "次级复原术", "divine_smite": "至圣斩", "hex_applied": "脆弱诅咒",
                      "shillelagh_applied": "橡棍术"}
     # Legacy slices without encounter templates keep one verbatim line per event.
-    compact = bool(result.state.get("encounters")) or any(
-        event.public is True and (
+    compact = bool(result.state.get("encounters") or (result.state.get("meta") or {}).get("m23_rules")) or any(
+        event.public is True and not (type(event.payload.get("event_id")) is int and event.payload["event_id"] < 0) and (
             event.kind in ("undead_fortitude_save", "shove_save", "potion_used",
                            "grapple_save", "escape_grapple", "grapple_dragged",
                            "web_save", "trap_save", "search_check", "short_rest_healing",
@@ -1939,7 +2125,8 @@ def _story_facts(result):
             summary = "你已阵亡，冒险以战败告终。"
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save",
-                                "hellish_rebuke_save", "open_hand_save", "redirect_save", "burning_hands_save"):
+                                "hellish_rebuke_save", "open_hand_save", "redirect_save", "burning_hands_save",
+                                "fireball_save", "stunning_strike_save"):
             summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|推击|击倒|蛛网|陷阱|纠缠(?:术)?)?豁免)",
                              lambda m: adjudicator.ABILITY_NAMES[m[1].lower()], summary)
         if kind in ("damage", "ember_damage"):
@@ -1978,13 +2165,13 @@ def _story_facts(result):
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
             labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力", "狼咬", "巨狼蛛噬咬", "橡棍术",
-                                      "协助", "集群战术", "灵体武器", "契约之刃")
+                                      "协助", "集群战术", "灵体武器", "契约之刃", "+1 钉头锤")
                       if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
             if labels:
                 outcome += f"（{'、'.join(labels)}）"
-            if (strike := re.search(r"第\s*[一二12]\s*击", summary)) and not re.search(r"第\s*[一二12]\s*击", lines[index]):
+            if (strike := re.search(r"第\s*[一二12]\s*[击束]", summary)) and not re.search(r"第\s*[一二12]\s*[击束]", lines[index]):
                 lines[index] = f"{strike[0]}，" + lines[index]
             lines[index] = lines[index].removesuffix("。") + f"，{outcome}。"
         elif kind == "hidden_started" and previous == ("hide_check", actor, target):
@@ -2005,10 +2192,12 @@ def _story_facts(result):
                 lines[-1] = lines[-1].removesuffix("。") + "，" + condition
             else:
                 lines.append(summary)
-        elif (kind in ("short_rest_healing", "pact_slots_restored", "focus_points_restored", "wild_shape_restored")
+        elif (kind in ("short_rest_healing", "pact_slots_restored", "focus_points_restored", "wild_shape_restored",
+                       "sorcerous_restoration", "bardic_inspiration_restored")
               and previous == ("short_rest", actor, None)
               or kind == "short_rest_healing" and previous in (
-                  ("focus_points_restored", actor, None), ("wild_shape_restored", actor, None))):
+                  ("focus_points_restored", actor, None), ("wild_shape_restored", actor, None),
+                  ("sorcerous_restoration", actor, None), ("bardic_inspiration_restored", actor, None))):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
         elif (kind in ("sorcery_points_restored", "bardic_inspiration_restored", "wild_shape_restored")
               and previous == ("long_rest", actor, None)):
@@ -2124,6 +2313,11 @@ def _rest_prompt(result, player):
             item = event.summary
         if event.kind == "pact_slots_restored":
             return item + "契约法术位已恢复。" + prompt
+        if event.kind in ("sorcerous_restoration", "bardic_inspiration_restored") and not event.payload.get("carried"):
+            restored = event.payload.get("restored")
+            if type(restored) is int and restored > 0:
+                unit = "次诗人激励" if event.kind == "bardic_inspiration_restored" else "点术法点"
+                return item + f"恢复了 {restored} {unit}。" + prompt
         if event.kind in ("focus_points_restored", "wild_shape_restored"):
             restored, current, maximum = (event.payload.get(k) for k in ("restored", "current", "max"))
             if all(type(n) is int for n in (restored, current, maximum)) and 0 < restored <= current <= maximum:
@@ -2137,7 +2331,14 @@ def _feedback(result, *, structured=False):
     """Use only public facts for world claims. Feedback never interpolates model text."""
     facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
-        return " ".join(facts)
+        message = " ".join(facts)
+        pc = result.state.get("actors", {}).get("pc", {})
+        if (pc.get("attack_action") and kernel.attack_action_remaining(result.state, "pc")
+                and any(e.public is True and e.actor_id == "pc" and e.kind in ("attack_hit", "attack_missed")
+                        and not (type(e.payload.get("event_id")) is int and e.payload["event_id"] < 0)
+                        for e in result.events)):
+            message += " 本次攻击动作还可再攻击一次。"
+        return message
     if result.status == "pending":
         window = result.pending
         player = result.state.get("player_id", "pc")
@@ -2145,6 +2346,8 @@ def _feedback(result, *, structured=False):
         if window and window.kind == "reaction":
             # Use the prompt frozen at the roll. The private continuation may
             # identify creatures that aren't part of the public decision.
+            if "uncanny_dodge" in commands:
+                return window.prompt or "攻击已命中。是否消耗反应使用直觉闪避，让本次攻击伤害减半？"
             if (commands & {"cutting_words_attack", "cutting_words_damage"}
                     and (result.state.get("meta") or {}).get("m22_rules") and window.prompt):
                 return window.prompt + "使用会消耗反应和一次诗人激励。"
@@ -2159,6 +2362,8 @@ def _feedback(result, *, structured=False):
             if window.responder_id == player and {o.option_id for o in window.options} == {"use_ready", "pass_ready"}:
                 return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
         if window and window.kind == "decision":
+            if "stunning_strike" in commands:
+                return window.prompt or "你已命中。是否消耗 1 点专注使用震慑击？"
             if "alert_initiative_swap" in commands:
                 return window.prompt or "要与战友交换先攻吗？"
             if "deflect_redirect" in commands:
