@@ -6,7 +6,7 @@ from . import encounter as encounters
 from .compendium import DEFAULT_RULES, WILD_SHAPE_FORMS
 from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
-    ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _optional_rules, ability_modifier,
+    ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _NO_ACTION, _optional_rules, ability_modifier,
     actor_visible, armor_class, bard_area, bardic_die, bardic_inspiration, blindsight_reaches, can_roll_death_save,
     conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
     exhaustion_level, fog_cloud_anchor_ok, innate_sorcery_remaining,
@@ -19,7 +19,7 @@ from .kernel import (
     stable_recovery_refusal, steady_aim_refusal, tactical_grid,
     druid_area, druid_feature_refusal, moonbeam_move_available, owned_effect, shillelagh_available,
     trap_disarm_refusal, vicious_mockery_target_refusal, web_footprint, wild_shape_uses,
-    web_ignitable,
+    help_refusal, party_target_refusal, rescue_refusal, stabilize_refusal, support_target_refusal, web_ignitable,
 )
 
 _CONDITIONS_ZH = {
@@ -52,7 +52,7 @@ _ROLL_LABELS = {
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
-    "hand_pull": "法师之手检定",
+    "hand_pull": "法师之手检定", "stabilize_check": "稳定伤势",
 }
 
 
@@ -120,6 +120,8 @@ def project_objective(state, player_id):
     second_id = spec.get("second_encounter_id", victory["require_encounter_cleared"])
     default_roster = () if authored else ("goblin_1", "goblin_2")
     first_roster = set(state.get("encounters", {}).get(first_id, {}).get("roster", default_roster)) - {player_id}
+    if encounters.companion(state) is not None:
+        first_roster = encounters.hostile_roster(state, first_roster)
     guardian_present = any(
         guardian in actors and actors[guardian].get("zone") == zone and encounters.in_play(actors[guardian])
         for guardian in spec.get("guardian_ids", ())
@@ -130,8 +132,9 @@ def project_objective(state, player_id):
         kind = "claim_relic"
     elif door and not door["locked"]:
         kind = "open_door"
-    elif (first_id is not None and encounters.cleared(state, first_id)) or (first_roster and all(
-        actor in actors and not encounters.in_play(actors[actor]) for actor in first_roster
+    elif (first_id is not None and encounters.cleared(state, first_id)) or (first_roster and (
+        not encounters.undefeated_hostiles(state, first_roster) if encounters.companion(state) is not None
+        else all(actor in actors and not encounters.in_play(actors[actor]) for actor in first_roster)
     )):
         kind = "unlock_door"
     else:
@@ -207,16 +210,21 @@ def _public_walk_costs(state, player_id, grid, origin, visible, fog_front):
     if (origin is None or state.get("pending") or state.get("ending") or not is_active(state, player_id)
             or effective_speed(state, player_id) <= 0):
         return {}
+    companion = encounters.companion(state)
     occupied = {position(row["pos"]) for key, row in state["actors"].items()
                 if key != player_id and row.get("pos") is not None and encounters.in_play(row)
                 and actor_visible(state, grid, player_id, key)}
+    friendly = ({position(companion["pos"])} if companion and companion.get("pos") is not None
+                and not companion.get("dead") and actor_visible(state, grid, player_id, "ally") else set())
     # Fog tiles can be entered but cannot reveal a route or a hidden Grease area behind the fog face.
     public_grid = TacticalGrid(state["grid"], objects=state["objects"])
     public_grid.difficult.update(grid.difficult.intersection(visible))
     allowance = max(0, state["actors"][player_id]["resources"]["movement_ft"]) if state["mode"] == "turn_based" else None
-    costs, _ = public_grid.walk_costs(origin, occupied=occupied, allowed=visible | fog_front,
+    costs, _ = public_grid.walk_costs(origin, occupied=occupied - friendly, allowed=visible | fog_front,
                                       terminal=fog_front, max_cost=allowance, extra_ft=crawl_cost(state, player_id))
     costs.pop(origin, None)
+    for cell in friendly:
+        costs.pop(cell, None)
     return costs
 
 
@@ -290,6 +298,84 @@ def _spirit_options(state, player_id, grid, visible):
     return moves, targets
 
 
+def _companion_vitals(state):
+    row = state["actors"]["ally"]
+    conditions = conditions_for(state, "ally")
+    dying = row["hp"] == 0 and not row.get("stable") and "dead" not in conditions
+    return {
+        "hp": row["hp"], "max_hp": row["max_hp"], "temp_hp": row.get("temp_hp", 0),
+        "ac": armor_class(state, "ally"), "stable": bool(row.get("stable")), "dead": "dead" in conditions,
+        "death_save_tally": ({"successes": row.get("death_successes", 0), "failures": row.get("death_failures", 0)}
+                             if dying else None),
+    }
+
+
+def _companion_fields(state, player_id, grid):
+    if (ally := encounters.companion(state)) is None:
+        return {}
+    visible = bool(actor_visible(state, grid, player_id, "ally"))
+    companion_id = state["companion_id"]
+    companion = {
+        "id": "ally", "companion_id": companion_id, "name": ally.get("name", "ally"),
+        "class_id": ally.get("class_id", companion_id), "class_name": ally.get("class_name", companion_id),
+        "visible": visible,
+    }
+    if ally.get("role_label"):
+        companion["role_label"] = ally["role_label"]
+    if visible:
+        zone = state["zones"].get(ally.get("zone"), {})
+        if "name" in zone:
+            companion["zone_name"] = zone["name"]
+        limits = ally.get("max_slots", ally["slots"])
+        companion.update(
+            **_companion_vitals(state), speed_ft=effective_speed(state, "ally"),
+            conditions=sorted(conditions_for(state, "ally")),
+            spell_slots={rank: {"current": ally["slots"].get(rank, 0), "max": limits.get(rank, 0)}
+                         for rank in sorted(limits.keys() | ally["slots"].keys(), key=int)},
+            features=[{"id": key, "name": pool["name"], "uses": pool["uses"], "max_uses": pool["max_uses"]}
+                      for key, pool in ally.get("features", {}).items()
+                      if isinstance(pool, dict) and {"name", "uses", "max_uses"} <= pool.keys()],
+        )
+    return {"companion": companion, "can_advance_rescue": rescue_refusal(state, player_id) is None}
+
+
+def _companion_token_fields(state, player_id, grid, target, ready, rules):
+    actor = state["actors"][player_id]
+    row = state["actors"][target]
+    if row.get("team") == "hostile":
+        return {"can_help": ready and help_refusal(state, grid, player_id, target) is None,
+                "helped": effect_key(state, target, "helped") is not None}
+    if target != "ally":
+        return {}
+    restorable = sorted(restorable_conditions(state, target))
+    fields = {
+        "can_stabilize": ready and stabilize_refusal(state, grid, player_id, target) is None,
+        "restorable_conditions": restorable,
+        "shield_of_faith": effect_key(state, target, "shield_of_faith") is not None,
+        "longstrider": longstrider_effect(state, target) is not None,
+    }
+    if not ready or conditions_for(state, player_id) & _NO_ACTION:
+        return fields
+    for spell_id in ("healing_word", "cure_wounds", "lesser_restoration", "shield_of_faith", "longstrider"):
+        spell = rules.spells.get(spell_id)
+        if (not spell or not spell.executable
+                or spell_id in ("healing_word", "cure_wounds") and row["hp"] >= row["max_hp"]
+                or spell_id == "lesser_restoration" and not restorable
+                or support_target_refusal(state, grid, player_id, target, spell_id, spell)):
+            continue
+        slots = [slot for slot in range(spell.level, 10) if spell_available(state, player_id, spell_id, spell, slot)]
+        if slots:
+            fields[f"{spell_id}_slots"] = slots
+            if spell_id == "longstrider" and not support_target_refusal(
+                state, grid, player_id, player_id, spell_id, spell
+            ):
+                fields["longstrider_both_slots"] = [slot for slot in slots if slot >= 2]
+    if actor["resources"]["bonus"] and not party_target_refusal(state, grid, player_id, target, reach=5):
+        fields["lay_on_hands_max"] = lay_on_hands_points(state, player_id, target, "heal")
+        fields["can_lay_on_hands_cure"] = bool(lay_on_hands_points(state, player_id, target, "cure_poison"))
+    return fields
+
+
 def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     """Project visible tiles and public command eligibility without changing the state."""
     player = state["actors"][player_id]
@@ -332,6 +418,9 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     knows_mockery = mockery and mockery.executable and "vicious_mockery" in player.get("spells", ())
     can_cast_mockery = ready and knows_mockery and spell_available(state, player_id, "vicious_mockery", mockery, 0)
     can_aid = ready and druid_feature_refusal(state, grid, player_id, "lands_aid") is None
+    ally = encounters.companion(state)
+    aid_ally = (position(ally["pos"]) if ally and can_aid
+                and party_target_refusal(state, grid, player_id, "ally") is None else None)
     beam = owned_effect(state, player_id, "moonbeam")
     can_move_beam = ready and moonbeam_move_available(state, player_id, beam)
     moonbeam_spell = rules.spells.get("moonbeam")
@@ -379,7 +468,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                 row[flag] = False
                 continue
             try:
-                row[flag] = bool(druid_area(grid, anchor, cell, reach, radius))
+                footprint = druid_area(grid, anchor, cell, reach, radius)
+                row[flag] = bool(footprint)
+                if flag == "lands_aid_ok" and aid_ally is not None:
+                    row["lands_aid_ally_ok"] = aid_ally in footprint
             except IllegalCommand:
                 row[flag] = False
         cells.append(row)
@@ -388,7 +480,9 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                       "reachable": False, "grease_ok": False, "spirit_move_ok": False,
                       "web_ok": False, "entangle_ok": False, "web_ignitable": False,
                       **({"lands_aid_ok": True} if can_aid and origin in grid.cells
-                         and grid.has_clear_path(origin, origin) else {})})
+                         and grid.has_clear_path(origin, origin) else {}),
+                      **({"lands_aid_ally_ok": aid_ally in grid.circle_cells(origin, 10)}
+                         if aid_ally is not None else {})})
     barriers = _visible_barriers(state, grid, origin, visible) if visible else []
     has_burning_hands = "burning_hands" in player.get("spells", ())
 
@@ -415,7 +509,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          **({"vicious_mockery_ok": bool(can_cast_mockery and row.get("team") == "hostile"
                                        and encounters.in_play(row) and key not in player.get("charmed_by", ())
                                        and vicious_mockery_target_refusal(state, grid, player_id, key, mockery) is None)}
-            if knows_mockery else {})}
+            if knows_mockery else {}),
+         **({**_companion_vitals(state), "unconscious": "unconscious" in conditions_for(state, key)}
+            if ally is not None and key == "ally" else {}),
+         **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
         or (row.get("pos") is not None and position(row["pos"]) in actor_cells
@@ -681,6 +778,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
+        **_companion_fields(state, player_id, grid),
         **druid,
         **({"bardic_inspiration": {"current": inspiration["uses"], "max": inspiration["max_uses"],
                                    "die": bardic_die(actor)}}
@@ -814,9 +912,11 @@ def project_rolls(events, player_id=None):
             if index == 0:
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
                              "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades",
-                             "wild_shape", "shillelagh"):
+                             "wild_shape", "shillelagh", "help", "pack_tactics"):
                     if event.payload.get(flag):
                         record[flag] = True
+                if event.kind == "stabilize_check":
+                    record["stabilize"] = True
                 if event.kind == "frenzy":
                     record["frenzy"] = True
                 if event.kind == "divine_smite":

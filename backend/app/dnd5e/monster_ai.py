@@ -1,4 +1,4 @@
-"""Deterministic actions for enemy units controlled by the encounter."""
+"""Deterministic actions for the encounter’s enemies and companion."""
 
 from heapq import heappop, heappush
 
@@ -17,7 +17,7 @@ def advance(turn):
             actor = pending["responder_id"]
             if not _controlled(turn, actor):
                 return
-            option = _reaction(pending)
+            option = _reaction(pending, companion=actor == "ally" and encounter.companion(turn.state) is not None)
             turn.execute(Command("respond", actor, {
                 "pending_id": pending["pending_id"], "option_id": option,
             }))
@@ -28,7 +28,9 @@ def advance(turn):
         actor = turn.current_actor()
         if not _controlled(turn, actor):
             return
-        turn.execute(next_command(turn, actor))
+        command = (companion_command(turn, actor)
+                   if actor == "ally" and encounter.companion(turn.state) is not None else next_command(turn, actor))
+        turn.execute(command)
         turn.settle_encounters()
     from .kernel import IllegalCommand
     raise IllegalCommand("monster_turn_did_not_settle")
@@ -36,6 +38,8 @@ def advance(turn):
 
 def _controlled(turn, actor):
     row = turn.actors[actor]
+    if encounter.companion(turn.state) is not None:
+        return actor == "ally" or bool(turn.state.get("auto_monsters") and _automated_hostile(turn.state, actor, row))
     return _automated_hostile(turn.state, actor, row)
 
 
@@ -58,19 +62,26 @@ def remember_player(turn):
     from .kernel import actor_visible
 
     player = turn.state.get("player_id")
+    if encounter.companion(turn.state) is not None:
+        for actor, row in turn.actors.items():
+            if _automated_hostile(turn.state, actor, row):
+                for member in (player, "ally"):
+                    if actor_visible(turn.state, turn.grid, actor, member):
+                        row.setdefault("ai_last_seen_party", {})[member] = list(turn.actors[member]["pos"])
+        return
     for actor, row in turn.actors.items():
         if _controlled(turn, actor) and actor_visible(turn.state, turn.grid, actor, player):
             row["ai_last_seen"] = list(turn.actors[player]["pos"])
 
 
-def _reaction(pending):
+def _reaction(pending, *, companion=False):
     # An order-of-effects decision is also owned by the moving character.
     options = pending["options"]
     for option in options:
-        if option["option_id"] in ("opportunity_attack", "use_ready"):
+        if option["option_id"] == "opportunity_attack" or not companion and option["option_id"] == "use_ready":
             return option["option_id"]
     for option in options:
-        if option["option_id"] in ("pass_deflect", "pass_redirect", "pass_cutting_words_attack",
+        if option["option_id"] in ("pass_ready", "pass_deflect", "pass_redirect", "pass_cutting_words_attack",
                                     "pass_cutting_words_damage"):
             return option["option_id"]
     if pending["kind"] == "decision":
@@ -111,7 +122,13 @@ def next_command(turn, actor):
             return Command(f"escape_{kind}", actor)
     if turning is not None:
         return _flee(turn, actor, turning["owner"]) or end
-    if (not target or not row.get("pos") or target["hp"] <= 0
+    party_mode = encounter.companion(state) is not None
+    if party_mode:
+        if not row.get("pos") or turn.conditions(actor) & _NO_ACTION:
+            return end
+        player = _party_target(turn, actor)
+        target = turn.actors.get(player)
+    if (not target or not row.get("pos") or not party_mode and target["hp"] <= 0
             or turn.conditions(actor) & _NO_ACTION or not _can_target(turn, actor, player)):
         return end
     if turn.stand_cost(actor) is not None:
@@ -119,7 +136,12 @@ def next_command(turn, actor):
 
     origin = position(row["pos"])
     sees_player = actor_visible(state, turn.grid, actor, player)
-    if sees_player:
+    if party_mode:
+        last_seen = row.setdefault("ai_last_seen_party", {})
+        if sees_player:
+            last_seen[player] = list(target["pos"])
+        goal = position(last_seen[player])
+    elif sees_player:
         goal = position(target["pos"])
         row["ai_last_seen"] = list(goal)
     elif row.get("ai_last_seen") is not None:
@@ -132,6 +154,10 @@ def next_command(turn, actor):
     melee = next((key for key, profile in attacks.items() if "reach_ft" in profile), None)
     ranged = next((key for key, profile in attacks.items() if "range_ft" in profile), None)
     occupied = turn.occupied(actor)
+    if party_mode:
+        occupied = {position(other["pos"]) for key, other in turn.actors.items()
+                    if key != actor and other.get("pos") is not None and not other.get("dead")
+                    and actor_visible(state, turn.grid, actor, key)}
     reach = attacks[melee]["reach_ft"] if melee else 5
     clear = sees_player and turn.grid.has_clear_path(origin, goal)
     allowance = resources["movement_ft"] if turn.speed(actor) else 0
@@ -158,13 +184,231 @@ def next_command(turn, actor):
     return end
 
 
+def _party_target(turn, actor):
+    from .kernel import _NO_ACTION, actor_visible
+
+    row = turn.actors[actor]
+    origin = row["pos"]
+    profiles = turn.attack_profiles(actor).values()
+    reach = max((profile.get("long_range_ft", profile.get("range_ft", profile.get("reach_ft", 0)))
+                 for profile in profiles), default=0)
+    current = turn.state["encounter"]
+    memory = row.setdefault("ai_last_seen_party", {})
+    choices = []
+    for member in (turn.state.get("player_id"), "ally"):
+        if member not in current["order"] or not _can_target(turn, actor, member):
+            continue
+        target = turn.actors[member]
+        seen = actor_visible(turn.state, turn.grid, actor, member)
+        if seen and target.get("pos") is not None:
+            memory[member] = list(target["pos"])
+        goal = memory.get(member)
+        if goal is None or seen and "dead" in turn.conditions(member):
+            continue
+        distance = distance_ft(origin, goal)
+        actionable = not (turn.conditions(member) & _NO_ACTION) if seen else True
+        reachable = seen and distance <= reach and turn.grid.has_clear_path(origin, goal)
+        # Give unconscious creatures their rescue/death-save opportunity once no one is fighting back.
+        if not actionable:
+            continue
+        choices.append((not reachable, not seen, distance, member))
+    return min(choices)[-1] if choices else None
+
+
+def _safe_party_cells(turn):
+    from .kernel import actor_visible, visible_cell
+
+    state, grid = turn.state, turn.grid
+    player = state["player_id"]
+    # Seeing an empty-looking square does not certify it against invisible occupants or unseen traps.
+    # The companion can use the player's confirmed footsteps, with visibility and hazards checked afresh.
+    trail = set(map(position, state.get("companion_trail", ())))
+    start = state["actors"][player].get("pos")
+    if start is not None:
+        trail.add(position(start))
+    safe = {cell for cell in trail if visible_cell(state, grid, player, cell)
+            and cell not in grid.hazards and cell not in grid.movement_blocked}
+    for trap in state.get("traps", {}).values():
+        if trap.get("discovered") and trap.get("armed"):
+            safe.discard(position(trap["pos"]))
+    for effect in turn.effects.values():
+        if effect["kind"] in ("web", "entangle", "grease"):
+            safe.difference_update(map(position, effect["cells"]))
+        elif effect["kind"] == "moonbeam":
+            safe.difference_update(grid.circle_cells(effect["pos"], 5))
+        elif effect["kind"] == "oil":
+            safe.discard(position(effect["pos"]))
+    occupied = {position(row["pos"]) for key, row in turn.actors.items()
+                if key not in (player, "ally") and row.get("pos") is not None and not row.get("dead")
+                and actor_visible(state, grid, player, key)}
+    return safe - occupied
+
+
+def _companion_route(turn, goal, allowance, *, prefer=(), reach=5):
+    from .kernel import crawl_cost, visible_cell
+
+    origin = position(turn.actors["ally"]["pos"])
+    dest = position(goal)
+    safe = _safe_party_cells(turn)
+    player = turn.state["player_id"]
+    player_cell = position(turn.actors[player]["pos"])
+    # Keep the rail/door thresholds and authored object/guardian landing cells clear.
+    no_stop = {player_cell}
+    no_stop.update(position(cell) for edge in turn.state["grid"].get("edges", ()) for cell in edge["cells"])
+    for template in turn.state.get("encounters", {}).values():
+        no_stop.update(position(row["pos"]) for row in template.get("spawn_actors", {}).values() if row.get("pos"))
+    no_stop.update(position(row["pos"]) for row in turn.state["objects"].values()
+                   if row.get("pos") is not None and row.get("holder") in (None, row.get("zone"))
+                   and not row.get("hidden") and not row.get("spent")
+                   and visible_cell(turn.state, turn.grid, player, row["pos"]))
+    costs, previous = turn.grid.walk_costs(origin, allowed=safe, max_cost=allowance,
+                                           extra_ft=crawl_cost(turn.state, "ally"))
+    candidates = [(cell not in prefer, max(0, distance_ft(cell, dest) - reach), cost, cell)
+                  for cell, cost in costs.items()
+                  if cell != origin and cell != dest and cell not in no_stop
+                  and (cell in prefer or distance_ft(cell, dest) < distance_ft(origin, dest)
+                       or distance_ft(cell, dest) <= reach and not turn.grid.has_clear_path(origin, dest)
+                       and turn.grid.has_clear_path(cell, dest))]
+    path = []
+    if candidates:
+        cell = min(candidates)[-1]
+        while cell != origin:
+            path.append(list(cell))
+            cell = previous[cell]
+    return path[::-1]
+
+
+def follow_path(turn, prior):
+    from .kernel import actor_visible
+
+    state = turn.state
+    player = state["player_id"]
+    ally = encounter.companion(state)
+    if (ally is None or not turn.speed("ally") or ally.get("pos") is None
+            or not actor_visible(state, turn.grid, player, "ally")):
+        return []
+    goal = turn.actors[player]["pos"]
+    anchors = state.get("meta", {}).get("companion_follow_anchors", {})
+    anchor_for = {(6, 5): "side_door", (7, 5): "side_room", (5, 7): "north_door", (5, 8): "final_room"}
+    anchor = anchors.get(anchor_for.get(position(goal)))
+    preferred = [position(anchor)] if anchor is not None else []
+    standing = position(ally["pos"])
+    if (standing in preferred or (not preferred and distance_ft(standing, goal) == 5
+                                  and turn.grid.step_cost_ft(standing, goal) is not None)):
+        return []
+    preferred.append(position(prior))
+    return _companion_route(turn, goal, turn.speed("ally"), prefer=preferred)
+
+
+def _support_cast(turn, actor, target, spell_ids):
+    from .kernel import spell_available, support_target_refusal
+
+    for spell_id in spell_ids:
+        spell = turn.rules.spells.get(spell_id)
+        if not spell or not spell.executable or support_target_refusal(
+            turn.state, turn.grid, actor, target, spell_id, spell
+        ):
+            continue
+        for slot in range(spell.level, 10):
+            if spell_available(turn.state, actor, spell_id, spell, slot):
+                return Command("cast_spell", actor, {"spell_id": spell_id, "slot_level": slot, "target": target})
+    return None
+
+
+def rescue_command(turn, actor, patient):
+    from .kernel import _NO_ACTION, party_target_refusal, stabilize_refusal
+
+    target = turn.actors[patient]
+    if (turn.conditions(actor) & _NO_ACTION or target["hp"] > 0
+            or party_target_refusal(turn.state, turn.grid, actor, patient)):
+        return None
+    if command := _support_cast(turn, actor, patient, ("healing_word", "cure_wounds")):
+        return command
+    if target.get("stable") or not turn.actors[actor]["resources"]["action"]:
+        return None
+    if stabilize_refusal(turn.state, turn.grid, actor, patient) is None:
+        return Command("stabilize", actor, {"target": patient})
+    if turn.speed(actor):
+        allowance = turn.actors[actor]["resources"]["movement_ft"] if turn.combat() else turn.speed(actor)
+        if path := _companion_route(turn, target["pos"], allowance):
+            return Command("move", actor, {"path": path})
+    return None
+
+
+def companion_command(turn, actor):
+    from .kernel import (
+        _NO_ACTION, actor_visible, help_refusal, spell_available, vicious_mockery_target_refusal,
+    )
+
+    state = turn.state
+    player = state["player_id"]
+    row = turn.actors[actor]
+    end = Command("end_turn", actor)
+    if turn.conditions(actor) & _NO_ACTION or not turn.visible(actor):
+        return end
+    if command := rescue_command(turn, actor, player):
+        return command
+    if turn.stand_cost(actor) is not None:
+        return Command("combat_maneuver", actor, {"maneuver": "stand"})
+    if row["resources"]["action"]:
+        for effect in ("grapple", "web", "entangle"):
+            if turn.effect_on(actor, effect):
+                return Command(f"escape_{effect}", actor)
+    if row["resources"]["bonus"] and row.get("features", {}).get("second_wind", {}).get("uses", 0):
+        if row["hp"] * 2 <= row["max_hp"]:
+            return Command("use_feature", actor, {"feature_id": "second_wind"})
+    if (row.get("class_id") == "cleric" and turn.actors[player]["hp"] * 2 <= turn.actors[player]["max_hp"]
+            and not turn.effect_on(player, "shield_of_faith") and not row.get("concentration")):
+        if command := _support_cast(turn, actor, player, ("shield_of_faith",)):
+            return command
+    if not row["resources"]["action"]:
+        return end
+    origin = row["pos"]
+    targets = sorted((other for other in encounter.living_hostiles(state, state["encounter"]["order"])
+                      if _can_target(turn, actor, other) and "dead" not in turn.conditions(other)
+                      and turn.visible(other) and actor_visible(state, turn.grid, actor, other)),
+                     key=lambda other: (distance_ft(origin, turn.actors[other]["pos"]), other))
+    for target in targets:
+        dest = turn.actors[target]["pos"]
+        reach = distance_ft(origin, dest)
+        if not turn.grid.has_clear_path(origin, dest):
+            continue
+        if row.get("class_id") == "cleric":
+            spell = turn.rules.spells["sacred_flame"]
+            if reach <= spell.range_ft and spell_available(state, actor, "sacred_flame", spell, 0):
+                return Command("cast_spell", actor, {"spell_id": "sacred_flame", "target": target})
+        if row.get("class_id") == "bard":
+            spell = turn.rules.spells["vicious_mockery"]
+            if (spell_available(state, actor, "vicious_mockery", spell, 0)
+                    and vicious_mockery_target_refusal(state, turn.grid, actor, target, spell) is None):
+                return Command("cast_spell", actor, {"spell_id": "vicious_mockery", "target": target})
+        if (row.get("class_id") == "fighter" and not turn.effect_on(target, "helped")
+                and turn.actors[player]["hp"] > 0 and turn.actors[player].get("class_id") == "rogue"
+                and help_refusal(state, turn.grid, actor, target) is None):
+            return Command("help", actor, {"target": target})
+        weapons = turn.attack_profiles(actor)
+        for key in sorted(weapons, key=lambda key: (key == "unarmed", "reach_ft" not in weapons[key], key)):
+            profile = weapons[key]
+            if reach <= profile.get("reach_ft", profile.get("range_ft", 0)):
+                return Command("attack", actor, {"target": target, "weapon_id": key})
+    if targets and turn.speed(actor):
+        if path := _companion_route(turn, turn.actors[targets[0]]["pos"], row["resources"]["movement_ft"]):
+            return Command("move", actor, {"path": path})
+    return end
+
+
 def _can_target(turn, actor, target):
     return ("charmed" not in turn.conditions(actor) or target not in turn.actors[actor].get("charmed_by", ()))
 
 
 def _flee(turn, actor, caster):
     row = turn.actors[actor]
-    if not turn.effect_on(caster, "hidden"):
+    if encounter.companion(turn.state) is not None:
+        from .kernel import actor_visible
+
+        caster_pos = (turn.actors[caster].get("pos") if actor_visible(turn.state, turn.grid, actor, caster)
+                      else row.get("ai_last_seen_party", {}).get(caster))
+    elif not turn.effect_on(caster, "hidden"):
         caster_pos = turn.actors[caster].get("pos")
     elif caster == turn.state.get("player_id"):
         caster_pos = row.get("ai_last_seen")

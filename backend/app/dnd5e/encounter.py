@@ -50,7 +50,27 @@ def living_hostiles(state, roster):
     return [actor for actor in hostile_roster(state, roster) if in_play(state["actors"][actor])]
 
 
+def undefeated_hostiles(state, roster):
+    if companion(state) is None:
+        return living_hostiles(state, roster)
+    return [actor for actor in hostile_roster(state, roster) if not state["actors"][actor].get("dead")
+            and (state["actors"][actor]["hp"] > 0 or state["actors"][actor].get("death_saves"))]
+
+
+def companion(state):
+    return state["actors"].get("ally") if state.get("companion_id") else None
+
+
+def participant(state, actor):
+    row = state["actors"][actor]
+    return in_play(row) or (companion(state) is not None
+                            and (actor in (state.get("player_id"), "ally") or row.get("death_saves"))
+                            and not row.get("dead"))
+
+
 def solo_player(state, actor):
+    if (ally := companion(state)) is not None and not ally.get("dead"):
+        return False
     return actor == state.get("player_id") and all(
         other == actor or row.get("team") != "party" or not in_play(row)
         for other, row in state["actors"].items()
