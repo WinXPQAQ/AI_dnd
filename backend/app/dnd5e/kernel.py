@@ -683,7 +683,8 @@ def aid_targets_refusal(state, grid, actor, targets):
     if (actor not in members or not isinstance(targets, list) or not 1 <= len(targets) <= 3
             or any(not isinstance(target, str) or target not in members for target in targets)
             or len(set(targets)) != len(targets)
-            or any(target != pc and not actor_visible(state, grid, pc, target) for target in targets)):
+            or any(target != pc and (state["actors"][target].get("hidden")
+                                     or not actor_visible(state, grid, pc, target)) for target in targets)):
         return "invalid_aid_target"
     origin = state["actors"][actor].get("pos")
     for target in targets:
@@ -732,7 +733,7 @@ def wand_targets_refusal(state, grid, actor, charges, targets):
     origin = state["actors"][actor].get("pos")
     pc = state.get("player_id")
     for target in targets:
-        if (not isinstance(target, str) or target not in state["actors"]
+        if (not isinstance(target, str) or target not in state["actors"] or state["actors"][target].get("hidden")
                 or not actor_visible(state, grid, pc, target) or not actor_visible(state, grid, actor, target)):
             return "invalid_wand_targets"
         dest = state["actors"][target]["pos"]
@@ -8857,7 +8858,6 @@ def spell_available(state, actor, spell_id, spell, slot, *, free=False, metamagi
         return False
     if spell_id in _M26_SPELLS and (
         not m26_enabled(state) or row.get("level", 1) < 5 or not spell.level <= slot <= 5
-        or spell_id not in M26_LEVEL_FIVE_SPELLS.get(advancement_class(row), ())
     ):
         return False
     if (row.get("wild_shape_form") or spell_id in ("counterspell", "spirit_guardians")
