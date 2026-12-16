@@ -872,8 +872,7 @@ def haste_target_refusal(state, grid, actor, target):
     origin, dest = (state["actors"][person].get("pos") for person in (actor, target))
     if (origin is None or dest is None or state["actors"][target].get("hidden")
             or (target != actor and not actor_visible(state, grid, actor, target))
-            or (target == actor and not (visible_cell(state, grid, actor, dest)
-                                         or blindsight_reaches(state, grid, actor, origin, dest)))
+            or (target == actor and not known_footing(state, grid, actor, dest))
             or conditions_for(state, target) & {"unconscious", "dead"}
             or distance_ft(origin, dest) > 30 or not grid.has_clear_path(origin, dest)):
         return "invalid_haste_target"
@@ -5041,7 +5040,7 @@ class _Turn:
     def weapon_ability(self, actor, ability):
         return max(("str", "dex"), key=lambda key: self.modifier(actor, key)) if ability == "finesse" else ability
 
-    def weapon_attack_profile(self, actor, weapon, *, thrown=False, weapon_instance_id=None):
+    def weapon_attack_profile(self, actor, weapon, *, thrown=False, weapon_instance_id=None, action_source=None):
         if weapon_instance_id is not None:
             item = weapon_instance(self.state, actor, weapon_instance_id)
             if item is None or item["weapon_id"] != weapon or thrown:
@@ -5053,7 +5052,9 @@ class _Turn:
         profile = self.attack_profiles(actor).get(f"{weapon}:ranged" if thrown else weapon)
         if (profile is None and weapon == "unarmed" and not thrown
                 and (self.actors[actor].get("class_id") in ("barbarian", "paladin", "ranger")
-                     or tier_two(self.state, actor, "fighter"))):
+                     or tier_two(self.state, actor, "fighter")
+                     or action_source == "haste" and not self.actors[actor].get("wild_shape_form")
+                     and haste_action_available(self.state, actor))):
             strength = self.modifier(actor, "str")
             profile = {**self.rules.weapons["unarmed"], "weapon_id": weapon, "attack_ability": "str",
                        "attack_bonus": strength + self.proficiency(actor), "damage_modifier": strength}
@@ -5074,7 +5075,8 @@ class _Turn:
         require(not (isinstance(weapon, str) and weapon.split(":", 1)[0] in TWO_HANDED_WEAPONS
                      and shield_in_use(self.state, actor)), "two_handed_blocked_by_shield")
         require("weapon_instance_id" not in args or isinstance(args["weapon_instance_id"], str), "invalid_weapon_instance")
-        profile = self.weapon_attack_profile(actor, weapon, thrown=thrown, weapon_instance_id=args.get("weapon_instance_id"))
+        profile = self.weapon_attack_profile(actor, weapon, thrown=thrown, weapon_instance_id=args.get("weapon_instance_id"),
+                                             action_source=action_source)
         require(isinstance(target, str) and target in self.actors and target != actor and profile, "invalid_attack")
         if "damage_type" in args:
             require(not thrown and weapon == "quarterstaff"
@@ -5678,6 +5680,8 @@ class _Turn:
             details["sacred_weapon"] = True
         if profile.get("ready_attack"):
             details["ready_attack"] = True
+        if profile.get("haste"):
+            details["haste"] = True
         for key in ("martial_arts", "flurry_of_blows", "strike_index", "technique", "metamagic", "cast_id",
                     "wild_shape", "shillelagh"):
             if key in profile:
@@ -5738,8 +5742,6 @@ class _Turn:
             return None
         if cunning is not None and cunning != "cunning_strike_skip_sneak":
             details["cunning_strike"] = True
-        if profile.get("haste"):
-            details["haste"] = True
         first_hit_event = len(self.events)
         self.event("attack_hit", actor, target, rolls=rolls, target_ac=target_ac, critical=critical,
                    public=not (self.private_dice is not None and anonymous), **details,
@@ -8132,6 +8134,7 @@ class _Turn:
         is_ray = next_frame.get("kind") in ("scorching_rays", "eldritch_beams")
         keep_facts = not is_ray or next_frame.get("carry_hit_facts")
         companion_mode = encounter.companion(self.state) is not None
+        m25 = m25_enabled(self.state)
         completed = self.events[:self.pending_event_cutoff]
         # Preserve only the public shared result. The original dice have already been projected.
         shared_totals = {(e.payload["cast_id"], e.payload.get("pulse_id")): e.rolls[0].total for e in completed
@@ -8139,7 +8142,13 @@ class _Turn:
                                                     "lands_aid_damage", "moonbeam_damage", "fireball_damage",
                                                     "spirit_guardians_damage") and e.rolls}
         for event in completed:
-            if not event.public or not event.summary or event.kind == "attack_roll":
+            if not event.public or event.kind == "attack_roll":
+                continue
+            # These M25 facts get their public text only when the turn settles.
+            if not event.summary and not (m25 and (
+                event.kind == "effect_ended" and event.payload.get("effect") in ("hypnotic_pattern", "haste_lethargy")
+                or event.kind == "resource_spent" and event.payload.get("resource") == "haste_action"
+            )):
                 continue
             summary = {"kind": event.kind, "actor_id": event.actor_id,
                        "target_id": event.target_id, "summary": event.summary}
@@ -8193,19 +8202,23 @@ class _Turn:
                     "counterspell_resolved": ("blocked", "spell_id", "cast_id"),
                     "spirit_guardians_save": ("dc", "success", "spirit_guardians", "cast_id", "pulse_id"),
                 }.get(event.kind, ())
-            if m25_enabled(self.state):
+            if m25:
                 fields += {
                     "effect_ended": ("effect", "reason"),
+                    "resource_spent": ("resource", "haste"),
                     "spell_cast": ("spell_id", "slot_level", "cast_id"),
                     "hypnotic_pattern_save": ("hypnotic_pattern", "spell_id", "cast_id", "dc", "success"),
                     "haste": ("haste", "cast_id"),
+                    "haste_lethargy": ("haste", "reason"),
                     "revivified": ("hp_after", "equipment_id", "cast_id"),
                     "attack_hit": ("haste", "cunning_strike"),
+                    "attack_missed": ("haste",),
                     "sneak_attack": ("cunning_strike", "raw_amount"),
                     "damage": ("haste", "cunning_strike"),
                     "cunning_strike_save": ("cunning_strike", "dc", "success"),
                     "cunning_strike_trip": ("cunning_strike",),
                     "moved": ("movement_feature", "to_pos"),
+                    "move_stopped": ("pos",),
                     "feature_used": ("feature_id",),
                     "healed": ("amount",),
                 }.get(event.kind, ())
