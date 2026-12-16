@@ -517,6 +517,8 @@ def _propose(turn, actor, intent: ParsedIntent):
         if intent.throwing:
             flags["thrown"] = True
         if intent.reckless:
+            if "reckless_attack" not in pc.get("traits", ()):
+                return
             flags["reckless"] = True
         if intent.sacred_weapon:
             flags["sacred_weapon"] = True
@@ -1030,7 +1032,7 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         elif reason == "no_choice" and "预备" in text:
             reason = "invalid_ready"
         elif reason == "no_choice" and "鲁莽" in text:
-            reason = "reckless_target"
+            reason = "reckless_target" if "reckless_attack" in pc.get("traits", ()) else "feature_unavailable"
         elif reason == "no_choice" and intent.throwing:
             reason = "invalid_throw"
         elif reason == "no_choice" and intent.spell_id == "fog_cloud":

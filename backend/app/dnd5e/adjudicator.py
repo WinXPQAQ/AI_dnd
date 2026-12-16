@@ -107,7 +107,7 @@ ABILITY_NAMES = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智�
 _HIT_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记", "hex_damage": "脆弱诅咒（黯蚀）"}
 _EXTRA_PACKETS = {"hunters_mark_damage": "force", "hex_damage": "necrotic"}
 _DAMAGE_NAMES = {"bludgeoning": "钝击", "piercing": "穿刺", "slashing": "挥砍", "poison": "毒素",
-                 "fire": "火焰", "cold": "寒冷", "lightning": "闪电", "thunder": "雷鸣", "acid": "强酸",
+                 "fire": "火焰", "cold": "寒冷", "lightning": "闪电", "thunder": "雷鸣", "acid": "酸蚀",
                  "radiant": "光耀", "necrotic": "黯蚀", "force": "力场", "psychic": "心灵"}
 
 
@@ -171,9 +171,12 @@ def _group_summaries(events):
             return "hit", event.actor_id, event.target_id, event.payload.get("strike_index")
         return None
 
+    deflection = None
     for key, group in groupby(events, key=group_key):
+        prior, deflection = deflection, None
         if key is None:
             for event in group:
+                deflection = event if event.kind == "deflect_attacks" else None
                 yield event, event.summary
         elif key[0] == "web_ignited":
             fires = list(group)
@@ -193,6 +196,17 @@ def _group_summaries(events):
                     yield step, step.summary
         elif key[0] == "hit":
             parts = list(group)
+            # A deflection already states the post-defense total. Only a
+            # complete adjacent packet group can explain that total by type.
+            if (prior and prior.summary and key[2:] == (prior.actor_id, prior.payload.get("strike_index"))
+                    and all(e.kind == "damage" and type(e.payload.get("amount")) is int
+                            and e.payload["amount"] >= 0 for e in parts)
+                    and sum(e.payload["amount"] for e in parts) == prior.payload.get("remaining")):
+                positive = [e.payload for e in parts if e.payload["amount"]]
+                if len(positive) > 1 and all(p.get("damage_type") in _DAMAGE_NAMES for p in positive):
+                    detail = "、".join(f"{p['amount']} 点{_DAMAGE_NAMES[p['damage_type']]}" for p in positive)
+                    yield parts[0], f"其中有 {detail}伤害。"
+                continue
             if folded := _fold_hit(parts):
                 yield from folded
                 continue
@@ -220,7 +234,7 @@ def _tactical_summary(event, summary):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
-    if event.kind in ("attack_hit", "attack_missed"):
+    if event.kind in ("attack_hit", "attack_missed") and event.payload.get("flurry_of_blows") is True:
         index = event.payload.get("strike_index")
         if type(index) is int and index in (0, 1) and not re.search(r"第\s*[一二12]\s*击", summary):
             summary = ("第一击，" if index == 0 else "第二击，") + summary
@@ -228,12 +242,14 @@ def _tactical_summary(event, summary):
         kind = _DAMAGE_NAMES.get(event.payload.get("damage_type"))
         if kind:
             summary = summary.replace("点伤害", f"点{kind}伤害")
-    if event.kind == "deflect_attacks" and event.target_id and len(event.rolls) == 1:
+    if event.kind == "deflect_attacks" and len(event.rolls) == 1:
         # The roll may exceed the entire hit. Only the finalized public event
         # can give the amount prevented and the damage left after defenses.
         reduced, remaining = event.payload.get("reduced"), event.payload.get("remaining")
-        if all(type(n) is int and n >= 0 for n in (reduced, remaining)):
-            summary = f"拨挡攻击掷出 {event.rolls[0].total}，实际减免 {reduced} 点，剩余 {remaining} 点伤害。"
+        subject, marker, _ = summary.partition("拨挡攻击")
+        if marker and all(type(n) is int and n >= 0 for n in (reduced, remaining)):
+            summary = (f"{subject}拨挡攻击掷出 {event.rolls[0].total}，"
+                       f"实际减免 {reduced} 点，剩余 {remaining} 点伤害。")
     if event.kind == "open_hand_save":
         technique = {"push": "推击", "topple": "击倒"}.get(event.payload.get("technique"))
         if technique and technique not in summary:
