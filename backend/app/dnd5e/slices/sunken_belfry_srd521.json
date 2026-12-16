@@ -1829,6 +1829,132 @@
         "conditions": []
       },
       "opening_scene": "暴雨拍打着半淹在江水中的古老钟楼，浑浊的浅水漫过礼拜堂中段石砖，西侧断柱间缭绕着乳白浓雾。\n\n你是苏绯烟，一名 3 级龙族血脉术士（龙族韧性无甲 AC 15，生命值 23/23），此刻站在积水礼拜堂（2,4）的干燥石阶上。你握有 1 环位×4、2 环位×2（基础 DC 13，攻击 +5）、3 点术法点（魔力之源双向转化，长休恢复）与 2 次「天生魔力」（DC+1 与法术攻击优势），精通「瞬发法术」与「极效法术」，备妥「燃烧之手」「护盾术」「魔法飞弹」「灼热射线」「定身术」「迷踪步」及「火焰箭」「法师之手」「次级幻象」，随身携带着匕首、木棍与一瓶随身灯油。\n\n前方 10 英尺的浅水中（4,4），一具溺水僵尸正缓缓涉水逼近；东侧关着的值房木门后隐约传来骨节碰撞声，北侧是上锁的钟室铁木门。\n\n你可以用自由中文行动——例如先「开启天生魔力」以优势轰出「灼热射线」或「朝溺水僵尸施放燃烧之手」，借「极效」或「瞬发」打破僵局，并凭「法师之手」「迷踪步」夺取钥匙与裂纹青铜镇钟铃。"
+    },
+    "bard": {
+      "id": "bard",
+      "name": "白疏影",
+      "class_name": "吟游诗人",
+      "summary": "3 级吟游诗人 · 逸闻学院控场与嘲弄反制（镶钉皮甲 AC 14 / HP 24 / 1环×4·2环×2 / 诗人激励 d6×3 尖刻嘲弄双段反应窗 / 万事通技能半熟练+1 / 恶言相加 1d6 / 治疗真言 / 妖火显形 / 粉碎音波 3d8）",
+      "actor": {
+        "id": "pc",
+        "name": "白疏影",
+        "faction": "party",
+        "class_id": "bard",
+        "class_name": "吟游诗人",
+        "subclass": "college_of_lore",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "belfry_nave",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "armor_category": "light",
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "perception",
+          "stealth",
+          "persuasion",
+          "performance",
+          "arcana",
+          "insight"
+        ],
+        "skill_expertise": [
+          "perception",
+          "stealth"
+        ],
+        "traits": [
+          "jack_of_all_trades",
+          "bardic_inspiration",
+          "cutting_words",
+          "expertise"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "vicious_mockery",
+            "mage_hand"
+          ],
+          "prepared": [
+            "healing_word",
+            "faerie_fire",
+            "longstrider",
+            "shatter",
+            "hold_person",
+            "lesser_restoration"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 2
+        },
+        "features": {
+          "bardic_inspiration": {
+            "name": "诗人激励",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": []
+      }
     }
   }
 }

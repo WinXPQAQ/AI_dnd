@@ -287,18 +287,29 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
     const isWarlock = dnd.actor.class_name === '邪术师';
     const isMonk = dnd.actor.class_name === '武僧';
     const isSorcerer = dnd.actor.class_name === '术士';
+    const isBard = dnd.actor.class_name === '吟游诗人';
     const isWizard =
-      !isWarlock && !isSorcerer && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
+      !isWarlock && !isSorcerer && !isBard && cantrips.some((s) => s.includes('火焰箭') || s.includes('法师之手'));
     const isCleric =
       !isPaladin &&
       !isRanger &&
       !isWarlock &&
       !isMonk &&
       !isSorcerer &&
+      !isBard &&
       (cantrips.some((s) => s.includes('圣火')) ||
         prepared.some((s) => s.includes('曳光') || s.includes('祝福') || s.includes('治疗真言')));
     const isRogue = dnd.actor.class_name === '游荡者';
     const hasBurningHands = prepared.some((s) => s.includes('燃烧之手'));
+    const bardHealingSlot = lowestAvailableSlotNoAutoWait(dnd, 1);
+    const bardP1 =
+      bardHealingSlot && bardHealingSlot > 1
+        ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[bardHealingSlot] ?? `${bardHealingSlot}环`)
+        : '';
+    const hasBardHealingWord =
+      Boolean(dnd.economy.bonus_action) &&
+      prepared.some((s) => s.includes('治疗真言')) &&
+      bardHealingSlot !== null;
     const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
     const hasHealingPotion = world.inventory.some(
       (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
@@ -563,6 +574,58 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               });
             }
           }
+        } else if (isBard) {
+          if (canMagicAct) {
+            if (prepared.some((s) => s.includes('粉碎音波')) && hasSlot2 && hostileTok) {
+              const safeShatterCell = mapCells.find((c) => {
+                if (!c.shatter_ok) return false;
+                const dEnemy = (c.pos[0] - hostileTok.pos[0]) ** 2 + (c.pos[1] - hostileTok.pos[1]) ** 2;
+                const dPc = pcTok ? (c.pos[0] - pcTok.pos[0]) ** 2 + (c.pos[1] - pcTok.pos[1]) ** 2 : 99;
+                return dEnemy <= 4 && dPc > 4;
+              });
+              if (safeShatterCell) {
+                const [sx, sy] = safeShatterCell.pos;
+                chips.push({
+                  label: `${p2}粉碎音波 → (${sx},${sy})`,
+                  text: `在(${sx},${sy})施放${p2}粉碎音波`,
+                  kind: 'item',
+                });
+              }
+            }
+            if (
+              prepared.some((s) => s.includes('妖火')) &&
+              hasSlot1 &&
+              !dnd.concentration &&
+              hostileTok &&
+              !hostileTok.faerie_fire &&
+              cellAt(hostileTok.pos)?.faerie_fire_ok
+            ) {
+              const [fx, fy] = hostileTok.pos;
+              chips.push({
+                label: `${p1}妖火 → (${fx},${fy})`,
+                text: `在(${fx},${fy})施放${p1}妖火`,
+                kind: 'upgrade',
+              });
+            }
+            if (
+              cantrips.some((s) => s.includes('恶言相加')) &&
+              hostileRangeFt <= 60 &&
+              (hostileTok ? hostileTok.vicious_mockery_ok !== false : true)
+            ) {
+              chips.push({
+                label: `恶言相加 → ${hostile.name}`,
+                text: `对${hostile.name}施放恶言相加`,
+                kind: 'item',
+              });
+            }
+            if (hasShortbow && hostileRangeFt <= 80 && chips.length < 3) {
+              chips.push({
+                label: `短弓射击 → ${hostile.name}`,
+                text: `用短弓射击${hostile.name}`,
+                kind: 'combat_attack',
+              });
+            }
+          }
         } else if (canWeaponAct) {
           const inMelee =
             typeof hostile.distance_ft === 'number'
@@ -683,6 +746,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           chips.push({ label: '预备圣火术', text: '预备圣火术，有敌人现身就施放', kind: 'item' });
         } else if (isRanger && hasLongbow) {
           chips.push({ label: '预备长弓', text: '预备长弓，有敌人现身就射击', kind: 'combat_attack' });
+        } else if (isBard && hasShortbow) {
+          chips.push({ label: '预备短弓', text: '预备短弓，有敌人现身就射击', kind: 'combat_attack' });
         } else if (primaryMelee) {
           chips.push({
             label: `预备${primaryMelee.name}`,
@@ -756,6 +821,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
       if (isCleric && canBonusAct && hasHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: `${p1}治疗真言自疗`, text: `对自己施放${p1}治疗真言`, kind: 'item' });
+      } else if (isBard && hasBardHealingWord && dnd.actor.hp < dnd.actor.max_hp) {
+        chips.push({ label: `${bardP1}治疗真言自疗`, text: `对自己施放${bardP1}治疗真言`, kind: 'item' });
       } else if (isCleric && canMagicAct && hasBless && chips.length < 4) {
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
       }
@@ -854,7 +921,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
-    const canAttack = isWizard || isCleric || isWarlock || isSorcerer ? canMagicAct : canWeaponAct;
+    const canAttack = isWizard || isCleric || isWarlock || isSorcerer || isBard ? canMagicAct : canWeaponAct;
     const firstVisibleHostile = canAttack ? visibleHostiles[0] : undefined;
     const sideDoorName = sideClosedDoor?.name || '木门';
 
@@ -1089,6 +1156,79 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         chips.push({ label: `${p1}虔诚护盾`, text: `对自己施放${p1}虔诚护盾`, kind: 'upgrade' });
       } else if (hasBless) {
         chips.push({ label: `${p1}祝福自身`, text: `对自己施放${p1}祝福术`, kind: 'upgrade' });
+      }
+    } else if (isBard) {
+      if (canMagicAct && !hand && cantrips.some((s) => s.includes('法师之手'))) {
+        if (sideClosedDoor) {
+          chips.push({
+            label: `法师之手推开${sideDoorName}`,
+            text: `用法师之手推开${sideDoorName}`,
+            kind: 'item',
+          });
+        } else if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `用法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
+      } else if (canMagicAct && hand?.holding) {
+        chips.push({
+          label: `法师之手放下${hand.holding}`,
+          text: `让法师之手把${hand.holding}放在我脚下`,
+          kind: 'item',
+        });
+      } else if (canMagicAct && hand) {
+        if (sideConn && !hasKey && visibleKeyTok && visibleKeyTok.hand_liftable !== false) {
+          chips.push({
+            label: `法师之手取${visibleKeyTok.label}`,
+            text: `让法师之手拿起${visibleKeyTok.label}`,
+            kind: 'item',
+          });
+        }
+        if (mechanismTok && objKind !== 'open_door' && objKind !== 'claim_relic') {
+          const verb = mechanismTok.label.includes('绳') ? '拉动' : '拨动';
+          chips.push({
+            label: `法师之手${verb}${mechanismTok.label}`,
+            text: `让法师之手${verb}${mechanismTok.label}`,
+            kind: 'item',
+          });
+        }
+      }
+      if (firstVisibleHostile) {
+        if (
+          prepared.some((s) => s.includes('妖火')) &&
+          hasSlot1 &&
+          !dnd.concentration &&
+          !firstVisibleHostile.faerie_fire &&
+          cellAt(firstVisibleHostile.pos)?.faerie_fire_ok
+        ) {
+          const [fx, fy] = firstVisibleHostile.pos;
+          chips.push({
+            label: `${p1}妖火 → (${fx},${fy})`,
+            text: `在(${fx},${fy})施放${p1}妖火`,
+            kind: 'upgrade',
+          });
+        } else if (
+          cantrips.some((s) => s.includes('恶言相加')) &&
+          distFtTo(firstVisibleHostile.pos) <= 60 &&
+          firstVisibleHostile.vicious_mockery_ok !== false
+        ) {
+          chips.push({
+            label: `恶言相加 → ${firstVisibleHostile.label}`,
+            text: `对${firstVisibleHostile.label}施放恶言相加`,
+            kind: 'item',
+          });
+        }
+      }
+      if (dnd.can_lesser_restoration && hasSlot2) {
+        chips.push({ label: `${p2}次级复原术`, text: `对自己施放${p2}次级复原术`, kind: 'item' });
+      }
+      if (dnd.actor.hp < dnd.actor.max_hp && hasBardHealingWord) {
+        chips.push({ label: `${bardP1}治疗真言自疗`, text: `对自己施放${bardP1}治疗真言`, kind: 'item' });
+      } else if (hasLongstrider && chips.length < 4) {
+        chips.push({ label: `${p1}大步奔行`, text: `对自己施放${p1}大步奔行`, kind: 'upgrade' });
       }
     } else if (isRogue) {
       if (firstVisibleHostile) {

@@ -29,6 +29,11 @@ export interface DndRollRecord {
   metamagic_quickened?: boolean;
   metamagic_heightened?: boolean;
   burning_hands?: boolean;
+  cutting_words?: boolean;
+  vicious_mockery?: boolean;
+  faerie_fire?: boolean;
+  shatter?: boolean;
+  jack_of_all_trades?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -174,6 +179,8 @@ export interface DndTacticalCell {
   hazard?: 'ember' | string;
   fog_cloud_ok?: boolean;
   entangle_ok?: boolean;
+  faerie_fire_ok?: boolean;
+  shatter_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -200,6 +207,9 @@ export interface DndTacticalToken {
   spirit_attack_ok?: boolean;
   trap_disarm_ok?: boolean;
   burning_hands_ok?: boolean;
+  faerie_fire?: boolean;
+  vicious_mockery_disadvantage?: boolean;
+  vicious_mockery_ok?: boolean;
 }
 
 export interface DndTacticalArea {
@@ -295,6 +305,9 @@ export interface Dnd5eView {
   can_convert_spell_slot_levels?: number[];
   can_quicken_spell?: boolean;
   can_heighten_spell?: boolean;
+  bardic_inspiration?: { current: number; max: number; die: number } | null;
+  jack_of_all_trades?: boolean;
+  faerie_fire_targets?: string[];
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;

@@ -330,6 +330,8 @@
 .monkBadge,
 .sorcererBadge,
 .sorcererActiveBadge,
+.bardBadge,
+.faerieBadge,
 .deathSaveBadge,
 .stableBadge {
   display: inline-flex;
@@ -380,6 +382,20 @@
   border: 1px solid rgba(252, 186, 114, 0.78);
   color: #fff0d4;
   font-weight: 700;
+}
+
+.bardBadge {
+  background: rgba(116, 108, 224, 0.26);
+  border: 1px solid rgba(176, 168, 250, 0.64);
+  color: #e2dfff;
+  font-weight: 600;
+}
+
+.faerieBadge {
+  background: rgba(46, 188, 224, 0.24);
+  border: 1px solid rgba(114, 232, 255, 0.68);
+  color: #cef8ff;
+  font-weight: 600;
 }
 
 .deathSaveBadge {

@@ -145,6 +145,12 @@ function buildTileActions(
     if (cellInfo?.fog_cloud_ok && slot1 !== null) {
       chips.push({ label: `施放${p1}云雾术`, command: `在(${x},${y})施放${p1}云雾术` });
     }
+    if (cellInfo?.faerie_fire_ok && slot1 !== null) {
+      chips.push({ label: `施放${p1}妖火`, command: `在(${x},${y})施放${p1}妖火` });
+    }
+    if (cellInfo?.shatter_ok && slot2 !== null) {
+      chips.push({ label: `施放${p2}粉碎音波`, command: `在(${x},${y})施放${p2}粉碎音波` });
+    }
   };
   const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
   const thrownWeapons = weapons.filter(
@@ -179,9 +185,12 @@ function buildTileActions(
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (canMagicAct) {
+      if (cantrips.some((s) => s.includes('恶言相加')) && (hostile.vicious_mockery_ok ?? distFt <= 60)) {
+        chips.push({ label: '恶言相加', command: `对${hostile.label}施放恶言相加` });
+      }
       if (prepared.some((s) => s.includes('燃烧之手')) && slot1 !== null && hostile.burning_hands_ok) {
         chips.push({ label: `${p1}燃烧之手`, command: `朝${hostile.label}施放${p1}燃烧之手` });
         const slot1Strict = lowestAvailableSlotNoAutoWait(dnd, 1);
@@ -497,8 +506,16 @@ function buildTileActions(
     if (injured && (!inCombat || canBonusAct) && hasHealingPotion) {
       chips.push({ label: '喝治疗药水', command: '喝下治疗药水' });
     }
-    if (injured && canBonusAct && prepared.some((s) => s.includes('治疗真言')) && slot1 !== null) {
-      chips.push({ label: `${p1}治疗真言`, command: `对自己施放${p1}治疗真言` });
+    if (injured && prepared.some((s) => s.includes('治疗真言'))) {
+      if (dnd?.actor.class_name === '吟游诗人') {
+        const bardSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
+        if (dnd.economy.bonus_action && bardSlot1 !== null) {
+          const bp1 = upcastPrefix(bardSlot1, 1);
+          chips.push({ label: `${bp1}治疗真言`, command: `对自己施放${bp1}治疗真言` });
+        }
+      } else if (canBonusAct && slot1 !== null) {
+        chips.push({ label: `${p1}治疗真言`, command: `对自己施放${p1}治疗真言` });
+      }
     }
     if (injured && canMagicAct && prepared.some((s) => s.includes('疗伤')) && slot1 !== null) {
       chips.push({ label: `${p1}疗伤术`, command: `对自己施放${p1}疗伤术` });
@@ -935,6 +952,8 @@ export function TacticalMiniMap({
                 tok.restrained ? '束缚' : '',
                 dnd?.hunters_mark_target?.id === tok.id ? '猎人印记' : '',
                 dnd?.hex_target?.id === tok.id ? '脆弱诅咒' : '',
+                tok.faerie_fire ? '妖火显形（攻击优势）' : '',
+                tok.vicious_mockery_disadvantage ? '恶言相加（下击劣势）' : '',
                 tok.kind === 'trap' ? (tok.armed === false ? '已解除' : '已武装') : '',
               ]
                 .filter(Boolean)
@@ -1010,6 +1029,9 @@ export function TacticalMiniMap({
                   )}
                   {dnd?.hex_target?.id === tok.id && (
                     <circle cx={cx} cy={cy} r={11.8} className={styles.hexRing} />
+                  )}
+                  {tok.faerie_fire && (
+                    <circle cx={cx} cy={cy} r={12.4} className={styles.faerieFireRing} />
                   )}
                   <text x={cx} y={cy + 3.5} className={styles.tokText}>
                     {glyph}

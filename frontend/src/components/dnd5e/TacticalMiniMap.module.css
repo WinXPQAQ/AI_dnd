@@ -154,6 +154,14 @@
   pointer-events: none;
 }
 
+.faerieFireRing {
+  fill: none;
+  stroke: #6ce8ff;
+  stroke-width: 1.7;
+  stroke-dasharray: 2.5 1.5;
+  pointer-events: none;
+}
+
 .barrierWall {
   stroke: #9e9686;
   stroke-width: 2.6;

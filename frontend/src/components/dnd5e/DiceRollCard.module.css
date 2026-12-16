@@ -132,6 +132,20 @@
   color: #ffd0e2;
 }
 
+.bardPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(118, 108, 232, 0.28);
+  color: #dcd8ff;
+}
+
+.faeriePill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(54, 198, 232, 0.26);
+  color: #c2f5ff;
+}
+
 .target {
   color: #d9b66b;
 }

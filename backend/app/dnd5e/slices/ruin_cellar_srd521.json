@@ -1708,6 +1708,132 @@
         },
         "conditions": []
       }
+    },
+    "bard": {
+      "id": "bard",
+      "name": "白疏影",
+      "class_name": "吟游诗人",
+      "summary": "3 级吟游诗人 · 逸闻学院控场与嘲弄反制（镶钉皮甲 AC 14 / HP 24 / 1环×4·2环×2 / 诗人激励 d6×3 尖刻嘲弄双段反应窗 / 万事通技能半熟练+1 / 恶言相加 1d6 / 治疗真言 / 妖火显形 / 粉碎音波 3d8）",
+      "actor": {
+        "id": "pc",
+        "name": "白疏影",
+        "faction": "party",
+        "class_id": "bard",
+        "class_name": "吟游诗人",
+        "subclass": "college_of_lore",
+        "hit_die": 8,
+        "level": 3,
+        "zone": "cellar_hall",
+        "pos": [
+          2,
+          4
+        ],
+        "speed_ft": 30,
+        "reach_ft": 5,
+        "ac": 14,
+        "armor_category": "light",
+        "hp": 24,
+        "max_hp": 24,
+        "temp_hp": 0,
+        "proficiency_bonus": 2,
+        "abilities": {
+          "str": 8,
+          "dex": 14,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 16
+        },
+        "saving_throw_proficiencies": [
+          "dex",
+          "cha"
+        ],
+        "skill_proficiencies": [
+          "perception",
+          "stealth",
+          "persuasion",
+          "performance",
+          "arcana",
+          "insight"
+        ],
+        "skill_expertise": [
+          "perception",
+          "stealth"
+        ],
+        "traits": [
+          "jack_of_all_trades",
+          "bardic_inspiration",
+          "cutting_words",
+          "expertise"
+        ],
+        "spellcasting": {
+          "ability": "cha",
+          "save_dc": 13,
+          "attack_bonus": 5,
+          "slots": {
+            "1": 4,
+            "2": 2
+          },
+          "max_slots": {
+            "1": 4,
+            "2": 2
+          },
+          "cantrips": [
+            "vicious_mockery",
+            "mage_hand"
+          ],
+          "prepared": [
+            "healing_word",
+            "faerie_fire",
+            "longstrider",
+            "shatter",
+            "hold_person",
+            "lesser_restoration"
+          ],
+          "concentration": null
+        },
+        "weapons": [
+          {
+            "id": "shortbow",
+            "name": "短弓",
+            "attack_bonus": 4,
+            "damage_dice": "1d6",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": null,
+            "range_ft": [
+              80,
+              320
+            ]
+          },
+          {
+            "id": "dagger",
+            "name": "匕首",
+            "attack_bonus": 4,
+            "damage_dice": "1d4",
+            "damage_mod": 2,
+            "damage_type": "piercing",
+            "reach_ft": 5,
+            "range_ft": [
+              20,
+              60
+            ],
+            "finesse": true
+          }
+        ],
+        "weapon_counts": {
+          "dagger": 2
+        },
+        "features": {
+          "bardic_inspiration": {
+            "name": "诗人激励",
+            "uses": 3,
+            "max_uses": 3,
+            "recharge": "long_rest"
+          }
+        },
+        "conditions": []
+      }
     }
   }
 }

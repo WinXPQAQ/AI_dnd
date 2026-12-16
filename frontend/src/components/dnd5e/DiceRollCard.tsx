@@ -159,6 +159,31 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     燃烧之手
                   </span>
                 )}
+                {roll.cutting_words && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-cutting-words">
+                    尖刻嘲弄
+                  </span>
+                )}
+                {roll.vicious_mockery && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-vicious-mockery">
+                    恶言相加
+                  </span>
+                )}
+                {roll.faerie_fire && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-faerie-fire">
+                    妖火
+                  </span>
+                )}
+                {roll.shatter && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-shatter">
+                    粉碎音波
+                  </span>
+                )}
+                {roll.jack_of_all_trades && (
+                  <span className={styles.bardPill} data-testid="dnd-roll-jack-of-all-trades">
+                    万事通
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

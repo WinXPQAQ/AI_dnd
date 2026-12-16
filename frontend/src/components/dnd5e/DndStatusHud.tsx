@@ -10,6 +10,7 @@ import {
   Hand,
   Heart,
   Map as MapIcon,
+  Music,
   PauseCircle,
   Shield,
   SkipForward,
@@ -96,7 +97,8 @@ export function DndStatusHud({
         (feat) =>
           !(dnd.focus_points && feat.id === 'monks_focus') &&
           !(dnd.sorcery_points && feat.id === 'sorcery_points') &&
-          !(dnd.innate_sorcery && feat.id === 'innate_sorcery'),
+          !(dnd.innate_sorcery && feat.id === 'innate_sorcery') &&
+          !(dnd.bardic_inspiration && feat.id === 'bardic_inspiration'),
       )
     : [];
 
@@ -336,6 +338,8 @@ export function DndStatusHud({
         dnd.focus_points ||
         dnd.innate_sorcery ||
         dnd.sorcery_points ||
+        dnd.bardic_inspiration ||
+        (dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0) ||
         dnd.death_save_tally ||
         dnd.stable) && (
         <div className={styles.effectsRow}>
@@ -395,6 +399,26 @@ export function DndStatusHud({
             >
               <Sparkles size={11} aria-hidden="true" />
               术法点 {dnd.sorcery_points.current}/{dnd.sorcery_points.max}
+            </span>
+          )}
+          {dnd.bardic_inspiration && (
+            <span
+              className={styles.bardBadge}
+              data-testid="dnd-bardic-inspiration-badge"
+              title={`诗人激励：${dnd.bardic_inspiration.current}/${dnd.bardic_inspiration.max} 枚（d${dnd.bardic_inspiration.die}，长休恢复；逸闻学院尖刻嘲弄双段反应窗可削减 60ft 内可见敌方攻击命中或伤害）`}
+            >
+              <Music size={11} aria-hidden="true" />
+              诗人激励 {dnd.bardic_inspiration.current}/{dnd.bardic_inspiration.max} (d{dnd.bardic_inspiration.die})
+            </span>
+          )}
+          {dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0 && (
+            <span
+              className={styles.faerieBadge}
+              data-testid="dnd-faerie-fire-badge"
+              title="妖火显形：受影响可见目标发出 10ft 微光、无法受益于隐形，对其攻击检定享有优势（专注）"
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              妖火显形 · {dnd.faerie_fire_targets.length} 目标
             </span>
           )}
           {dnd.pact_magic && (
@@ -604,6 +628,12 @@ export function DndStatusHud({
             </div>
           )}
           <div className={styles.sheetMetaRows}>
+            {dnd.jack_of_all_trades && (
+              <div className={styles.sheetLine} data-testid="dnd-jack-of-all-trades-row">
+                <span className={styles.sheetKey}>特长</span>
+                <span>万事通（未熟练技能检定 +1 · 察觉/隐匿专精）</span>
+              </div>
+            )}
             {actor.cantrips && actor.cantrips.length > 0 && (
               <div className={styles.sheetLine}>
                 <span className={styles.sheetKey}>戏法</span>

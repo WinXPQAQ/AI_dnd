@@ -504,7 +504,7 @@ def _sanitize_public_pending(pending: dict[str, Any] | None) -> dict[str, Any] |
 
 
 def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple[str, str, str] | None:
-    """Exact full-string match for pending reaction/decision options (strict prefix for smite/rebuke/deflect)."""
+    """Exact full-string match for pending reaction/decision options (strict prefix for smite/rebuke/deflect/cutting_words)."""
     pending = state.get("pending")
     if not isinstance(pending, dict) or not isinstance(action_id, str) or not action_id:
         return None
@@ -513,9 +513,16 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
     strict_window = any(
         str(opt.get("command_kind", "")) in (
             "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
+            "cutting_words", "cutting_words_attack", "cutting_words_damage",
         )
-        or str(opt.get("option_id", "")) in ("pass_rebuke", "pass_deflect", "pass_redirect")
-        or str(opt.get("option_id", "")).startswith(("hellish_rebuke", "deflect_attacks", "deflect_redirect"))
+        or str(opt.get("option_id", "")) in (
+            "pass_rebuke", "pass_deflect", "pass_redirect",
+            "pass_cutting_words_attack", "pass_cutting_words_damage",
+        )
+        or str(opt.get("option_id", "")).startswith((
+            "hellish_rebuke", "deflect_attacks", "deflect_redirect",
+            "cutting_words", "pass_cutting_words",
+        ))
         for opt in options
     )
     for opt in options:
