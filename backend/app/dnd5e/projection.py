@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import encounter as encounters
 from .compendium import (
     DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, MONK_WEAPONS, PRIMARY_ABILITIES,
-    WILD_SHAPE_FORMS,
+    TWO_HANDED_WEAPONS, WILD_SHAPE_FORMS,
 )
 from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
@@ -28,7 +28,8 @@ from .kernel import (
     advancement_class, attunement_refusal, attuned_item_active, attuned_items, level_four_hp_delta, level_up_refusal,
     attack_action_remaining, dispel_effect_handle, dispel_target_ok, fireball_anchor_ok, m23_enabled, tier_two,
     tier_two_conversion_refusal, weapon_instance,
-    m22_enabled, potion_refusal, private_ally_initiative,
+    m22_enabled, m24_enabled, potion_refusal, private_ally_initiative, shield_equip_refusal,
+    spirit_guardians_cells, worn_shield,
 )
 
 _CONDITIONS_ZH = {
@@ -39,6 +40,9 @@ _CONDITIONS_ZH = {
 }
 
 _ROLL_LABELS = {
+    "counterspell_save": "反制法术豁免", "spirit_guardians_save": "灵体守卫豁免",
+    "spirit_guardians_damage": "灵体守卫伤害", "life_drain_save": "生命汲取豁免",
+    "ghoul_paralysis_save": "食尸鬼麻痹豁免",
     "fireball_damage": "火球术伤害", "fireball_save": "火球术豁免", "dispel_magic": "解除魔法检定",
     "stunning_strike_save": "震慑击豁免", "sear_undead": "灼烧不死",
     "initiative": "先攻", "attack_hit": "攻击", "attack_missed": "攻击",
@@ -327,6 +331,12 @@ def _spirit_options(state, player_id, grid, visible):
     return moves, targets
 
 
+def _drained_hp_fields(state, actor):
+    if m24_enabled(state) and (reduction := actor.get("max_hp_reduction", 0)) > 0:
+        return {"max_hp_reduction": reduction, "normal_max_hp": actor["normal_max_hp"]}
+    return {}
+
+
 def _companion_vitals(state):
     row = state["actors"]["ally"]
     conditions = conditions_for(state, "ally")
@@ -334,6 +344,7 @@ def _companion_vitals(state):
     return {
         "hp": row["hp"], "max_hp": row["max_hp"], "temp_hp": row.get("temp_hp", 0),
         "ac": armor_class(state, "ally"), "stable": bool(row.get("stable")), "dead": "dead" in conditions,
+        **_drained_hp_fields(state, row),
         "death_save_tally": ({"successes": row.get("death_successes", 0), "failures": row.get("death_failures", 0)}
                              if dying else None),
     }
@@ -367,6 +378,8 @@ def _companion_fields(state, player_id, grid):
                          can_change_stance=companion_stance_refusal(state, player_id) is None)
     if visible:
         companion.update(_inspiration_fields(state, player_id, grid))
+        if m24_enabled(state) and ally.get("level", 1) >= 4:
+            companion["level"] = ally["level"]
         zone = state["zones"].get(ally.get("zone"), {})
         if "name" in zone:
             companion["zone_name"] = zone["name"]
@@ -613,6 +626,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
          "hand_liftable": ready and _hand_liftable(state, player_id, key, rules),
          **({"object_kind": "magic_item", "equipment_id": "mace_plus_1", "requires_attunement": False}
             if m23_enabled(state) and row.get("equipment_id") == "mace_plus_1" else {}),
+         **({"object_kind": "magic_item", "equipment_id": "shield_plus_1", "requires_attunement": False}
+            if m24_enabled(state) and row.get("equipment_id") == "shield_plus_1" else {}),
          **({"object_kind": "brazier", "lit": bool(row.get("lit")),
              "light_ok": ready and brazier_refusal(state, grid, player_id, key, "light", rules) is None,
              "extinguish_ok": ready and brazier_refusal(state, grid, player_id, key, "extinguish", rules) is None,
@@ -642,6 +657,13 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     )
     areas = []
     for effect_id, row in state["effects"].items():
+        if row["kind"] == "spirit_guardians" and m24_enabled(state):
+            covered = sorted(visible.intersection(spirit_guardians_cells(state, grid, row)))
+            if covered:
+                areas.append({"kind": "spirit_guardians", "cells": [list(cell) for cell in covered],
+                              "remaining_sec": max(0, row["expires_at_sec"] - state["clock_sec"]),
+                              **dispel_fields(effect_id, row)})
+            continue
         if row["kind"] == "moonbeam":
             footprint = grid.circle_cells(row["pos"], 5)
             covered = sorted(visible.intersection(footprint))
@@ -752,7 +774,8 @@ def _m22_fields(state, player, grid, rules):
     items = []
     for oid, obj in state["objects"].items():
         weapon = weapon_instance(state, player, oid)
-        if ((not weapon and obj.get("equipment_id") not in M22_MAGIC_ITEMS) or obj.get("holder") != player
+        shield = m24_enabled(state) and obj.get("equipment_id") == "shield_plus_1"
+        if ((not weapon and not shield and obj.get("equipment_id") not in M22_MAGIC_ITEMS) or obj.get("holder") != player
                 or obj.get("spent") or obj.get("hidden")):
             continue
         item = item_view(oid, obj)
@@ -763,6 +786,10 @@ def _m22_fields(state, player, grid, rules):
         )
         if weapon:
             item.update(weapon_id="mace", weapon_instance_id=oid, active=True, summary="武器命中和伤害各 +1。")
+        if shield:
+            item.update(shield=True, active=bool(worn_shield(state, player)),
+                        can_equip=shield_equip_refusal(state, player, oid, equip=True) is None,
+                        can_unequip=shield_equip_refusal(state, player, oid, equip=False) is None)
         if item["equipment_id"] == "potion_of_greater_healing":
             item["can_drink"] = potion_refusal(state, grid, player, oid, player, rules) is None
             item["can_feed_ally"] = potion_refusal(state, grid, player, oid, "ally", rules) is None
@@ -797,6 +824,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "ac": armor_class(state, player_id),
         "spell_save_dc": 8 + spell_attack + innate_active if spell_attack is not None else None,
         "spell_attack_bonus": spell_attack, "proficiency_bonus": modifiers,
+        **_drained_hp_fields(state, actor),
         "abilities": {ability: actor.get("abilities", {}).get(ability, 10) for ability in sorted(ABILITIES)},
     }
     if actor.get("class_name"):
@@ -847,6 +875,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             if item := weapon_instance(state, player_id, oid):
                 weapons.append({"id": "mace", "instance_id": oid, "name": item["name"], "magical": True,
                                 "damage_dice": f"1d{arts_die or 6}", "damage_type": "bludgeoning"})
+    if worn_shield(state, player_id):
+        weapons = [weapon for weapon in weapons if weapon["id"].split(":", 1)[0] not in TWO_HANDED_WEAPONS]
     sheet["weapons"] = weapons
     initiative = []
     if encounter:
@@ -949,6 +979,25 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     points = sorcery_points(actor)
     inspiration = bardic_inspiration(actor)
     tactical_map = project_tactical_map(state, player_id, grid, rules)
+    guardians = None
+    guardian_fields = {}
+    if m24_enabled(state):
+        effect = owned_effect(state, player_id, "spirit_guardians")
+        spell = rules.spells.get("spirit_guardians")
+        if effect:
+            guardians = {
+                "remaining_sec": max(0, effect["expires_at_sec"] - clock), "damage_type": effect["damage_type"],
+                "dice": f"{effect.get('cast_level', 3)}d8",
+                "excluded_names": [state["actors"][person].get("name", person) for person in effect["excluded_actor_ids"]
+                                   if actor_visible(state, grid, player_id, person)],
+            }
+        if guardians or "spirit_guardians" in actor.get("spells", ()):
+            guardian_fields = {
+                "spirit_guardians": guardians,
+                "can_spirit_guardians": bool(spell and ready and is_active(state, player_id)
+                                             and any(spell_available(state, player_id, "spirit_guardians", spell, slot)
+                                                     for slot in range(3, 10))),
+            }
     illuminated = [token["id"] for token in tactical_map["tokens"] if token.get("faerie_fire")]
     shapes = wild_shape_uses(actor)
     shape = owned_effect(state, player_id, "wild_shape")
@@ -1029,6 +1078,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "death_save_tally": ({"successes": actor.get("death_successes", 0), "failures": actor.get("death_failures", 0)}
                              if dying else None),
         "tactical_map": tactical_map,
+        **guardian_fields,
         "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
         "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
         "can_ready": ready and ready_action_refusal(state, player_id) is None and (
@@ -1134,7 +1184,8 @@ def project_rolls(events, player_id=None):
                              "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades",
                              "wild_shape", "shillelagh", "help", "pack_tactics", "savage_attacker", "greater_healing",
                              "cloak_of_protection", "stone_of_good_luck", "alert_feat", "fireball", "dispel_magic",
-                             "stunning_strike", "uncanny_dodge", "sear_undead", "magical_weapon"):
+                             "stunning_strike", "uncanny_dodge", "sear_undead", "magical_weapon",
+                             "counterspell", "spirit_guardians", "life_drain", "ghoul_paralysis"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):

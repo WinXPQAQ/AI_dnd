@@ -45,6 +45,8 @@ SPELLS = {
     "faerie_fire": Spell("Faerie Fire", "妖火", 1, "action", 60, True, True, 60, "V"),
     "fire_bolt": Spell("Fire Bolt", "火焰箭", 0, "action", 120, True, components="VS"),
     "dispel_magic": Spell("Dispel Magic", "解除魔法", 3, "action", 120, True, components="VS"),
+    "counterspell": Spell("Counterspell", "反制法术", 3, "reaction", 60, True, components="S"),
+    "spirit_guardians": Spell("Spirit Guardians", "灵体守卫", 3, "action", 0, True, True, 600, "VSM"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
@@ -78,6 +80,7 @@ SPELLS = {
 }
 
 SORCERER_SPELLS = frozenset({
+    "counterspell",
     "burning_hands", "dispel_magic", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
     "mage_hand", "magic_missile", "minor_illusion", "misty_step", "ray_of_frost", "scorching_ray", "shatter",
     "shield", "thunderwave", "web",
@@ -129,11 +132,15 @@ EQUIPMENT = {
         "zh": "防护斗篷",
         "summary": "同调并穿戴时，护甲等级与所有豁免各 +1。",
     },
+    "shield_plus_1": {"zh": "+1 盾牌", "summary": "持用时护甲等级 +3，替换普通盾牌时净增 +1。"},
     "stone_of_good_luck": {
         "zh": "幸运石",
         "summary": "同调并随身时，属性检定、被动察觉与所有豁免各 +1。",
     },
 }
+
+SHIELD_TRAINED_CLASSES = frozenset({"fighter", "paladin", "ranger", "cleric", "druid", "barbarian"})
+TWO_HANDED_WEAPONS = frozenset({"greataxe", "longbow", "shortbow"})
 
 M22_MAGIC_ITEMS = frozenset({"potion_of_greater_healing", "cloak_of_protection", "stone_of_good_luck"})
 
@@ -163,6 +170,11 @@ LEVEL_FIVE_SPELLS = {
     "bard": ("dispel_magic",), "cleric": ("dispel_magic",), "druid": ("dispel_magic",),
     "paladin": ("lesser_restoration",), "sorcerer": ("fireball", "dispel_magic"),
     "warlock": ("fireball", "dispel_magic"), "wizard": ("fireball", "dispel_magic"),
+}
+
+M24_LEVEL_FIVE_SPELLS = {
+    "wizard": ("counterspell",), "sorcerer": ("counterspell",), "warlock": ("counterspell",),
+    "cleric": ("spirit_guardians",),
 }
 
 LEVEL_FOUR_SPELL_CAPS = {

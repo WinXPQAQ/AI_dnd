@@ -104,7 +104,7 @@ def _reaction(pending, *, companion=False):
 
 
 def next_command(turn, actor):
-    from .kernel import _NO_ACTION, actor_visible, effect_key
+    from .kernel import _NO_ACTION, actor_visible, effect_key, m24_enabled
 
     state = turn.state
     player = state.get("player_id")
@@ -175,11 +175,22 @@ def next_command(turn, actor):
 
     if resources["action"]:
         if melee and distance <= reach and clear:
+            if m24_enabled(state) and row.get("ai") == "ghoul":
+                if (target.get("creature_type") != "undead" and target.get("ancestry") != "elf"
+                        and target["hp"] > 0 and "paralyzed" not in turn.conditions(player)
+                        and "paralyzed" not in target.get("condition_immunities", ())
+                        and (party_mode or state["encounter"]["round"] % 2 == 1)):
+                    return Command("attack", actor, {"target": player, "weapon_id": "ghoul_claw"})
+                return Command("monster_multiattack", actor, {"target": player, "strikes": ["ghoul_bite"] * 2})
+            if m24_enabled(state) and row.get("ai") == "wight":
+                return Command("monster_multiattack", actor, {"target": player, "strikes": ["life_drain", melee]})
             return Command("attack", actor, {"target": player, "weapon_id": melee})
         approach = _approach(turn, actor, origin, goal, reach, allowance, occupied) if allowance else []
         if melee and approach and distance_ft(approach[-1], goal) <= reach:
             return Command("move", actor, {"path": [list(cell) for cell in approach]})
         if ranged and clear and distance <= attacks[ranged].get("long_range_ft", attacks[ranged]["range_ft"]):
+            if m24_enabled(state) and row.get("ai") == "wight":
+                return Command("monster_multiattack", actor, {"target": player, "strikes": [ranged] * 2})
             return Command("attack", actor, {"target": player, "weapon_id": ranged})
         if approach:
             return Command("move", actor, {"path": [list(cell) for cell in approach]})
@@ -381,7 +392,7 @@ def follow_path(turn, prior, *, saw_ally=False, remaining=()):
     return _companion_route(turn, goal, turn.speed("ally"), prefer=preferred, avoid=remaining)
 
 
-def _support_cast(turn, actor, target, spell_ids):
+def _support_cast(turn, actor, target, spell_ids, **args):
     from .kernel import spell_available, support_target_refusal
 
     for spell_id in spell_ids:
@@ -392,7 +403,7 @@ def _support_cast(turn, actor, target, spell_ids):
             continue
         for slot in range(spell.level, 10):
             if spell_available(turn.state, actor, spell_id, spell, slot):
-                return Command("cast_spell", actor, {"spell_id": spell_id, "slot_level": slot, "target": target})
+                return Command("cast_spell", actor, {"spell_id": spell_id, "slot_level": slot, "target": target, **args})
     return None
 
 
@@ -447,7 +458,7 @@ def _door_aid(turn, actor, patient):
 
 def companion_command(turn, actor):
     from .kernel import (
-        _NO_ACTION, actor_visible, help_refusal, spell_available, vicious_mockery_target_refusal,
+        _NO_ACTION, actor_visible, help_refusal, m24_enabled, spell_available, vicious_mockery_target_refusal,
     )
 
     state = turn.state
@@ -458,6 +469,10 @@ def companion_command(turn, actor):
         return end
     if command := rescue_command(turn, actor, player):
         return command
+    if (m24_enabled(state) and turn.actors[player]["hp"] > 0 and "paralyzed" in turn.conditions(player)
+            and turn.visible(player)):
+        if command := _support_cast(turn, actor, player, ("lesser_restoration",), condition="paralyzed"):
+            return command
     if turn.stand_cost(actor) is not None:
         return Command("combat_maneuver", actor, {"maneuver": "stand"})
     if row["resources"]["action"]:
