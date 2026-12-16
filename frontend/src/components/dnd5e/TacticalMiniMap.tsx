@@ -117,13 +117,14 @@ function buildTileActions(
   const tracked = tracksTurnEconomy(dnd);
   const isDruid = dnd?.actor.class_name === '德鲁伊';
   const inWildShape = Boolean(dnd?.wild_shape_form);
-  const canMagicAct = !inWildShape && (!tracked || Boolean(dnd?.economy.action));
+  const canAct = (!tracked && !isDruid) || Boolean(dnd?.economy.action);
+  const canMagicAct = !inWildShape && canAct;
   const canDruidMagicAct = !inWildShape && Boolean(dnd?.economy.action);
   const druidSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
   const druidSlot2 = lowestAvailableSlotNoAutoWait(dnd, 2);
   const dp1 = upcastPrefix(druidSlot1, 1);
   const dp2 = upcastPrefix(druidSlot2, 2);
-  const canWeaponAct = (!tracked || Boolean(dnd?.economy.action)) || Boolean(dnd?.economy.extra_action);
+  const canWeaponAct = canAct || Boolean(dnd?.economy.extra_action);
   const canBonusAct = !tracked || Boolean(dnd?.economy.bonus_action);
   // Exploration interactions use elapsed time even while initiative is paused.
   const canInteract = !inWildShape && (!inCombat || canWeaponAct);
@@ -475,9 +476,13 @@ function buildTileActions(
     if (dnd?.can_end_rage) {
       chips.push({ label: '结束狂暴', command: '结束狂暴' });
     }
-    if (dnd?.can_wild_shape && !inWildShape) {
-      chips.push({ label: '荒野形态·狼', command: '使用荒野形态化身为狼' });
-      chips.push({ label: '荒野形态·巨狼蛛', command: '使用荒野形态化身为巨狼蛛' });
+    if (dnd?.can_wild_shape) {
+      if (dnd.wild_shape_form?.form_id !== 'wolf') {
+        chips.push({ label: '荒野形态·狼', command: '使用荒野形态化身为狼' });
+      }
+      if (dnd.wild_shape_form?.form_id !== 'giant_wolf_spider') {
+        chips.push({ label: '荒野形态·巨狼蛛', command: '使用荒野形态化身为巨狼蛛' });
+      }
     }
     if (dnd?.can_end_wild_shape && inWildShape) {
       chips.push({ label: '解除荒野形态', command: '解除荒野形态' });
@@ -532,7 +537,7 @@ function buildTileActions(
     if (canOfferShieldOfFaith(dnd, slot1)) {
       chips.push({ label: `${p1}虔诚护盾`, command: `对自己施放${p1}虔诚护盾` });
     }
-    if (!inWildShape && dnd?.can_lesser_restoration && (isDruid ? canDruidMagicAct && druidSlot2 !== null : slot2 !== null)) {
+    if (!inWildShape && dnd?.can_lesser_restoration && (isDruid ? dnd.economy.bonus_action && druidSlot2 !== null : slot2 !== null)) {
       const lrp = isDruid ? dp2 : p2;
       chips.push({ label: `${lrp}次级复原术`, command: `对自己施放${lrp}次级复原术` });
     }

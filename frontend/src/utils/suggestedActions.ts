@@ -102,6 +102,25 @@ export function canOfferHex(dnd: Dnd5eView | undefined, slot: number | null): bo
   );
 }
 
+// Suppress automatic Moonbeam suggestions that would sweep the caster.
+// Match center_path's cell crossings, including diagonal ties. Manual targeting remains available.
+function safeMoonbeamPath([x, y]: [number, number], end: [number, number], start = end): boolean {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const nx = Math.abs(dx);
+  const ny = Math.abs(dy);
+  let i = 0, j = 0;
+  do {
+    const next = (2 * i + 1) * ny - (2 * j + 1) * nx;
+    if (next <= 0) i++;
+    if (next >= 0) j++;
+    const cx = start[0] + Math.sign(dx) * i;
+    const cy = start[1] + Math.sign(dy) * j;
+    if ((cx - x) ** 2 + (cy - y) ** 2 <= 1) return false;
+  } while (i < nx || j < ny);
+  return true;
+}
+
 // Grates occupy their projected cells. Their side controls the drawing, unlike wall edges.
 export function isGrateCell(barriers: DndTacticalBarrier[], x: number, y: number): boolean {
   return barriers.some((b) => b.kind === 'grate' && b.pos[0] === x && b.pos[1] === y);
@@ -662,6 +681,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             }
           }
         } else if (isDruid) {
+          const safeBeam = pcTok && hostileTok && safeMoonbeamPath(pcTok.pos, hostileTok.pos, dnd.moonbeam?.pos);
           if (inWildShape) {
             if (canWeaponAct && hostileRangeFt <= 5) {
               const fid = dnd.wild_shape_form?.form_id;
@@ -679,7 +699,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
                 });
               }
             }
-            if (dnd.moonbeam?.can_move && hostileTok && cellAt(hostileTok.pos)?.moonbeam_move_ok && chips.length < 3) {
+            if (safeBeam && dnd.moonbeam?.can_move && cellAt(hostileTok.pos)?.moonbeam_move_ok && chips.length < 3) {
               const [mx, my] = hostileTok.pos;
               chips.push({
                 label: `移动月华 → (${mx},${my})`,
@@ -703,7 +723,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             if (dnd.can_shillelagh && !dnd.shillelagh && hostileRangeFt <= 5) {
               chips.push({ label: '橡棍术', text: '对木棍施放橡棍术', kind: 'upgrade' });
             }
-            if (dnd.moonbeam?.can_move && hostileTok && cellAt(hostileTok.pos)?.moonbeam_move_ok) {
+            if (safeBeam && dnd.moonbeam?.can_move && cellAt(hostileTok.pos)?.moonbeam_move_ok) {
               const [mx, my] = hostileTok.pos;
               chips.push({
                 label: `移动月华 → (${mx},${my})`,
@@ -715,7 +735,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
               druidSlot2 !== null &&
               !dnd.concentration &&
               prepared.some((s) => s.includes('月华之光')) &&
-              hostileTok &&
+              safeBeam &&
               cellAt(hostileTok.pos)?.moonbeam_ok
             ) {
               const [mx, my] = hostileTok.pos;
@@ -1446,7 +1466,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         if (dnd.can_wild_shape && chips.length < 3) {
           chips.push({ label: '荒野形态·狼', text: '使用荒野形态化身为狼', kind: 'upgrade' });
         }
-        if (dnd.can_lesser_restoration && canDruidMagic && druidSlot2 !== null) {
+        if (dnd.can_lesser_restoration && dnd.economy.bonus_action && druidSlot2 !== null) {
           chips.push({ label: `${dp2}次级复原术`, text: `对自己施放${dp2}次级复原术`, kind: 'item' });
         }
         if (dnd.actor.hp < dnd.actor.max_hp && hasDruidHealingWord) {
