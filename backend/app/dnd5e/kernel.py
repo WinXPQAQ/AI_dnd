@@ -2965,8 +2965,10 @@ class _Turn:
         if duration_sec is not None:
             effect["expires_at_sec"] = self.state["clock_sec"] + duration_sec
         self.effects[effect_id] = effect
+        cast_facts = ({"cast_id": effect["cast_id"], "spell_id": kind}
+                      if m26_enabled(self.state) and kind in _M26_SPELLS and effect.get("cast_id") else {})
         self.event("effect_started", actor, event_target, public=public,
-                   effect_id=effect_id, effect=kind, targets=list(targets))
+                   effect_id=effect_id, effect=kind, targets=list(targets), **cast_facts)
         return effect_id
 
     def effect_on(self, actor, kind):
@@ -3051,7 +3053,10 @@ class _Turn:
                         self.remove_effect(key, reason, public=public)
         if self.private_dice is not None and effect_id.rsplit(":", 1)[-1].startswith("-"):
             public = False
-        self.event("effect_ended", owner, target, public=public, effect_id=effect_id, effect=kind, reason=reason)
+        cast_facts = ({"cast_id": effect["cast_id"], "spell_id": kind}
+                      if m26_enabled(self.state) and kind in _M26_SPELLS and effect.get("cast_id") else {})
+        self.event("effect_ended", owner, target, public=public, effect_id=effect_id, effect=kind,
+                   reason=reason, **cast_facts)
         if kind == "helped" and reason != "attack_roll":
             self.event("help_expired", owner, target, public=public, reason=reason)
         if kind == "turn_undead":
@@ -8677,8 +8682,8 @@ class _Turn:
                 }.get(event.kind, ())
             if m26:
                 fields += {
-                    "effect_started": ("effect", "effect_id"),
-                    "effect_ended": ("effect", "reason"),
+                    "effect_started": ("effect", "effect_id", "cast_id", "spell_id"),
+                    "effect_ended": ("effect", "reason", "cast_id", "spell_id"),
                     "spell_cast": ("cast_id", "spell_id", "slot_level", "direction", "pos"),
                     "lightning_bolt_damage": ("cast_id", "spell_id", "lightning_bolt"),
                     "lightning_bolt_save": ("cast_id", "spell_id", "lightning_bolt", "dc", "success", "half", "cover_bonus"),
