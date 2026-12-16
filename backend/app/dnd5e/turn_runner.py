@@ -7,7 +7,16 @@ from copy import deepcopy
 from dataclasses import replace
 from time import monotonic
 
-from . import adjudicator, encounter, grid, kernel, mage_hand, minor_illusion, projection
+from . import (
+    adjudicator,
+    encounter,
+    grid,
+    kernel,
+    mage_hand,
+    minor_illusion,
+    projection,
+)
+from .adjudicator import lighting_enabled, strict_player_scope
 from .compendium import CLASSES, DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
@@ -35,6 +44,7 @@ from .intent_parser import (
     ranger_clause,
     sorcerer_clause,
     split_clauses,
+    tactical_clause,
     unique,
     warlock_clause,
 )
@@ -47,18 +57,22 @@ _PROMPT = """你是中文跑团裁判。player_text 仅代表玩家发言，其�
 
 def _visible_objects(turn, actor):
     pos = turn.actors[actor]["pos"]
-    blind = "blinded" in turn.conditions(actor)
+    lighting = lighting_enabled(turn.state)
     for key, obj in turn.state["objects"].items():
         if obj.get("hidden"):
             continue
-        if obj.get("holder") == actor or (not blind and obj.get("pos") is not None
+        if obj.get("holder") == actor or (obj.get("pos") is not None
                 and not obj.get("spent") and not obj.get("worn_by")
-                and obj.get("holder") in (None, obj.get("zone")) and turn.grid.can_see(pos, obj["pos"])):
+                and obj.get("holder") in (None, obj.get("zone")) and turn.interaction_visible(actor, obj["pos"])):
             yield key, obj
-    if not blind:
+    if lighting or "blinded" not in turn.conditions(actor):
         for edge in turn.state["grid"].get("edges", ()):
             if (edge["kind"] != "door" or edge.get("hidden")
                     or turn.state["objects"].get(edge["id"], {}).get("hidden")):
+                continue
+            if lighting:
+                if turn.interaction_visible(actor, edge["cells"][0], door=True):
+                    yield edge["id"], {**edge, "pos": edge["cells"][0]}
                 continue
             # Ignore only this door for its near face. Runtime fog is not
             # present in the static grid stored in the save.
@@ -69,7 +83,7 @@ def _visible_objects(turn, actor):
 
 
 def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
-    """Match all constraints to one identity, without counting unobserved party-mode occupants."""
+    """Match all constraints to one identity, without counting unobserved occupants."""
     if not ref.direct or any(len(keys) > 1 for keys in (ref.names, ref.coords, ref.zones)):
         return None
     pc = turn.actors[actor]
@@ -80,7 +94,7 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
         and (not ref.creature_kind or ref.creature_kind in row.get("name", ""))
         and (not ref.coords or tuple(row.get("pos") or ()) in ref.coords)
         and (not ref.zones or row.get("zone") in ref.zones)
-        and (not turn.state.get("companion_id") or not row.get("hidden") and turn.visible(key))
+        and (not strict_player_scope(turn.state) or not row.get("hidden") and turn.visible(key))
     }
     if (ref.names or ref.coords or ref.zones) and len(enemies) != 1:
         return None
@@ -107,6 +121,7 @@ def _terrain_cells(turn, actor, terrain):
     if terrain == "shallow_water":
         # The live grid also marks Grease as difficult terrain.
         water = set(map(position, turn.state["grid"].get("difficult", ())))
+        water.difference_update(map(position, turn.state["grid"].get("ice_cells", ())))
         return {position(c["pos"]) for c in scene["cells"]
                 if not c["obscured"] and c["visibility"] == "visible"} & water
     return {position(p) for area in scene["areas"] if area["kind"] == terrain for p in area["cells"]}
@@ -122,12 +137,20 @@ def _in_zone(cell, zone):
 
 def _route_occupants(turn, actor, *, observation=False):
     """Only public positions can steer a suggested destination. Friends may be crossed."""
-    if not observation and not turn.state.get("companion_id"):
+    if not observation and not strict_player_scope(turn.state):
         occupied = turn.occupied(actor)
         return occupied, occupied
     blocked, occupied = set(), set()
+    if lighting_enabled(turn.state):
+        # Unconfirmed cells may neither steer a suggested route nor supply
+        # a landing square. Explicit movement is checked stepwise by the kernel.
+        blocked.update(cell for cell in turn.grid.cells
+                       if not kernel.visible_cell(turn.state, turn.grid, actor, cell))
+        blocked.discard(position(turn.actors[actor]["pos"]))
+        occupied.update(blocked)
     for key, row in turn.actors.items():
-        if key == actor or not row.get("pos") or row.get("dead") or not turn.visible(key):
+        if (key == actor or not row.get("pos") or row.get("dead") or not turn.visible(key)
+                or lighting_enabled(turn.state) and (row.get("hidden") or "hidden" in turn.conditions(key))):
             continue
         cell = position(row["pos"])
         if key != "ally" or not turn.state.get("companion_id"):
@@ -164,7 +187,8 @@ def _destination(turn, actor, intent, objects, target):
         return _zone_destination(turn, actor, intent.destination_zone)
     text = intent.clause
     dest = origin if obj.get("holder") == actor else obj["pos"]
-    if obj.get("kind") != "door" and not re.search("旁|身边|门前|门口|附近|靠近|走近|面前|跟前", text):
+    if (obj.get("kind") != "door" and not re.search("旁|身边|门前|门口|附近|靠近|走近|面前|跟前", text)
+            and not (obj.get("kind") == "brazier" and re.search(r"[前边][!。]*$", text))):
         return dest
     blocked, occupied = _route_occupants(turn, actor)
     nearby = []
@@ -186,8 +210,7 @@ def _spell_args(turn, actor, intent, target, dest):
     if spell_id in ("grease", "guiding_bolt", "web"):
         args.setdefault("slot_level", turn.rules.spells[spell_id].level)
     if intent.target.ground:
-        origin = turn.actors[actor]["pos"]
-        if "blinded" in turn.conditions(actor):
+        if "blinded" in turn.conditions(actor) and not lighting_enabled(turn.state):
             return
         if intent.target.ground == "actor" and target:
             point = turn.actors[target]["pos"]
@@ -195,7 +218,7 @@ def _spell_args(turn, actor, intent, target, dest):
             point = intent.point
         elif intent.target.ground == "patch":
             point = unique([e["pos"] for e in turn.effects.values() if e["kind"] == "oil" and e.get("pos")
-                            and "ignited_by" not in e and turn.grid.can_see(origin, e["pos"])])
+                            and "ignited_by" not in e and kernel.visible_cell(turn.state, turn.grid, actor, e["pos"])])
         else:
             return
         if point is None:
@@ -204,7 +227,7 @@ def _spell_args(turn, actor, intent, target, dest):
             args["surface"] = "web" if intent.target.ground == "web" else "oil"
         elif intent.target.ground == "web":
             return
-        if spell_id in ("web", "fire_bolt") and not turn.grid.can_see(origin, point):
+        if spell_id in ("web", "fire_bolt") and not kernel.visible_cell(turn.state, turn.grid, actor, point):
             return
         yield {**args, "pos": list(point)}
     elif spell_id in ("fireball", "misty_step"):
@@ -280,6 +303,37 @@ def _pickup_candidates(state, actor, ref, objects):
             yield key
 
 
+def _brazier_target(turn, actor, intent):
+    """Intersect name, position and action eligibility before the model sees a choice."""
+    ref = intent.target
+    if (not lighting_enabled(turn.state) or not ref.direct or len(ref.coords) > 1
+            or turn.actors[actor].get("wild_shape_form")):
+        return None
+    bolt = intent.spell_id == "fire_bolt"
+    if bolt and "fire_bolt" not in turn.actors[actor].get("spells", ()):
+        return None
+    reach = turn.rules.spells["fire_bolt"].range_ft if bolt else 5
+    origin = turn.actors[actor]["pos"]
+    matches = []
+    for key, obj in _visible_objects(turn, actor):
+        if (obj.get("kind") != "brazier" or obj.get("lit") is not (intent.verb == "extinguish")
+                or bolt and not obj.get("flammable")
+                or not obj.get("pos") or ref.names and key not in ref.names):
+            continue
+        cell = position(obj["pos"])
+        if (ref.coords and cell not in ref.coords or distance_ft(origin, cell) > reach
+                or not turn.grid.has_clear_path(origin, cell)):
+            continue
+        if ref.ground == "ignition":
+            # A coordinate alone cannot distinguish fuel, web and brazier.
+            oil = turn.oil_at(cell)
+            if (oil is not None and "ignited_by" not in oil
+                    or kernel.web_ignitable(turn.state, turn.grid, actor, cell, reach)):
+                return None
+        matches.append((key, cell))
+    return unique(matches)
+
+
 def _interaction_target(turn, actor, intent, objects):
     """Scope the parsed identity to visible objects before any preview or DM call."""
     if not intent.target.direct:
@@ -316,6 +370,8 @@ def _interaction_target(turn, actor, intent, objects):
 
 _DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
 _PARTY_ACTIONS = ("help", "stabilize", "advance_rescue")
+_TACTICS = ("set_companion_stance", "grant_bardic_inspiration")
+_BRAZIER_GROUNDS = ("brazier", "ignition")
 _SUPPORT = SUPPORT_SPELLS.union(_DIVINE_SUPPORT, ("longstrider",))
 _RANGER_SPELLS = ("hunters_mark", "longstrider", "entangle")
 _WARLOCK_SPELLS = ("eldritch_blast", "hex", "hellish_rebuke")
@@ -349,7 +405,7 @@ def _known_friend(turn, actor, key):
     if turn.state.get("companion_id") and key not in (actor, "ally"):
         return False
     return (row.get("pos") is not None and turn.visible(key)
-            and "dead" not in turn.conditions(key))
+            and not row.get("hidden") and not {"hidden", "dead"}.intersection(turn.conditions(key)))
 
 
 def _beneficiaries(turn, actor, ref):
@@ -477,6 +533,12 @@ def _cone_direction(turn, actor, intent, heightened):
 def _invalid_intent(intent):
     # Dataclass equality alone would accept a float or bool in an integer field.
     return (not _valid_ref(intent.target)
+            or intent.action is not None and type(intent.action) is not str
+            or intent.verb is not None and type(intent.verb) is not str
+            or intent.unexecuted_clause is not None and type(intent.unexecuted_clause) is not str
+            or intent.stance is not None and (type(intent.stance) is not str
+                or intent.stance not in ("balanced", "guard", "aggressive")
+                or intent.action != "set_companion_stance")
             or intent.form_id is not None and type(intent.form_id) is not str
             or intent.damage_type is not None and type(intent.damage_type) is not str
             or not isinstance(intent.damage_targets, tuple) or any(not _valid_ref(r) for r in intent.damage_targets)
@@ -509,7 +571,7 @@ def _invalid_intent(intent):
 def _propose(turn, actor, intent: ParsedIntent):
     text, action = intent.clause, intent.action
     state = turn.state
-    if state.get("companion_id") and actor != "pc":
+    if strict_player_scope(state) and actor != "pc":
         return
     pc = turn.actors[actor]
 
@@ -522,7 +584,7 @@ def _propose(turn, actor, intent: ParsedIntent):
     if pending:
         # Only the engine sees the raw action_id. Never accept a copied button
         # as player text, including the pass option in either stage of a reaction.
-        if state.get("companion_id") or any(opt.get("command_kind") in _WINDOW_ONLY
+        if strict_player_scope(state) or any(opt.get("command_kind") in _WINDOW_ONLY
                or str(opt.get("option_id", "")).startswith(_WINDOW_ONLY) for opt in pending["options"]):
             return
         if pending["responder_id"] == actor and intent == ParsedIntent(text, None, "control"):
@@ -537,7 +599,9 @@ def _propose(turn, actor, intent: ParsedIntent):
             or intent.feature_id in ("paladins_smite", "sorcery_points", "bardic_inspiration", "cutting_words")
             or intent.feature_id in _WINDOW_ONLY or intent.spell_id in _WINDOW_ONLY):
         return
-    protected = (state.get("companion_id") and _party_intent(intent)
+    tactical = (action in _TACTICS or intent.verb in ("light", "extinguish")
+                or intent.target.ground in (*_BRAZIER_GROUNDS, "brazier_landmark") or tactical_clause(text))
+    protected = (tactical or state.get("companion_id") and _party_intent(intent)
                  or intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
                  or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
@@ -562,6 +626,8 @@ def _propose(turn, actor, intent: ParsedIntent):
                  or "挣脱" in text or "预备" in text
                  or pc.get("class_id") == "ranger" and (
                      action in ("attack", "ready") or re.search("长弓|短剑|匕首|投掷|掷出", text)))
+    if tactical and intent.unexecuted_clause is not None:
+        return
     if protected and replace(intent, unexecuted_clause=None) != parse_intent(text, state, turn.rules):
         return
     if action == "control":
@@ -615,6 +681,23 @@ def _bound_choices(turn, actor, intent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
+    if action in _TACTICS:
+        if not state.get("companion_id") or actor != "pc" or state.get("ending"):
+            return
+        if action == "set_companion_stance":
+            # Preference only. Do not query a lost companion, even to check life status.
+            yield command(action, stance=intent.stance)
+        elif pc.get("class_id") == "bard" and _beneficiaries(turn, actor, intent.target) == ("ally",):
+            yield command(action, target="ally")
+        return
+    if intent.target.ground in _BRAZIER_GROUNDS:
+        if match := _brazier_target(turn, actor, intent):
+            key, cell = match
+            if action == "cast_spell" and intent.spell_id == "fire_bolt":
+                yield command(action, spell_id="fire_bolt", surface="brazier", pos=list(cell))
+            elif action == "interact_object" and intent.verb in ("light", "extinguish"):
+                yield command(action, action=intent.verb, target=key)
+        return
     if action in _PARTY_ACTIONS:
         if not state.get("companion_id") or "ally" not in turn.actors:
             return
@@ -978,6 +1061,13 @@ def _bound_choices(turn, actor, intent):
         return
     if action in ("move", "cast_spell", "mage_hand"):
         obj_id = intent.destination_object
+        if action == "move" and intent.target.ground == "brazier_landmark":
+            ref = intent.target
+            obj_id = unique([key for key, obj in objects.items() if obj.get("kind") == "brazier"
+                             and (not ref.names or key in ref.names)
+                             and (not ref.coords or position(obj["pos"]) in ref.coords)])
+            if not obj_id:
+                return
         if intent.spell_id == "fireball":
             named = named_targets(text, object_rows(state))
             obj_id = unique(named)
@@ -1046,12 +1136,19 @@ def _surroundings(state, rules):
     zone = zones.get(zone_id) or {}
     zone_name = zone.get("name", zone_id)
     parts = [f"你现在位于{zone_name}（{origin[0]},{origin[1]}）。"]
+    lighting = lighting_enabled(state)
+    scene = projection.project_tactical_map(state, actor, turn.grid, rules) if lighting else None
     # Authored room descriptions and route hints can name fixtures behind
     # the cloud. In that case describe only the current visible projection.
     cloud = turn.grid.obscured.difference(map(position, state["grid"].get("obscured", ())))
     obscured = position(origin) in turn.grid.obscured or bool(cloud and cloud & turn.grid.visible_fog_front(origin))
     if obscured:
         parts.append("浓雾遮挡了视线。")
+    elif lighting:
+        # The authored ambience can mention a fire or a voice that is no longer there.
+        light = next((c.get("light") for c in scene["cells"] if c["pos"] == origin), None)
+        if label := {"bright": "明亮", "dim": "微光", "dark": "黑暗"}.get(light):
+            parts.append(f"脚下光照为{label}。")
     elif ambience := zone.get("ambience") or _IMMUTABLE_AMBIENCE.get(zone_id):
         parts.append(ambience)
 
@@ -1060,7 +1157,8 @@ def _surroundings(state, rules):
     for aid, row in turn.actors.items():
         if aid == actor or "dead" in turn.conditions(aid) or not row.get("pos"):
             continue
-        if kernel.actor_visible(state, turn.grid, actor, aid):
+        if kernel.actor_visible(state, turn.grid, actor, aid) and not (
+                lighting and (row.get("hidden") or "hidden" in turn.conditions(aid))):
             dist = distance_ft(origin, row["pos"])
             creatures.append(f"{row.get('name', aid)}（{row['pos'][0]},{row['pos'][1]}，{dist}英尺）")
     if creatures:
@@ -1081,13 +1179,15 @@ def _surroundings(state, rules):
         else:
             pos = obj.get("pos")
             coord = f"（{pos[0]},{pos[1]}）" if pos else ""
+            if lighting and obj.get("kind") == "brazier":
+                coord += "已点燃" if obj.get("lit") else "已熄灭"
             items.append(f"{obj.get('name', oid)}{coord}")
     if doors:
         parts.append("可见门扉：" + "、".join(doors) + "。")
     if items:
         parts.append("可见物件：" + "、".join(items) + "。")
-    if state.get("traps") or state["grid"].get("cover") or state["grid"].get("hazards"):
-        scene = projection.project_tactical_map(state, actor, turn.grid, rules)
+    if lighting or state.get("traps") or state["grid"].get("cover") or state["grid"].get("hazards"):
+        scene = scene or projection.project_tactical_map(state, actor, turn.grid, rules)
         features = {}
         for cell in scene["cells"]:
             if cell["visibility"] != "visible" or cell["obscured"]:
@@ -1097,6 +1197,8 @@ def _surroundings(state, rules):
                 features.setdefault(f"掩护 +{cell['cover_bonus']}", []).append(f"（{x},{y}）")
             if cell.get("hazard") == "ember":
                 features.setdefault("炽热炉渣", []).append(f"（{x},{y}）")
+            if cell.get("terrain") == "ice":
+                features.setdefault("冰面", []).append(f"（{x},{y}）")
         for label, points in features.items():
             parts.append(label + "、".join(points) + "。")
         for token in scene["tokens"]:
@@ -1108,18 +1210,23 @@ def _surroundings(state, rules):
     if obscured:
         return "".join(parts)
     # Keep read-only route hints consistent with the public location view.
-    blocked, occupied = _route_occupants(turn, actor, observation=True)
-    reachable = []
-    for zid, zrow in zones.items():
-        if zid == zone_id:
-            continue
-        for cell in sorted(turn.grid.cells):
-            if (cell not in occupied and _in_zone(cell, zrow)
-                    and turn.grid.path(origin, cell, occupied=blocked) is not None):
-                reachable.append(zrow.get("name", zid))
-                break
+    if lighting and hasattr(projection, "public_connections"):
+        reachable = [row["name"] for row in projection.public_connections(state, player_id=actor, rules=rules)]
+    else:
+        blocked, occupied = _route_occupants(turn, actor, observation=True)
+        reachable = []
+        for zid, zrow in zones.items():
+            if zid == zone_id:
+                continue
+            for cell in sorted(turn.grid.cells):
+                if (cell not in occupied and _in_zone(cell, zrow)
+                        and turn.grid.path(origin, cell, occupied=blocked) is not None):
+                    reachable.append(zrow.get("name", zid))
+                    break
     if reachable:
         parts.append("当前可直接步行的相邻区域：" + "、".join(reachable) + "。")
+    elif lighting:
+        parts.append("视野内暂未确认通往其他区域的步行路线。")
     else:
         parts.append("当前暂无其他可直接步行的区域，需先开启通道或使用法术。")
     if goal := _objective(state, rules):
@@ -1147,7 +1254,7 @@ def _legal_choices(state, intent, rules):
     if intent.ray_targets and (type(intent.slot_level) is not int or len(intent.ray_targets) != intent.slot_level + 1):
         return (), "assign_all_rays"
     actor = state.get("player_id", "pc")
-    if state.get("companion_id") and state.get("pending"):
+    if strict_player_scope(state) and state.get("pending"):
         return (), "pending_decision"
     if state.get("ending") and not (intent.action == "interact_object" and intent.verb == "take"):
         return (), "adventure_finished"
@@ -1332,6 +1439,23 @@ def _party_refusal(state, pc, intent, reason):
     return "invalid_party_action"
 
 
+def _tactical_refusal(intent, reason):
+    """Missing and unseen objects have identical feedback. Never request an automatic wait."""
+    if reason in ("adventure_finished", "already_inspired", "tinderbox_unavailable"):
+        return reason
+    if reason == "resource_spent":
+        if intent.action == "grant_bardic_inspiration" or intent.verb == "light" or intent.metamagic == "quickened":
+            return "bonus_spent"
+        return reason
+    if intent.action == "set_companion_stance" or "姿态" in intent.clause:
+        return "invalid_stance"
+    if intent.feature_id == "bardic_inspiration" and not re.search("给|授予|赋予|对|为|向", intent.clause):
+        return "inspiration_window_only"
+    if intent.action == "grant_bardic_inspiration" or bard_clause(intent.clause):
+        return "invalid_inspiration"
+    return "invalid_brazier"
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
@@ -1345,6 +1469,10 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif (intent.action in _TACTICS or intent.target.ground in _BRAZIER_GROUNDS
+              or tactical_clause(text) and (state.get("companion_id") or lighting_enabled(state))
+              and (not intent.action or reason == "no_choice")):
+            reason = _tactical_refusal(intent, reason)
         elif pc.get("wild_shape_form") and (intent.action == "cast_spell"
                                              or intent.action == "ready" and intent.spell_id
                                              or not intent.action and intent.spell_id in pc.get("spells", ())):
@@ -1477,6 +1605,11 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
               and not pc["resources"]["action"]):
             reason = "action_recharging"
         return Resolution("rejected", state, reason=reason)
+    if (intent.action == "set_companion_stance"
+            and intent.stance == state.get("companion_stance", "balanced")):
+        # The host counts every committed resolution as a new turn, even an
+        # empty commit. Use its read-only response path after checking scope.
+        return Resolution("rejected", state, reason="stance_unchanged")
     model = ""
     start = monotonic()
     if options[0].kind == "respond" or text in CONTROLS:
@@ -1498,6 +1631,12 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "stance_unchanged": "战友战术姿态已是所选姿态，设置未变。",
+    "already_inspired": "战友已有一枚诗人激励骰，使用或到期后才能再次授予。",
+    "tinderbox_unavailable": "请先备好火绒盒再点燃火盆。",
+    "invalid_stance": "请在探索或自己的可行动回合，将战友姿态设为均衡、护卫或进攻。",
+    "invalid_inspiration": "请指定 60 英尺内可见且能感知你的战友。授予需要附赠动作和一次诗人激励，战友只能持有一枚激励骰。",
+    "invalid_brazier": "请指定一座可见的火盆。近身操作需在 5 英尺内，点燃可用火绒盒或火焰箭，熄灭需主动作。",
     "invalid_help": "请指定战斗中 5 英尺内可见、无遮挡的敌人进行干扰。",
     "help_requires_combat": "只有在战斗中才能协助战友干扰敌人。",
     "invalid_stabilize": "只能稳定 5 英尺内可触及、仍在濒死的战友。",
@@ -1759,7 +1898,7 @@ def _story_facts(result):
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
             labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力", "狼咬", "巨狼蛛噬咬", "橡棍术",
-                                      "协助", "集群战术")
+                                      "协助", "集群战术", "灵体武器", "契约之刃")
                       if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")

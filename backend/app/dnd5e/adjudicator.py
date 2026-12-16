@@ -11,6 +11,7 @@ from copy import deepcopy
 from dataclasses import replace
 from itertools import groupby, pairwise
 
+from .compendium import DEFAULT_RULES
 from .types import RULESET_ID, Command, PendingWindow, Resolution
 
 
@@ -21,6 +22,15 @@ class Refused(ValueError):
 def require(condition, code):
     if not condition:
         raise Refused(code)
+
+
+def lighting_enabled(state):
+    return ((state.get("grid") or {}).get("lighting") or {}).get("enabled") is True
+
+
+def strict_player_scope(state):
+    """Party and dynamic-lighting games expose only the player's perspective."""
+    return bool(state.get("companion_id")) or lighting_enabled(state)
 
 
 def _same(value, expected):
@@ -81,7 +91,7 @@ def check_snapshot(state: dict, command: Command) -> None:
 def authorize(state: dict, proposal: dict, *, actor_id: str, request_id: str,
               state_version: int, choices: Iterable[Command]) -> Command:
     """Match a complete, server-issued choice. Never merge args across choices."""
-    if state.get("companion_id"):
+    if strict_player_scope(state):
         # Only the host can authenticate a pending button's original action_id.
         # Autonomous turns and authenticated responses go straight to the kernel.
         require(actor_id == state.get("player_id") == "pc", "not_authorized")
@@ -505,6 +515,10 @@ def _tactical_summary(event, summary, *, party=False):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
+    if event.kind == "bardic_inspiration_granted":
+        die, seconds, uses = (event.payload.get(k) for k in ("die", "remaining_sec", "uses"))
+        if die == 6 and seconds == 3600 and type(uses) is int and uses >= 0:
+            return summary.removesuffix("。") + f"（1d6，持续 1 小时，激励剩余 {uses} 次）。"
     if event.kind == "vicious_mockery_consumed":
         return summary.replace("用掉了恶言相加的下击劣势", "这次攻击受到恶言相加的劣势影响")
     if event.kind == "feature_used" and event.payload.get("feature_id") == "lands_aid":
@@ -656,6 +670,7 @@ def _narration_events(result: Resolution):
     traps = result.state.get("traps", {})
     player = result.state.get("player_id", "pc")
     party = bool(result.state.get("companion_id"))
+    lighting = lighting_enabled(result.state)
     druid = result.state.get("actors", {}).get(player, {}).get("class_id") == "druid"
 
     def disclosed(event):
@@ -670,11 +685,13 @@ def _narration_events(result: Resolution):
                 return traps.get(trap_id, {}).get("discovered") is True
         return True
 
-    if party:
+    if party or lighting:
         # Inserting an unseen AI step must not change the grouping of public
         # facts. Visibility is fixed at event time, not at the end of the turn.
-        result = replace(result, events=tuple(e for e in result.events
-                                              if disclosed(e) or e.public is True and e.kind in _SHARED_ROLLS))
+        result = replace(result, events=tuple(
+            e for e in result.events if (disclosed(e) or e.public is True and e.kind in _SHARED_ROLLS)
+            and not (type(e.payload.get("event_id")) is int and e.payload["event_id"] < 0)
+        ))
     batches = groupby(_cast_events(result), key=disclosed)
     facts = (fact for visible, batch in batches if visible for fact in _group_summaries(batch))
     for event, summary in facts:
@@ -710,6 +727,8 @@ def _narration_events(result: Resolution):
             if spell:
                 summary = f"你结束了对{spell}的专注。"
         summary = _tactical_summary(event, summary, party=party)
+        if lighting:
+            summary = _lighting_summary(event, summary)
         if druid and summary:
             if event.kind == "damage" and event.target_id == player:
                 absorbed = event.payload.get("absorbed")
@@ -802,10 +821,129 @@ def _party_summaries(facts, actors):
         yield previous
 
 
+def _lighting_summary(event, summary):
+    data = event.payload
+    spell, dc, success = data.get("spell_id"), data.get("dc"), data.get("success")
+    if event.kind == "effect_ended" and data.get("reason") == "incapacitated":
+        if data.get("effect") in ("hold_person", "spiritual_weapon"):
+            return f"施法者失能，{DEFAULT_RULES.spells[data['effect']].zh}的专注中断。"
+    if not summary:
+        return summary
+    if event.kind in ("attack_hit", "attack_missed"):
+        label = ("灵体武器" if spell == "spiritual_weapon" else
+                 "契约之刃" if data.get("weapon_id") == "pact_blade" else "")
+        if label and label not in summary:
+            return summary.removesuffix("。") + f"（{label}）。"
+    if type(dc) is int and type(success) is bool:
+        if event.kind == "saving_throw" and spell == "hold_person":
+            line = summary.replace("WIS豁免", "感知豁免").removesuffix("。")
+            outcome = "" if success else "，处于麻痹状态"
+            return f"{line}（定身术 DC {dc}）{outcome}。"
+        if event.kind == "concentration_save" and data.get("broken", not success) is (not success):
+            who, sep, _ = summary.partition("的CON豁免")
+            if sep and 10 <= dc <= 30:
+                # Never recover a spell from the actor's current concentration.
+                name = data.get("spell_name")
+                if not any(s.zh == name and spell in (None, key) for key, s in DEFAULT_RULES.spells.items()):
+                    name = ""
+                effect = f"{name}的" if name else ""
+                result = f"成功，维持了{effect}专注" if success else f"失败，{effect}专注中断"
+                return f"{who}的体质豁免（DC {dc}）{result}。"
+    return summary
+
+
+def _inspired_checks(facts):
+    """Only the settled result, after a possible Shield, determines success."""
+    pending = None
+    for event, summary in facts:
+        if pending:
+            grant, detail = pending
+            test = grant.payload.get("test_kind")
+            same = (event.actor_id, event.target_id) == (grant.actor_id, grant.target_id)
+            if same and event.kind == "attack_roll" and test == "attack":
+                continue  # The total already includes the d6.
+            if (test == "attack" and event.kind == "spell_cast" and event.actor_id == grant.target_id
+                    and event.payload.get("spell_id") == "shield"):
+                pending = grant, detail.removesuffix("。") + "，" + summary
+                continue
+            if (same and (test == "attack" and event.kind in ("attack_hit", "attack_missed")
+                          or test == "death_save" and event.kind == "death_save"
+                          or test == "saving_throw" and (event.kind == "saving_throw" or event.kind.endswith("_save")))
+                    or test == "saving_throw" and event.kind == "damage"
+                    and (event.target_id, event.actor_id) == (grant.actor_id, grant.target_id)
+                    and "豁免" in summary):
+                summary = detail.removesuffix("。") + "，" + summary
+            else:
+                yield pending
+            pending = None
+        if event.kind == "bardic_inspiration_used" and event.actor_id == "ally":
+            before, bonus, after = (event.payload.get(k) for k in ("before_total", "die_roll", "after_total"))
+            if (all(type(n) is int for n in (before, bonus, after)) and 1 <= bonus <= 6 and before + bonus == after):
+                pending = event, f"诗人激励加掷 {bonus} 点（{before} → {after}）。"
+                continue
+        yield event, summary
+    if pending:
+        yield pending
+
+
+def _lighting_facts(facts):
+    """Join only disclosed facts. Never look up a cast's targets or a summon's owner."""
+    rows = []
+    for event, summary in facts:
+        kind = event.kind
+        spell = event.payload.get("spell_id")
+        actor, target = event.actor_id, event.target_id
+        attack = kind in ("attack_hit", "attack_missed")
+        if rows and attack and spell == "spiritual_weapon":
+            roll, line = rows[-1]
+            if roll.kind == "attack_roll" and (roll.actor_id, roll.target_id) == (actor, target):
+                rows.pop()
+                summary = line.removesuffix("。") + ("，命中" if kind == "attack_hit" else "，未命中")
+                summary += "（灵体武器）。"
+        if rows:
+            lead, line = rows[-1]
+            prior_spell = lead.payload.get("spell_id")
+            same_cast = (lead.payload.get("cast_id") and lead.payload["cast_id"] == event.payload.get("cast_id"))
+            same_actor = lead.actor_id == actor
+            if (lead.kind == "damage" and kind == "concentration_save"
+                    and lead.target_id == actor and "专注" in summary):
+                name, sep, _ = line.partition("受到")
+                if sep and name:
+                    summary = summary.removeprefix(name.removesuffix("共") + "的")
+                rows[-1] = lead, line.removesuffix("。") + "，" + summary
+                continue
+            if (lead.kind == "spell_cast" and prior_spell == spell == "hold_person"
+                    and kind == "saving_throw" and lead.actor_id == target and same_cast):
+                rows.pop()
+                summary = line.removesuffix("。") + "，" + summary.replace("（定身术 DC ", "（DC ")
+            elif (lead.kind == "spell_cast" and prior_spell == "spiritual_weapon" and same_actor
+                  and kind == "summon_created" and same_cast and "灵体武器" in summary):
+                rows.pop()  # The public summon announcement already names the spell.
+            elif (lead.kind == "summon_created" and spell == "spiritual_weapon" and attack
+                  and same_actor and same_cast and "灵体武器" in line):
+                rows.pop()
+                caster = line.partition("在 ")[0]
+                outcome = summary.removeprefix(caster).removeprefix("的").removesuffix("（灵体武器）。")
+                summary = line.removesuffix("。") + "，" + outcome + "。"
+            elif (lead.kind == "spell_cast" and prior_spell == spell == "fire_bolt" and same_actor
+                  and attack and "火焰箭" in summary and ("brazier_ignite" in event.payload or "火盆" in summary)):
+                rows.pop()
+                summary = line.removesuffix("。") + "，" + summary.partition("火焰箭")[2]
+            elif (lead.kind == "attack_hit" and prior_spell == "fire_bolt" and same_actor
+                  and kind == "brazier_changed" and target == lead.target_id and event.payload.get("lit") is True):
+                rows.pop()
+                summary = line.removesuffix("。") + "，火盆燃了起来。"
+        rows.append((event, summary))
+    return rows
+
+
 def narration_rows(result: Resolution):
     facts = _narration_events(result)
     if result.state.get("companion_id"):
         facts = _party_summaries(facts, result.state.get("actors", {}))
+        facts = _inspired_checks(facts)
+    if lighting_enabled(result.state):
+        facts = _lighting_facts(facts)
     for event, summary in facts:
         yield event.kind, event.actor_id, event.target_id, summary, event.payload.get("strike_index")
 
