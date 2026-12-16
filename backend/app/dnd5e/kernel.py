@@ -660,8 +660,7 @@ def two_handed_weapon(state, weapon):
 def weapon_proficient(row, weapon):
     class_id = advancement_class(row)
     return (weapon in SIMPLE_WEAPONS or class_id in ("fighter", "barbarian", "paladin", "ranger")
-            and weapon in WEAPON_MASTERY or class_id in ("monk", "rogue") and weapon in LIGHT_WEAPONS
-            or weapon in row.get("weapon_proficiencies", ()))
+            and weapon in WEAPON_MASTERY or class_id in ("monk", "rogue") and weapon in LIGHT_WEAPONS)
 
 
 def weapon_mastery_cap(state, actor):
@@ -1215,8 +1214,11 @@ def dispel_effect_handle(state, grid, actor, effect_id, effect):
 def weapon_instance(state, actor, instance_id):
     item = state["objects"].get(instance_id) if isinstance(instance_id, str) else None
     if m27_enabled(state) and item and (base := M27_MAGIC_WEAPONS.get(item.get("equipment_id"))):
-        if (item.get("weapon_id") == base and item.get("holder") == actor and not item.get("hidden")
-                and not item.get("spent") and not state["actors"][actor].get("wild_shape_form")):
+        if (item.get("id") == instance_id and item.get("weapon_id") == base and item.get("magical") is True
+                and item.get("holder") == actor and not item.get("hidden") and not item.get("spent")
+                and not item.get("destroyed") and not state["actors"][actor].get("wild_shape_form")
+                and all(type(item.get(field)) is int and item[field] == 1
+                        for field in ("attack_bonus_mod", "damage_bonus_mod"))):
             return item
         return None
     if (m23_enabled(state) and item and item.get("equipment_id") == "mace_plus_1"
@@ -6304,12 +6306,13 @@ class _Turn:
             if profile.get("mastery") == "graze":
                 amount = self.modifier(actor, profile["attack_ability"])
                 if amount > 0:
-                    self.event("mastery_graze", actor, target, public=not anonymous, **details,
-                               amount=amount, summary=f"{self.name(actor)}的长柄刀擦伤了{self.name(target)}。")
-                    hurt = self.damage(actor, target, amount, profile["damage_type"], anonymous_source=anonymous,
-                                       **{**details, "mastery": "graze"})
-                    if hurt and not anonymous:
-                        return self.offer_rebuke(actor, target, frame["after"])
+                    hurt = self.damage(actor, target, amount, profile["damage_type"],
+                                       anonymous_source=anonymous, **details)
+                    if hurt:
+                        self.event("mastery_graze", actor, target, public=not anonymous, **details,
+                                   summary=f"{self.name(actor)}的长柄刀擦伤了{self.name(target)}。")
+                        if not anonymous:
+                            return self.offer_rebuke(actor, target, frame["after"])
             return frame["after"]
         if profile.get("mastery") == "cleave" and "cleave_candidates" not in frame:
             self.freeze_cleave(frame)
@@ -6780,7 +6783,7 @@ class _Turn:
     def weapon_mastery_aftermath(self, frame):
         actor, target, profile = frame["actor"], frame["target"], frame["profile"]
         mastery = profile["mastery"]
-        if mastery not in ("sap", "vex", "slow", "topple") or not encounter.in_play(self.actors[target]):
+        if mastery not in ("sap", "vex", "slow", "topple") or "dead" in self.conditions(target):
             return
         if mastery in ("vex", "slow") and not frame.get("dealt_weapon_damage"):
             return
@@ -6788,7 +6791,7 @@ class _Turn:
         details = {key: profile[key] for key in _M27_ATTACK_FACTS if key in profile}
         target_row = self.actors[target]
         if mastery == "topple":
-            if "prone" in self.conditions(target) or "prone" in target_row.get("condition_immunities", ()):
+            if self.conditions(target) & {"prone", "unconscious"} or "prone" in target_row.get("condition_immunities", ()):
                 return
             dc = 8 + self.proficiency(actor) + self.modifier(actor, profile["attack_ability"])
             if not self.saving_throw(target, "con", dc, source=actor, public=public, kind="mastery_topple_save", **details):
