@@ -864,7 +864,7 @@ function buildTileActions(
           title: `${title}${sawBrazier.lit ? ' · 已点燃' : ' · 已熄灭'}`,
           chips: [],
           note: sawBrazier.lit
-            ? '火盆正在燃烧（明亮 15ft / 微光 25ft），靠近至 5ft 可熄灭'
+            ? '火盆正在燃烧（明亮 10ft / 微光 15ft），靠近至 5ft 可熄灭'
             : '火盆已熄灭，靠近至 5ft 可用火绒盒点燃，或以火焰箭/燃烧之手引燃',
         };
       }
@@ -1239,7 +1239,7 @@ export function TacticalMiniMap({
                 typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
                 tok.concentration ? `专注：${tok.concentration.spell_name}` : '',
                 tok.bardic_inspiration ? `持有诗人激励 d${tok.bardic_inspiration.die}` : '',
-                isBrazierTok ? (tok.lit ? '已点燃（明亮15ft/微光25ft）' : '已熄灭') : '',
+                isBrazierTok ? (tok.lit ? '已点燃（明亮10ft/微光15ft）' : '已熄灭') : '',
                 tok.prone ? '倒地' : '',
                 tok.grappled ? '受擒' : '',
                 tok.restrained ? '束缚' : '',
