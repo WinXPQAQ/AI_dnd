@@ -34,7 +34,7 @@ def strict_player_scope(state):
 
 
 WINDOW_ONLY = ("stunning_strike", "pass_stunning_strike", "uncanny_dodge", "pass_uncanny_dodge",
-               "counterspell", "pass_counterspell", "cunning_strike")
+               "counterspell", "pass_counterspell", "cunning_strike", "cleave", "pass_cleave")
 
 
 def _same(value, expected):
@@ -95,7 +95,8 @@ def check_snapshot(state: dict, command: Command) -> None:
 def authorize(state: dict, proposal: dict, *, actor_id: str, request_id: str,
               state_version: int, choices: Iterable[Command]) -> Command:
     """Match a complete, server-issued choice. Never merge args across choices."""
-    if strict_player_scope(state) or (state.get("meta") or {}).get("m26_rules") is True:
+    meta = state.get("meta") or {}
+    if strict_player_scope(state) or meta.get("m26_rules") is True or meta.get("m27_rules") is True:
         # Only the host can authenticate a pending button's original action_id.
         # This includes solo Shield windows on maps without dynamic lighting.
         require(actor_id == state.get("player_id") == "pc", "not_authorized")
@@ -112,7 +113,8 @@ def authorize(state: dict, proposal: dict, *, actor_id: str, request_id: str,
                        or str(option.get("option_id", "")).startswith(WINDOW_ONLY)
                        for option in pending.get("options", ())):
         raise Refused("pending_decision")
-    identifiers = (proposal["tool"], *(proposal["args"].get(k) for k in ("feature_id", "spell_id", "option_id")))
+    identifiers = (proposal["tool"], *(proposal["args"].get(k) for k in (
+        "feature_id", "spell_id", "option_id", "action_source")))
     require(not any(isinstance(key, str) and key.startswith(WINDOW_ONLY) for key in identifiers), "not_authorized")
     for choice in choices:
         if (choice.actor_id == actor_id and choice.kind == proposal["tool"]
@@ -600,8 +602,23 @@ def _protected_strike(words, event):
             and (index is None or event.payload.get("strike_index", index) == index))
 
 
-def _group_summaries(events):
+def _one_attack(events):
+    """Riders can omit the strike metadata. Conflicting public identifiers must never be summed."""
+    for field in ("attack_id", "parent_attack_id", "strike_index", "action_source", "mastery"):
+        values = (e.payload[field] for e in events if field in e.payload)
+        first = next(values, None)
+        if any(value != first for value in values):
+            return False
+    return True
+
+
+def _group_summaries(events, *, m27=False):
     """Group adjacent public results without combining their dice or durations."""
+    def hit_index(event):
+        # M27 checks all available identifiers together, including partial
+        # metadata on a rider followed by fully identified damage packets.
+        return None if m27 else event.payload.get("strike_index")
+
     def group_key(event):
         amount = event.payload.get("amount")
         if (event.kind == "short_rest_healing" and event.summary
@@ -617,7 +634,7 @@ def _group_summaries(events):
             step = "cast_id" if event.kind == "thunderwave_push" else "strike_index"
             return event.kind, event.actor_id, event.target_id, event.payload.get(step), event.summary
         if (event.kind in ("divine_smite", "damage") or event.kind in _HIT_RIDERS) and event.summary:
-            return "hit", event.actor_id, event.target_id, event.payload.get("strike_index")
+            return "hit", event.actor_id, event.target_id, hit_index(event)
         return None
 
     previous = None
@@ -646,7 +663,7 @@ def _group_summaries(events):
                     yield step, step.summary
         elif key[0] == "hit":
             parts = list(group)
-            packets = (prior and prior.summary and all(
+            packets = (prior and prior.summary and (not m27 or _one_attack([prior, *parts])) and all(
                 e.kind == "damage" and type(e.payload.get("amount")) is int and e.payload["amount"] >= 0
                 for e in parts
             ))
@@ -657,7 +674,7 @@ def _group_summaries(events):
                     detail = "、".join(f"{p['amount']} 点{_DAMAGE_NAMES[p['damage_type']]}" for p in positive)
                 # A deflection already states the post-defense total.
                 if (prior.kind == "deflect_attacks"
-                        and key[2:] == (prior.actor_id, prior.payload.get("strike_index"))
+                        and key[2:] == (prior.actor_id, hit_index(prior))
                         and sum(p["amount"] for p in positive) == prior.payload.get("remaining")):
                     if len(positive) > 1 and detail:
                         yield parts[0], f"其中有 {detail}伤害。"
@@ -665,7 +682,7 @@ def _group_summaries(events):
                 # Cutting Words reports remaining inspiration, never remaining
                 # damage. Keep the post-defense packets even if the totals agree.
                 same_hit = (prior.kind == "attack_hit"
-                            and key[1:] == (prior.actor_id, prior.target_id, prior.payload.get("strike_index")))
+                            and key[1:] == (prior.actor_id, prior.target_id, hit_index(prior)))
                 after_words = prior.kind == "cutting_words_damage" and (
                     _protected_strike(prior, parts[0]) if prior.payload.get("victim_id") == "ally"
                     else key[1:3] == (prior.target_id, prior.actor_id))
@@ -685,7 +702,7 @@ def _group_summaries(events):
                         packet = replace(packet, payload={**packet.payload, "absorbed": sum(absorbed)})
                     yield packet, f"{name}受到 {detail or '0 点'}伤害。"
                     continue
-            if folded := _fold_hit(parts):
+            if (not m27 or _one_attack(parts)) and (folded := _fold_hit(parts)):
                 yield from folded
                 continue
             for event in parts:
@@ -708,7 +725,12 @@ _READY_FACTS = {
 }
 
 
-def _tactical_summary(event, summary, *, party=False, deaths=()):
+_M27_WEAPON_NAMES = {"longsword_plus_1": "+1 长剑", "longbow_plus_1": "+1 长弓"}
+_M27_ATTACK_SOURCES = {"cleave": "顺劈", "nick": "迅击", "light": "副手"}
+M27_ATTACK_LABELS = (*_M27_WEAPON_NAMES.values(), *_M27_ATTACK_SOURCES.values())
+
+
+def _tactical_summary(event, summary, *, party=False, deaths=(), m27=False):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
@@ -862,6 +884,17 @@ def _tactical_summary(event, summary, *, party=False, deaths=()):
             summary = ("第一束，" if beam == 1 else "第二束，") + summary
         if event.payload.get("weapon_instance_id") == "mace_plus_1" and "+1 钉头锤" not in summary:
             labels.append("+1 钉头锤")
+        if m27:
+            # A mastery on the opening strike does not mean the optional
+            # follow-up was taken. Name only the settled source and instance.
+            instance = event.payload.get("weapon_instance_id")
+            weapon = _M27_WEAPON_NAMES.get(instance)
+            if weapon and weapon not in summary and event.payload.get("weapon_id") in (
+                    None, instance.removesuffix("_plus_1")):
+                labels.append(weapon)
+            source = _M27_ATTACK_SOURCES.get(event.payload.get("action_source"))
+            if source and source not in summary:
+                labels.append(source)
         bite = {"wolf_bite": "狼咬", "giant_wolf_spider_bite": "巨狼蛛噬咬"}.get(event.payload.get("weapon_id"))
         if bite and bite not in summary:
             labels.append(bite)
@@ -1013,7 +1046,8 @@ def _narration_events(result: Resolution):
 
     meta = result.state.get("meta") or {}
     m25, m26 = meta.get("m25_rules") is True, meta.get("m26_rules") is True
-    if party or lighting or m25 or m26 or any(meta.get(key) is True for key in ("m22_rules", "m23_rules", "m24_rules")):
+    m27 = meta.get("m27_rules") is True
+    if party or lighting or m25 or m26 or m27 or any(meta.get(k) is True for k in ("m22_rules", "m23_rules", "m24_rules")):
         # Inserting an unseen AI step must not change the grouping of public
         # facts. Visibility is fixed at event time, not at the end of the turn.
         result = replace(result, events=tuple(
@@ -1026,7 +1060,7 @@ def _narration_events(result: Resolution):
         e.kind == "died" or e.kind == "death_save" and e.payload.get("dead") is True
     )}
     batches = groupby(_cast_events(result), key=disclosed)
-    facts = (fact for visible, batch in batches if visible for fact in _group_summaries(batch))
+    facts = (fact for visible, batch in batches if visible for fact in _group_summaries(batch, m27=m27))
     for event, summary in facts:
         # A check is public even on a miss. Never echo a hidden target,
         # discovery DC or count from a search, even in a diagnostic summary.
@@ -1073,7 +1107,7 @@ def _narration_events(result: Resolution):
                 spell = {"silence": "沉默术", "spike_growth": "荆棘丛生"}.get(event.payload.get("effect"))
             if spell:
                 summary = f"你结束了对{spell}的专注。"
-        summary = _tactical_summary(event, summary, party=party, deaths=deaths)
+        summary = _tactical_summary(event, summary, party=party, deaths=deaths, m27=m27)
         if m25:
             summary = _m25_summary(event, summary)
         if m26:
@@ -1548,10 +1582,11 @@ def _m26_death_facts(facts):
     return (row for row in rows if row is not None)
 
 
-def narration_rows(result: Resolution):
+def narration_rows(result: Resolution, *, group_attacks=False):
     facts = _narration_events(result)
     m22 = (result.state.get("meta") or {}).get("m22_rules") is True
     m26 = (result.state.get("meta") or {}).get("m26_rules") is True
+    group_attacks = group_attacks and (result.state.get("meta") or {}).get("m27_rules") is True
     if result.state.get("companion_id"):
         facts = _party_summaries(facts, result.state.get("actors", {}), m22=m22, m26=m26)
         facts = _inspired_checks(facts)
@@ -1570,6 +1605,9 @@ def narration_rows(result: Resolution):
             # via the legacy two-party narration keys.
             kind = "cutting_words"
         index = event.payload.get("strike_index", event.payload.get("beam_index"))
+        if group_attacks and event.payload.get("attack_id") is not None:
+            # A resumed attack can reuse another attack's local strike index.
+            index = event.payload["attack_id"], event.payload.get("parent_attack_id"), index
         yield kind, event.actor_id, event.target_id, summary, index
 
 
