@@ -850,6 +850,9 @@ export function DndStatusHud({
         <div className={styles.initRow} aria-label="先攻序列" data-testid="dnd-initiative-bar">
           {initiative_order.map((entry) => {
             const dist = bandLabel(entry.distance_band, entry.distance_ft);
+            const focus = entry.concentration ?? tactical_map?.tokens.find(
+              (token) => token.kind === 'hostile' && token.id === entry.id,
+            )?.concentration;
             return (
               <span
                 key={entry.id}
@@ -865,13 +868,13 @@ export function DndStatusHud({
                   </span>
                 )}
                 {dist && <span className={styles.initMeta}>{dist}</span>}
-                {entry.concentration && (
+                {focus && (
                   <span
                     className={styles.initConcTag}
                     data-testid={`dnd-init-conc-${entry.id}`}
-                    title={`正在专注「${entry.concentration.spell_name}」（造成伤害可迫使其进行体质专注豁免）`}
+                    title={`正在专注「${focus.spell_name}」（造成伤害可迫使其进行体质专注豁免）`}
                   >
-                    专注:{entry.concentration.spell_name}
+                    专注:{focus.spell_name}
                   </span>
                 )}
               </span>

@@ -263,12 +263,18 @@ export function computeWorldDiff(
     const prevNpcs = new Set(prev.npcs.map((n) => n.id));
     const nextNpcs = new Set(next.npcs.map((n) => n.id));
     const entered = next.npcs.filter((n) => !prevNpcs.has(n.id));
-    const left = prev.npcs.filter((n) => !nextNpcs.has(n.id));
+    // A change in light can hide a stationary NPC. A visible defeat already has its own narration.
+    const lighting = next.dnd5e?.lighting_enabled;
+    const left = prev.npcs.filter((n) => !nextNpcs.has(n.id) && !(
+      lighting && next.dnd5e?.tactical_map?.tokens.some((t) => t.id === n.id && t.hp === 0)
+    ));
     if (entered.length) {
-      badges.push({ kind: 'npc', text: `${entered.map((n) => n.name).join('、')}到场` });
+      const names = entered.map((n) => n.name).join('、');
+      badges.push({ kind: 'npc', text: lighting ? `现在能看见${names}` : `${names}到场` });
     }
     if (left.length) {
-      badges.push({ kind: 'npc', text: `${left.map((n) => n.name).join('、')}离开` });
+      const names = left.map((n) => n.name).join('、');
+      badges.push({ kind: 'npc', text: lighting ? `已看不见${names}` : `${names}离开` });
     }
   }
 

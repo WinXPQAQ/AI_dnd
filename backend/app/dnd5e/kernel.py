@@ -193,6 +193,12 @@ def visible_cell(state, grid, actor, cell):
             and grid.can_see(origin, cell, darkvision_ft=state["actors"][actor].get("darkvision_ft", 0)))
 
 
+def known_footing(state, grid, actor, cell):
+    """Blindsight can confirm a step in fog without revealing objects or traps."""
+    return (visible_cell(state, grid, actor, cell)
+            or grid.lighting_enabled and blindsight_reaches(state, grid, actor, state["actors"][actor].get("pos"), cell))
+
+
 def visible_surface(state, grid, actor, cell):
     row = state["actors"][actor]
     origin = row.get("pos")
@@ -1255,6 +1261,10 @@ class _Turn:
             self.state["event_seq"] += 1
             event_id = self.state["event_seq"]
         if public and self.private_dice is not None:
+            # A spell started in the dark may resolve again after relighting.
+            # Its private sequence number must stay out of public history.
+            if str(payload.get("cast_id", "")).startswith("cast:-"):
+                payload.pop("cast_id")
             if "targets" in payload:
                 payload["targets"] = [person for person in payload["targets"]
                                       if person not in self.actors or self.visible(person)]
@@ -1668,7 +1678,7 @@ class _Turn:
         if self.combat() or not self.state.get("encounters") or actor != self.state.get("player_id"):
             return
         hostile = encounter.hostile_roster(self.state, targets)
-        if encounter.companion(self.state) is not None:
+        if self.private_dice is not None:
             # An unseen target can make an area save, but it cannot open public initiative.
             hostile = [target for target in hostile if self.visible(target)]
         if hostile:
@@ -1717,17 +1727,8 @@ class _Turn:
                 and not encounter.undefeated_hostiles(self.state, current["roster"])):
             self.end_encounter(actor, "cleared")
         elif (current and encounter.companion(self.state) is not None
-              and all(self.actors[member]["hp"] == 0 and self.actors[member].get("stable")
-                      for member in (actor, "ally"))):
-            from .monster_ai import _automated_hostile
-
-            hostiles = encounter.living_hostiles(self.state, current["roster"])
-            if self.state.get("auto_monsters") and all(
-                _automated_hostile(self.state, other, self.actors[other]) for other in hostiles
-            ):
-                for other in hostiles:
-                    self.actors[other]["ai_stood_down_for"] = actor
-                self.end_encounter(actor, "retreated")
+              and self.actors[actor]["hp"] == 0 and self.actors[actor].get("stable")):
+            self.settle_party_withdrawal(actor, current)
         elif actor in self.actors and self.actors[actor].get("stable"):
             self.settle_solo_withdrawal(actor)
         if marked := self.state.pop("hostile_opener", None):
@@ -1747,6 +1748,41 @@ class _Turn:
             ending = {key: victory[key] for key in ("id", "title", "text", "scene")}
             self.state["ending"] = ending
             self.event("adventure_completed", actor, ending_id=ending["id"], summary=ending["text"])
+
+    def settle_party_withdrawal(self, actor, current):
+        from .monster_ai import _automated_hostile
+
+        hostiles = encounter.living_hostiles(self.state, current["roster"])
+        if self.grid.lighting_enabled and not self.visible("ally"):
+            # A separated companion cannot act on the player's view. Require an
+            # entire quiet initiative cycle back to the player. Never decide by
+            # the unseen companion's health, private saves, or recovery timer.
+            if (not self.combat() or self.current_actor() != actor or self.state.get("hostile_opener")
+                    or not hostiles or not set(hostiles).issubset(current["order"])
+                    or hostiles != encounter.undefeated_hostiles(self.state, current["roster"])
+                    or any(self.conditions(other) & _NO_ACTION for other in hostiles)
+                    or self.grid.hazards or any(
+                        e["kind"] in ("moonbeam", "hold_person", "fog_cloud", "web", "entangle", "grease")
+                        or "ignited_by" in e for e in self.effects.values())):
+                return
+            started = [e.actor_id for e in self.events if e.kind == "turn_started"]
+            if not started or started[-1] != actor or sorted(started) != sorted(current["order"]):
+                return
+            for event in self.events:
+                if event.kind == "turn_started":
+                    continue
+                if (event.actor_id != "ally" or event.public
+                        or event.kind not in ("death_save", "healed", "stable_recovered")):
+                    return
+        elif self.actors["ally"]["hp"] != 0 or not self.actors["ally"].get("stable"):
+            self.settle_solo_withdrawal(actor)
+            return
+        if self.state.get("auto_monsters") and all(
+            _automated_hostile(self.state, other, self.actors[other]) for other in hostiles
+        ):
+            for other in hostiles:
+                self.actors[other]["ai_stood_down_for"] = actor
+            self.end_encounter(actor, "retreated")
 
     def settle_solo_withdrawal(self, actor):
         from .monster_ai import standing_down
@@ -2015,8 +2051,15 @@ class _Turn:
         ally = encounter.companion(self.state)
         if ally is not None and not rescue and not self.state.get("encounter"):
             tick = (previous_tick + 1) * 6
-            while (tick <= until and ally["hp"] == 0 and ally.get("death_saves")
-                   and not ally.get("stable") and "dead" not in self.conditions("ally")):
+            # An unseen death-save sequence lasts at most five rolls. Split
+            # those same clock boundaries even for a healthy lost companion,
+            # or public summon expirations can change order and disclose it.
+            split = self.grid.lighting_enabled and not self.visible("ally")
+            while tick <= until and (
+                split and tick <= (previous_tick + 5) * 6
+                or ally["hp"] == 0 and ally.get("death_saves")
+                and not ally.get("stable") and "dead" not in self.conditions("ally")
+            ):
                 self.advance_clock(tick - self.state["clock_sec"])
                 self.death_save("ally")
                 tick += 6
@@ -3443,7 +3486,7 @@ class _Turn:
         surcharge = self.drag_cost(actor, target) if target else 0
         public_walk = None
         if self.grid.lighting_enabled and actor == self.state.get("player_id"):
-            public_walk = {cell for cell in self.grid.cells if visible_cell(self.state, self.grid, actor, cell)}
+            public_walk = {cell for cell in self.grid.cells if known_footing(self.state, self.grid, actor, cell)}
         if "path" in args:
             require("to" not in args and isinstance(args["path"], list), "invalid_path")
             path = [position(p) for p in args["path"]]
@@ -3489,10 +3532,10 @@ class _Turn:
             frame["grapple"] = grapple
         self.resume(frame)
 
-    def follow_companion(self, origin):
+    def follow_companion(self, origin, *, saw_ally=False, remaining=()):
         from .monster_ai import follow_path
 
-        path = follow_path(self, origin)
+        path = follow_path(self, origin, saw_ally=saw_ally, remaining=remaining)
         if path:
             self.resume({"kind": "move", "actor": "ally", "path": path, "processed": [],
                          "exploration": True, "following": True})
@@ -3529,7 +3572,7 @@ class _Turn:
         row = self.actors[actor]
         before, after = position(row["pos"]), position(path[0])
         if (self.grid.lighting_enabled and actor == self.state.get("player_id")
-                and not visible_cell(self.state, self.grid, actor, after)):
+                and not known_footing(self.state, self.grid, actor, after)):
             self.finish_pass_through(frame)
             self.event("move_stopped", actor, pos=row["pos"], summary=f"{self.name(actor)}停在未确认的暗处前。")
             return None
@@ -3579,6 +3622,8 @@ class _Turn:
         candidates = self.ready_before_movement(actor, target) if target else self.ready_before_movement(actor)
         visible_before = self.visible(actor)
         target_visible_before = target is not None and self.visible(target)
+        saw_ally = (self.grid.lighting_enabled and exploration and actor == self.state.get("player_id")
+                    and encounter.companion(self.state) is not None and self.visible("ally"))
         if after in self.friendly_cells(actor):
             frame.setdefault("last_open_cell", list(before))
         else:
@@ -3613,6 +3658,8 @@ class _Turn:
                   "after": {**frame, "path": path[1:], "processed": []}}
         if actor == self.state.get("player_id") and encounter.companion(self.state) is not None:
             follow.update(party_trail_from=list(before), exploration=exploration)
+            if saw_ally:
+                follow["saw_ally"] = True
         follow = {"kind": "ready_reactions", "candidates": candidates, "after": follow}
         entries = {actor: before}
         if target:
@@ -3640,7 +3687,8 @@ class _Turn:
             trail.update((position(frame["party_trail_from"]), position(self.actors[actor]["pos"])))
             self.state["companion_trail"] = [list(cell) for cell in sorted(trail)]
             if frame.get("exploration"):
-                self.follow_companion(frame["party_trail_from"])
+                self.follow_companion(frame["party_trail_from"], saw_ally=frame.get("saw_ally", False),
+                                      remaining=following["path"] if self.grid.lighting_enabled else ())
         if (following and following.get("last_open_cell") and following["path"]
                 and position(self.actors[actor]["pos"]) in self.friendly_cells(actor)):
             return following

@@ -145,7 +145,7 @@ def _route_occupants(turn, actor, *, observation=False):
         # Unconfirmed cells may neither steer a suggested route nor supply
         # a landing square. Explicit movement is checked stepwise by the kernel.
         blocked.update(cell for cell in turn.grid.cells
-                       if not kernel.visible_cell(turn.state, turn.grid, actor, cell))
+                       if not kernel.known_footing(turn.state, turn.grid, actor, cell))
         blocked.discard(position(turn.actors[actor]["pos"]))
         occupied.update(blocked)
     for key, row in turn.actors.items():

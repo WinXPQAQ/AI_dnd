@@ -1684,6 +1684,8 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
             text: `用盗贼工具撬开${lockedDoorName}`,
             kind: 'item',
           });
+        } else if (lockedDoor?.id === 'north_door') {
+          suggestApproach(lockedDoor.pos, lockedDoorName);
         } else if (
           lockedDoor &&
           pcTok &&

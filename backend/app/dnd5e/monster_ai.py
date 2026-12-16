@@ -299,7 +299,7 @@ def _safe_party_cells(turn):
     return safe - occupied
 
 
-def _companion_route(turn, goal, allowance, *, prefer=(), reach=5):
+def _companion_route(turn, goal, allowance, *, prefer=(), reach=5, avoid=()):
     from .kernel import crawl_cost, visible_cell
 
     origin = position(turn.actors["ally"]["pos"])
@@ -308,7 +308,7 @@ def _companion_route(turn, goal, allowance, *, prefer=(), reach=5):
     player = turn.state["player_id"]
     player_cell = position(turn.actors[player]["pos"])
     # Keep the rail/door thresholds and authored object/guardian landing cells clear.
-    no_stop = {player_cell}
+    no_stop = {player_cell, *map(position, avoid)}
     no_stop.update(position(cell) for edge in turn.state["grid"].get("edges", ()) for cell in edge["cells"])
     for template in turn.state.get("encounters", {}).values():
         no_stop.update(position(row["pos"]) for row in template.get("spawn_actors", {}).values() if row.get("pos"))
@@ -333,20 +333,34 @@ def _companion_route(turn, goal, allowance, *, prefer=(), reach=5):
     return path[::-1]
 
 
-def follow_path(turn, prior):
+def follow_path(turn, prior, *, saw_ally=False, remaining=()):
     from .kernel import actor_visible
 
     state = turn.state
     player = state["player_id"]
     ally = encounter.companion(state)
-    if (ally is None or not turn.speed("ally") or ally.get("pos") is None
-            or not actor_visible(state, turn.grid, player, "ally")):
+    if ally is None or not turn.speed("ally") or ally.get("pos") is None:
         return []
     goal = turn.actors[player]["pos"]
+    if turn.grid.lighting_enabled and ally["pos"] == goal:
+        return []  # The player is midway through a friendly square.
+    if not actor_visible(state, turn.grid, player, "ally"):
+        # A corner can break sight during the very step the companion is
+        # following. Only complete that same step into the vacated safe cell.
+        if (not saw_ally or turn.grid.has_clear_path(ally["pos"], goal)
+                or distance_ft(ally["pos"], prior) != 5):
+            return []
+        path = _companion_route(turn, goal, turn.speed("ally"), prefer=(position(prior),), avoid=remaining)
+        return path if path == [list(prior)] else []
     meta = state.get("meta")
     anchors = meta.get("companion_follow_anchors", {}) if isinstance(meta, dict) else {}
     if isinstance(anchors, list):
         anchor = next((row["ally"] for row in anchors if row["pc"] == goal), None)
+        # A return trip must not send the companion past the player and
+        # straight into the next landing cell on the far side of the door.
+        if (anchor and distance_ft(prior, anchor) > distance_ft(goal, anchor)
+                and not any(prior in edge["cells"] for edge in state["grid"].get("edges", ()))):
+            anchor = None
     else:
         anchor_for = {(6, 5): "side_door", (7, 5): "side_room", (5, 7): "north_door", (5, 8): "final_room"}
         anchor = anchors.get(anchor_for.get(position(goal)))
@@ -359,7 +373,7 @@ def follow_path(turn, prior):
     # when a doorway's recommended anchor has not been checked yet.
     if distance_ft(standing, goal) > 5 or not turn.grid.has_clear_path(standing, goal):
         preferred.append(position(prior))
-    return _companion_route(turn, goal, turn.speed("ally"), prefer=preferred)
+    return _companion_route(turn, goal, turn.speed("ally"), prefer=preferred, avoid=remaining)
 
 
 def _support_cast(turn, actor, target, spell_ids):

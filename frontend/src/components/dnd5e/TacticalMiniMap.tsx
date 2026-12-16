@@ -795,6 +795,8 @@ function buildTileActions(
     const title = `${label} (${x},${y}) · ${distFt}ft`;
     const hasMageHand = cantrips.some((s) => s.includes('法师之手'));
     const relicId = dnd?.objective?.relic_id;
+    const watchLever = objectsAtCell.some((item) => item.id === 'gate_lever');
+    const unlocked = ['open_door', 'claim_relic', 'defeat_guardian'].includes(dnd?.objective?.kind ?? '');
     let sawMechanism = false;
     let sawBrazier: DndTacticalToken | null = null;
     let addedMove = false;
@@ -825,6 +827,13 @@ function buildTileActions(
         }
       } else if (isMechanism) {
         sawMechanism = true;
+        if (item.id === 'gate_lever') {
+          if (unlocked) continue;
+          if (distFt > 5 && canMoveHere && !addedMove) {
+            chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+            addedMove = true;
+          }
+        }
         if (hasMageHand && canMagicAct && distFt <= 30) {
           const handVerb = item.label.includes('绳') ? '拉动' : '拨动';
           chips.push({ label: `法师之手${handVerb}`, command: `让法师之手${handVerb}${item.label}` });
@@ -867,6 +876,10 @@ function buildTileActions(
             ? '火盆正在燃烧（明亮 10ft / 微光 15ft），靠近至 5ft 可熄灭'
             : '火盆已熄灭，靠近至 5ft 可用火绒盒点燃，或以火焰箭/燃烧之手引燃',
         };
+      }
+      if (watchLever) {
+        const note = unlocked ? '祭坛霜铁门已解锁' : '靠近至 5ft，使用主动作拨动拉杆';
+        return { title, chips: [], note };
       }
       if (sawMechanism) {
         return { title, chips: [], note: '被铁栅栏/钟栏阻隔，需借法师之手、传送或另寻钥匙/撬锁开门' };

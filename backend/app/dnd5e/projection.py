@@ -21,7 +21,7 @@ from .kernel import (
     trap_disarm_refusal, vicious_mockery_target_refusal, web_footprint, wild_shape_uses,
     brazier_refusal, companion_stance_refusal, help_refusal, inspiration_refusal, party_target_refusal,
     received_inspiration, rescue_refusal, stabilize_refusal, support_target_refusal, visible_cell, visible_surface,
-    web_ignitable,
+    known_footing, web_ignitable,
 )
 
 _CONDITIONS_ZH = {
@@ -240,7 +240,7 @@ def public_connections(state, player_id=None, rules=DEFAULT_RULES):
         return []
     grid = tactical_grid(state)
     origin = position(player["pos"])
-    visible = {cell for cell in grid.cells if visible_cell(state, grid, player_id, cell)}
+    visible = {cell for cell in grid.cells if known_footing(state, grid, player_id, cell)}
     costs = _public_walk_costs(state, player_id, grid, origin, visible, set(), spatial_only=True)
     return [{"id": key, "name": zone.get("name", key)} for key, zone in state["zones"].items()
             if key != player.get("zone") and zone.get("bounds") and any(
@@ -435,10 +435,14 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     sensed = {position(row["pos"]) for key, row in state["actors"].items()
               if key != player_id and (player.get("wild_shape_form") or grid.lighting_enabled)
               and blindsight_reaches(state, grid, player_id, origin, row.get("pos"))}
+    footing = visible
+    if grid.lighting_enabled and player.get("blindsight_ft"):
+        footing = {cell for cell in grid.cells if known_footing(state, grid, player_id, cell)}
+        sensed.update(footing - visible)
     actor_cells = visible | sensed
     rendered = actor_cells | fog_front
     static_difficult = set(map(position, state["grid"].get("difficult", ())))
-    walking = _public_walk_costs(state, player_id, grid, origin, visible, set() if grid.lighting_enabled else fog_front)
+    walking = _public_walk_costs(state, player_id, grid, origin, footing, set() if grid.lighting_enabled else fog_front)
     ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
     spirit_moves, spirit_targets = _spirit_options(state, player_id, grid, visible) if ready else (set(), set())
     area_spells = ((spell_id, footprint) for spell_id, footprint in
