@@ -26,6 +26,7 @@ from .intent_parser import (
     devotion_clause,
     illusion_args,
     is_look,
+    mentions_druid,
     monk_clause,
     named_targets,
     object_rows,
@@ -71,8 +72,6 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
     if not ref.direct or any(len(keys) > 1 for keys in (ref.names, ref.coords, ref.zones)):
         return None
     pc = turn.actors[actor]
-    if "blinded" in turn.conditions(actor):
-        return None
     enemies = {
         key: row for key, row in turn.actors.items()
         if key != actor and (any_team or row.get("team") != pc.get("team"))
@@ -83,9 +82,10 @@ def _opponent(turn, actor, ref: TargetRef, *, any_team=False):
     }
     if (ref.names or ref.coords or ref.zones) and len(enemies) != 1:
         return None
+    # The kernel also handles blindsight. Rechecking ordinary sight here would cancel it.
     visible = [key for key, row in enemies.items() if row.get("pos") and row.get("hp", 1) > 0
-               and not row.get("hidden") and not {"dead", "hidden", "invisible"}.intersection(turn.conditions(key))
-               and turn.visible(key) and turn.grid.can_see(pc["pos"], row["pos"])]
+               and not row.get("hidden") and not {"dead", "hidden"}.intersection(turn.conditions(key))
+               and kernel.actor_visible(turn.state, turn.grid, actor, key)]
     if ref.nearest and visible:
         distances = {k: distance_ft(pc["pos"], enemies[k]["pos"]) for k in visible}
         visible = [k for k in visible if distances[k] == min(distances.values())]
@@ -301,6 +301,9 @@ _BARD_SPELLS = {
     "vicious_mockery": "mockery_target", "healing_word": "healing_word_self",
     "faerie_fire": "invalid_faerie_fire_anchor", "shatter": "invalid_shatter_anchor",
 }
+_DRUID_FEATURES = ("wild_shape", "end_wild_shape", "lands_aid", "wild_resurgence")
+_DRUID_SPELLS = ("shillelagh", "starry_wisp", "ray_of_frost", "thunderwave", "moonbeam")
+_BITES = ("wolf_bite", "giant_wolf_spider_bite")
 _WINDOW_ONLY = ("hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
                 "deflect_redirect", "pass_redirect", "cutting_words_attack", "pass_cutting_words_attack",
                 "cutting_words_damage", "pass_cutting_words_damage")
@@ -313,6 +316,28 @@ def _valid_ref(ref):
             and isinstance(ref.coords, tuple)
             and all(isinstance(pair, tuple) and len(pair) == 2 and all(type(n) is int for n in pair)
                     for pair in ref.coords))
+
+
+def _lands_aid_grant(turn, actor, intent):
+    """Bind every recipient before the preview stops at the first damage die."""
+    origin, center = turn.actors[actor]["pos"], intent.point
+    if (not origin or center not in turn.grid.cells or distance_ft(origin, center) > 60
+            or not turn.grid.has_clear_path(origin, center)):
+        return None
+    cells = turn.grid.circle_cells(center, 10)
+    if intent.heal_self and position(origin) not in cells:
+        return None
+    targets = []
+    for ref in intent.damage_targets:
+        target = _opponent(turn, actor, ref)
+        if (not target or not turn.is_enemy(actor, target) or target in targets
+                or position(turn.actors[target]["pos"]) not in cells):
+            return None
+        targets.append(target)
+    if targets or intent.heal_self:
+        return {"feature_id": "lands_aid", "pos": list(center), "damage_targets": targets,
+                "heal_target": actor if intent.heal_self else None}
+    return None
 
 
 def _monk_grant(turn, actor, intent):
@@ -401,6 +426,9 @@ def _cone_direction(turn, actor, intent, heightened):
 def _invalid_intent(intent):
     # Dataclass equality alone would accept a float or bool in an integer field.
     return (not _valid_ref(intent.target)
+            or intent.form_id is not None and type(intent.form_id) is not str
+            or intent.damage_type is not None and type(intent.damage_type) is not str
+            or not isinstance(intent.damage_targets, tuple) or any(not _valid_ref(r) for r in intent.damage_targets)
             or intent.heightened_target is not None and not _valid_ref(intent.heightened_target)
             or intent.metamagic not in (None, "quickened", "heightened")
             or intent.direction is not None and type(intent.direction) is not str
@@ -411,13 +439,14 @@ def _invalid_intent(intent):
             or intent.spell_id is not None and type(intent.spell_id) is not str
             or any(type(flag) is not bool for flag in (
                 intent.throwing, intent.reckless, intent.sacred_weapon, intent.sacred_radiant, intent.bonus,
-                intent.drag, intent.free, intent.repel,
+                intent.drag, intent.free, intent.repel, intent.heal_self, intent.shillelagh,
             ))
             or intent.spend_focus is not None and type(intent.spend_focus) is not bool
             or not isinstance(intent.strikes, tuple)
             or any(not isinstance(s, Strike) or not _valid_ref(s.target)
                    or s.push_ft is not None and type(s.push_ft) is not int for s in intent.strikes)
             or not isinstance(intent.clause, str) or not isinstance(intent.weapons, tuple)
+            or any(type(key) is not str for key in intent.weapons)
             or intent.amount is not None and type(intent.amount) is not int
             or intent.repel_ft is not None and (not intent.repel or type(intent.repel_ft) is not int
                                                 or intent.repel_ft not in (5, 10))
@@ -460,6 +489,12 @@ def _propose(turn, actor, intent: ParsedIntent):
                  or devotion_clause(text) or ranger_clause(text) or intent.free or intent.spell_id in _RANGER_SPELLS
                  or warlock_clause(text) or intent.spell_id in _WARLOCK_SPELLS or intent.repel
                  or bard_clause(text) or intent.spell_id in _BARD_SPELLS
+                 or pc.get("class_id") == "druid" and action in ("attack", "ready", "use_feature", "cast_spell")
+                 or mentions_druid(text)
+                 or intent.form_id is not None or intent.shillelagh or intent.damage_type is not None
+                 or intent.heal_self or intent.damage_targets or intent.feature_id in _DRUID_FEATURES
+                 or intent.spell_id in _DRUID_SPELLS or action == "move_moonbeam"
+                 or any(weapon in _BITES for weapon in intent.weapons)
                  or pc.get("class_id") == "bard" and action in ("attack", "ready")
                  or sorcerer_clause(text) or intent.feature_id in SORCERER_FEATURES
                  or intent.spell_id == "burning_hands" or intent.direction is not None
@@ -535,6 +570,40 @@ def _bound_choices(turn, actor, intent):
         effect = turn.effects.get(pc.get("concentration"), {})
         if effect.get("kind") == intent.spell_id and effect.get("owner") == actor:
             yield command(action)
+        return
+    if intent.feature_id in _DRUID_FEATURES:
+        if pc.get("class_id") != "druid" or action != "use_feature":
+            return
+        if intent.feature_id == "wild_shape" and intent.form_id in ("wolf", "giant_wolf_spider"):
+            yield command(action, feature_id="wild_shape", form_id=intent.form_id)
+        elif intent.feature_id == "end_wild_shape":
+            yield command(action, feature_id="end_wild_shape")
+        elif intent.feature_id == "lands_aid" and (args := _lands_aid_grant(turn, actor, intent)):
+            yield command(action, **args)
+        return
+    if action == "move_moonbeam":
+        effect = turn.effects.get(pc.get("concentration"), {})
+        if intent.point is not None and effect.get("kind") == "moonbeam" and effect.get("owner") == actor:
+            yield command(action, pos=list(intent.point))
+        return
+    if pc.get("wild_shape_form") and (action == "cast_spell" or action == "ready" and intent.spell_id):
+        return
+    if action == "cast_spell" and intent.spell_id in _DRUID_SPELLS:
+        spell_id = intent.spell_id
+        if spell_id not in pc.get("spells", ()):
+            return
+        if spell_id == "shillelagh":
+            yield command(action, spell_id=spell_id, weapon_id="quarterstaff")
+        elif spell_id == "moonbeam":
+            if intent.point is not None and intent.slot_level == 2:
+                yield command(action, spell_id=spell_id, pos=list(intent.point), slot_level=2)
+        elif spell_id == "thunderwave":
+            if intent.direction in ("n", "e", "s", "w") and intent.slot_level in (1, 2):
+                yield command(action, spell_id=spell_id, direction=intent.direction, slot_level=intent.slot_level)
+        else:
+            target = _opponent(turn, actor, intent.target)
+            if target and turn.is_enemy(actor, target):
+                yield command(action, spell_id=spell_id, target=target)
         return
     if action == "cast_spell" and intent.spell_id in _BARD_SPELLS:
         if intent.spell_id not in pc.get("spells", ()):
@@ -666,7 +735,7 @@ def _bound_choices(turn, actor, intent):
         if intent.sacred_radiant:
             flags["sacred_radiant"] = True
         if intent.weapons == ("unarmed",):
-            if turn.weapon_attack_profile(actor, "unarmed"):
+            if not pc.get("wild_shape_form") and turn.weapon_attack_profile(actor, "unarmed"):
                 yield command(action, target=target, weapon_id="unarmed", **flags)
             return
         for key, profile in turn.attack_profiles(actor).items():
@@ -674,7 +743,13 @@ def _bound_choices(turn, actor, intent):
                 continue
             if intent.reckless and not intent.throwing and not profile.get("reach_ft"):
                 continue
-            yield command(action, target=target, weapon_id=key, **flags)
+            if pc.get("wild_shape_form") and key not in _BITES:
+                continue
+            if key == "quarterstaff" and profile.get("shillelagh"):
+                yield command(action, target=target, weapon_id=key, damage_type=intent.damage_type or "force", **flags)
+            elif not intent.shillelagh and (intent.damage_type is None
+                                            or key == "quarterstaff" and intent.damage_type == "bludgeoning"):
+                yield command(action, target=target, weapon_id=key, **flags)
         return
     if action == "short_rest":
         args = {}
@@ -748,7 +823,7 @@ def _bound_choices(turn, actor, intent):
         return
     if action == "cast_spell" and intent.spell_id in SUPPORT_SPELLS:
         friends = intent.target.names
-        if intent.spell_id == "healing_word" and pc.get("class_id") == "bard" and friends != (actor,):
+        if intent.spell_id == "healing_word" and pc.get("class_id") in ("bard", "druid") and friends != (actor,):
             return
         if not intent.target.direct or not friends or any(
             turn.actors[k].get("team") != pc.get("team") or not turn.visible(k) or "dead" in turn.conditions(k)
@@ -917,8 +992,7 @@ def _surroundings(state, rules):
     for aid, row in turn.actors.items():
         if aid == actor or "dead" in turn.conditions(aid) or not row.get("pos"):
             continue
-        if (turn.visible(aid) and "blinded" not in turn.conditions(actor)
-                and "invisible" not in turn.conditions(aid) and turn.grid.can_see(origin, row["pos"])):
+        if kernel.actor_visible(state, turn.grid, actor, aid):
             dist = distance_ft(origin, row["pos"])
             creatures.append(f"{row.get('name', aid)}（{row['pos'][0]},{row['pos'][1]}，{dist}英尺）")
     if creatures:
@@ -1115,9 +1189,52 @@ def run_turn(state, text, request_id, *, registry, rng, rules=DEFAULT_RULES, sta
     return result
 
 
+def _druid_refusal(state, pc, intent, reason):
+    """Report the current window's refusal without requesting an exploration tick."""
+    feature, spell = intent.feature_id, intent.spell_id
+    if feature == "wild_resurgence":
+        return "wild_resurgence_level"
+    if reason == "no_choice":
+        if intent.action == "end_concentration":
+            return "wrong_concentration"
+        if intent.action == "move_moonbeam":
+            return "no_moonbeam"
+        if feature == "lands_aid":
+            return "invalid_lands_aid"
+        if feature == "wild_shape":
+            return "invalid_wild_shape"
+        if (intent.shillelagh or intent.damage_type == "force") and not kernel.effect_key(
+                state, state.get("player_id", "pc"), "shillelagh", owner=True):
+            return "shillelagh_inactive"
+        if any(key in _BITES for key in intent.weapons):
+            return "invalid_bite"
+        if intent.action == "ready":
+            return "invalid_ready"
+        return {
+            "starry_wisp": "druid_ranged_target", "ray_of_frost": "druid_ranged_target",
+            "moonbeam": "invalid_moonbeam", "thunderwave": "invalid_thunderwave",
+            "healing_word": "healing_word_self", "entangle": "invalid_entangle_anchor",
+            "lesser_restoration": "condition_unavailable", "fog_cloud": "invalid_fog_anchor",
+        }.get(spell, reason)
+    if reason in ("spell_unavailable", "resource_spent"):
+        if intent.slot_level and pc.get("slot_turn") == state["turn_id"]:
+            return "slot_already_used"
+        if (spell in ("shillelagh", "healing_word", "lesser_restoration")
+                or feature in ("wild_shape", "end_wild_shape")):
+            if not pc["resources"]["bonus"]:
+                return "bonus_spent"
+        elif not pc["resources"]["action"]:
+            return "resource_spent"
+        if intent.slot_level and not pc["slots"].get(str(intent.slot_level)):
+            return "no_spell_slot"
+    if reason == "invalid_spell_point" and spell == "moonbeam":
+        return "invalid_moonbeam"
+    return reason
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
-    if not isinstance(text, str):
+    if _invalid_intent(intent):
         return Resolution("rejected", state, reason="no_choice")
     if intent.action == "look":
         return Resolution("rejected", state, reason="read_only_look")
@@ -1128,6 +1245,14 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif pc.get("wild_shape_form") and (intent.action == "cast_spell"
+                                             or intent.action == "ready" and intent.spell_id
+                                             or not intent.action and intent.spell_id in pc.get("spells", ())):
+            reason = "wild_shape_cannot_cast"
+        elif (intent.feature_id in _DRUID_FEATURES or intent.spell_id in _DRUID_SPELLS
+              or mentions_druid(text) or pc.get("class_id") == "druid"
+              and intent.action in ("cast_spell", "attack", "ready", "move_moonbeam", "end_concentration")):
+            reason = _druid_refusal(state, pc, intent, reason)
         elif (intent.feature_id in SORCERER_FEATURES or intent.metamagic is not None
               or reason == "invalid_sorcery" or reason == "no_choice" and sorcerer_clause(text)):
             # Never refresh a spent action or a spell restriction by silently advancing time.
@@ -1271,6 +1396,22 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "wild_resurgence_level": "德鲁伊 5 级才获得荒野复苏，当前不能互换法术位和荒野形态次数。",
+    "invalid_wild_shape": "请指定一种荒野形态，例如「化身为狼」或「化身为巨狼蛛」。",
+    "wild_shape_inactive": "你现在是人形。",
+    "wild_shape_insufficient": "荒野形态次数不足。短休可恢复 1 次，长休可全部恢复。",
+    "wild_shape_cannot_cast": "兽形下无法施放或预备新法术。可以解除荒野形态，或继续操控已有的月华之光。",
+    "wild_shape_equipment_unavailable": "装备已融入兽形，恢复人形后才能操作物品。",
+    "moonbeam_shape_locked": "月华之光压制了变形，请先离开光柱。",
+    "invalid_bite": "请使用当前兽形的咬击，指定 5 英尺内可感知的敌人。",
+    "shillelagh_inactive": "木棍尚未附魔，请先对木棍施放橡棍术。",
+    "invalid_lands_aid": "请指定大地之助的中心，并选择范围内可见的敌人或治疗自己。自疗时自己也须在范围内。",
+    "druid_ranged_target": "请指定一名 60 英尺内可见的敌人。",
+    "invalid_thunderwave": "请为雷鸣波指定北、东、南或西，例如「朝东施放二环雷鸣波」。",
+    "invalid_moonbeam": "请指定月华之光的中心，例如「在(5,4)施放月华之光」。",
+    "no_moonbeam": "你当前没有维持月华之光。",
+    "moonbeam_move_unavailable": "请在施放月华之光后的回合，用主动作移动光柱。",
+    "invalid_shillelagh_weapon": "请手持木棍施放橡棍术。",
     "inspiration_window_only": "诗人激励不能给自己。受到可见敌人的攻击时，可在反应窗口选择尖刻嘲弄。",
     "mockery_target": "请为恶言相加指定一名 60 英尺内可见的敌人。",
     "healing_word_self": "请指定自己为治疗对象，例如「对自己施放治疗真言」。",
@@ -1419,7 +1560,8 @@ def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
     spell_effects = {"fog_cloud_created": "云雾术", "shield_of_faith": "虔诚护盾",
                      "hunters_mark_applied": "猎人印记", "entangle_created": "纠缠术", "longstrider_applied": "大步奔行",
-                     "lesser_restoration": "次级复原术", "divine_smite": "至圣斩", "hex_applied": "脆弱诅咒"}
+                     "lesser_restoration": "次级复原术", "divine_smite": "至圣斩", "hex_applied": "脆弱诅咒",
+                     "shillelagh_applied": "橡棍术"}
     # Legacy slices without encounter templates keep one verbatim line per event.
     compact = bool(result.state.get("encounters")) or any(
         event.public is True and (
@@ -1434,9 +1576,14 @@ def _story_facts(result):
                            "bardic_inspiration_restored", "cutting_words_attack", "cutting_words_damage",
                            "vicious_mockery_save", "vicious_mockery_applied", "vicious_mockery_consumed",
                            "faerie_fire_save", "faerie_fire_revealed", "shatter_save",
+                           "wild_shape_started", "wild_shape_ended", "wild_shape_restored", "wolf_bite_topple",
+                           "lands_aid_save", "lands_aid_heal", "starry_wisp_lit", "ray_of_frost_slowed",
+                           "thunderwave_save", "moonbeam_save", "moonbeam_moved",
                            "stable_recovered", "pact_slots_restored", "adventure_defeated",
                            "frenzy", "weapon_landed", "lay_on_hands", "sacred_weapon_started")
             or event.kind in spell_effects
+            or event.kind in ("attack_hit", "attack_missed") and (
+                event.payload.get("wild_shape") or event.payload.get("shillelagh"))
             or event.kind == "saving_throw" and (
                 event.payload.get("heightened") is True or event.payload.get("innate_sorcery") is True)
             or event.kind == "spell_cast" and ("灼热射线" in event.summary or "灵体武器" in event.summary)
@@ -1499,7 +1646,7 @@ def _story_facts(result):
             outcome = "命中" if kind == "attack_hit" else "未命中"
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
-            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力")
+            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力", "狼咬", "巨狼蛛噬咬", "橡棍术")
                       if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
@@ -1526,11 +1673,13 @@ def _story_facts(result):
                 lines[-1] = lines[-1].removesuffix("。") + "，" + condition
             else:
                 lines.append(summary)
-        elif (kind in ("short_rest_healing", "pact_slots_restored", "focus_points_restored")
+        elif (kind in ("short_rest_healing", "pact_slots_restored", "focus_points_restored", "wild_shape_restored")
               and previous == ("short_rest", actor, None)
-              or kind == "short_rest_healing" and previous == ("focus_points_restored", actor, None)):
+              or kind == "short_rest_healing" and previous in (
+                  ("focus_points_restored", actor, None), ("wild_shape_restored", actor, None))):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
-        elif kind in ("sorcery_points_restored", "bardic_inspiration_restored") and previous == ("long_rest", actor, None):
+        elif (kind in ("sorcery_points_restored", "bardic_inspiration_restored", "wild_shape_restored")
+              and previous == ("long_rest", actor, None)):
             lines[-1] = _join_fact(lines[-1], summary, "完成了长休")
         elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
             # The search uses second person, while the discovery can name the PC.
@@ -1611,6 +1760,11 @@ def _story_facts(result):
                 lines[-1] = _join_fact(lines[-1], summary, separator)
             else:
                 lines[-1] = lines[-1].removesuffix("。") + "，" + summary
+        elif (kind in ("wolf_bite_topple", "starry_wisp_lit", "ray_of_frost_slowed")
+              and previous == ("damage", actor, target)):
+            if damaged_name and damaged_name in lines[-1]:
+                summary = summary.removeprefix(damaged_name).removeprefix("的")
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif kind in ("guiding_bolt_marked", "undead_turn_ended") and previous == ("damage", actor, target):
             lines[-1] = _join_fact(lines[-1], summary, "受到")
         elif kind == "undead_turned" and previous == ("turn_undead_save", target, actor):
@@ -1633,9 +1787,11 @@ def _rest_prompt(result, player):
             continue
         if event.kind == "pact_slots_restored":
             return "契约法术位已恢复。" + prompt
-        if event.kind == "focus_points_restored":
+        if event.kind in ("focus_points_restored", "wild_shape_restored"):
             restored, current, maximum = (event.payload.get(k) for k in ("restored", "current", "max"))
             if all(type(n) is int for n in (restored, current, maximum)) and 0 < restored <= current <= maximum:
+                if event.kind == "wild_shape_restored":
+                    return f"荒野形态恢复了 {restored} 次，当前 {current}/{maximum}。" + prompt
                 return f"专注点恢复了 {restored} 点，当前 {current}/{maximum}。" + prompt
     return "短休中，" + prompt
 
