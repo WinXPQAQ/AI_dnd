@@ -23,6 +23,7 @@ from .intent_parser import (
     Strike,
     TargetRef,
     bard_clause,
+    companion_clause,
     devotion_clause,
     illusion_args,
     is_look,
@@ -118,18 +119,36 @@ def _in_zone(cell, zone):
     return x0 <= cell[0] <= x1 and y0 <= cell[1] <= y1
 
 
+def _route_occupants(turn, actor, *, observation=False):
+    """Only public positions can steer a suggested destination. Friends may be crossed."""
+    if not observation and not turn.state.get("companion_id"):
+        occupied = turn.occupied(actor)
+        return occupied, occupied
+    blocked, occupied = set(), set()
+    for key, row in turn.actors.items():
+        if key == actor or not row.get("pos") or row.get("dead") or not turn.visible(key):
+            continue
+        cell = position(row["pos"])
+        if key != "ally" or not turn.state.get("companion_id"):
+            if not encounter.in_play(row):
+                continue
+            blocked.add(cell)
+        occupied.add(cell)
+    return blocked, occupied
+
+
 def _zone_destination(turn, actor, zid):
     if not zid:
         return None
     zones = turn.state["zones"]
     origin = turn.actors[actor]["pos"]
-    occupied = turn.occupied(actor)
+    blocked, occupied = _route_occupants(turn, actor)
     zone = zones[zid]
     candidates = []
     for cell in sorted(turn.grid.cells):
         if cell == tuple(origin) or cell in occupied or not _in_zone(cell, zone):
             continue
-        path = turn.grid.path(origin, cell, occupied=occupied)
+        path = turn.grid.path(origin, cell, occupied=blocked)
         if path is not None:
             candidates.append((len(path), cell))
     return list(min(candidates)[1]) if candidates else None
@@ -146,11 +165,11 @@ def _destination(turn, actor, intent, objects, target):
     dest = origin if obj.get("holder") == actor else obj["pos"]
     if obj.get("kind") != "door" and not re.search("旁|身边|门前|门口|附近|靠近|走近|面前|跟前", text):
         return dest
-    occupied = turn.occupied(actor)
+    blocked, occupied = _route_occupants(turn, actor)
     nearby = []
     for cell in sorted(turn.grid.cells):
-        if distance_ft(cell, dest) == 5:
-            path = turn.grid.path(origin, cell, occupied=occupied)
+        if distance_ft(cell, dest) == 5 and cell not in occupied:
+            path = turn.grid.path(origin, cell, occupied=blocked)
             if path is not None:
                 # Prefer a face-on approach to doors when two routes are equally short.
                 diagonal = cell[0] != dest[0] and cell[1] != dest[1]
@@ -295,6 +314,8 @@ def _interaction_target(turn, actor, intent, objects):
 
 
 _DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
+_PARTY_ACTIONS = ("help", "stabilize", "advance_rescue")
+_SUPPORT = SUPPORT_SPELLS.union(_DIVINE_SUPPORT, ("longstrider",))
 _RANGER_SPELLS = ("hunters_mark", "longstrider", "entangle")
 _WARLOCK_SPELLS = ("eldritch_blast", "hex", "hellish_rebuke")
 _BARD_SPELLS = {
@@ -319,6 +340,31 @@ def _valid_ref(ref):
                     for pair in ref.coords))
 
 
+def _known_friend(turn, actor, key):
+    """A fallen ally is still eligible. Never consult a lost ally's medical status."""
+    row = turn.actors.get(key)
+    if not row or row.get("team") != turn.actors[actor].get("team"):
+        return False
+    if turn.state.get("companion_id") and key not in (actor, "ally"):
+        return False
+    return (row.get("pos") is not None and turn.visible(key)
+            and "dead" not in turn.conditions(key))
+
+
+def _beneficiaries(turn, actor, ref):
+    names = ref.names
+    if (ref != TargetRef(names=names, direct=True) or len(names) != len(set(names))
+            or not all(_known_friend(turn, actor, key) for key in names)):
+        return ()
+    return names
+
+
+def _party_intent(intent):
+    return (intent.action in _PARTY_ACTIONS or intent.spell_id in _SUPPORT
+            or intent.feature_id in ("lay_on_hands", "lands_aid")
+            or intent.heal_ally or "ally" in intent.target.names or companion_clause(intent.clause))
+
+
 def _lands_aid_grant(turn, actor, intent):
     """Bind every recipient before the preview stops at the first damage die."""
     origin, center = turn.actors[actor]["pos"], intent.point
@@ -326,7 +372,10 @@ def _lands_aid_grant(turn, actor, intent):
             or not turn.grid.has_clear_path(origin, center)):
         return None
     cells = turn.grid.circle_cells(center, 10)
-    if intent.heal_self and position(origin) not in cells:
+    recipient = actor if intent.heal_self else "ally" if intent.heal_ally else None
+    if intent.heal_ally and (not turn.state.get("companion_id") or not _known_friend(turn, actor, "ally")):
+        return None
+    if recipient and position(turn.actors[recipient]["pos"]) not in cells:
         return None
     targets = []
     for ref in intent.damage_targets:
@@ -335,9 +384,9 @@ def _lands_aid_grant(turn, actor, intent):
                 or position(turn.actors[target]["pos"]) not in cells):
             return None
         targets.append(target)
-    if targets or intent.heal_self:
+    if targets or recipient:
         return {"feature_id": "lands_aid", "pos": list(center), "damage_targets": targets,
-                "heal_target": actor if intent.heal_self else None}
+                "heal_target": recipient}
     return None
 
 
@@ -440,8 +489,9 @@ def _invalid_intent(intent):
             or intent.spell_id is not None and type(intent.spell_id) is not str
             or any(type(flag) is not bool for flag in (
                 intent.throwing, intent.reckless, intent.sacred_weapon, intent.sacred_radiant, intent.bonus,
-                intent.drag, intent.free, intent.repel, intent.heal_self, intent.shillelagh,
+                intent.drag, intent.free, intent.repel, intent.heal_self, intent.heal_ally, intent.shillelagh,
             ))
+            or intent.heal_ally and (intent.heal_self or intent.feature_id != "lands_aid")
             or intent.spend_focus is not None and type(intent.spend_focus) is not bool
             or not isinstance(intent.strikes, tuple)
             or any(not isinstance(s, Strike) or not _valid_ref(s.target)
@@ -458,6 +508,8 @@ def _invalid_intent(intent):
 def _propose(turn, actor, intent: ParsedIntent):
     text, action = intent.clause, intent.action
     state = turn.state
+    if state.get("companion_id") and actor != "pc":
+        return
     pc = turn.actors[actor]
 
     def command(kind, **args):
@@ -469,7 +521,7 @@ def _propose(turn, actor, intent: ParsedIntent):
     if pending:
         # Only the engine sees the raw action_id. Never accept a copied button
         # as player text, including the pass option in either stage of a reaction.
-        if any(opt.get("command_kind") in _WINDOW_ONLY
+        if state.get("companion_id") or any(opt.get("command_kind") in _WINDOW_ONLY
                or str(opt.get("option_id", "")).startswith(_WINDOW_ONLY) for opt in pending["options"]):
             return
         if pending["responder_id"] == actor and intent == ParsedIntent(text, None, "control"):
@@ -484,7 +536,8 @@ def _propose(turn, actor, intent: ParsedIntent):
             or intent.feature_id in ("paladins_smite", "sorcery_points", "bardic_inspiration", "cutting_words")
             or intent.feature_id in _WINDOW_ONLY or intent.spell_id in _WINDOW_ONLY):
         return
-    protected = (intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
+    protected = (state.get("companion_id") and _party_intent(intent)
+                 or intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
                  or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
                  or devotion_clause(text) or ranger_clause(text) or intent.free or intent.spell_id in _RANGER_SPELLS
@@ -561,6 +614,20 @@ def _bound_choices(turn, actor, intent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
+    if action in _PARTY_ACTIONS:
+        if not state.get("companion_id") or "ally" not in turn.actors:
+            return
+        if action == "advance_rescue":
+            # This advances the PC's own death saves. Revealing whether a lost
+            # ally can intervene would turn a clock control into a status probe.
+            if pc["hp"] == 0 and not pc.get("dead"):
+                yield command(action)
+        elif action == "stabilize":
+            if _beneficiaries(turn, actor, intent.target) == ("ally",):
+                yield command(action, target="ally")
+        elif (target := _opponent(turn, actor, intent.target)) and turn.is_enemy(actor, target):
+            yield command(action, target=target)
+        return
     if intent.feature_id in MONK_FEATURES:
         if (pc.get("class_id") == "monk" and turn.combat() and turn.current_actor() == actor
                 and (args := _monk_grant(turn, actor, intent))):
@@ -649,15 +716,14 @@ def _bound_choices(turn, actor, intent):
         else:
             yield command(action, spell_id="hunters_mark", target=target, slot_level=intent.slot_level)
         return
-    if intent.spell_id == "longstrider":
-        yield command(action, spell_id="longstrider", target=actor, slot_level=intent.slot_level)
-        return
     if ((intent.sacred_weapon or intent.sacred_radiant or intent.feature_id == "end_sacred_weapon")
             and "sacred_weapon" not in pc.get("traits", ())):
         return
     if intent.feature_id == "lay_on_hands":
-        if intent.target.names == (actor,) and "lay_on_hands" in pc.get("features", {}):
-            args = {"target": actor, "feature_id": intent.feature_id, "mode": intent.verb}
+        target = unique(_beneficiaries(turn, actor, intent.target))
+        if (target and (target == actor or state.get("companion_id"))
+                and "lay_on_hands" in pc.get("features", {})):
+            args = {"target": target, "feature_id": intent.feature_id, "mode": intent.verb}
             if intent.amount is not None:
                 args["amount"] = intent.amount
             yield command(action, **args)
@@ -665,17 +731,31 @@ def _bound_choices(turn, actor, intent):
     if intent.feature_id == "end_sacred_weapon":
         yield command(action, feature_id=intent.feature_id)
         return
-    if intent.spell_id in _DIVINE_SUPPORT:
-        if intent.target.names != (actor,) or intent.spell_id not in pc.get("spells", ()):
+    if action == "cast_spell" and intent.spell_id in _SUPPORT:
+        friends = _beneficiaries(turn, actor, intent.target)
+        if not friends:
             return
-        args = {"spell_id": intent.spell_id, "target": actor, "slot_level": intent.slot_level}
+        if not state.get("companion_id") and friends != (actor,) and (
+                intent.spell_id not in SUPPORT_SPELLS
+                or intent.spell_id == "healing_word" and pc.get("class_id") in ("bard", "druid")):
+            return
+        if intent.spell_id in _DIVINE_SUPPORT and intent.spell_id not in pc.get("spells", ()):
+            return
+        args = {"spell_id": intent.spell_id, "slot_level": intent.slot_level}
+        if intent.spell_id == "bless" or (
+                intent.spell_id == "longstrider" and intent.slot_level == 2 and friends == (actor, "ally")):
+            yield command(action, **args, targets=list(friends))
+            return
+        if len(friends) != 1:
+            return
+        target, = friends
         if intent.spell_id == "lesser_restoration":
-            eligible = turn.conditions(actor).intersection(RESTORABLE)
+            eligible = turn.conditions(target).intersection(RESTORABLE)
             condition = intent.condition or unique(tuple(eligible))
             if condition not in eligible:
                 return
             args["condition"] = condition
-        yield command(action, **args)
+        yield command(action, **args, target=target)
         return
     if intent.feature_id in RAGE_FEATURES:
         if (intent == ParsedIntent(text, intent.unexecuted_clause, "use_feature", feature_id=intent.feature_id)
@@ -822,20 +902,6 @@ def _bound_choices(turn, actor, intent):
         elif action == "cast_spell":
             yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, **args)
         return
-    if action == "cast_spell" and intent.spell_id in SUPPORT_SPELLS:
-        friends = intent.target.names
-        if intent.spell_id == "healing_word" and pc.get("class_id") in ("bard", "druid") and friends != (actor,):
-            return
-        if not intent.target.direct or not friends or any(
-            turn.actors[k].get("team") != pc.get("team") or not turn.visible(k) or "dead" in turn.conditions(k)
-            for k in friends
-        ):
-            return
-        if intent.spell_id == "bless":
-            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, targets=list(friends))
-        elif len(friends) == 1:
-            yield command(action, spell_id=intent.spell_id, slot_level=intent.slot_level, target=friends[0])
-        return
     if action == "combat_maneuver":
         if intent.verb in ("hide", "dash", "disengage"):
             # The kernel also supports monster maneuvers. Player bonus requests
@@ -961,10 +1027,10 @@ def describe_surroundings(state, text, rules=DEFAULT_RULES):
     """Zero-cost read-only orientation based strictly on visible grid projection."""
     if state.get("pending") or not isinstance(text, str):
         return None
-    clause, tail = split_clauses(text)
+    clause, tail = split_clauses(text, companion=bool(state.get("companion_id")))
     # Compound looks go through run_turn so the engine can persist the tail on
     # the transcript entry, with the same zero-cost semantics as a simple look.
-    if tail or not is_look(clause):
+    if tail or not is_look(clause) or state.get("companion_id") and companion_clause(clause):
         return None
     return _surroundings(state, rules)
 
@@ -1041,16 +1107,14 @@ def _surroundings(state, rules):
     if obscured:
         return "".join(parts)
     # Keep read-only route hints consistent with the public location view.
-    occupied = {position(row["pos"]) for key, row in turn.actors.items()
-                if key != actor and row.get("pos") is not None and encounter.in_play(row)
-                and kernel.actor_visible(state, turn.grid, actor, key)}
+    blocked, occupied = _route_occupants(turn, actor, observation=True)
     reachable = []
     for zid, zrow in zones.items():
         if zid == zone_id:
             continue
         for cell in sorted(turn.grid.cells):
             if (cell not in occupied and _in_zone(cell, zrow)
-                    and turn.grid.path(origin, cell, occupied=occupied) is not None):
+                    and turn.grid.path(origin, cell, occupied=blocked) is not None):
                 reachable.append(zrow.get("name", zid))
                 break
     if reachable:
@@ -1082,6 +1146,8 @@ def _legal_choices(state, intent, rules):
     if intent.ray_targets and (type(intent.slot_level) is not int or len(intent.ray_targets) != intent.slot_level + 1):
         return (), "assign_all_rays"
     actor = state.get("player_id", "pc")
+    if state.get("companion_id") and state.get("pending"):
+        return (), "pending_decision"
     if state.get("ending") and not (intent.action == "interact_object" and intent.verb == "take"):
         return (), "adventure_finished"
     if intent.spell_id == "spiritual_weapon":
@@ -1103,9 +1169,10 @@ def _legal_choices(state, intent, rules):
         if (intent.feature_id == "flurry_of_blows" or intent.spend_focus is True) and not (
                 pc.get("features", {}).get("monks_focus", {}).get("uses", 0) > 0):
             return (), "focus_insufficient"
-    if (intent.spell_id == "lesser_restoration" and intent.condition is None
-            and len(scene.conditions(actor).intersection(RESTORABLE)) > 1):
-        return (), "choose_condition"
+    if intent.spell_id == "lesser_restoration" and intent.condition is None:
+        target = unique(_beneficiaries(scene, actor, intent.target))
+        if target and len(scene.conditions(target).intersection(RESTORABLE)) > 1:
+            return (), "choose_condition"
     # Voluntary release is free even while initiative is paused or after a clear.
     if ((intent.reckless or intent.feature_id in RAGE_FEATURES)
             and (not kernel.is_active(state, actor) or (not scene.combat() and intent.feature_id != "end_rage"))):
@@ -1235,6 +1302,35 @@ def _druid_refusal(state, pc, intent, reason):
     return reason
 
 
+def _party_refusal(state, pc, intent, reason):
+    """Reject this exact action without a clock tick, a retarget or a status probe."""
+    if reason in ("spell_unavailable", "resource_spent"):
+        if intent.slot_level and pc.get("slot_turn") == state["turn_id"]:
+            return "slot_already_used"
+        if (intent.spell_id in (*_DIVINE_SUPPORT, "healing_word") or intent.feature_id == "lay_on_hands"):
+            if not pc["resources"]["bonus"]:
+                return "bonus_spent"
+        elif not pc["resources"]["action"]:
+            return "resource_spent"
+        if intent.slot_level and not pc["slots"].get(str(intent.slot_level)):
+            return "no_spell_slot"
+    if reason in ("invalid_lay_on_hands_amount", "invalid_restoration_condition"):
+        return "party_hands" if intent.feature_id == "lay_on_hands" else "party_condition"
+    if reason not in ("no_choice", "unseen_target", "invalid_target", "not_dying", "invalid_lands_aid"):
+        return reason
+    if intent.action == "help":
+        return "invalid_help"
+    if intent.action == "stabilize":
+        return "invalid_stabilize"
+    if intent.action == "advance_rescue":
+        return "rescue_unavailable"
+    if intent.feature_id == "lands_aid":
+        return "party_lands_aid"
+    if intent.spell_id == "lesser_restoration":
+        return "party_condition"
+    return "invalid_party_action"
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
@@ -1252,6 +1348,8 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
                                              or intent.action == "ready" and intent.spell_id
                                              or not intent.action and intent.spell_id in pc.get("spells", ())):
             reason = "wild_shape_cannot_cast"
+        elif state.get("companion_id") and _party_intent(intent):
+            reason = _party_refusal(state, pc, intent, reason)
         elif (intent.feature_id in _DRUID_FEATURES or intent.spell_id in _DRUID_SPELLS
               or mentions_druid(text) or pc.get("class_id") == "druid"
               and intent.action in ("cast_spell", "attack", "ready", "move_moonbeam", "end_concentration")):
@@ -1399,6 +1497,14 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "invalid_help": "请指定战斗中 5 英尺内可见、无遮挡的敌人进行干扰。",
+    "help_requires_combat": "只有在战斗中才能协助战友干扰敌人。",
+    "invalid_stabilize": "只能稳定 5 英尺内可触及、仍在濒死的战友。",
+    "rescue_unavailable": "只有你处于 0 生命值且队伍仍可救援时，才能推进救援。",
+    "party_hands": "请核对战友或自己的伤势与圣手治疗余量。解毒需单独消耗 5 点。",
+    "party_condition": "请指定自己或可触及的战友，并选择该角色的一项中毒、目盲、失聪或麻痹状态。",
+    "party_lands_aid": "请指定大地之助的中心。伤害对象须是范围内可见的敌人，治疗对象可选范围内的自己或可见战友。",
+    "invalid_party_action": "请说明你要采取的行动。援护时请指定自己或可见的战友，战友会自行行动。",
     "wild_resurgence_level": "德鲁伊 5 级才获得荒野复苏，当前不能互换法术位和荒野形态次数。",
     "invalid_wild_shape": "请指定一种荒野形态，例如「化身为狼」或「化身为巨狼蛛」。",
     "wild_shape_inactive": "你现在是人形。",
@@ -1561,6 +1667,7 @@ def _join_control(save, result):
 
 def _story_facts(result):
     """Render public summaries in order. Never infer a hit, a fall or a destination."""
+    party = bool(result.state.get("companion_id"))
     spell_effects = {"fog_cloud_created": "云雾术", "shield_of_faith": "虔诚护盾",
                      "hunters_mark_applied": "猎人印记", "entangle_created": "纠缠术", "longstrider_applied": "大步奔行",
                      "lesser_restoration": "次级复原术", "divine_smite": "至圣斩", "hex_applied": "脆弱诅咒",
@@ -1608,7 +1715,7 @@ def _story_facts(result):
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
             continue
-        if kind == "adventure_defeated" and summary == (result.state.get("ending") or {}).get("text"):
+        if not party and kind == "adventure_defeated" and summary == (result.state.get("ending") or {}).get("text"):
             summary = "你已阵亡，冒险以战败告终。"
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save",
@@ -1637,6 +1744,7 @@ def _story_facts(result):
             # The creation summary already carries the caster, spell and actual square.
             lines[-1] = summary
         elif (kind in spell_effects and previous == ("spell_cast", actor, None)
+              and not (party and kind in ("shield_of_faith", "lesser_restoration", "longstrider_applied"))
               and "术法点" not in lines[-1]
               and spell_effects[kind] in lines[-1]):
             lines[-1] = summary if spell_effects[kind] in summary else lines[-1].removesuffix("。") + "，" + summary
@@ -1649,7 +1757,8 @@ def _story_facts(result):
             outcome = "命中" if kind == "attack_hit" else "未命中"
             # Only the committed result knows the attack mode. Preserve it
             # when folding the result into the earlier roll.
-            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力", "狼咬", "巨狼蛛噬咬", "橡棍术")
+            labels = [tag for tag in ("鲁莽", "投掷", "圣化", "苦痛魔爆", "天生魔力", "狼咬", "巨狼蛛噬咬", "橡棍术",
+                                      "协助", "集群战术")
                       if tag in summary and tag not in lines[index]]
             if "掩护" not in lines[index] and (cover := re.search(r"掩护\s*\+([25])", summary)):
                 labels.append(f"掩护 +{cover[1]}")
@@ -1664,9 +1773,9 @@ def _story_facts(result):
             lines[-1] = summary.replace("打开了", "用盗贼工具撬开了", 1)
         elif kind == "healed" and actor == target and previous == ("potion_used", actor, None):
             lines[-1] = _join_fact(lines[-1], summary, "饮下了")
-        elif kind == "healed" and actor == target and previous and previous[:2] == ("lay_on_hands", actor):
+        elif not party and kind == "healed" and actor == target and previous and previous[:2] == ("lay_on_hands", actor):
             lines[-1] = _join_fact(lines[-1], summary, "施展" if "施展" in lines[-1] else "使用")
-        elif (kind == "condition_removed" and actor == target and previous in (
+        elif (not party and kind == "condition_removed" and actor == target and previous in (
                 ("lay_on_hands", actor, target), ("lesser_restoration", actor, target))):
             # Both events must be public. A cast alone cannot confirm a cure.
             subject, sep, condition = summary.rpartition("的")
@@ -1757,7 +1866,7 @@ def _story_facts(result):
         elif kind == "feature_used" and previous == ("healed", actor, actor) and summary.endswith("使用了回气。"):
             name = summary.removesuffix("使用了回气。")
             lines[-1] = summary.removesuffix("。") + "，" + lines[-1].removeprefix(name)
-        elif kind in ("healed", "bless_applied") and previous == ("spell_cast", actor, None):
+        elif (kind == "bless_applied" or kind == "healed" and not party) and previous == ("spell_cast", actor, None):
             if actor == target:
                 separator = "消耗 " if "消耗 " in lines[-1] else "施放了"
                 lines[-1] = _join_fact(lines[-1], summary, separator)
