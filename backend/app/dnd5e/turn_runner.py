@@ -693,6 +693,8 @@ def _propose(turn, actor, intent: ParsedIntent):
         if actor != "pc" or not subject or intent != parse_intent(text, state, turn.rules):
             return
         if intent.action_source == "haste":
+            if "haste" not in turn.rules.spells:
+                return
             # Only attach the restricted resource to a complete, ordinary
             # target/weapon/object binding. The kernel previews that exact grant.
             for cmd in _bound_choices(turn, actor, intent):
@@ -1131,7 +1133,9 @@ def _bound_choices(turn, actor, intent):
             yield command(action, target=target, weapon_id="mace", weapon_instance_id=instance, **flags)
             return
         if intent.weapons == ("unarmed",):
-            if not pc.get("wild_shape_form") and turn.weapon_attack_profile(actor, "unarmed"):
+            # The Strength fallback for hasted casters is scoped to this attack.
+            source = {"action_source": intent.action_source} if intent.action_source else {}
+            if not pc.get("wild_shape_form") and turn.weapon_attack_profile(actor, "unarmed", **source):
                 yield command(action, target=target, weapon_id="unarmed", **flags)
             return
         for key, profile in turn.attack_profiles(actor).items():
