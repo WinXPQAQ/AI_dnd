@@ -200,10 +200,12 @@ def _fanatic_spell(turn, actor, target):
         summon = turn.state["summons"].get(summon_id)
         if spiritual_weapon_refusal(turn.state, actor, summon) is not None:
             return None
-        costs, _ = turn.grid.walk_costs(summon["pos"], occupied=turn.summon_occupants(actor),
+        occupied = turn.summon_occupants(actor)
+        costs, _ = turn.grid.walk_costs(position(summon["pos"]), occupied=occupied,
                                         max_cost=20, flying=True)
         for cell in sorted(costs, key=lambda cell: (costs[cell], cell)):
-            if visible_cell(turn.state, turn.grid, actor, cell) and spiritual_reaches(turn.grid, cell, dest):
+            if (cell not in occupied and cell not in turn.grid.movement_blocked
+                    and visible_cell(turn.state, turn.grid, actor, cell) and spiritual_reaches(turn.grid, cell, dest)):
                 return Command("command_summon", actor, {"summon_id": summon_id, "target": target, "pos": list(cell)})
         return None
     # The first solo turn establishes pressure without locking down the only character.
