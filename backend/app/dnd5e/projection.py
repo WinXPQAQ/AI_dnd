@@ -11,7 +11,8 @@ from .kernel import (
     exhaustion_level, fog_cloud_anchor_ok,
     frenzy_available, grease_footprint, hex_move_refusal, hide_geometry, hit_dice_view, hunters_mark, hunters_mark_move_refusal,
     hunters_mark_target_refusal, is_active, lay_on_hands_points, longstrider_effect, mundane_action_refusal,
-    pact_slot_level, proficiency_bonus, quarry_effect, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
+    martial_arts_die, monk_bonus_refusal, monk_focus, monk_focus_dc, pact_slot_level,
+    proficiency_bonus, quarry_effect, rage_maintained, rage_refusal, rage_state, ready_action_refusal,
     reckless_refusal, rest_refusal, restorable_conditions, sacred_weapon_available, spell_available, weapon_quantity,
     spiritual_reaches, spiritual_weapon_refusal, stable_recovery_refusal, steady_aim_refusal, tactical_grid,
     trap_disarm_refusal, web_footprint,
@@ -37,6 +38,7 @@ _ROLL_LABELS = {
     "entangle_save": "纠缠豁免", "escape_entangle": "挣脱纠缠",
     "hunters_mark_damage": "猎人印记伤害", "colossus_slayer": "巨像杀手伤害",
     "hex_damage": "脆弱诅咒", "hellish_rebuke_save": "炼狱叱喝豁免",
+    "open_hand_save": "散打技法", "deflect_attacks": "拨挡攻击", "redirect_save": "反制偏转",
     "frenzy": "狂乱伤害", "divine_smite": "至圣斩伤害",
     "shove_save": "推撞豁免", "grapple_save": "擒抱豁免", "escape_grapple": "挣脱擒抱",
     "hand_check_failed": "法师之手检定", "hand_open": "法师之手检定", "hand_lift": "法师之手检定",
@@ -446,6 +448,10 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         if "thrown_range_ft" in spec:
             weapon.update(quantity=weapon_quantity(actor, weapon["id"]), thrown_range_ft=spec["thrown_range_ft"],
                           thrown_long_range_ft=spec["thrown_long_range_ft"])
+    arts_die = martial_arts_die(actor)
+    if actor.get("class_id") == "monk" and "unarmed" not in known_weapons:
+        weapons.append({"id": "unarmed", "name": "徒手打击", "damage_type": "bludgeoning",
+                        **({"damage_dice": f"1d{arts_die}"} if arts_die else {})})
     sheet["weapons"] = weapons
     initiative = []
     if encounter:
@@ -543,6 +549,12 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     pact_level = pact_slot_level(actor)
     pact = ({"slot_level": pact_level, "current": actor["slots"].get(str(pact_level), 0),
              "max": max_slots[str(pact_level)]} if pact_level is not None else None)
+    focus = monk_focus(actor)
+    def monk_action(feature, *, spend=False):
+        return ready and monk_bonus_refusal(state, player_id, feature, spend_focus=spend) is None
+
+    dying = (actor["hp"] == 0 and actor.get("death_saves") is True and not actor.get("stable")
+             and "dead" not in conditions_for(state, player_id))
     return {
         "ruleset_id": state["ruleset_id"], "variant_id": state["variant_id"], "clock_sec": clock,
         "mode": state["mode"], "round": encounter["round"] if encounter else None, "actor": sheet,
@@ -551,6 +563,17 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
+        "focus_points": {"current": focus["uses"], "max": focus["max_uses"]} if focus is not None else None,
+        "martial_arts_die": arts_die,
+        "monk_focus_dc": monk_focus_dc(actor) if focus is not None else None,
+        "can_martial_arts_bonus": monk_action("martial_arts"),
+        "can_flurry_of_blows": monk_action("flurry_of_blows"),
+        "can_patient_defense": monk_action("patient_defense"),
+        "can_patient_defense_focus": monk_action("patient_defense", spend=True),
+        "can_step_of_the_wind": monk_action("step_of_the_wind"),
+        "can_step_of_the_wind_focus": monk_action("step_of_the_wind", spend=True),
+        "death_save_tally": ({"successes": actor.get("death_successes", 0), "failures": actor.get("death_failures", 0)}
+                             if dying else None),
         "tactical_map": project_tactical_map(state, player_id, grid, rules),
         "grappling_target_id": state["effects"][grapple]["targets"][0] if grapple else None,
         "can_steady_aim": ready and steady_aim_refusal(state, player_id) is None,
@@ -634,6 +657,12 @@ def project_rolls(events, player_id=None):
             label = "魔能爆"
         elif spell_id == "hellish_rebuke" and event.kind != "hellish_rebuke_save":
             label = "炼狱叱喝"
+        if event.payload.get("flurry_of_blows"):
+            label = "疾风连击"
+        elif event.payload.get("martial_arts"):
+            label = "武艺"
+        elif event.payload.get("deflect_redirect"):
+            label = "反制偏转"
         for index, roll in enumerate(event.rolls):
             record = {
                 "label": label if index == 0 else "附加骰",
@@ -641,7 +670,8 @@ def project_rolls(events, player_id=None):
                 "modifier": roll.modifier, "total": roll.total, "mode": roll.mode,
             }
             if index == 0:
-                for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon"):
+                for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
+                             "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "frenzy":
@@ -654,6 +684,8 @@ def project_rolls(events, player_id=None):
                     record[spell_id] = True
                 if event.kind == "hex_damage":
                     record["hex"] = True
+                if event.kind == "deflect_attacks":
+                    record["deflect_attacks"] = True
                 if cover := event.payload.get("cover_bonus"):
                     record["cover_bonus"] = cover
                 if event.kind == "attack_hit":

@@ -94,6 +94,7 @@ CLASSES = {
     "paladin": {"hit_die": 10, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
     "ranger": {"hit_die": 10, "saving_throws": ("str", "dex"), "spell_ability": "wis"},
     "warlock": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
+    "monk": {"hit_die": 8, "saving_throws": ("str", "dex")},
 }
 
 EQUIPMENT = {
@@ -118,6 +119,9 @@ WEAPONS = {
     "longbow": {"name": "长弓", "range_ft": 150, "long_range_ft": 600, "damage": "1d8",
                 "damage_type": "piercing", "ability": "dex"},
 }
+
+# The implemented weapons that are simple melee or light martial melee.
+MONK_WEAPONS = frozenset({"dagger", "handaxe", "javelin", "mace", "quarterstaff", "shortsword"})
 
 MONSTERS = {
     "goblin_warrior": {
