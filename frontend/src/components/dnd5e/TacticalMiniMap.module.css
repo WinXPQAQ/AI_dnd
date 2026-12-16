@@ -181,6 +181,20 @@
   stroke-dasharray: 3 1.5;
 }
 
+.areaSilence {
+  fill: rgba(129, 140, 248, 0.26);
+  stroke: rgba(165, 180, 252, 0.86);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 2;
+}
+
+.areaSpikeGrowth {
+  fill: rgba(101, 163, 13, 0.28);
+  stroke: rgba(163, 230, 53, 0.86);
+  stroke-width: 1.25;
+  stroke-dasharray: 3 1.5;
+}
+
 .markedRing {
   fill: none;
   stroke: #76ebaa;

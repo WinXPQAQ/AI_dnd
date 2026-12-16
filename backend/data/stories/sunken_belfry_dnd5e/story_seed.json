@@ -96,7 +96,10 @@
       "m23_rules": true,
       "level5_door_id": "sanctum_door",
       "m24_rules": true,
-      "m25_rules": true
+      "m25_rules": true,
+      "m26_rules": true,
+      "first_dawn_sec": 28800,
+      "dawn_interval_sec": 86400
     },
     "clock_sec": 0,
     "auto_monsters": true,
@@ -168,7 +171,7 @@
           "偏室",
           "守钟人室"
         ],
-        "scene": "干燥的石砖小屋内灯火微弱，木案上放着一枚值房黄铜钥匙、一只值房灯油壶与一瓶治疗药水。",
+        "scene": "干燥的石砖小屋内灯火微弱，木案上放着一枚值房黄铜钥匙、一只值房灯油壶与一瓶治疗药水，架格深处横着一根刻满星纹的魔法飞弹魔杖（9,6）。",
         "light": "bright",
         "bounds": [
           [
@@ -777,6 +780,33 @@
         "weight_lb": 2.0,
         "magical": true,
         "worn_by": null
+      },
+      "wand_of_magic_missiles": {
+        "id": "wand_of_magic_missiles",
+        "equipment_id": "wand_of_magic_missiles",
+        "name": "魔法飞弹魔杖",
+        "aliases": [
+          "魔法飞弹魔杖",
+          "飞弹魔杖",
+          "魔杖",
+          "wand_of_magic_missiles",
+          "wand of magic missiles"
+        ],
+        "weight_lb": 1.0,
+        "magical": true,
+        "rarity": "uncommon",
+        "requires_attunement": false,
+        "wand": true,
+        "charges": 7,
+        "max_charges": 7,
+        "max_charges_per_use": 3,
+        "recharges_at_dawn": true,
+        "holder": "bell_vestry",
+        "zone": "bell_vestry",
+        "pos": [
+          9,
+          6
+        ]
       }
     },
     "encounters": {

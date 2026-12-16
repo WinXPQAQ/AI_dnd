@@ -521,8 +521,11 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
         return None
     pid = str(pending.get("pending_id", ""))
     options = pending.get("options", ())
+    m26_enabled = (state.get("meta") or {}).get("m26_rules") is True
+    if m26_enabled and pending.get("responder_id", "pc") != "pc":
+        return None
     lighting_enabled = bool(((state.get("grid") or {}).get("lighting") or {}).get("enabled"))
-    strict_window = bool(state.get("companion_id")) or lighting_enabled or any(
+    strict_window = m26_enabled or bool(state.get("companion_id")) or lighting_enabled or any(
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
             "cutting_words", "cutting_words_attack", "cutting_words_damage", "alert_initiative_swap",
@@ -680,11 +683,11 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
-        # M22/M23/M24/M25 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
-        # meta.m23_rules, level5_door_id, meta.m24_rules, meta.m25_rules, alignment/ancestry/base_shield,
-        # died_at_sec, revivify_diamond, or M22/M23/M24/M25 magic loot (greater_healing_potion /
-        # cloak_of_protection / stone_of_good_luck / mace_plus_1 / shield_plus_1 / ring_of_protection)
-        # onto existing saves. Legacy saves remain byte-for-byte compatible.
+        # M22/M23/M24/M25/M26 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
+        # meta.m23_rules, level5_door_id, meta.m24_rules, meta.m25_rules, meta.m26_rules, first_dawn_sec,
+        # dawn_interval_sec, alignment/ancestry/base_shield, died_at_sec, revivify_diamond, or M22-M26 magic
+        # loot (greater_healing_potion / cloak_of_protection / stone_of_good_luck / mace_plus_1 / shield_plus_1 /
+        # ring_of_protection / wand_of_magic_missiles) onto existing saves. Legacy saves remain byte-for-byte compatible.
         seed_traps = self.dnd_seed.get("traps") or {}
         if seed_traps:
             existing_traps = self.state.setdefault("traps", {})
@@ -700,7 +703,10 @@ class Dnd5eEngine:
                 and isinstance(seed_zones.get(zid), dict)
                 and seed_zones[zid].get("scene")
             ):
-                zones[zid]["scene"] = seed_zones[zid]["scene"]
+                if zid == "bell_vestry" and "wand_of_magic_missiles" not in (self.state.get("objects") or {}):
+                    zones[zid]["scene"] = "干燥的石砖小屋内灯火微弱，木案上放着一枚值房黄铜钥匙、一只值房灯油壶与一瓶治疗药水。"
+                else:
+                    zones[zid]["scene"] = seed_zones[zid]["scene"]
         if isinstance(pc, dict):
             class_id = pc.get("class_id")
             class_name = pc.get("class_name")
@@ -919,6 +925,8 @@ class Dnd5eEngine:
                 return f"魔法 +{obj['attack_bonus_mod']}"
             if obj.get("magical") and obj.get("shield"):
                 return "已装备·AC+3" if obj.get("worn_by") == "pc" else "魔法盾牌·未装备"
+            if obj.get("wand") and isinstance(obj.get("charges"), int):
+                return f"充能 {obj['charges']}/{obj.get('max_charges', 7)}"
             if obj.get("equipment_id") == "revivify_diamond":
                 return "300gp 耗材"
             return f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""

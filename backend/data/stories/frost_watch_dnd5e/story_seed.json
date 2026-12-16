@@ -166,7 +166,10 @@
       "m23_rules": true,
       "level5_door_id": "north_door",
       "m24_rules": true,
-      "m25_rules": true
+      "m25_rules": true,
+      "m26_rules": true,
+      "first_dawn_sec": 28800,
+      "dawn_interval_sec": 86400
     },
     "clock_sec": 0,
     "auto_monsters": true,

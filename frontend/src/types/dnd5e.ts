@@ -71,6 +71,9 @@ export interface DndRollRecord {
   haste?: boolean;
   cunning_strike?: boolean;
   ring_of_protection?: boolean;
+  lightning_bolt?: boolean;
+  spike_growth?: boolean;
+  wand_of_magic_missiles?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -149,6 +152,8 @@ export interface DndActorSheet {
   max_hp: number;
   normal_max_hp?: number;
   max_hp_reduction?: number;
+  aid_bonus?: number;
+  aid_remaining_sec?: number;
   temp_hp?: number;
   ac: number;
   spell_save_dc?: number | null;
@@ -234,6 +239,9 @@ export interface DndTacticalCell {
   fireball_ok?: boolean;
   hypnotic_pattern_ok?: boolean;
   tactical_shift_ok?: boolean;
+  lightning_bolt_ok?: boolean;
+  silence_ok?: boolean;
+  spike_growth_ok?: boolean;
 }
 
 export interface DndTacticalBarrier {
@@ -301,6 +309,8 @@ export interface DndTacticalToken {
   can_shake_awake?: boolean;
   can_haste?: boolean;
   can_revivify?: boolean;
+  silenced?: boolean;
+  aid_bonus?: number;
 }
 
 export type DndCompanionStance = 'balanced' | 'guard' | 'aggressive';
@@ -324,6 +334,8 @@ export interface DndCompanionView {
   max_hp?: number;
   normal_max_hp?: number;
   max_hp_reduction?: number;
+  aid_bonus?: number;
+  aid_remaining_sec?: number;
   temp_hp?: number;
   ac?: number;
   speed_ft?: number;
@@ -337,6 +349,7 @@ export interface DndCompanionView {
   charmed_hypnotic?: boolean;
   can_revivify?: boolean;
   can_shake_awake?: boolean;
+  silenced?: boolean;
 }
 
 export interface DndTacticalArea {
@@ -350,6 +363,8 @@ export interface DndTacticalArea {
     | 'entangle'
     | 'moonbeam'
     | 'spirit_guardians'
+    | 'silence'
+    | 'spike_growth'
     | string;
   cells: [number, number][];
   remaining_sec?: number;
@@ -418,6 +433,10 @@ export interface DndMagicItemView {
   can_unequip?: boolean;
   weapon_id?: string;
   weapon_instance_id?: string;
+  wand?: boolean;
+  charges?: number;
+  max_charges?: number;
+  can_use_wand?: boolean;
   summary: string;
 }
 
@@ -538,6 +557,13 @@ export interface Dnd5eView {
   can_hypnotic_pattern?: boolean;
   can_revivify_ally?: boolean;
   can_tactical_shift?: boolean;
+  silenced?: boolean;
+  aid?: { bonus: number; remaining_sec: number } | null;
+  can_lightning_bolt?: boolean;
+  can_silence?: boolean;
+  can_spike_growth?: boolean;
+  can_aid?: boolean;
+  can_aid_ally?: boolean;
   companion?: DndCompanionView | null;
   companion_stance?: DndCompanionStance | string;
   can_change_companion_stance?: boolean;

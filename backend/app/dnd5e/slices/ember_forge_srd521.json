@@ -76,7 +76,10 @@
     "m23_rules": true,
     "level5_door_id": "forge_vault_door",
     "m24_rules": true,
-    "m25_rules": true
+    "m25_rules": true,
+    "m26_rules": true,
+    "first_dawn_sec": 28800,
+    "dawn_interval_sec": 86400
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -161,7 +164,7 @@
         "工匠偏室",
         "工具房"
       ],
-      "scene": "工具架旁摆着一张焦黑木案，案上放着锻炉黄铜钥匙、偏室灯油壶、一瓶治疗药水与一瓶更澄亮的强效治疗药水；架侧收着一件织入银丝的防护斗篷、一枚温润幸运石与一柄铭刻矮人符文的 +1 钉头锤。",
+      "scene": "工具架旁摆着一张焦黑木案，案上放着锻炉黄铜钥匙、偏室灯油壶、一瓶治疗药水与一瓶更澄亮的强效治疗药水；架侧收着一件织入银丝的防护斗篷、一枚温润幸运石、一柄铭刻矮人符文的 +1 钉头锤与一根镶铜魔纹的魔法飞弹魔杖（9,6）。",
       "ambience": "壁炉余光摇曳，铁钳与锤头整齐挂在墙上。",
       "light": "dim",
       "bounds": [
@@ -873,6 +876,33 @@
       "attack_bonus_mod": 1,
       "damage_bonus_mod": 1,
       "worn_by": null
+    },
+    "wand_of_magic_missiles": {
+      "id": "wand_of_magic_missiles",
+      "equipment_id": "wand_of_magic_missiles",
+      "name": "魔法飞弹魔杖",
+      "aliases": [
+        "魔法飞弹魔杖",
+        "飞弹魔杖",
+        "魔杖",
+        "wand_of_magic_missiles",
+        "wand of magic missiles"
+      ],
+      "weight_lb": 1.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "wand": true,
+      "charges": 7,
+      "max_charges": 7,
+      "max_charges_per_use": 3,
+      "recharges_at_dawn": true,
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        9,
+        6
+      ]
     }
   },
   "encounters": {

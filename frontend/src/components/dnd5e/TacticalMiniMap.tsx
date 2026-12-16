@@ -62,6 +62,7 @@ function shortTokenText(label: string, kind: string): string {
   if (label.includes('拉杆') || label.includes('机关')) return '机';
   if (label.includes('灯油') || label.includes('油壶')) return '油';
   if (label.includes('药水')) return '药';
+  if (label.includes('魔杖')) return '杖';
   if (label.includes('手斧') || label.includes('巨斧')) return '斧';
   if (label.includes('匕首')) return '匕';
   if (label.includes('标枪')) return '枪';
@@ -100,6 +101,8 @@ const DISPEL_NAMES = {
   fog_cloud: '云雾术',
   moonbeam: '月华之光',
   spirit_guardians: '灵体守卫',
+  silence: '沉默术',
+  spike_growth: '荆棘丛生',
   grease: '油腻术',
   entangle: '纠缠术',
   spiritual_weapon: '灵体武器',
@@ -143,9 +146,11 @@ function buildTileActions(
   const tracked = tracksTurnEconomy(dnd);
   const isDruid = dnd?.actor.class_name === '德鲁伊';
   const inWildShape = Boolean(dnd?.wild_shape_form);
+  const isSilenced = Boolean(dnd?.silenced);
   const canAct = (!tracked && !isDruid) || Boolean(dnd?.economy.action);
-  const canMagicAct = !inWildShape && canAct;
-  const canDruidMagicAct = !inWildShape && Boolean(dnd?.economy.action);
+  const canAnyMagicAct = !inWildShape && canAct;
+  const canMagicAct = canAnyMagicAct && !isSilenced;
+  const canDruidMagicAct = !inWildShape && !isSilenced && Boolean(dnd?.economy.action);
   const druidSlot1 = lowestAvailableSlotNoAutoWait(dnd, 1);
   const druidSlot2 = lowestAvailableSlotNoAutoWait(dnd, 2);
   const dp1 = upcastPrefix(druidSlot1, 1);
@@ -266,9 +271,27 @@ function buildTileActions(
     if (!pc && !ally && cellInfo?.fireball_ok) {
       chips.push({ label: `施放${p3}火球术`, command: `在(${x},${y})施放${p3}火球术` });
     }
-    if (cellInfo?.hypnotic_pattern_ok && prepared.some((s) => s.includes('催眠图纹'))) {
-      chips.push({ label: `施放${p3}催眠图纹`, command: `在(${x},${y})施放${p3}催眠图纹` });
+    if (cellInfo?.lightning_bolt_ok && prepared.some((s) => s.includes('闪电束'))) {
+      chips.push({ label: `朝(${x},${y})闪电束`, command: `朝(${x},${y})施放${p3}闪电束` });
     }
+  }
+  if (canAnyMagicAct && slot3 !== null && cellInfo?.hypnotic_pattern_ok && prepared.some((s) => s.includes('催眠图纹'))) {
+    chips.push({ label: `施放${p3}催眠图纹`, command: `在(${x},${y})施放${p3}催眠图纹` });
+  }
+  const aidSlot = isDruid ? druidSlot2 : slot2;
+  const aidP2 = isDruid ? dp2 : p2;
+  const canAidMagic = isDruid ? canDruidMagicAct : canMagicAct;
+  if (canMagicAct && slot2 !== null && cellInfo?.silence_ok && prepared.some((s) => s.includes('沉默术'))) {
+    chips.push({ label: `施放${p2}沉默术`, command: `在(${x},${y})施放${p2}沉默术` });
+  }
+  if (canAidMagic && aidSlot !== null && cellInfo?.spike_growth_ok && prepared.some((s) => s.includes('荆棘丛生'))) {
+    chips.push({ label: `施放${aidP2}荆棘丛生`, command: `在(${x},${y})施放${aidP2}荆棘丛生` });
+  }
+  if (pc && canAidMagic && aidSlot !== null && dnd?.can_aid) {
+    if (dnd.can_aid_ally) {
+      chips.push({ label: `${aidP2}援助术 · 全队`, command: `给全队施放${aidP2}援助术` });
+    }
+    chips.push({ label: `${aidP2}援助术 · 自身`, command: `给自己施放${aidP2}援助术` });
   }
   if (!pc && !ally && !hostile && cellInfo?.tactical_shift_ok && dnd?.can_tactical_shift) {
     chips.push({ label: `回气战术转移(${x},${y})`, command: `回气并战术转移到(${x},${y})` });
@@ -281,6 +304,15 @@ function buildTileActions(
     }
     if (dnd?.economy.haste_action && distFt <= 5 && !inWildShape) {
       chips.push({ label: '加速动作攻击', command: `用加速动作攻击${hostile.label}` });
+    }
+    const usableWand = (dnd?.magic_items ?? []).find(
+      (it) => it.wand && it.can_use_wand && (it.charges ?? 0) >= 1,
+    );
+    if (usableWand && distFt <= 120) {
+      chips.push({
+        label: '魔杖飞弹(1充)',
+        command: `使用魔法飞弹魔杖消耗1充能攻击${hostile.label}`,
+      });
     }
     const hpNote =
       typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
@@ -656,6 +688,12 @@ function buildTileActions(
       chips.push({
         label: `${p3}加速术`,
         command: `对${ally.label}施放${p3}加速术`,
+      });
+    }
+    if (canAidMagic && aidSlot !== null && dnd?.can_aid_ally) {
+      chips.push({
+        label: `${aidP2}援助术`,
+        command: `给${ally.label}施放${aidP2}援助术`,
       });
     }
     if (canAct && ally.can_shake_awake) {
@@ -1276,9 +1314,13 @@ export function TacticalMiniMap({
                             ? styles.areaMoonbeam
                             : area.kind === 'spirit_guardians'
                               ? styles.areaSpiritGuardians
-                              : area.kind === 'oil'
-                                ? styles.areaOil
-                                : styles.areaGrease;
+                              : area.kind === 'silence'
+                                ? styles.areaSilence
+                                : area.kind === 'spike_growth'
+                                  ? styles.areaSpikeGrowth
+                                  : area.kind === 'oil'
+                                    ? styles.areaOil
+                                    : styles.areaGrease;
               const areaName =
                 area.kind === 'burning_oil'
                   ? '燃烧灯油'
@@ -1294,9 +1336,13 @@ export function TacticalMiniMap({
                             ? '月华之光（5ft 光柱·体质豁免 2d10 光耀）'
                             : area.kind === 'spirit_guardians'
                               ? `灵体守卫（15ft 散发·敌方移速减半·感知豁免 ${dnd?.spirit_guardians?.dice ?? '3d8'}）`
-                              : area.kind === 'oil'
-                                ? '地面灯油'
-                                : '油腻术（困难地形·不可燃）';
+                              : area.kind === 'silence'
+                                ? '沉默术（20ft 球形静默·耳聋·免雷鸣·禁V成分法术）'
+                                : area.kind === 'spike_growth'
+                                  ? '荆棘丛生（20ft 困难地形·每行进 5ft 受 2d4 穿刺伤）'
+                                  : area.kind === 'oil'
+                                    ? '地面灯油'
+                                    : '油腻术（困难地形·不可燃）';
               return (
                 <rect
                   key={`a-${idx}-${x}-${y}`}
@@ -1389,6 +1435,8 @@ export function TacticalMiniMap({
                 typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
                 tok.dead ? '已阵亡' : '',
                 tok.hypnotized ? '催眠失能' : '',
+                tok.silenced ? '沉默中' : '',
+                (tok.aid_bonus ?? 0) > 0 ? `援助 +${tok.aid_bonus} 上限` : '',
                 tok.concentration ? `专注：${tok.concentration.spell_name}` : '',
                 tok.bardic_inspiration ? `持有诗人激励 d${tok.bardic_inspiration.die}` : '',
                 isBrazierTok ? (tok.lit ? '已点燃（明亮10ft/微光15ft）' : '已熄灭') : '',

@@ -302,8 +302,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       return text ? [{ label: text, text, kind: 'inspect' }] : [];
     }
     const tracked = tracksTurnEconomy(dnd);
-    const canMagicAct = !tracked || dnd.economy.action;
-    const canMainAct = canMagicAct || Boolean(dnd.economy.extra_action);
+    const isSilenced = Boolean(dnd.silenced);
+    const canAction = !tracked || dnd.economy.action;
+    const canMagicAct = canAction && !isSilenced;
+    const canMainAct = canAction || Boolean(dnd.economy.extra_action);
     const canWeaponAct = canMainAct || Boolean(dnd.economy.attack_action_remaining);
     const canBonusAct = !tracked || dnd.economy.bonus_action;
     const features = dnd.features ?? [];
@@ -347,6 +349,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[bardHealingSlot] ?? `${bardHealingSlot}环`)
         : '';
     const hasBardHealingWord =
+      !isSilenced &&
       Boolean(dnd.economy.bonus_action) &&
       prepared.some((s) => s.includes('治疗真言')) &&
       bardHealingSlot !== null;
@@ -360,9 +363,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       druidSlot2 && druidSlot2 > 2
         ? ({ 3: '三环', 4: '四环', 5: '五环' }[druidSlot2] ?? `${druidSlot2}环`)
         : '';
-    const canDruidMagic = !inWildShape && Boolean(dnd.economy.action);
+    const canDruidMagic = !inWildShape && !isSilenced && Boolean(dnd.economy.action);
     const hasDruidHealingWord =
       !inWildShape &&
+      !isSilenced &&
       Boolean(dnd.economy.bonus_action) &&
       prepared.some((s) => s.includes('治疗真言')) &&
       druidSlot1 !== null;
@@ -1164,6 +1168,23 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
           kind: 'combat_attack',
         });
       }
+      const usableWandCombat = (dnd.magic_items ?? []).find(
+        (it) => it.wand && it.can_use_wand && (it.charges ?? 0) >= 1,
+      );
+      if (usableWandCombat && hasteTarget && distFtTo(hasteTarget.pos) <= 120 && chips.length < 4) {
+        chips.push({
+          label: `魔杖飞弹(1充) → ${hasteTarget.label}`,
+          text: `使用魔法飞弹魔杖消耗1充能攻击${hasteTarget.label}`,
+          kind: 'combat_attack',
+        });
+      }
+      if (dnd.can_aid && !dnd.aid && chips.length < 4) {
+        chips.push({
+          label: dnd.can_aid_ally ? '给全队施放援助术' : '给自己施放援助术',
+          text: dnd.can_aid_ally ? '给全队施放援助术' : '给自己施放援助术',
+          kind: 'upgrade',
+        });
+      }
       if (dnd.companion?.visible && dnd.companion.can_shake_awake && chips.length < 4) {
         chips.unshift({
           label: `摇醒${dnd.companion.name}`,
@@ -1958,6 +1979,7 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         (t.id === 'cloak_of_protection' ||
           t.id === 'stone_of_good_luck' ||
           t.id === 'ring_of_protection' ||
+          t.id === 'wand_of_magic_missiles' ||
           t.id === 'mace_plus_1' ||
           t.id === 'shield_plus_1' ||
           t.requires_attunement) &&

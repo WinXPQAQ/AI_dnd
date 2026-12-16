@@ -361,6 +361,21 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     守护戒指 +1
                   </span>
                 )}
+                {roll.lightning_bolt && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-lightning-bolt">
+                    闪电束
+                  </span>
+                )}
+                {roll.spike_growth && (
+                  <span className={styles.rangerPill} data-testid="dnd-roll-spike-growth">
+                    荆棘丛生
+                  </span>
+                )}
+                {roll.wand_of_magic_missiles && (
+                  <span className={styles.sorcererPill} data-testid="dnd-roll-wand-missiles">
+                    飞弹魔杖
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

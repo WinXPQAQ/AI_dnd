@@ -99,7 +99,8 @@ export function DndStatusHud({
   const hpPct = actor.max_hp > 0 ? Math.max(0, Math.min(100, (actor.hp / actor.max_hp) * 100)) : 0;
   // The HUD sees the reduced cap, not the source of a hidden attack.
   const reduction = actor.max_hp_reduction ?? 0;
-  const originalMaxHp = actor.normal_max_hp ?? actor.max_hp + reduction;
+  const aidBonus = actor.aid_bonus ?? 0;
+  const originalMaxHp = actor.normal_max_hp ?? actor.max_hp + reduction - aidBonus;
   const dead = actor.max_hp === 0 || conditions.some((condition) => condition.id === 'dead');
   const lossLabel = actor.max_hp === 0 ? '上限归零' : `上限-${reduction}`;
   const lossTitle = `生命${lossLabel}（原上限 ${originalMaxHp}，${dead ? '已死亡' : '完成长休后恢复'}）`;
@@ -208,6 +209,15 @@ export function DndStatusHud({
               title={lossTitle}
             >
               {lossLabel}（{dead ? '已死亡' : '长休复原'}）
+            </span>
+          )}
+          {aidBonus > 0 && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-hp-aid-bonus"
+              title={`援助术：生命上限与当前生命 +${aidBonus}${typeof actor.aid_remaining_sec === 'number' ? `（剩余 ${Math.ceil(actor.aid_remaining_sec / 60)} 分钟）` : ''}`}
+            >
+              援助 +{aidBonus}
             </span>
           )}
 
@@ -534,6 +544,24 @@ export function DndStatusHud({
                   上限-{dnd.companion.max_hp_reduction}
                 </span>
               )}
+              {(dnd.companion.aid_bonus ?? 0) > 0 && (
+                <span
+                  className={styles.companionInspBadge}
+                  data-testid="dnd-companion-aid-bonus"
+                  title={`援助术：战友生命上限 +${dnd.companion.aid_bonus}`}
+                >
+                  援助+{dnd.companion.aid_bonus}
+                </span>
+              )}
+              {dnd.companion.silenced && (
+                <span
+                  className={styles.companionDownBadge}
+                  data-testid="dnd-companion-silenced"
+                  title="沉默区内：耳聋、免疫雷鸣伤害、禁施带言语(V)成分法术"
+                >
+                  沉默中
+                </span>
+              )}
               {typeof dnd.companion.ac === 'number' && (
                 <span className={styles.companionAc}>
                   <Shield size={11} aria-hidden="true" />
@@ -683,6 +711,8 @@ export function DndStatusHud({
         dnd.spirit_guardians ||
         dnd.hasted ||
         dnd.haste_lethargy ||
+        dnd.silenced ||
+        dnd.aid ||
         dnd.death_save_tally ||
         dnd.stable ||
         dnd.attunement ||
@@ -861,6 +891,25 @@ export function DndStatusHud({
               title="加速术反噬：失能且速度归零，无法移动或采取动作/附赠/反应直至你下一回合结束"
             >
               加速反噬 · 失能/0速
+            </span>
+          )}
+          {dnd.silenced && (
+            <span
+              className={styles.rageBadge}
+              data-testid="dnd-silenced-badge"
+              title="处于沉默术区域内：耳聋、免疫雷鸣伤害、无法施放含言语(V)成分的法术（反制法术、催眠图纹、次级幻象与无成分魔杖不受限）"
+            >
+              沉默区内 · 禁V/耳聋/免雷鸣
+            </span>
+          )}
+          {dnd.aid && (
+            <span
+              className={styles.rangerBadge}
+              data-testid="dnd-aid-badge"
+              title={`援助术生效中：生命上限与当前生命 +${dnd.aid.bonus}（剩余 ${Math.ceil(dnd.aid.remaining_sec / 60)} 分钟，无专注）`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              援助术 +{dnd.aid.bonus} HP · {Math.ceil(dnd.aid.remaining_sec / 60)}m
             </span>
           )}
           {dnd.pact_magic && (
@@ -1147,6 +1196,21 @@ export function DndStatusHud({
                           {it.can_unequip ? `卸下${it.name}` : `装备${it.name}`}
                         </button>
                       ))}
+                </div>
+              )}
+            {dnd.magic_items &&
+              dnd.magic_items.some((it) => it.wand) && (
+                <div className={styles.sheetLine} data-testid="dnd-sheet-wand-row">
+                  <span className={styles.sheetKey}>充能魔杖</span>
+                  <span>
+                    {dnd.magic_items
+                      .filter((it) => it.wand)
+                      .map(
+                        (it) =>
+                          `${it.name}（充能 ${it.charges ?? 0}/${it.max_charges ?? 7}${it.summary ? ` · ${it.summary}` : ''}）`,
+                      )
+                      .join(' · ')}
+                  </span>
                 </div>
               )}
             {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
