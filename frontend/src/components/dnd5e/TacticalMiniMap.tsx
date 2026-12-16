@@ -9,6 +9,7 @@ import {
   canOfferShieldOfFaith,
   explicitSlotZh,
   hasLegalShovePushCell,
+  hasteRecoveryCommand,
   isGrateCell,
   lowestAvailableSlot,
   lowestAvailableSlotNoAutoWait,
@@ -121,7 +122,8 @@ function buildTileActions(
   const [x, y] = pos;
   const chips: TileChip[] = [];
   const hostile = tokensAtCell.find((t) => t.kind === 'hostile');
-  const ally = tokensAtCell.find((t) => t.kind === 'ally');
+  const ally = tokensAtCell.find((t) => t.kind === 'ally' && !t.dead);
+  const fallen = tokensAtCell.find((t) => t.kind === 'ally' && t.dead && t.can_revivify);
   const pc = tokensAtCell.find((t) => t.kind === 'pc');
   const objectsAtCell = tokensAtCell.filter((t) => t.kind === 'object');
   const obj = objectsAtCell[0];
@@ -229,8 +231,24 @@ function buildTileActions(
     };
   }
 
+  if (dnd?.haste_lethargy) {
+    const command = hasteRecoveryCommand(dnd);
+    return {
+      title: '加速反噬 · 失能，速度为 0',
+      chips: command ? [{ label: command, command }] : [],
+      note: command ? undefined : '请在状态栏结束回合。',
+    };
+  }
+
   // Keep authorized spell targets accessible under creatures, loot and the normal tile chip cap.
   if (canMagicAct && slot3 !== null) {
+    // A visible corpse can share its square with a living creature.
+    if (fallen) {
+      chips.push({ label: `${p3}回生术 · ${fallen.label}`, command: `对${fallen.label}施放${p3}回生术` });
+    }
+    if (pc?.can_haste) {
+      chips.push({ label: `${p3}加速术 · 自身`, command: `给自己施放${p3}加速术` });
+    }
     if (pc?.dispel_ok) {
       chips.push({ label: '对自己解除魔法', command: '对自己施放解除魔法' });
     }
@@ -258,13 +276,19 @@ function buildTileActions(
   const spellCount = chips.length;
 
   if (hostile) {
+    if (canAct && hostile.can_shake_awake) {
+      chips.push({ label: `摇醒${hostile.label}`, command: `摇醒${hostile.label}` });
+    }
+    if (dnd?.economy.haste_action && distFt <= 5 && !inWildShape) {
+      chips.push({ label: '加速动作攻击', command: `用加速动作攻击${hostile.label}` });
+    }
     const hpNote =
       typeof hostile.hp === 'number' && typeof hostile.max_hp === 'number'
         ? ` · HP ${hostile.hp}/${hostile.max_hp}`
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.hypnotized ? ' · 催眠失能' : ''}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (cellInfo?.lands_aid_ok && dnd?.can_lands_aid) {
       const pcInSphere = (pcPos[0] - x) ** 2 + (pcPos[1] - y) ** 2 <= 4;
@@ -632,12 +656,6 @@ function buildTileActions(
       chips.push({
         label: `${p3}加速术`,
         command: `对${ally.label}施放${p3}加速术`,
-      });
-    }
-    if (canMagicAct && ally.can_revivify && slot3 !== null) {
-      chips.push({
-        label: `${p3}回生术`,
-        command: `对${ally.label}施放${p3}回生术`,
       });
     }
     if (canAct && ally.can_shake_awake) {
@@ -1095,6 +1113,8 @@ export function TacticalMiniMap({
       typeof tok.hp !== 'number' ||
       tok.hp > 0,
   );
+  const corpse = map.tokens.find((tok) => tok.kind === 'ally' && tok.dead && tok.can_revivify);
+  const drawableTokens = corpse ? [corpse, ...livingTokens] : livingTokens;
   const pcToken = livingTokens.find((t) => t.kind === 'pc');
   const interactive = Boolean(onPrefillCommand && !busy);
 
@@ -1116,7 +1136,7 @@ export function TacticalMiniMap({
       ? buildTileActions(
           activeSelected,
           chebyshevFt(pcToken.pos, activeSelected, map.cell_ft || 5),
-          livingTokens.filter(
+          drawableTokens.filter(
             (t) => t.pos[0] === activeSelected[0] && t.pos[1] === activeSelected[1],
           ),
           dnd,
@@ -1350,23 +1370,25 @@ export function TacticalMiniMap({
           })}
 
           {/* Tokens: traps & objects first, then summons, then living actors so PC/enemies sit cleanly on top */}
-          {[...livingTokens]
+          {[...drawableTokens]
             .sort((a, b) => {
               const rank = (k: string) =>
                 k === 'trap' ? 0 : k === 'object' ? 1 : k === 'summon' ? 2 : k === 'hostile' ? 3 : 4;
-              return rank(a.kind) - rank(b.kind);
+              return (a.dead ? 2 : rank(a.kind)) - (b.dead ? 2 : rank(b.kind));
             })
             .map((tok) => {
               const [x, y] = tok.pos;
               const { rx, ry } = toRect(x, y);
               const cx = rx + CELL_SIZE / 2;
               const cy = ry + CELL_SIZE / 2;
-              const glyph = shortTokenText(tok.label, tok.kind);
+              const glyph = tok.dead ? '亡' : shortTokenText(tok.label, tok.kind);
               const isBrazierTok =
                 tok.kind === 'object' && (tok.object_kind === 'brazier' || /火盆|炭盆/.test(tok.label));
               const tooltip = [
                 `${tok.label} (${x},${y})`,
                 typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
+                tok.dead ? '已阵亡' : '',
+                tok.hypnotized ? '催眠失能' : '',
                 tok.concentration ? `专注：${tok.concentration.spell_name}` : '',
                 tok.bardic_inspiration ? `持有诗人激励 d${tok.bardic_inspiration.die}` : '',
                 isBrazierTok ? (tok.lit ? '已点燃（明亮10ft/微光15ft）' : '已熄灭') : '',

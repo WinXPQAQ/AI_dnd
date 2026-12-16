@@ -535,7 +535,12 @@ def companion_command(turn, actor):
     if m25_enabled(state) and turn.speed(actor):
         origin = position(row["pos"])
         friends = turn.friendly_cells(actor)
-        if origin in friends:
+        # Revivify can also bring a companion back under a hostile. Never
+        # disclose an unseen occupant by changing the companion's route.
+        shared = any(key != actor and other.get("pos") == row["pos"] and not other.get("dead")
+                     and turn.visible(key) and actor_visible(state, turn.grid, actor, key)
+                     for key, other in turn.actors.items())
+        if origin in friends or shared:
             exits = [(cost, cell) for cell in _safe_party_cells(turn) - friends
                      if (cost := turn.step_cost(actor, origin, cell)) is not None
                      and cost <= row["resources"]["movement_ft"]]

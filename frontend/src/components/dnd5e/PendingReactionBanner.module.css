@@ -114,3 +114,26 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Keep all non-movement decisions reachable even with dozens of legal squares. */
+.withdrawTitle {
+  margin: 8px 0 5px;
+  font-size: 0.8rem;
+  color: #f4d27a;
+}
+
+.destinations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));
+  gap: 5px;
+  max-height: min(130px, 14dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.destinations .optionBtn {
+  min-height: 40px;
+  padding: 4px;
+  font-variant-numeric: tabular-nums;
+}

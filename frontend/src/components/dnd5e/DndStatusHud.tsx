@@ -849,7 +849,9 @@ export function DndStatusHud({
               title={`加速术生效中（剩余 ${dnd.hasted.remaining_sec} 秒，移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作；结束时将陷入昏睡反噬至下回合末）`}
             >
               <Sparkles size={11} aria-hidden="true" />
-              加速术 +2AC/×2速 · {dnd.hasted.remaining_sec}s
+              {dnd.hasted.target_name && dnd.hasted.target_name !== actor.name
+                ? `${dnd.hasted.target_name}加速中`
+                : '加速术 +2AC/×2速'} · {dnd.hasted.remaining_sec}s
             </span>
           )}
           {dnd.haste_lethargy && (

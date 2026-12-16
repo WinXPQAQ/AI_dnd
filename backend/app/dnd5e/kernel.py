@@ -2288,7 +2288,8 @@ class _Turn:
             if current:
                 self.end_encounter(actor, "defeat")
             ally = encounter.companion(self.state)
-            if ally is None:
+            # A lost companion's private death save cannot select a public ending.
+            if ally is None or (m25_enabled(self.state) and not self.visible("ally")):
                 ending = {"id": "pc_defeated", "outcome": "defeat", "title": "冒险战败",
                           "text": f"{self.name(actor)}已经阵亡。"}
             elif "dead" in self.conditions("ally"):
@@ -2326,6 +2327,29 @@ class _Turn:
             self.state["ending"] = ending
             self.event("adventure_completed", actor, ending_id=ending["id"], summary=ending["text"])
 
+    def quiet_door_rescue(self, actor, current, hostiles):
+        # A visible companion can step through a doorway to tend the stable
+        # player, then be forced back to the same square with neither side
+        # able to engage. Only a complete, otherwise idle rotation counts.
+        if (not self.combat() or self.current_actor() != actor or self.state.get("hostile_opener")
+                or self.grid.hazards or self.effects or not hostiles or not self.actors["ally"]["hp"]
+                or hostiles != encounter.undefeated_hostiles(self.state, current["roster"])
+                or not set(hostiles).issubset(current["order"])
+                or any(not self.visible(other) or self.conditions(other) & _NO_ACTION
+                       for other in hostiles)):
+            return False
+        started = [e.actor_id for e in self.events if e.kind == "turn_started"]
+        if not started or started[-1] != actor or sorted(started) != sorted(current["order"]):
+            return False
+        steps = [e for e in self.events if e.kind != "turn_started"]
+        if len(steps) != 2 or not all(e.public and e.actor_id == "ally" and e.kind == "moved" for e in steps):
+            return False
+        first, last = (e.payload for e in steps)
+        return (first["from_pos"] == last["to_pos"] == self.actors["ally"]["pos"]
+                and first["to_pos"] == last["from_pos"]
+                and any(edge.get("kind") == "door" and not edge.get("closed")
+                        and first["to_pos"] in edge["cells"] for edge in self.state["grid"]["edges"]))
+
     def settle_party_withdrawal(self, actor, current):
         from .monster_ai import _automated_hostile
 
@@ -2352,8 +2376,9 @@ class _Turn:
                         or event.kind not in ("death_save", "healed", "stable_recovered")):
                     return
         elif self.actors["ally"]["hp"] != 0 or not self.actors["ally"].get("stable"):
-            self.settle_solo_withdrawal(actor)
-            return
+            if not (m25_enabled(self.state) and self.quiet_door_rescue(actor, current, hostiles)):
+                self.settle_solo_withdrawal(actor)
+                return
         if self.state.get("auto_monsters") and all(
             _automated_hostile(self.state, other, self.actors[other]) for other in hostiles
         ):
@@ -7742,7 +7767,9 @@ class _Turn:
                 self.add_effect("hypnotic_pattern", actor, [person], pattern_parent=parent,
                                 conditions=["charmed", "incapacitated"], event_target=person,
                                 public=person in cast_view, cast_level=slot)
-            for person in failed:
+            # Everyone failed simultaneously. Resolve the caster last, since
+            # dropping this concentration removes every target's incapacity.
+            for person in sorted(failed, key=lambda target: target == actor):
                 self.end_incapacitated_effects(person)
 
     def end_hypnotic_pattern(self, target, reason, *, public=True):

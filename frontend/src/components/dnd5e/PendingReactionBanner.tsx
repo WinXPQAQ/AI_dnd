@@ -20,6 +20,24 @@ export function PendingReactionBanner({
   busy,
   onSelectOption,
 }: PendingReactionBannerProps) {
+  // Only display the destinations that were issued with this window.
+  const isWithdrawal = (opt: DndPendingOption) =>
+    opt.command_kind === 'cunning_strike' && opt.option_id.startsWith('cunning_strike_withdraw:');
+  const withdrawals = pending.options.filter(isWithdrawal);
+  const button = (opt: DndPendingOption) => (
+    <button
+      key={opt.option_id}
+      type="button"
+      className={styles.optionBtn}
+      disabled={busy}
+      onClick={() => onSelectOption(opt)}
+      data-testid={`dnd-pending-opt-${opt.option_id}`}
+      aria-label={isWithdrawal(opt) ? opt.label : undefined}
+    >
+      {isWithdrawal(opt) ? opt.label.replace(/^撤退至（(.*)）（少掷 1d6）$/, '$1') : optionLabel(opt)}
+    </button>
+  );
+
   return (
     <section
       className={styles.banner}
@@ -55,19 +73,22 @@ export function PendingReactionBanner({
       </div>
       <p className={styles.prompt}>{pending.prompt}</p>
       <div className={styles.actions}>
-        {pending.options.map((opt) => (
-          <button
-            key={opt.option_id}
-            type="button"
-            className={styles.optionBtn}
-            disabled={busy}
-            onClick={() => onSelectOption(opt)}
-            data-testid={`dnd-pending-opt-${opt.option_id}`}
-          >
-            {optionLabel(opt)}
-          </button>
-        ))}
+        {pending.options.filter((opt) => !isWithdrawal(opt)).map(button)}
       </div>
+      {withdrawals.length > 0 && (
+        <>
+          <p className={styles.withdrawTitle}>撤退至下列一格（少掷 1d6） · {withdrawals.length} 个落点</p>
+          <div
+            key={pending.pending_id}
+            className={styles.destinations}
+            role="group"
+            aria-label="撤退落点"
+            data-testid="dnd-withdraw-destinations"
+          >
+            {withdrawals.map(button)}
+          </div>
+        </>
+      )}
     </section>
   );
 }

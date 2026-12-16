@@ -1353,6 +1353,11 @@ def _m25_combat_facts(facts):
             rows.append((replace(step, kind=feature), summary))
             continue
         for event, summary in group:
+            if event.kind == "adventure_defeated":
+                # Public attunement losses can separate the fatal save from the ending.
+                for index, (save, line) in enumerate(rows):
+                    if save.kind == "death_save" and save.actor_id == event.actor_id and save.payload.get("dead"):
+                        rows[index] = save, line.replace("，已经阵亡。", "。")
             if rows and event.kind == "move_stopped" and summary.endswith("停在原处。"):
                 # A blocked pass through a friendly square can roll the actor
                 # back. Only the public stop, not the last step, fixes the end.

@@ -269,6 +269,12 @@ function pickSafeStepChip(
   return null;
 }
 
+// In turn-based play the HUD already submits the dedicated End Turn action.
+export function hasteRecoveryCommand(dnd: Dnd5eView): string | null {
+  if (!dnd.haste_lethargy || dnd.actor.hp <= 0 || dnd.mode === 'turn_based') return null;
+  return dnd.encounter_status === 'paused' ? '恢复回合制' : '等待6秒';
+}
+
 export function buildSuggestedActions(world: WorldView | null | undefined): SuggestedAction[] {
   if (!world || world.finished || world.probe || world.mode === 'open_trpg') return [];
 
@@ -290,6 +296,10 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         return [{ label: '恢复回合制', text: '恢复回合制', kind: 'inspect' }];
       }
       return [];
+    }
+    if (dnd.haste_lethargy) {
+      const text = hasteRecoveryCommand(dnd);
+      return text ? [{ label: text, text, kind: 'inspect' }] : [];
     }
     const tracked = tracksTurnEconomy(dnd);
     const canMagicAct = !tracked || dnd.economy.action;
