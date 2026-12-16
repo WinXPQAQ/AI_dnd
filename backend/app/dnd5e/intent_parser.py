@@ -13,7 +13,7 @@ from . import minor_illusion
 from .compendium import DEFAULT_RULES
 
 _NUMBERS = {ch: i for i, ch in enumerate("零一二三四五六七八九十")}
-_NUMBERS["两"] = 2
+_NUMBERS.update({"两": 2, "十五": 15})
 _N = r"(?:[0-9]{1,4}|[一二两三四五六七八九十])"
 _POINT = re.compile(r"(?<![\d.-])(-?\d{1,3})\s*[,，]\s*(-?\d{1,3})(?![\d.])")
 _OFFSET = re.compile(rf"(?:向|往|朝)?([东西南北左右上下])(?:方|边)?(?:移动|走|移|退|挪|跨|跳|传送)*({_N})(格|步|英尺|尺)")
@@ -33,7 +33,7 @@ _NAMES = {
     "vault_skeleton": ("祭坛骸骨守卫", "骸骨守卫", "骷髅守卫", "骷髅", "骸骨", "守卫", "骨架"),
     "sealed_scroll": ("封印羊皮纸", "羊皮纸", "密卷", "卷轴"),
 }
-_WEAPONS = {"quarterstaff": "短棍|法杖|木杖|长棍|手杖", "dagger": "匕首|短刀",
+_WEAPONS = {"quarterstaff": "短棍|法杖|木杖|木棍|长棍|手杖", "dagger": "匕首|短刀",
             "handaxe": "手斧", "greataxe": "巨斧", "javelin": "标枪",
             "shortsword": "短剑", "longsword": "长剑", "shortbow": "短弓|弓箭", "longbow": "长弓|弓箭",
             "mace": "钉头锤|战锤", "unarmed": "徒手|拳"}
@@ -113,6 +113,16 @@ _ILLUSION_DOOR = re.compile(r"(?:在|到)([^,，。()]{1,24}?门)(?:口|边|前|
 _OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的油")
 _DRINK = r"(?:喝下?|饮用|饮下?|服用|服下)"
 _SHOVE = r"(?:推倒|推退|推开|推进|推入|推到|推至|推撞|击退)"
+MONK_FEATURES = ("martial_arts", "flurry_of_blows", "patient_defense", "step_of_the_wind")
+_DEFLECT = re.compile(r"拨挡|拨档|格挡攻击|偏转攻击|反制|deflect_?(?:attacks|redirect)|pass_?(?:deflect|redirect)", re.I)
+_MONK = re.compile(
+    rf"武艺|疾风连击|散打技法|扰乱|推击|击倒|坚毅防御|疾步如风|奇异代谢|专注点|点专注|{_DEFLECT.pattern}"
+    rf"|附赠.*(?:徒手|拳|{_GRAB}|{_SHOVE})|{'|'.join(MONK_FEATURES)}", re.I,
+)
+_FOCUS_COST = r"(?:消耗|花费|耗费|花|耗|用|使用)?[1一]点(?:武僧)?专注点?"
+_TECHNIQUES = {"击倒": "topple", "扰乱": "addle", "推击": "push", "击退": "push", "推退": "push", "推": "push"}
+_TECHNIQUE = "(?:" + "|".join(_TECHNIQUES) + ")"
+_PUSH_DISTANCE = re.compile(r"(?<![\d.一二两三四五六七八九十])(?:(15|十五|10|十|5|五)(?:英?尺|ft)|([123一二两三])格)$", re.I)
 _RAY = r"(?:灼热射线|scorching_?ray)"
 _TRAP = r"(?:机械)?(?:绊索(?:陷阱)?|陷阱)"
 _SEARCH = re.compile(
@@ -387,7 +397,7 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         return normalized, None
     # Decisions made after a hit or damage cannot be prepaid in an action tail.
     compact = re.sub(r"\s+", "", normalized)
-    if _SMITE.search(compact) or _REBUKE.search(compact):
+    if _SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact):
         return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
     lead = re.match(r"\s*(?:我\s*)?再", text)
@@ -397,6 +407,13 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         # The attack and its consecration, or the condition to remove, form
         # one instruction. A malformed modifier must not authorize the prefix.
         first, next_part = (re.sub(r"\s+", "", part) for part in (head, tail))
+        # A second strike, technique or payment belongs to the same grant.
+        # Even an invalid qualifier must not leave an executable cheaper prefix.
+        if (match[0].startswith(("并", "再")) and _MONK.search(first + next_part)
+                or _MONK.search(first) and re.match(
+                    rf"(?:再)?(?:第[一二三123](?:击|拳)|{_TECHNIQUE}|{_SHOVE}|{_GRAB}|{_FOCUS_COST}|免费|消耗|花费)",
+                    next_part)):
+            continue
         if (re.search(_HANDS, first, re.IGNORECASE)
                 and re.match(rf"(?:只|仅|再|给自己)*(?:解毒|解除|清除|净化|移除|恢复|回复|治疗|消耗|花费|补充|{_N}点)", next_part)):
             continue
@@ -450,9 +467,14 @@ def warlock_clause(clause):
     return bool(_WARLOCK.search(re.sub(r"\s+", "", clause)))
 
 
+def monk_clause(clause):
+    return bool(_MONK.search(re.sub(r"\s+", "", clause)))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
-                and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause))
+                and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
+                and not monk_clause(clause))
 
 
 @dataclass(frozen=True)
@@ -465,6 +487,13 @@ class TargetRef:
     direct: bool = False
     # Only lamp oil accepts an implicit patch, never as a fallback for an unbound actor.
     ground: str | None = None
+
+
+@dataclass(frozen=True)
+class Strike:
+    target: TargetRef
+    technique: str | None = None
+    push_ft: int | None = None
 
 
 @dataclass(frozen=True)
@@ -502,6 +531,8 @@ class ParsedIntent:
     repel: bool = False
     repel_ft: int | None = None
     ability: str | None = None
+    strikes: tuple[Strike, ...] = ()
+    spend_focus: bool | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -792,7 +823,7 @@ def _target(text, state, action, spell_id, rules):
     if state.get("encounters") and "守卫" in compact and not names:
         return TargetRef(coords=coords)
     weapons = set(pc.get("weapons", () if pc.get("attacks") else ("unarmed",)))
-    if pc.get("class_id") in ("paladin", "barbarian"):
+    if pc.get("class_id") in ("paladin", "barbarian", "monk"):
         weapons.add("unarmed")
     weapons.update(entry["id"].split(":")[0] for entry in pc.get("attacks", ()))
     return TargetRef(
@@ -881,6 +912,113 @@ def _mark_args(compact, state, rules, *, spell_id="hunters_mark"):
     # Leave an unknown name unbound. It must fail with the same feedback as
     # an unseen creature, never resolve to the only visible alternative.
     return dict(args, target=_target(label, state, spell_id, None, rules))
+
+
+def _monk_target(label, state, rules):
+    # Keep an unrecognized label unbound until _opponent checks visibility.
+    # Otherwise refusal text distinguishes unseen creatures from absent ones.
+    return _target(label, state, "weapon_target", None, rules) if label else None
+
+
+def _flurry_strike(part, common, state, rules):
+    """Consume one complete allocation. Only a shared target can be omitted."""
+    feet = None
+    if distance := _PUSH_DISTANCE.search(part):
+        value, cells = distance.groups()
+        feet = 5 * _number(cells) if cells else _number(value)
+        part = part[:distance.start()]
+    # A technique may precede or follow the target, never both.
+    if not part:
+        return Strike(common) if common and feet is None else None
+    part = re.sub(r"^(?:攻击|打击|打|对着?|向|朝|把|将)", "", part)
+    if not part:
+        return None
+    technique = None
+    if suffix := re.search(rf",?(?:并且?)?(?:使用|施加)?({_TECHNIQUE})$", part):
+        technique = _TECHNIQUES[suffix[1]]
+        part = part[:suffix.start()]
+    elif prefix := re.match(_TECHNIQUE, part):
+        technique = _TECHNIQUES[prefix[0]]
+        part = part[prefix.end():]
+    if feet is not None and technique != "push":
+        return None
+    if part:
+        ref = _monk_target(part, state, rules)
+        if not ref or (common and common != ref):
+            return None
+    else:
+        ref = common
+    return Strike(ref, technique, feet) if ref else None
+
+
+def _flurry_args(before, allocation, state, rules):
+    """Expand shorthand only after binding the target and the two strike slots."""
+    common = _monk_target(before, state, rules) if before else None
+    if before and not common:
+        return {}
+    allocation = allocation.removeprefix(",")
+    # Numbered clauses may specify a single rider, e.g. 第二击推击十尺.
+    parts = re.split(r",?(?:第([一二12])(?:击|拳)|先(?=.+再)|再)", allocation)
+    if len(parts) == 1:
+        strike = _flurry_strike(allocation, common, state, rules)
+        return {"strikes": (strike, strike)} if strike else {}
+    if len(parts) not in (3, 5):
+        return {}
+    label = parts[0]
+    if label:
+        if common:
+            return {}
+        common = _monk_target(re.sub(r"^(?:攻击|打击|打|对)", "", label), state, rules)
+        if not common:
+            return {}
+    strikes = [Strike(common) if common else None] * 2
+    for index, (number, part) in enumerate(zip(parts[1::2], parts[2::2])):
+        slot = _number(number) - 1 if number else index
+        if not part or (len(parts) == 5 and slot != index) or (len(parts) == 3 and not number):
+            return {}
+        strikes[slot] = _flurry_strike(part, common, state, rules)
+    return {"strikes": tuple(strikes)} if all(strikes) else {}
+
+
+def _monk_args(compact, state, rules):
+    if _DENY.search(compact) or _DEFLECT.search(compact):
+        return {}
+    lead = rf"{_BONUS_LEAD}(?:使用|用|发动|施展)?"
+    # An explicit point or both effects authorize the enhanced tier. A free
+    # request cannot be combined with either, even after a conjunction.
+    tier = rf"(?:免费|强化(?:版)?|{_FOCUS_COST})"
+    maneuver = re.fullmatch(rf"{lead}(?:({tier}),?)?(?:使用|发动)?(坚毅防御|疾步如风)(.*)", compact)
+    if maneuver:
+        payment, name, effects = maneuver.groups()
+        effects = effects.removeprefix(",")
+        if not payment and (match := re.match(rf"(?:并)?({tier}),?", effects)):
+            payment = match[1]
+            effects = effects[match.end():]
+        defense = name == "坚毅防御"
+        base, extra = ("撤离", "闪避") if defense else ("疾走", "撤离")
+        join = r"(?:并且?|和|及|\+|、|,)?"
+        both = re.fullmatch(rf"{base}{join}{extra}|{extra}{join}{base}", effects)
+        if (effects not in ("", base) and not both) or (payment == "免费" and both):
+            return {}
+        return {"action": "use_feature", "feature_id": "patient_defense" if defense else "step_of_the_wind",
+                "spend_focus": bool(both or payment and payment != "免费")}
+
+    aim = r"(?:向|对着?|朝着?)"
+    flurry = re.fullmatch(
+        rf"{lead}(?:{_FOCUS_COST},?)?(?:{aim}(.+?))?(?:发动|使用|施展|用)?疾风连击(.*)", compact,
+    )
+    if flurry:
+        args = _flurry_args(*flurry.groups(), state, rules)
+        return dict(args, action="use_feature", feature_id="flurry_of_blows") if args else {}
+    # Require a bonus-action marker or 武艺. A plain fist attack remains a main action.
+    strike = r"(?:武艺(?:附赠(?:动作)?)?(?:徒手)?(?:攻击|打击|打|出拳)|徒手(?:攻击|打击|打)|拳打|出拳攻击)"
+    if "附赠" not in compact and "武艺" not in compact:
+        return {}
+    if match := (re.fullmatch(rf"{lead}{strike}{aim}?(.+)", compact)
+                 or re.fullmatch(rf"{lead}{aim}(.+?)(?:使用|用|发动)?(?:附赠(?:动作)?)?{strike}", compact)):
+        if ref := _monk_target(match[1], state, rules):
+            return {"action": "use_feature", "feature_id": "martial_arts", "target": ref}
+    return {}
 
 
 def _blast_args(compact, state, rules):
@@ -1302,6 +1440,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if not text:
         return intent()
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if _MONK.search(compact):
+        return intent(**_monk_args(compact, state, rules))
     if _SMITE.search(compact):
         return intent(spell_id="divine_smite")
     if _REBUKE.search(compact):
