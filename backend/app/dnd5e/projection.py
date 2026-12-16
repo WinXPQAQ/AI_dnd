@@ -29,7 +29,9 @@ from .kernel import (
     attack_action_remaining, dispel_effect_handle, dispel_target_ok, fireball_anchor_ok, m23_enabled, tier_two,
     tier_two_conversion_refusal, weapon_instance,
     m22_enabled, m24_enabled, potion_refusal, private_ally_initiative, shield_equip_refusal,
-    spirit_guardians_cells, worn_shield,
+    spirit_guardians_cells, worn_shield, m25_enabled, haste_action_available, haste_target_refusal,
+    hypnotic_pattern_anchor_ok, revivify_target_refusal, shake_awake_refusal, tactical_shift_refusal,
+    half_speed_paths, shield_in_use,
 )
 
 _CONDITIONS_ZH = {
@@ -43,6 +45,7 @@ _ROLL_LABELS = {
     "counterspell_save": "反制法术豁免", "spirit_guardians_save": "灵体守卫豁免",
     "spirit_guardians_damage": "灵体守卫伤害", "life_drain_save": "生命汲取豁免",
     "ghoul_paralysis_save": "食尸鬼麻痹豁免",
+    "hypnotic_pattern_save": "催眠图纹豁免", "cunning_strike_save": "诡诈打击豁免",
     "fireball_damage": "火球术伤害", "fireball_save": "火球术豁免", "dispel_magic": "解除魔法检定",
     "stunning_strike_save": "震慑击豁免", "sear_undead": "灼烧不死",
     "initiative": "先攻", "attack_hit": "攻击", "attack_missed": "攻击",
@@ -361,7 +364,31 @@ def _inspiration_fields(state, player_id, grid):
             "can_grant_bardic_inspiration": inspiration_refusal(state, grid, player_id, "ally") is None}
 
 
-def _companion_fields(state, player_id, grid):
+def _m25_can_cast(state, player, rules, spell_id):
+    spell = rules.spells.get(spell_id)
+    return (m25_enabled(state) and not state.get("pending") and not state.get("ending")
+            and is_active(state, player) and spell is not None and spell.executable
+            and any(spell_available(state, player, spell_id, spell, slot) for slot in range(3, 10)))
+
+
+def _m25_token_fields(state, player, grid, target, rules, *, ready):
+    if not m25_enabled(state):
+        return {}
+    fields = {}
+    if effect_key(state, target, "hypnotic_pattern"):
+        fields["hypnotized"] = True
+        if ready and shake_awake_refusal(state, grid, player, target) is None:
+            fields["can_shake_awake"] = True
+    if target in (player, "ally") and _m25_can_cast(state, player, rules, "haste"):
+        if haste_target_refusal(state, grid, player, target) is None:
+            fields["can_haste"] = True
+    if (target == "ally" and _m25_can_cast(state, player, rules, "revivify")
+            and revivify_target_refusal(state, grid, player, target) is None):
+        fields["can_revivify"] = True
+    return fields
+
+
+def _companion_fields(state, player_id, grid, rules):
     if (ally := encounters.companion(state)) is None:
         return {}
     visible = bool(actor_visible(state, grid, player_id, "ally"))
@@ -378,6 +405,16 @@ def _companion_fields(state, player_id, grid):
                          can_change_stance=companion_stance_refusal(state, player_id) is None)
     if visible:
         companion.update(_inspiration_fields(state, player_id, grid))
+        if m25_enabled(state):
+            for key in ("haste", "haste_lethargy"):
+                if effect_key(state, "ally", key):
+                    companion["hasted" if key == "haste" else key] = True
+            ready = not (state.get("pending") or state.get("ending")) and is_active(state, player_id)
+            flags = _m25_token_fields(state, player_id, grid, "ally", rules, ready=ready)
+            if flags.pop("hypnotized", False):
+                companion["charmed_hypnotic"] = True
+            flags.pop("can_haste", None)
+            companion.update(flags)
         if m24_enabled(state) and ally.get("level", 1) >= 4:
             companion["level"] = ally["level"]
         zone = state["zones"].get(ally.get("zone"), {})
@@ -518,6 +555,9 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
     if (ready and origin is not None and wave and wave.executable
             and any(spell_available(state, player_id, "thunderwave", wave, slot) for slot in (1, 2))):
         wave_cells = {cell for direction in ("n", "e", "s", "w") for cell in grid.forward_cube_cells(origin, direction)}
+    pattern_available = _m25_can_cast(state, player_id, rules, "hypnotic_pattern")
+    shift_cells = (half_speed_paths(state, grid, player_id)
+                   if tactical_shift_refusal(state, grid, player_id) is None else {})
     new_areas = []
     if can_aid:
         new_areas.append(("lands_aid_ok", origin, 60, 10))
@@ -566,6 +606,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                 row[flag] = False
         if fireball_available and cell in visible:
             row["fireball_ok"] = fireball_anchor_ok(state, grid, player_id, cell)
+        if pattern_available and cell in visible:
+            row["hypnotic_pattern_ok"] = hypnotic_pattern_anchor_ok(state, grid, player_id, cell)
+        if cell in shift_cells:
+            row["tactical_shift_ok"] = True
         cells.append(row)
     if origin is not None and origin not in rendered:
         cells.append({"pos": list(origin), "visibility": "seen", "difficult": False, "obscured": False,
@@ -615,6 +659,7 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             if ally is not None and key == "ally" else {}),
          **({"concentration": concentration_view(row)} if grid.lighting_enabled and row.get("team") == "hostile" else {}),
          **(_companion_token_fields(state, player_id, grid, key, ready, rules) if ally is not None else {}),
+         **_m25_token_fields(state, player_id, grid, key, rules, ready=ready),
          **({"dispel_ok": dispel_target_ok(state, grid, player_id, key)} if dispel_available else {})}
         for key, row in sorted(state["actors"].items())
         if (key == player_id and origin is not None)
@@ -635,7 +680,8 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
             if grid.lighting_enabled and row.get("kind") == "brazier" else {}),
          **({"object_kind": "potion" if row.get("equipment_id") == "potion_of_greater_healing" else "magic_item",
              "equipment_id": row.get("equipment_id"), "requires_attunement": row.get("requires_attunement") is True}
-            if m22_enabled(state) and row.get("equipment_id") in M22_MAGIC_ITEMS else {})}
+            if m22_enabled(state) and (row.get("equipment_id") in M22_MAGIC_ITEMS
+                                       or m25_enabled(state) and row.get("equipment_id") == "ring_of_protection") else {})}
         for key, row in sorted(state["objects"].items())
         if in_view(row) and not row.get("hidden") and not row.get("spent") and not row.get("worn_by")
         and row.get("holder") in (None, row.get("zone"))
@@ -758,6 +804,9 @@ def _m22_fields(state, player, grid, rules):
                 sorcerer=["龙族常备恐惧术与飞行术不在本切片内。"],
                 wizard=["短休记忆法术换备不在本切片内。"],
             )
+        if m25_enabled(state) and tier_two(state, player):
+            notes["fighter"] = ["回气时可以战术转移。武器精通未启用。"]
+            notes["rogue"] = ["偷袭命中后可用诡诈打击绊倒或撤退。"]
         if class_id in notes:
             progression["notes"] = notes[class_id]
         fields["progression"] = progression
@@ -775,7 +824,9 @@ def _m22_fields(state, player, grid, rules):
     for oid, obj in state["objects"].items():
         weapon = weapon_instance(state, player, oid)
         shield = m24_enabled(state) and obj.get("equipment_id") == "shield_plus_1"
-        if ((not weapon and not shield and obj.get("equipment_id") not in M22_MAGIC_ITEMS) or obj.get("holder") != player
+        ring = m25_enabled(state) and obj.get("equipment_id") == "ring_of_protection"
+        if ((not weapon and not shield and not ring and obj.get("equipment_id") not in M22_MAGIC_ITEMS)
+                or obj.get("holder") != player
                 or obj.get("spent") or obj.get("hidden")):
             continue
         item = item_view(oid, obj)
@@ -875,7 +926,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             if item := weapon_instance(state, player_id, oid):
                 weapons.append({"id": "mace", "instance_id": oid, "name": item["name"], "magical": True,
                                 "damage_dice": f"1d{arts_die or 6}", "damage_type": "bludgeoning"})
-    if worn_shield(state, player_id):
+    if shield_in_use(state, player_id):
         weapons = [weapon for weapon in weapons if weapon["id"].split(":", 1)[0] not in TWO_HANDED_WEAPONS]
     sheet["weapons"] = weapons
     initiative = []
@@ -998,6 +1049,24 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
                                              and any(spell_available(state, player_id, "spirit_guardians", spell, slot)
                                                      for slot in range(3, 10))),
             }
+    m25_fields = {}
+    if m25_enabled(state):
+        haste = state["effects"].get(effect_key(state, player_id, "haste")) or owned_effect(state, player_id, "haste")
+        if haste:
+            target = haste["targets"][0]
+            if actor_visible(state, grid, player_id, target):
+                m25_fields["hasted"] = {"remaining_sec": max(0, haste["expires_at_sec"] - clock),
+                                       "target_name": state["actors"][target].get("name", target)}
+        if effect_key(state, player_id, "haste_lethargy"):
+            m25_fields["haste_lethargy"] = True
+        if _m25_can_cast(state, player_id, rules, "haste") and haste_target_refusal(state, grid, player_id, player_id) is None:
+            m25_fields["can_haste"] = True
+        if any(cell.get("hypnotic_pattern_ok") for cell in tactical_map["cells"]):
+            m25_fields["can_hypnotic_pattern"] = True
+        if any(cell.get("tactical_shift_ok") for cell in tactical_map["cells"]):
+            m25_fields["can_tactical_shift"] = True
+        if any(token.get("can_revivify") for token in tactical_map["tokens"]):
+            m25_fields["can_revivify_ally"] = True
     illuminated = [token["id"] for token in tactical_map["tokens"] if token.get("faerie_fire")]
     shapes = wild_shape_uses(actor)
     shape = owned_effect(state, player_id, "wild_shape")
@@ -1035,7 +1104,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         **({"encounter_outcome": latest.get("outcome")} if completed and not current else {}),
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
-        **_companion_fields(state, player_id, grid),
+        **_companion_fields(state, player_id, grid, rules),
+        **m25_fields,
         **_m22_fields(state, player_id, grid, rules),
         **({"lighting_enabled": True} if grid.lighting_enabled else {}),
         **druid,
@@ -1135,6 +1205,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "economy": {
             "action": available and resources["action"], "bonus_action": available and resources["bonus"],
             "extra_action": available and resources.get("extra_action", False),
+            **({"haste_action": haste_action_available(state, player_id)}
+               if m25_enabled(state) and effect_key(state, player_id, "haste") else {}),
             "reaction": available and resources["reaction"],
             "movement_remaining_ft": max(0, resources["movement_ft"]) if speed > 0 else 0, "movement_max_ft": speed,
             **({"attack_action_remaining": remaining_attacks}
@@ -1185,7 +1257,8 @@ def project_rolls(events, player_id=None):
                              "wild_shape", "shillelagh", "help", "pack_tactics", "savage_attacker", "greater_healing",
                              "cloak_of_protection", "stone_of_good_luck", "alert_feat", "fireball", "dispel_magic",
                              "stunning_strike", "uncanny_dodge", "sear_undead", "magical_weapon",
-                             "counterspell", "spirit_guardians", "life_drain", "ghoul_paralysis"):
+                             "counterspell", "spirit_guardians", "life_drain", "ghoul_paralysis",
+                             "hypnotic_pattern", "haste", "cunning_strike", "ring_of_protection"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):

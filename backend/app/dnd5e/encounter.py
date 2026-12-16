@@ -27,6 +27,18 @@ def upgrade(state):
                     break
 
 
+def add_participant(state, actor, score):
+    current = state.get("encounter")
+    if current is None or actor in current["order"]:
+        return
+    active = current["order"][current["index"]]
+    if actor not in current["roster"]:
+        current["roster"].append(actor)
+    current["scores"][actor] = score
+    current["order"] = sorted((*current["order"], actor), key=lambda person: (-current["scores"][person], person))
+    current["index"] = current["order"].index(active)
+
+
 def next_identifier(state):
     state["encounter_seq"] = state.get("encounter_seq", 0) + 1
     return f"enc_{state['encounter_seq']}"

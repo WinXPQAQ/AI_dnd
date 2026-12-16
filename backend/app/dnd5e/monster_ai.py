@@ -134,6 +134,8 @@ def next_command(turn, actor):
             return Command(f"escape_{kind}", actor)
     if turning is not None:
         return _flee(turn, actor, turning["owner"]) or end
+    if command := _wake_teammate(turn, actor):
+        return command
     party_mode = encounter.companion(state) is not None
     if party_mode:
         if not row.get("pos") or turn.conditions(actor) & _NO_ACTION:
@@ -456,9 +458,72 @@ def _door_aid(turn, actor, patient):
     return None
 
 
+def _wake_teammate(turn, actor):
+    from .kernel import _NO_ACTION, actor_visible, m25_enabled, shake_awake_refusal
+
+    state = turn.state
+    row = turn.actors[actor]
+    if (not m25_enabled(state) or not row.get("pos") or not row["resources"]["action"]
+            or turn.conditions(actor) & _NO_ACTION):
+        return None
+    origin = position(row["pos"])
+    party = row.get("team") == "party"
+    targets = sorted((other for other in state["encounter"]["order"]
+                      if other != actor and turn.actors[other].get("team") == row.get("team")
+                      and encounter.in_play(turn.actors[other]) and turn.effect_on(other, "hypnotic_pattern")
+                      and (not party or turn.visible(other)) and actor_visible(state, turn.grid, actor, other)),
+                     key=lambda other: (distance_ft(origin, turn.actors[other]["pos"]), other))
+    for target in targets:
+        if shake_awake_refusal(state, turn.grid, actor, target) is None:
+            return Command("shake_awake", actor, {"target": target})
+    allowance = row["resources"]["movement_ft"] if turn.speed(actor) else 0
+    if allowance and targets:
+        goal = turn.actors[targets[0]]["pos"]
+        if party:
+            path = _companion_route(turn, goal, allowance)
+        else:
+            path = _approach(turn, actor, origin, position(goal), 5, allowance, _known_occupants(turn, actor))
+        if path:
+            return Command("move", actor, {"path": [list(cell) for cell in path]})
+    return None
+
+
+def _hasted_companion_command(turn, actor, player):
+    from .kernel import actor_visible, haste_action_available
+
+    state = turn.state
+    if not haste_action_available(state, actor):
+        return None
+    row = turn.actors[actor]
+    origin = row["pos"]
+    targets = sorted((other for other in encounter.living_hostiles(state, state["encounter"]["order"])
+                      if _can_target(turn, actor, other) and turn.visible(other)
+                      and actor_visible(state, turn.grid, actor, other)),
+                     key=lambda other: (distance_ft(origin, turn.actors[other]["pos"]), other))
+    weapons = turn.attack_profiles(actor)
+    for target in targets:
+        dest = turn.actors[target]["pos"]
+        if not turn.grid.has_clear_path(origin, dest):
+            continue
+        for key in sorted(weapons, key=lambda key: (key == "unarmed", "reach_ft" not in weapons[key], key)):
+            profile = weapons[key]
+            if distance_ft(origin, dest) <= profile.get("reach_ft", profile.get("range_ft", 0)):
+                return Command("attack", actor, {"target": target, "weapon_id": key, "action_source": "haste"})
+    goal = turn.actors[player]["pos"] if state.get("companion_stance") == "guard" else (
+        turn.actors[targets[0]]["pos"] if targets else None)
+    speed = turn.speed(actor)
+    if goal is not None and speed:
+        allowance = row["resources"]["movement_ft"]
+        if path := _companion_route(turn, goal, allowance):
+            return Command("move", actor, {"path": path})
+        if _companion_route(turn, goal, allowance + speed):
+            return Command("combat_maneuver", actor, {"maneuver": "dash", "action_source": "haste"})
+    return None
+
+
 def companion_command(turn, actor):
     from .kernel import (
-        _NO_ACTION, actor_visible, help_refusal, m24_enabled, spell_available, vicious_mockery_target_refusal,
+        _NO_ACTION, actor_visible, help_refusal, m24_enabled, m25_enabled, spell_available, vicious_mockery_target_refusal,
     )
 
     state = turn.state
@@ -467,7 +532,18 @@ def companion_command(turn, actor):
     end = Command("end_turn", actor)
     if turn.conditions(actor) & _NO_ACTION or not turn.visible(actor):
         return end
+    if m25_enabled(state) and turn.speed(actor):
+        origin = position(row["pos"])
+        friends = turn.friendly_cells(actor)
+        if origin in friends:
+            exits = [(cost, cell) for cell in _safe_party_cells(turn) - friends
+                     if (cost := turn.step_cost(actor, origin, cell)) is not None
+                     and cost <= row["resources"]["movement_ft"]]
+            if exits:
+                return Command("move", actor, {"path": [list(min(exits)[1])]})
     if command := rescue_command(turn, actor, player):
+        return command
+    if command := _wake_teammate(turn, actor):
         return command
     if (m24_enabled(state) and turn.actors[player]["hp"] > 0 and "paralyzed" in turn.conditions(player)
             and actor_visible(state, turn.grid, actor, player)):
@@ -487,7 +563,7 @@ def companion_command(turn, actor):
         if command := _support_cast(turn, actor, player, ("shield_of_faith",)):
             return command
     if not row["resources"]["action"]:
-        return _door_aid(turn, actor, player) or end
+        return _door_aid(turn, actor, player) or _hasted_companion_command(turn, actor, player) or end
     if turn.actors[player]["hp"] == 0 and not turn.actors[player].get("stable"):
         if command := _door_aid(turn, actor, player):
             return command

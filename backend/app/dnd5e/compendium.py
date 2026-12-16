@@ -47,6 +47,9 @@ SPELLS = {
     "dispel_magic": Spell("Dispel Magic", "解除魔法", 3, "action", 120, True, components="VS"),
     "counterspell": Spell("Counterspell", "反制法术", 3, "reaction", 60, True, components="S"),
     "spirit_guardians": Spell("Spirit Guardians", "灵体守卫", 3, "action", 0, True, True, 600, "VSM"),
+    "hypnotic_pattern": Spell("Hypnotic Pattern", "催眠图纹", 3, "action", 120, True, True, 60, "SM"),
+    "haste": Spell("Haste", "加速术", 3, "action", 30, True, True, 60, "VSM"),
+    "revivify": Spell("Revivify", "回生术", 3, "action", 5, True, components="VSM"),
     "fireball": Spell("Fireball", "火球术", 3, "action", 150, True, components="VSM"),
     "guiding_bolt": Spell("Guiding Bolt", "曳光弹", 1, "action", 120, True, components="VS"),
     "healing_word": Spell("Healing Word", "治疗真言", 1, "bonus", 60, True, components="V"),
@@ -80,7 +83,7 @@ SPELLS = {
 }
 
 SORCERER_SPELLS = frozenset({
-    "counterspell",
+    "counterspell", "hypnotic_pattern", "haste",
     "burning_hands", "dispel_magic", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
     "mage_hand", "magic_missile", "minor_illusion", "misty_step", "ray_of_frost", "scorching_ray", "shatter",
     "shield", "thunderwave", "web",
@@ -124,6 +127,10 @@ CLASSES = {
 }
 
 EQUIPMENT = {
+    "ring_of_protection": {"name": "守护戒指", "weight_lb": 0.05, "magical": True, "rarity": "rare",
+                           "requires_attunement": True, "wearable": True,
+                           "summary": "佩戴并同调时，护甲等级和所有豁免各 +1。"},
+    "revivify_diamond": {"name": "300 gp 钻石", "value_gp": 300},
     "potion_of_healing": {"name": "Potion of Healing", "zh": "治疗药水", "cost": "bonus", "healing": "2d4+2"},
     "potion_of_greater_healing": {
         "zh": "强效治疗药水", "cost": "bonus", "healing": "4d4+4", "summary": "恢复 4d4+4 点生命值。",
@@ -175,6 +182,15 @@ LEVEL_FIVE_SPELLS = {
 M24_LEVEL_FIVE_SPELLS = {
     "wizard": ("counterspell",), "sorcerer": ("counterspell",), "warlock": ("counterspell",),
     "cleric": ("spirit_guardians",),
+}
+
+M25_LEVEL_FIVE_SPELLS = {
+    "bard": ("hypnotic_pattern",),
+    "wizard": ("hypnotic_pattern", "haste"),
+    "sorcerer": ("hypnotic_pattern", "haste"),
+    "warlock": ("hypnotic_pattern",),
+    "cleric": ("revivify",),
+    "druid": ("revivify",),
 }
 
 LEVEL_FOUR_SPELL_CAPS = {
