@@ -34,7 +34,7 @@ def strict_player_scope(state):
 
 
 WINDOW_ONLY = ("stunning_strike", "pass_stunning_strike", "uncanny_dodge", "pass_uncanny_dodge",
-               "counterspell", "pass_counterspell")
+               "counterspell", "pass_counterspell", "cunning_strike")
 
 
 def _same(value, expected):
@@ -177,7 +177,7 @@ _SAVE_DAMAGE = {"burning_hands": "fire", "fireball": "fire", "shatter": "thunder
                 "thunderwave": "thunder", "moonbeam": "radiant", "lands_aid": "necrotic"}
 _SPELL_SAVES = {f"{spell}_save" for spell in _SAVE_DAMAGE} | {
     "faerie_fire_save", "stunning_strike_save", "counterspell_save", "spirit_guardians_save",
-    "life_drain_save", "ghoul_paralysis_save",
+    "life_drain_save", "ghoul_paralysis_save", "hypnotic_pattern_save", "cunning_strike_save",
 }
 _SHARED_ROLLS = {f"{spell}_damage" for spell in _SAVE_DAMAGE if spell != "vicious_mockery"} | {"spirit_guardians_damage"}
 _AREA_NAMES = {"lands_aid": "大地之助", "moonbeam": "月华之光", "spirit_guardians": "灵体守卫"}
@@ -336,8 +336,35 @@ def _save_results(events, group, spell, caster, cast=None):
     return shared
 
 
+def _m25_cast_line(events, group, cast_index, spell, line):
+    if spell == "hypnotic_pattern":
+        # This is true even when every creature is hidden or immune.
+        return line.removesuffix("。") + "，图纹一闪即逝。"
+    # A revived ally can roll initiative between the cast and the outcome.
+    # Bind the public result by cast ID, never by proximity.
+    indices = group.get("revivified" if spell == "revivify" else "haste", ())
+    if len(indices) != 1 or indices[0] <= cast_index:
+        return line
+    cast, effect = events[cast_index], events[indices[0]]
+    if effect.actor_id != cast.actor_id or effect.target_id not in ("pc", "ally") or not effect.summary:
+        return line
+    outcome = effect.summary
+    if spell == "revivify":
+        outcome = outcome.removeprefix(cast.summary.partition("施放了")[0])
+        if (effect.payload.get("equipment_id") == "revivify_diamond"
+                and outcome.startswith("消耗一颗钻石，") and "环法术位，" in line):
+            line = line.replace("环法术位，", "环法术位和一颗价值 300 gp 的钻石，", 1)
+            outcome = outcome.removeprefix("消耗一颗钻石，")
+    elif outcome.endswith("受到加速术强化。"):
+        subject = "" if effect.target_id == cast.actor_id else outcome.removesuffix("受到加速术强化。") + "的"
+        outcome = subject + "速度翻倍，护甲等级 +2，敏捷豁免具有优势，每回合多一次受限动作。"
+    events[indices[0]] = None
+    return line.removesuffix("。") + "，" + outcome
+
+
 def _cast_events(result):
     """Join only public records of one cast, including carried reaction facts."""
+    m25 = (result.state.get("meta") or {}).get("m25_rules") is True
     groups = {}
     previous = None
     events = list(result.events)
@@ -387,17 +414,21 @@ def _cast_events(result):
             meta = None
         spell = cast.payload.get("spell_id")
         support = result.state.get("companion_id") and spell in _SUPPORT_RESULTS
-        if not support and not meta and spell not in _SAVE_DAMAGE and spell not in (
+        new_spell = m25 and spell in ("hypnotic_pattern", "haste", "revivify")
+        if not new_spell and not support and not meta and spell not in _SAVE_DAMAGE and spell not in (
                 "faerie_fire", "healing_word", "dispel_magic", "spirit_guardians", "counterspell"):
             continue
         # An area spell may end in a different lighting state. Its public
         # saves already name any visible Heightened target at cast time.
-        actors = {} if spell in ("fireball", "spirit_guardians", "counterspell") else result.state.get("actors", {})
+        actors = ({} if new_spell or spell in ("fireball", "spirit_guardians", "counterspell")
+                  else result.state.get("actors", {}))
         line = _cast_line(cast, meta, actors)
         if line:
             if spell in _SAVE_DAMAGE and spell not in _AREA_NAMES:
                 shared = _save_results(events, group, spell, cast.actor_id, cast)
                 line = line.removesuffix("。") + shared + "。"
+            elif new_spell:
+                line = _m25_cast_line(events, group, casts[0], spell, line)
             events[casts[0]] = replace(cast, summary=line)
             if meta:
                 events[metas[0]] = None
@@ -785,6 +816,37 @@ def _tactical_summary(event, summary, *, party=False, deaths=()):
     return summary
 
 
+def _m25_summary(event, summary):
+    """Use the public event, not the spell's remaining targets or final visibility."""
+    kind, data = event.kind, event.payload
+    if kind == "hypnotic_pattern_save" and summary and data.get("success") is False:
+        return summary.removesuffix("。") + "，陷入魅惑与失能，速度降为 0。"
+    if kind == "cunning_strike_save" and summary and data.get("success") is True:
+        return summary.removesuffix("。") + "，避开了绊倒。"
+    if kind == "sneak_attack" and data.get("cunning_strike") is True:
+        formula = event.rolls[0].formula if len(event.rolls) == 1 else data.get("formula")
+        total = data.get("raw_amount")
+        if formula in ("2d6", "3d6", "4d6", "6d6") and type(total) is int:
+            return f"偷袭 {formula} 掷出 {total} 点。"
+    if kind == "haste_lethargy" and summary:
+        return summary.removesuffix("。") + "，失能且速度为 0，持续至其下一回合结束。"
+    if (kind == "resource_spent" and event.actor_id in ("pc", "ally")
+            and data.get("resource") == "haste_action" and not summary):
+        return "战友使用了加速动作。" if event.actor_id == "ally" else "你使用了加速动作。"
+    if kind == "effect_ended" and not summary:
+        effect, reason = data.get("effect"), data.get("reason")
+        if effect == "hypnotic_pattern":
+            # A single concentration ends many child effects. Don't enumerate
+            # them, or infer a private awakening from a change in their count.
+            if event.target_id is not None:
+                return "受伤使目标摆脱了催眠图纹。" if reason == "damage" else ""
+            if event.actor_id == "pc":
+                return "你结束了对催眠图纹的专注。" if reason == "voluntary" else "你对催眠图纹的专注结束了。"
+        if effect == "haste_lethargy" and event.actor_id in ("pc", "ally"):
+            return "战友的加速术反噬结束了。" if event.actor_id == "ally" else "你的加速术反噬结束了。"
+    return summary
+
+
 def _narration_events(result: Resolution):
     """Expose only committed summaries and the keys needed to group adjacent events."""
     if result.status != "committed":
@@ -823,7 +885,8 @@ def _narration_events(result: Resolution):
         return True
 
     meta = result.state.get("meta") or {}
-    if party or lighting or any(meta.get(key) is True for key in ("m22_rules", "m23_rules", "m24_rules")):
+    m25 = meta.get("m25_rules") is True
+    if party or lighting or m25 or any(meta.get(key) is True for key in ("m22_rules", "m23_rules", "m24_rules")):
         # Inserting an unseen AI step must not change the grouping of public
         # facts. Visibility is fixed at event time, not at the end of the turn.
         result = replace(result, events=tuple(
@@ -879,6 +942,8 @@ def _narration_events(result: Resolution):
             if spell:
                 summary = f"你结束了对{spell}的专注。"
         summary = _tactical_summary(event, summary, party=party, deaths=deaths)
+        if m25:
+            summary = _m25_summary(event, summary)
         if lighting:
             summary = _lighting_summary(event, summary)
         if (summary and event.kind == "damage"
@@ -1244,6 +1309,82 @@ def _progression_facts(facts):
     return rows
 
 
+def _free_move(rows, actor, feature, summary):
+    """Join only a visible endpoint to the immediately preceding attack or Second Wind."""
+    name, sep, dest = summary.partition("移到 ")
+    if not sep:
+        return summary
+    shift = feature == "tactical_shift"
+    verb = "战术转移至" if shift else "借诡诈打击撤退至"
+    move = f"{verb} {dest}"
+    if rows and rows[-1][0].actor_id == actor:
+        lead, line = rows[-1]
+        if not shift and lead.kind == "damage" and lead.payload.get("cunning_strike") is True:
+            rows.pop()
+            return line + name + move
+        if shift and lead.kind == "feature_used" and lead.payload.get("feature_id") == "second_wind":
+            rows.pop()
+            if rows:
+                heal, gain = rows[-1]
+                if heal.kind == "healed" and heal.actor_id == heal.target_id == actor:
+                    rows.pop()
+                    line = line.removesuffix("。") + "，" + gain.removeprefix(name)
+            return line.removesuffix("。") + "，随后" + move
+    return name + move
+
+
+def _m25_combat_facts(facts):
+    """Fold settled attacks and free movement, stopping at any intervening public fact."""
+    def movement(fact):
+        event, _ = fact
+        feature = event.payload.get("movement_feature")
+        if event.kind == "moved" and feature in ("cunning_strike", "tactical_shift"):
+            return event.actor_id, feature
+        return None
+
+    rows = []
+    for key, group in groupby(facts, key=movement):
+        if key:
+            # Only the last observed step establishes how far the actor moved.
+            actor, feature = key
+            step, summary = list(group)[-1]
+            summary = _free_move(rows, actor, feature, summary)
+            # Don't let a later ordinary step replace the combined outcome.
+            rows.append((replace(step, kind=feature), summary))
+            continue
+        for event, summary in group:
+            if rows and event.kind == "move_stopped" and summary.endswith("停在原处。"):
+                # A blocked pass through a friendly square can roll the actor
+                # back. Only the public stop, not the last step, fixes the end.
+                step, line = rows[-1]
+                stop = event.payload.get("pos")
+                if (step.kind in ("tactical_shift", "cunning_strike") and step.actor_id == event.actor_id
+                        and isinstance(stop, (list, tuple)) and len(stop) == 2 and all(type(v) is int for v in stop)):
+                    prefix, sep, _ = line.rpartition("至 ")
+                    if sep:
+                        rows.pop()
+                        summary = f"{prefix}受阻，停在 {tuple(stop)}。"
+            if rows and event.payload.get("cunning_strike") is True:
+                lead, line = rows[-1]
+                same = (lead.actor_id, lead.target_id) == (event.actor_id, event.target_id)
+                reverse = (lead.target_id, lead.actor_id) == (event.actor_id, event.target_id)
+                pair = lead.kind, event.kind
+                if lead.payload.get("cunning_strike") is True and (
+                        same and pair in (("attack_hit", "sneak_attack"), ("sneak_attack", "damage"))
+                        or reverse and (pair == ("damage", "cunning_strike_save")
+                                        or pair == ("cunning_strike_save", "cunning_strike_trip")
+                                        and lead.payload.get("success") is False)):
+                    rows.pop()
+                    if event.kind == "damage":
+                        summary = summary.replace("受到 ", "共受到 ", 1)
+                    elif event.kind == "cunning_strike_trip":
+                        summary = "被绊倒在地。"
+                    separator = "。" if event.kind == "cunning_strike_save" else "，"
+                    summary = line.removesuffix("。") + separator + summary
+            rows.append((event, summary))
+    return rows
+
+
 def narration_rows(result: Resolution):
     facts = _narration_events(result)
     m22 = (result.state.get("meta") or {}).get("m22_rules") is True
@@ -1254,6 +1395,8 @@ def narration_rows(result: Resolution):
         facts = _lighting_facts(facts)
     if m22 or any((result.state.get("meta") or {}).get(key) is True for key in ("m23_rules", "m24_rules")):
         facts = _progression_facts(facts)
+    if (result.state.get("meta") or {}).get("m25_rules") is True:
+        facts = _m25_combat_facts(facts)
     for event, summary in facts:
         kind = event.kind
         if kind in ("cutting_words_attack", "cutting_words_damage") and event.payload.get("victim_id") == "ally":

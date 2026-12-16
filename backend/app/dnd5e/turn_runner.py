@@ -21,6 +21,7 @@ from .compendium import CLASSES, DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
+    M25_SPELLS,
     MONK_FEATURES,
     RAGE_FEATURES,
     READY_CANTRIPS,
@@ -39,6 +40,7 @@ from .intent_parser import (
     is_look,
     m23_clause,
     m24_clause,
+    m25_clause,
     mentions_druid,
     monk_clause,
     named_targets,
@@ -341,6 +343,8 @@ def _interaction_target(turn, actor, intent, objects):
         return None
     verb = intent.verb
     if verb in ("equip", "unequip"):
+        if intent.action_source == "haste" and intent.target.names == ("shield",):
+            return "shield"
         shield = objects.get("shield_plus_1", {})
         if (actor == "pc" and intent.action == "interact_object" and intent.target.names == ("shield_plus_1",)
                 and shield.get("holder") == actor and shield.get("equipment_id") == "shield_plus_1"):
@@ -373,6 +377,8 @@ def _interaction_target(turn, actor, intent, objects):
     key = unique(intent.target.names)
     if not intent.target.names and verb == "open":
         key = unique([k for k in doors if k in objects and doors[k].get("closed") and not doors[k].get("locked")])
+    if not intent.target.names and verb == "close" and intent.action_source == "haste":
+        key = unique([k for k in doors if k in objects and not doors[k].get("closed")])
     if key not in objects:
         return None
     obj = objects[key]
@@ -603,6 +609,8 @@ def _invalid_intent(intent):
     # Dataclass equality alone would accept a float or bool in an integer field.
     return (not _valid_ref(intent.target)
             or intent.action is not None and type(intent.action) is not str
+            or intent.action_source is not None and (type(intent.action_source) is not str
+                                                     or intent.action_source != "haste")
             or not _valid_advancement(intent)
             or not _valid_allocation(intent)
             or intent.hit_dice is not None and type(intent.hit_dice) is not int
@@ -674,6 +682,28 @@ def _propose(turn, actor, intent: ParsedIntent):
             or intent.feature_id in ("paladins_smite", "sorcery_points", "bardic_inspiration", "cutting_words")
             or any(key and key.startswith(_WINDOW_ONLY) for key in (action, intent.feature_id, intent.spell_id))):
         return
+    # Re-bind both the text and the action source. Dropping 'haste' or
+    # moving the protected instruction into a tail must not spend a normal action.
+    if intent.unexecuted_clause and m25_clause(state, intent.unexecuted_clause):
+        return
+    subject = m25_clause(state, text)
+    if (subject or intent.action_source or intent.spell_id in M25_SPELLS
+            or action == "shake_awake" or intent.feature_id == "second_wind" and intent.point is not None
+            or "ring_of_protection" in intent.target.names):
+        if actor != "pc" or not subject or intent != parse_intent(text, state, turn.rules):
+            return
+        if intent.action_source == "haste":
+            if "haste" not in turn.rules.spells:
+                return
+            # Only attach the restricted resource to a complete, ordinary
+            # target/weapon/object binding. The kernel previews that exact grant.
+            for cmd in _bound_choices(turn, actor, intent):
+                if (cmd.kind == "attack" or cmd.kind == "combat_maneuver" and not intent.bonus
+                        and intent.verb in ("dash", "disengage", "hide")
+                        or cmd.kind == "interact_object" and intent.verb in (
+                            "pull", "open", "close", "light", "extinguish", "equip", "unequip")):
+                    yield replace(cmd, args={**cmd.args, "action_source": "haste"})
+            return
     tactical = (action in _TACTICS or intent.verb in ("light", "extinguish")
                 or intent.target.ground in (*_BRAZIER_GROUNDS, "brazier_landmark") or tactical_clause(text))
     # A failed selection must not leave a valid rest or self-drink prefix.
@@ -811,6 +841,14 @@ def _bound_choices(turn, actor, intent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
+    if action == "shake_awake":
+        if target := _opponent(turn, actor, intent.target, any_team=True):
+            yield command(action, target=target)
+        return
+    if action == "use_feature" and intent.feature_id == "second_wind" and intent.point is not None:
+        if pc.get("class_id") == "fighter" and pc.get("level", 1) >= 5:
+            yield command(action, feature_id="second_wind", shift_to=list(intent.point))
+        return
     if action in _TACTICS:
         if not state.get("companion_id") or actor != "pc" or state.get("ending"):
             return
@@ -851,7 +889,8 @@ def _bound_choices(turn, actor, intent):
         # A named release must not drop a different spell after a stale click.
         effect = turn.effects.get(pc.get("concentration"), {})
         if effect.get("kind") == intent.spell_id and effect.get("owner") == actor:
-            yield command(action)
+            args = {"spell_id": intent.spell_id} if intent.spell_id in M25_SPELLS else {}
+            yield command(action, **args)
         return
     if intent.feature_id in _EXCHANGES:
         if (action != "use_feature" or pc.get("class_id") != _EXCHANGES[intent.feature_id]
@@ -879,6 +918,26 @@ def _bound_choices(turn, actor, intent):
             yield command(action, pos=list(intent.point))
         return
     if pc.get("wild_shape_form") and (action == "cast_spell" or action == "ready" and intent.spell_id):
+        return
+    if action == "cast_spell" and intent.spell_id in M25_SPELLS:
+        if (pc.get("level", 1) < 5 or intent.spell_id not in pc.get("spells", ())
+                or intent.spell_id not in turn.rules.spells):
+            return
+        args = {"spell_id": intent.spell_id, "slot_level": intent.slot_level}
+        if intent.spell_id == "hypnotic_pattern":
+            yield command(action, pos=list(intent.point), **args)
+        elif intent.spell_id == "haste":
+            target = unique(_beneficiaries(turn, actor, intent.target))
+            if target and (target != actor or kernel.known_footing(state, turn.grid, actor, origin)):
+                yield command(action, target=target, **args)
+        else:
+            # A corpse is not a normal beneficiary. Scope it by visibility
+            # before consulting the kernel's private time and HP checks.
+            ally = turn.actors.get("ally")
+            if (state.get("companion_id") and ally and intent.target.names == ("ally",)
+                    and ally.get("pos") is not None and not ally.get("hidden")
+                    and turn.visible("ally") and "hidden" not in turn.conditions("ally")):
+                yield command(action, target="ally", **args)
         return
     if action == "cast_spell" and intent.spell_id == "spirit_guardians":
         if (actor == "pc" and pc.get("class_id") == "cleric" and pc.get("level", 1) >= 5
@@ -1051,7 +1110,7 @@ def _bound_choices(turn, actor, intent):
         intent != ParsedIntent(text, intent.unexecuted_clause, "attack", target=intent.target,
                                weapons=intent.weapons, throwing=intent.throwing, reckless=intent.reckless,
                                sacred_weapon=intent.sacred_weapon, sacred_radiant=intent.sacred_radiant,
-                               weapon_instance_id=instance)
+                               weapon_instance_id=instance, action_source=intent.action_source)
         or len(intent.weapons) > 1 or intent.throwing and unique(intent.weapons) not in THROWABLE
     ):
         return
@@ -1074,7 +1133,9 @@ def _bound_choices(turn, actor, intent):
             yield command(action, target=target, weapon_id="mace", weapon_instance_id=instance, **flags)
             return
         if intent.weapons == ("unarmed",):
-            if not pc.get("wild_shape_form") and turn.weapon_attack_profile(actor, "unarmed"):
+            # The Strength fallback for hasted casters is scoped to this attack.
+            source = {"action_source": intent.action_source} if intent.action_source else {}
+            if not pc.get("wild_shape_form") and turn.weapon_attack_profile(actor, "unarmed", **source):
                 yield command(action, target=target, weapon_id="unarmed", **flags)
             return
         for key, profile in turn.attack_profiles(actor).items():
@@ -1317,7 +1378,7 @@ _IMMUTABLE_AMBIENCE = {
 
 def describe_surroundings(state, text, rules=DEFAULT_RULES):
     """Zero-cost read-only orientation based strictly on visible grid projection."""
-    if state.get("pending") or not isinstance(text, str):
+    if state.get("pending") or not isinstance(text, str) or m25_clause(state, text):
         return None
     clause, tail = split_clauses(text, companion=bool(state.get("companion_id")))
     # Compound looks go through run_turn so the engine can persist the tail on
@@ -1475,6 +1536,13 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    if (state.get("meta") or {}).get("m25_rules") is True:
+        pc = scene.actors[actor]
+        effect = scene.effects.get(pc.get("concentration"), {})
+        spell = rules.spells.get(intent.spell_id)
+        if (effect.get("kind") == "haste" and actor in effect["targets"] and spell
+                and (intent.action == "ready" or intent.action in ("cast_spell", "mage_hand") and spell.concentration)):
+            return (), "haste_concentration_conflict"
     if intent.feature_id in MONK_FEATURES:
         pc = scene.actors[actor]
         if not scene.combat() or scene.current_actor() != actor:
@@ -1724,6 +1792,26 @@ def _tier_two_refusal(state, pc, intent, reason):
     return reason
 
 
+def _m25_refusal(subject, intent, reason):
+    if subject == "cunning_strike":
+        return "window_required"
+    if reason == "resource_spent" and intent.feature_id == "second_wind":
+        return "bonus_spent"
+    if reason not in ("no_choice", "invalid_target", "unseen_target", "invalid_spell_point"):
+        return reason
+    if intent.action == "end_concentration":
+        return "wrong_concentration"
+    return {
+        "hypnotic_pattern": "invalid_hypnotic_pattern_anchor",
+        "haste": "invalid_haste_target",
+        "haste_action": "invalid_haste_action",
+        "shake_awake": "invalid_shake_target",
+        "revivify": "invalid_revivify_target",
+        "tactical_shift": "invalid_tactical_shift_destination",
+        "ring": "ring_unavailable",
+    }.get(subject, reason)
+
+
 def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     text = intent.clause
     if _invalid_intent(intent):
@@ -1735,8 +1823,12 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
     options, reason = _legal_choices(state, intent, rules)
     if not options:
         pc = state["actors"][state.get("player_id", "pc")]
+        subject = m25_clause(state, text)
         if state.get("pending"):
             reason = "pending_decision"
+        elif reason == "haste_concentration_conflict" or subject:
+            reason = _m25_refusal(subject, intent, reason)
+            return Resolution("rejected", state, reason=reason, trace={"no_auto_wait": True})
         elif intent.target_level == 5 or progression_clause(text) and re.search(r"[五5５]级", text):
             if reason in ("no_choice", "level_up_unavailable", "unexpected_arguments", "invalid_feat"):
                 reason = "invalid_level_five"
@@ -1909,6 +2001,18 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "invalid_hypnotic_pattern_anchor": "请指定 120 尺内可见且路径畅通的西南格，如「在(6,3)施放催眠图纹」。图纹向东北覆盖 6×6 格。",
+    "invalid_shake_target": "请用主动作摇醒 5 尺内可见、可触及且受催眠图纹影响的另一生物。",
+    "invalid_haste_target": "请指定自己或 30 尺内可见、清醒的同行战友，如「给自己施放加速术」。",
+    "invalid_haste_action": "加速动作只可攻击一次、疾走、撤离、躲藏或操作指定物件。请单独指定一项。",
+    "haste_action_unavailable": "当前没有可用的加速动作。",
+    "haste_concentration_conflict": "请先结束自身的加速术并度过反噬，再开始新的专注。",
+    "invalid_revivify_target": "回生术需要触及 5 尺内可见的同行战友遗体。",
+    "revivify_zero_max_hp": "战友的生命上限已归零，回生术本身不能恢复生命上限。",
+    "revivify_expired": "无法确认战友在最近 60 秒内阵亡，不能施放回生术。",
+    "revivify_missing_diamond": "回生术需要消耗一颗价值至少 300 gp 的钻石。",
+    "invalid_tactical_shift_destination": "请随回气指定半速内可达的目的地，如「回气并战术转移到(6,2)」。",
+    "ring_unavailable": "请确认物品可用，单独选择拾取、同调或解除同调。",
     "invalid_level_five": "主角达到 4 级后，请单独输入「升至5级」。这次升级不选择专长或属性。",
     "level5_door_not_known": "请先确认通往北侧密室的门已解锁，再在安全处升级。",
     "window_required": "请在命中后的决定或反应窗口中选择使用或放弃。",
@@ -2377,6 +2481,7 @@ def _feedback(result, *, structured=False):
         pc = result.state.get("actors", {}).get("pc", {})
         if (pc.get("attack_action") and kernel.attack_action_remaining(result.state, "pc")
                 and any(e.public is True and e.actor_id == "pc" and e.kind in ("attack_hit", "attack_missed")
+                        and not e.payload.get("haste") and e.payload.get("action_source") != "haste"
                         and not (type(e.payload.get("event_id")) is int and e.payload["event_id"] < 0)
                         for e in result.events)):
             message += " 本次攻击动作还可再攻击一次。"
@@ -2406,6 +2511,8 @@ def _feedback(result, *, structured=False):
             if window.responder_id == player and {o.option_id for o in window.options} == {"use_ready", "pass_ready"}:
                 return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
         if window and window.kind == "decision":
+            if "cunning_strike" in commands:
+                return window.prompt or "你已命中。请选择本击的偷袭方式。"
             if "stunning_strike" in commands:
                 return window.prompt or "你已命中。是否消耗 1 点专注使用震慑击？"
             if "alert_initiative_swap" in commands:
