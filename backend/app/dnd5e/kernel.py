@@ -4286,7 +4286,7 @@ class _Turn:
             and not self.conditions(other) & _NO_ACTION
             and row.get("pos") is not None and distance_ft(origin, row["pos"]) <= 5
             and actor_visible(self.state, self.grid, other, actor)
-            and (not companion_mode or self.visible(other))
+            and (not protected_view or self.visible(other))
             and (not thrown or self.is_enemy(actor, other) and actor_visible(self.state, self.grid, actor, other))
             for other, row in self.actors.items()
         )
@@ -6117,6 +6117,7 @@ class _Turn:
         target = self.spiritual_target(actor, args)
         target_pos = self.actors[target]["pos"] if target else None
         start = position(summon["pos"])
+        caster = position(self.actors[actor]["pos"])
         occupied = self.summon_occupants(actor)
         costs, _ = self.grid.walk_costs(
             start, occupied=occupied, max_cost=SPIRITUAL_WEAPON_MOVE_FT, flying=True,
