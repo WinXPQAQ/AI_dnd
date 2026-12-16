@@ -675,6 +675,12 @@ def m26_area_anchor_ok(state, grid, actor, point, spell):
             and visible_cell(state, grid, actor, point) and grid.has_clear_path(origin, point))
 
 
+def _m26_target_visible(state, grid, viewer, target):
+    row = state["actors"][target]
+    return (not row.get("hidden") and "hidden" not in row.get("conditions", ())
+            and effect_key(state, target, "hidden") is None and actor_visible(state, grid, viewer, target))
+
+
 def aid_targets_refusal(state, grid, actor, targets):
     if not m26_enabled(state):
         return "spell_unavailable"
@@ -683,8 +689,7 @@ def aid_targets_refusal(state, grid, actor, targets):
     if (actor not in members or not isinstance(targets, list) or not 1 <= len(targets) <= 3
             or any(not isinstance(target, str) or target not in members for target in targets)
             or len(set(targets)) != len(targets)
-            or any(target != pc and (state["actors"][target].get("hidden")
-                                     or not actor_visible(state, grid, pc, target)) for target in targets)):
+            or any(target != pc and not _m26_target_visible(state, grid, pc, target) for target in targets)):
         return "invalid_aid_target"
     origin = state["actors"][actor].get("pos")
     for target in targets:
@@ -695,11 +700,17 @@ def aid_targets_refusal(state, grid, actor, targets):
     return None
 
 
+def _valid_wand(obj):
+    return (obj.get("equipment_id") == "wand_of_magic_missiles" and obj.get("wand") is True
+            and not (obj.get("spent") or obj.get("destroyed"))
+            and type(obj.get("max_charges")) is int and obj["max_charges"] == 7
+            and type(obj.get("charges")) is int and 0 <= obj["charges"] <= obj["max_charges"])
+
+
 def wand_instance(state, actor, item_id):
     obj = state["objects"].get(item_id) if isinstance(item_id, str) else None
-    if (m26_enabled(state) and obj and obj.get("equipment_id") == "wand_of_magic_missiles"
-            and obj.get("wand") is True and obj.get("holder") == actor
-            and not (obj.get("hidden") or obj.get("spent") or obj.get("destroyed"))):
+    if (m26_enabled(state) and obj and _valid_wand(obj) and obj.get("holder") == actor
+            and not obj.get("hidden")):
         return obj
     return None
 
@@ -733,8 +744,8 @@ def wand_targets_refusal(state, grid, actor, charges, targets):
     origin = state["actors"][actor].get("pos")
     pc = state.get("player_id")
     for target in targets:
-        if (not isinstance(target, str) or target not in state["actors"] or state["actors"][target].get("hidden")
-                or not actor_visible(state, grid, pc, target) or not actor_visible(state, grid, actor, target)):
+        if (not isinstance(target, str) or target not in state["actors"]
+                or not _m26_target_visible(state, grid, pc, target) or not actor_visible(state, grid, actor, target)):
             return "invalid_wand_targets"
         dest = state["actors"][target]["pos"]
         if (origin is None or dest is None or "dead" in conditions_for(state, target)
@@ -2861,8 +2872,7 @@ class _Turn:
         crossed = dawns_at(self.state["clock_sec"]) - dawns_at(before)
         player = self.state.get("player_id")
         for item_id, obj in sorted(self.state["objects"].items()):
-            if (obj.get("equipment_id") != "wand_of_magic_missiles" or not obj.get("recharges_at_dawn")
-                    or obj.get("destroyed") or obj.get("spent")):
+            if not _valid_wand(obj) or not obj.get("recharges_at_dawn"):
                 continue
             held = obj.get("holder") == player and not obj.get("hidden")
             for _ in range(crossed):
