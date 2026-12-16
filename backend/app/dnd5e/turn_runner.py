@@ -1646,6 +1646,12 @@ def _legal_choices(state, intent, rules):
             and intent.weapons and state["objects"].get("shield_plus_1", {}).get("worn_by") == actor
             and set(intent.weapons).issubset(getattr(kernel, "TWO_HANDED_WEAPONS", ()))):
         return (), "two_handed_blocked_by_shield"
+    scene = kernel._Turn(state, rules, _Preview())
+    # Resolve a named Heightened target before testing the caster's budget.
+    # Even in Silence an unseen identity must look just like an unknown one.
+    if (_m26(state) and intent.spell_id == "lightning_bolt" and intent.heightened_target
+            and not _opponent(scene, actor, intent.heightened_target, any_team=True)):
+        return (), "invalid_heightened_target"
     if _silenced(state, actor, intent, rules):
         return (), "silenced"
     if intent.spell_id == "spiritual_weapon":
@@ -1655,7 +1661,6 @@ def _legal_choices(state, intent, rules):
                 return (), "no_spiritual_weapon"
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
-    scene = kernel._Turn(state, rules, _Preview())
     if (state.get("meta") or {}).get("m25_rules") is True:
         pc = scene.actors[actor]
         effect = scene.effects.get(pc.get("concentration"), {})
@@ -1944,6 +1949,8 @@ def _m26_refusal(subject, intent, reason):
         return "dispel_target"
     if subject == "silence" and re.search("仪式|ritual", intent.clause, re.I):
         return "silence_ritual"
+    if subject == "lightning_bolt" and re.search("极效|heightened", intent.clause, re.I):
+        return "invalid_heightened_target"
     if subject == "wand":
         return "wand_pickup" if intent.verb == "take" else "invalid_wand_volley"
     return {
