@@ -1,7 +1,7 @@
 """D&D clause grammar. Only the first clause can produce a command.
 
-All identities (even unavailable ones) participate in name matching. This module
-describes constraints, never grants access, selects a replacement or rolls dice.
+World references preserve unavailable identities. Inventory commands bind only
+known items. This module never grants access, substitutes targets or rolls dice.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from . import minor_illusion
 from .compendium import DEFAULT_RULES
 
 _NUMBERS = {ch: i for i, ch in enumerate("零一二三四五六七八九十")}
-_NUMBERS.update({"两": 2, "十五": 15})
+_NUMBERS.update({"两": 2, "十五": 15, "二十": 20})
 _N = r"(?:[0-9]{1,4}|[一二两三四五六七八九十])"
 _POINT = re.compile(r"(?<![\d.-])(-?\d{1,3})\s*[,，]\s*(-?\d{1,3})(?![\d.])")
 _OFFSET = re.compile(rf"(?:向|往|朝)?([东西南北左右上下])(?:方|边)?(?:移动|走|移|退|挪|跨|跳|传送)*({_N})(格|步|英尺|尺)")
@@ -148,6 +148,17 @@ _HAND_DROP = r"(?:放下|放在|放到|丢下|松开|放开|放回|送回)"
 _ILLUSION_DOOR = re.compile(r"(?:在|到)([^,，。()]{1,24}?门)(?:口|边|前|旁|外|后)")
 _OIL = re.compile("灯油|油迹|油渍|油洼|油面|地上的油|地面上的油")
 _DRINK = r"(?:喝下?|饮用|饮下?|服用|服下)"
+_POTION_USE = re.compile(rf"喂|(?<!叱){_DRINK}")
+_PROGRESSION = re.compile(
+    rf"升级|升[到至]?{_N}级|属性提升|专长|同调|level_?up|attune_?item|ability_?score_?improvement",
+    re.IGNORECASE,
+)
+_PRIMARY_ABILITY = {
+    "barbarian": "str", "fighter": "str", "paladin": "str",
+    "ranger": "dex", "rogue": "dex", "monk": "dex",
+    "cleric": "wis", "druid": "wis", "wizard": "int",
+    "bard": "cha", "sorcerer": "cha", "warlock": "cha",
+}
 _SHOVE = r"(?:推倒|推退|推开|推进|推入|推到|推至|推撞|击退)"
 MONK_FEATURES = ("martial_arts", "flurry_of_blows", "patient_defense", "step_of_the_wind")
 _DEFLECT = re.compile(r"拨挡|拨档|格挡攻击|偏转攻击|反制|deflect_?(?:attacks|redirect)|pass_?(?:deflect|redirect)", re.I)
@@ -168,12 +179,12 @@ _METAMAGIC = re.compile(
     r"(?:(?P<quickened>瞬发|quickened(?:_?spell)?)|(?P<heightened>极效|heightened(?:_?spell)?))"
     r"(?:法术(?!之手))?[:,]?", re.I,
 )
-_SAVE_AREAS = ("burning_hands", "grease", "web", "entangle")
+_SAVE_AREAS = ("burning_hands", "grease", "web", "entangle", "shatter")
 _SAVE_SINGLES = ("hold_person", "sacred_flame")
 _META_SPELLS = (*_SAVE_AREAS, *_SAVE_SINGLES, "fire_bolt", "mage_hand", "minor_illusion", "magic_missile",
-                "scorching_ray")
+                "scorching_ray", "ray_of_frost")
 _META_NAMES = "|".join((
-    "燃烧之手", "法术之手", *(DEFAULT_RULES.spells[key].zh for key in _META_SPELLS if key != "burning_hands"),
+    "燃烧之手", "法术之手", "冰冻射线", *(DEFAULT_RULES.spells[key].zh for key in _META_SPELLS if key != "burning_hands"),
     *(key.replace("_", "_?") for key in _META_SPELLS),
 ))
 _MAKE_SLOT = r"(?:创造|创建|制造|造出|生成|造)"
@@ -535,7 +546,8 @@ def split_clauses(text: str, *, companion=False) -> tuple[str, str | None]:
     # Keep a reaction request, second target or competing stance attached so
     # a malformed instruction cannot leave an executable prefix.
     compact = re.sub(r"\s+", "", normalized)
-    if (_SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact)
+    if (_PROGRESSION.search(compact) or _POTION_USE.search(compact)
+            or _SMITE.search(compact) or _REBUKE.search(compact) or _DEFLECT.search(compact)
             or _BARD_FEATURE.search(compact) or "姿态" in compact or _brazier_clause(compact)):
         return normalized, None
     # Leading 再 is a fresh attempt ("再撬锁"), not an empty first clause.
@@ -632,6 +644,14 @@ def companion_clause(text: str) -> bool:
     return bool(_COMPANION.search(re.sub(r"\s+", "", normalize("NFKC", text))))
 
 
+def progression_clause(text: str) -> bool:
+    return bool(_PROGRESSION.search(re.sub(r"\s+", "", normalize("NFKC", text))))
+
+
+def potion_clause(text: str) -> bool:
+    return bool(_POTION_USE.search(re.sub(r"\s+", "", normalize("NFKC", text))))
+
+
 def tactical_clause(text: str) -> bool:
     """Include malformed attempts so they cannot be replaced by an unrelated action."""
     compact = re.sub(r"\s+", "", normalize("NFKC", text))
@@ -641,6 +661,7 @@ def tactical_clause(text: str) -> bool:
 
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause) and not tactical_clause(clause)
+                and not progression_clause(clause) and not potion_clause(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
                 and not monk_clause(clause) and not sorcerer_clause(clause) and not bard_clause(clause)
                 and not mentions_druid(clause))
@@ -712,6 +733,9 @@ class ParsedIntent:
     heal_self: bool = False
     heal_ally: bool = False
     stance: str | None = None
+    feat_id: str | None = None
+    ability_increases: tuple[tuple[str, int], ...] = ()
+    beneficiary: str | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -911,7 +935,7 @@ def _devotion_support(compact, state):
             return dict(args, verb="cure_poison")
         if not rest:
             return dict(args, verb="heal")
-        amount = re.fullmatch(r"(?:恢复|回复|治疗|消耗|花费|补充)?([1-9]\d{0,3}|十[一二三四五六七八九]?|"
+        amount = re.fullmatch(r"(?:恢复|回复|治疗|消耗|花费|补充)?([1-9]\d{0,3}|二十|十[一二三四五六七八九]?|"
                               r"[一二两三四五六七八九])点(?:生命值?|血量?|HP)?", rest, re.IGNORECASE)
         if not amount:
             return {}
@@ -1496,14 +1520,15 @@ def _weapon_args(compact, state, rules):
     return {"action": "attack", "target": ref, "weapons": weapons, "throwing": throwing, "reckless": reckless}
 
 
-def _short_rest_args(compact):
+def _short_rest_args(compact, *, payments_only=False):
     """Never turn a malformed resource request into an unqualified hour of rest."""
+    prefix = "" if payments_only else rf"{_REST_LEAD}在?{_SHORT_REST}"
     join = r"(?:时|期间)?,?(?:并且?)?(?:立即|立刻|再)?"
     dice = rf"(?:消耗|耗费|使用|用掉|用|花费?|掷出?)(?P<dice>{_N}|零)(?:枚|个|颗)?生命骰"
     recover = (r"(?:使用|用|发动|启动|开启)?奥术回想(?:恢复|回复|回补)?"
                r"(?:(?P<count>[一二两12])个)?(?P<level>[一二12])环(?:法术位|位)?")
     for first, second in ((dice, recover), (recover, dice)):
-        if match := re.fullmatch(rf"{_REST_LEAD}在?{_SHORT_REST}(?:{join}{first})?(?:{join}{second})?", compact):
+        if match := re.fullmatch(rf"{prefix}(?:{join}{first})?(?:{join}{second})?", compact):
             break
     else:
         return {"action": "choose_slot"} if "奥术回想" in compact else {}
@@ -1513,6 +1538,77 @@ def _short_rest_args(compact):
     if match["level"]:
         args["recover_slots"] = (_number(match["level"]),) * _number(match["count"] or "一")
     return args
+
+
+def _level_up_args(compact, state):
+    """A level and exactly one complete choice must belong to the same instruction."""
+    match = re.fullmatch(
+        rf"{_ACTION_LEAD}(?:里程碑)?(?:升级(?:[至到]?[四4]级)?|升[至到]?[四4]级)"
+        r"[,·:]?(?:并且?)?(?:选择|选取|选)?(.+)", compact,
+    )
+    if not match:
+        return {}
+    choice = match[1].lower()
+    for label, feat in (("警觉", "alert"), ("凶猛攻击者", "savage_attacker")):
+        if re.fullmatch(rf"(?:(?:{label}|{feat})(?:专长)?|专长[:为]?(?:{label}|{feat}))", choice):
+            return {"action": "level_up", "feat_id": feat}
+
+    asi = re.match(r"(?:属性提升|asi|ability_score_improvement)(?:专长)?", choice)
+    if asi:
+        choice = choice[asi.end():]
+        if choice.startswith((",", ":")) and len(choice) > 1:
+            choice = choice[1:]
+        if choice.startswith("(") and choice.endswith(")") and len(choice) > 2:
+            choice = choice[1:-1]
+    if (asi and not choice) or re.fullmatch(r"主属性(?:\+|加)[2二两](?:点)?", choice):
+        pc = state["actors"][state.get("player_id", "pc")]
+        character = pc.get("class_id") or ("wizard" if pc.get("class_name") == "法师" else None)
+        if character not in _PRIMARY_ABILITY:
+            return {}
+        increases = ((_PRIMARY_ABILITY[character], 2),)
+    else:
+        def ability(name):
+            return _HEX_ABILITIES.get(name, name)
+
+        stat = rf"({_ABILITY_LABEL})"
+        join = r"(?:[,、/+]|以及|和|与|及|并)"
+        one = r"(?:\+|加|增加|提升)[1一]点?"
+        if single := re.fullmatch(rf"{stat}(?:\+|加|增加|提升)[2二两]点?", choice):
+            increases = ((ability(single[1]), 2),)
+        elif pair := (re.fullmatch(rf"{stat}{one}{join}?{stat}{one}", choice)
+                      or re.fullmatch(rf"{stat}{join}{stat}各{one}", choice)):
+            if ability(pair[1]) == ability(pair[2]):
+                return {}
+            increases = ((ability(pair[1]), 1), (ability(pair[2]), 1))
+        else:
+            return {}
+    return {"action": "level_up", "feat_id": "ability_score_improvement", "ability_increases": increases}
+
+
+def _attunement_args(compact, state):
+    """An optional short rest and its payments apply to just one item."""
+    compact = re.sub(r"(解除|取消)(?:与|和)?([^,]+?)的同调", r"\1同调\2", compact, count=1)
+    match = re.fullmatch(
+        rf"(?:请?{_REST_LEAD}在?{_SHORT_REST}(?:时|期间)?,?(?:并且?)?|{_ACTION_LEAD})"
+        r"(?P<undo>解除|取消)?同调(?:我的?|随身的?|背包里?的?)?(?P<label>.+)", compact,
+    )
+    if not match:
+        return {}
+    undo = bool(match["undo"])
+    actor = state.get("player_id", "pc")
+    known = {oid: row for oid, row in state["objects"].items()
+             if not row.get("spent") and not row.get("hidden") and (
+                 row.get("attuned_to") == actor if undo
+                 else row.get("holder") == actor and row.get("requires_attunement") is True)}
+    labels = _label_index(known)
+    for name in sorted(labels, key=len, reverse=True):
+        if match["label"].startswith(name):
+            rest = _short_rest_args(match["label"][len(name):], payments_only=True)
+            if rest.get("action") != "short_rest":
+                return {}
+            return dict(rest, action="unattune_item" if undo else "attune_item",
+                        target=TargetRef(names=tuple(labels[name]), direct=True))
+    return {}
 
 
 def _disarm_ref(compact, state):
@@ -1733,15 +1829,45 @@ def _shove_args(compact, state, rules):
     return {}
 
 
-def _drink_ref(compact, state):
-    lead = _BONUS_LEAD
+def held_potion(actor, item):
+    return (item.get("equipment_id") in ("potion_of_healing", "potion_of_greater_healing")
+            and item.get("holder") == actor and not item.get("hidden") and not item.get("spent"))
+
+
+def _drink_args(compact, state):
+    """Resolve grade inside the pack. Keep ties for the runner to refuse."""
+    ally = _ally_label(state)
     held = r"(?:我的?)?(?:随身的?|背包里?的?|手中的?)?(?:一瓶|这瓶|那瓶)?"
-    for pattern in (rf"{lead}{_DRINK}{held}(.+?)(?:回血|恢复生命值)?",
-                    rf"{lead}(?:把|将){held}(.+?){_DRINK}"):
-        if match := re.fullmatch(pattern, compact):
-            names = _label_index(state["objects"]).get(match[1], ())
-            return TargetRef(names=tuple(names), direct=bool(names))
-    return TargetRef()
+    item = rf"{held}(.+?)"
+    for recipient, pattern in (
+        ("ally", rf"(?:给{ally}(?:喂下?|{_DRINK})|喂给?{ally}){item}"),
+        ("ally", rf"(?:把|将|用)?{item}喂给?{ally}"),
+        (None, rf"{_DRINK}{item}(?:回血|恢复生命值)?"),
+        (None, rf"(?:把|将){item}{_DRINK}"),
+    ):
+        if match := re.fullmatch(_BONUS_LEAD + pattern, compact):
+            break
+    else:
+        return {}
+    actor = state.get("player_id", "pc")
+    normal, greater = "potion_of_healing", "potion_of_greater_healing"
+    held_potions = {oid: row for oid, row in state["objects"].items() if held_potion(actor, row)}
+    label = match[1]
+    if label == "药水":
+        names = tuple(held_potions)
+    elif label in (normal, "治疗药水", "普通治疗药水", "普通药水", "红药水", "生命药水"):
+        names = tuple(oid for oid, row in held_potions.items() if row["equipment_id"] == normal)
+    elif label in (greater, "强效治疗药水", "强效红药水", "高级治疗药水", "强效药水"):
+        names = tuple(oid for oid, row in held_potions.items() if row["equipment_id"] == greater)
+    elif label in ("healing_potion", "greater_healing_potion"):
+        grade = normal if label == "healing_potion" else greater
+        names = (label,) if held_potions.get(label, {}).get("equipment_id") == grade else ()
+    else:
+        names = tuple(_label_index(held_potions).get(label, ()))
+        if not names:
+            return {}
+    return {"action": "interact_object", "verb": "drink", "beneficiary": recipient,
+            "target": TargetRef(names=names, direct=bool(names))}
 
 
 def _ray_args(compact, state, rules):
@@ -1865,7 +1991,10 @@ def _named_creature(label, state):
 
 
 def _burning_hands_args(compact, state):
-    level = r"(?:(?:升环(?:到|至)?|升至)?[12一二两]环(?:法术位|位)?)"
+    pc = state["actors"][state.get("player_id", "pc")]
+    pact = pc.get("class_id") == "warlock" and "burning_hands" in pc.get("spells", ())
+    suffix = _SLOT_SUFFIX if pact else r"(?:法术位|位)?"
+    level = rf"(?:(?:升环(?:到|至)?|升至)?[12一二两]环{suffix})"
     cast = rf"(?:使用|用|施放|施展|释放)?(?:{level}(?:施放|施展|释放|的)?)?{_BURNING_HANDS}"
     aim = r"(?:朝着?|向着?|往|面向|对着?|瞄准)"
     match = (re.fullmatch(rf"{_ACTION_LEAD}(?:(?:使用|用)?{level})?{aim}(.+?),?{cast}", compact, re.I)
@@ -1873,7 +2002,7 @@ def _burning_hands_args(compact, state):
     if not match:
         return {}
     levels = re.findall(r"([12一二两])环", compact)
-    slot = _number(levels[0]) if levels else 1
+    slot = _number(levels[0]) if levels else (2 if pact else 1)
     if len(levels) > 1 or "升" in compact and slot != 2:
         return {}
     args = {"action": "cast_spell", "spell_id": "burning_hands", "slot_level": slot}
@@ -1933,7 +2062,7 @@ def _metamagic_spell(compact, state, rules):
         if parsed.ray_targets and len(parsed.ray_targets) != slot + 1:
             return
     elif not (parsed.target.direct or parsed.target.ground in ("point", "web", "patch")
-              or parsed.spell_id == "entangle" and parsed.point):
+              or parsed.spell_id in ("entangle", "shatter") and parsed.point):
         return
     return replace(parsed, slot_level=slot or None)
 
@@ -1956,7 +2085,8 @@ def _sorcerer_intent(empty, compact, state, rules):
         before, after = compact[:modifier.start()], compact[modifier.end():]
         # Also accept “朝东施放燃烧之手，极效指定甲”. Keep the entire
         # cast and target clause subject to the same validation as prefix notation.
-        if (meta == "heightened" and before.endswith(",") and re.search(_BURNING_HANDS, before, re.I)
+        if (meta == "heightened" and before.endswith(",")
+                and re.search(rf"{_BURNING_HANDS}|{_SHATTER}", before, re.IGNORECASE)
                 and after.startswith(("指定", "选定", "选择"))):
             before, after = "", before + after
         lead = _BONUS_LEAD if meta == "quickened" else _ACTION_LEAD
@@ -2089,10 +2219,18 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if not text:
         return intent()
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if _PROGRESSION.search(compact):
+        return intent(**(_attunement_args(compact, state) if "同调" in compact else _level_up_args(compact, state)))
+    if _POTION_USE.search(compact):
+        return intent(**_drink_args(compact, state))
     if state.get("companion_id") and companion_clause(compact):
         return intent(**_companion_args(compact, state, rules))
     if feature := _BARD_FEATURE.search(compact):
         return intent(feature_id=feature.lastgroup)
+    # These spells also have ordinary Bard/Druid grammars. Bind the modifier
+    # before delegating the unmodified cast to those grammars.
+    if _METAMAGIC.search(compact) and re.search(rf"{_FROST}|{_SHATTER}", compact, re.IGNORECASE):
+        return _sorcerer_intent(intent(), compact, state, rules)
     if _DRUID.search(compact):
         return intent(**_druid_args(compact, state, rules))
     if _BARD_SPELL.search(compact):
@@ -2195,8 +2333,6 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
         return intent()
     if re.search(_WRESTLE, compact):
         return intent(**_wrestle_args(compact, state, rules))
-    if re.search(_DRINK, compact):
-        return intent("interact_object", verb="drink", target=_drink_ref(compact, state))
     # Never let a failed explicit qualifier fall through to a regular action or key.
     if re.search(_MANEUVER_WORDS, compact):
         return intent()
