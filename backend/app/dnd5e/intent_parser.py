@@ -6,7 +6,7 @@ describes constraints, never grants access, selects a replacement or rolls dice.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from unicodedata import normalize
 
 from . import minor_illusion
@@ -124,6 +124,34 @@ _TECHNIQUES = {"击倒": "topple", "扰乱": "addle", "推击": "push", "击退"
 _TECHNIQUE = "(?:" + "|".join(_TECHNIQUES) + ")"
 _PUSH_DISTANCE = re.compile(r"(?<![\d.一二两三四五六七八九十])(?:(15|十五|10|十|5|五)(?:英?尺|ft)|([123一二两三])格)$", re.I)
 _RAY = r"(?:灼热射线|scorching_?ray)"
+SORCERER_FEATURES = ("innate_sorcery", "create_spell_slot", "convert_spell_slot")
+_INNATE = r"(?:天生魔力|innate_?sorcery)"
+_BURNING_HANDS = r"(?:燃烧之手|burning_?hands)"
+_METAMAGIC = re.compile(
+    r"(?:使用|用|发动)?(?:超魔(?:法术)?[:,]?)?"
+    r"(?:(?P<quickened>瞬发|quickened(?:_?spell)?)|(?P<heightened>极效|heightened(?:_?spell)?))"
+    r"(?:法术(?!之手))?[:,]?", re.I,
+)
+_SAVE_AREAS = ("burning_hands", "grease", "web", "entangle")
+_SAVE_SINGLES = ("hold_person", "sacred_flame")
+_META_SPELLS = (*_SAVE_AREAS, *_SAVE_SINGLES, "fire_bolt", "mage_hand", "minor_illusion", "magic_missile",
+                "scorching_ray")
+_META_NAMES = "|".join((
+    "燃烧之手", "法术之手", *(DEFAULT_RULES.spells[key].zh for key in _META_SPELLS if key != "burning_hands"),
+    *(key.replace("_", "_?") for key in _META_SPELLS),
+))
+_MAKE_SLOT = r"(?:创造|创建|制造|造出|生成|造)"
+_SPEND = r"(?:消耗|耗费|花费|使用|用|花|耗|以)"
+_SORCERER = re.compile(
+    rf"{_INNATE}|{_BURNING_HANDS}|{_METAMAGIC.pattern}|超魔|天生魔法|魔力之源|术法点|点术法|术法本源"
+    rf"|造位|化位|转点|化点|{_MAKE_SLOT}.{{0,8}}?(?:法术位|契约位|环位)|(?:法术位|环位)(?:转|换|化)"
+    r"|(?:孪生|双生|远距|延长|谨慎|精妙|隐微|强化|求准)法术"
+    r"|font_?of_?magic|sorcery_?points?|metamagic|(?:create|convert)_?spell_?slot|heightened_?target", re.I,
+)
+_CONE_DIRECTIONS = {
+    "北": "n", "上": "n", "东北": "ne", "右上": "ne", "东": "e", "右": "e", "东南": "se", "右下": "se",
+    "南": "s", "下": "s", "西南": "sw", "左下": "sw", "西": "w", "左": "w", "西北": "nw", "左上": "nw",
+}
 _TRAP = r"(?:机械)?(?:绊索(?:陷阱)?|陷阱)"
 _SEARCH = re.compile(
     rf"{_ACTION_LEAD}(?:仔细|认真|小心)?(?:搜索|搜查|搜寻|排查|检查|调查|寻找|察觉)(?:一下)?"
@@ -385,9 +413,31 @@ _NEXT_ACTION = (r"(?:用|使用|施放|施展|拿|攻击|取|开门|打开|拉�
                 r"|[向往朝][东西南北左右](?:方|边)?(?:走|移动|退|挪))")
 _BOUNDARY = re.compile(
     rf"[。；;！!]+|然后|接着|之后再|随后|接下来|并(?:且)?(?!使?用奥术回想)(?=\s*(?:趁机|立即|立刻|再)?{_NEXT_ACTION})"
-    rf"|再(?=\s*(?:{_NEXT_ACTION}|开|拉|放|施))"
+    rf"|再(?=\s*(?:{_NEXT_ACTION}|开|拉|放|施|瞬发|极效|燃烧之手))"
 )
 _EXCLUSION = re.compile(r"除了?|以外|之外|排除|而非|而不是|的同伴|不包括|不含")
+
+
+def _sorcerer_extension(first, tail, connector):
+    """Keep a grant and its restrictions together, even if a modifier is invalid."""
+    if not tail or not _SORCERER.search(first + tail):
+        return False
+    # Only inspect the immediate continuation. A later spell can't turn an
+    # earlier extra target or payment into an independent order.
+    boundary = _BOUNDARY.search(tail, 1)
+    fragment = normalize("NFKC", tail[:boundary.start()] if boundary else tail)
+    if not _SORCERER.search(first + fragment):
+        return False
+    if connector.startswith("并") or _METAMAGIC.fullmatch(first) or re.match(
+            r"(?:再|并且?|改为|改用)?(?:指定|选择|选定|目标|追加|加上|还有|另一个)", fragment):
+        return True
+    if re.search(_BURNING_HANDS, fragment, re.I) or _spell_ids(fragment, DEFAULT_RULES) or _sorcerer_feature(fragment):
+        return False
+    if _SORCERER.search(fragment) or re.match(
+            rf"(?:再|改为|改用)?(?:朝|向|往|对|免费|消耗|花费|耗费|获得|得到|恢复|鲁莽|预备|狂暴|"
+            rf"(?:用|使用)?(?:{_N}(?:环|点)|术法点|专注点|契约)|{_CELL}|[东西南北左右上下])", fragment):
+        return True
+    return bool("指定" in first and not re.match(rf"{_ACTION_LEAD}(?:{_NEXT_ACTION}|等待|长休|闪避)", fragment))
 
 
 def split_clauses(text: str) -> tuple[str, str | None]:
@@ -407,6 +457,8 @@ def split_clauses(text: str) -> tuple[str, str | None]:
         # The attack and its consecration, or the condition to remove, form
         # one instruction. A malformed modifier must not authorize the prefix.
         first, next_part = (re.sub(r"\s+", "", part) for part in (head, tail))
+        if _sorcerer_extension(first, next_part, match[0]):
+            continue
         # A second strike, technique or payment belongs to the same grant.
         # Even an invalid qualifier must not leave an executable cheaper prefix.
         if (match[0].startswith(("并", "再")) and _MONK.search(first + next_part)
@@ -471,10 +523,14 @@ def monk_clause(clause):
     return bool(_MONK.search(re.sub(r"\s+", "", clause)))
 
 
+def sorcerer_clause(text: str) -> bool:
+    return bool(_SORCERER.search(re.sub(r"\s+", "", normalize("NFKC", text))))
+
+
 def is_look(clause):
     return bool(_LOOK_QUERY.search(clause) and not _ACTION_MIX.search(clause)
                 and not devotion_clause(clause) and not ranger_clause(clause) and not warlock_clause(clause)
-                and not monk_clause(clause))
+                and not monk_clause(clause) and not sorcerer_clause(clause))
 
 
 @dataclass(frozen=True)
@@ -533,6 +589,9 @@ class ParsedIntent:
     ability: str | None = None
     strikes: tuple[Strike, ...] = ()
     spend_focus: bool | None = None
+    metamagic: str | None = None
+    heightened_target: TargetRef | None = None
+    direction: str | None = None
 
 
 def _ready_args(compact, state, rules):
@@ -1426,6 +1485,181 @@ def _position_args(compact, state, point):
     return _landmark(compact, state) or {}
 
 
+def _sorcerer_feature(compact):
+    if re.fullmatch(rf"{_BONUS_LEAD}(?:使用|用|开启|发动|激活|启动|重开)?{_INNATE}", compact, re.I):
+        return {"action": "use_feature", "feature_id": "innate_sorcery"}
+
+    # Bind the level and the point count in different grammatical slots.
+    # In particular, neither the slot quantity nor a payment can imply a level.
+    font = r"(?:(?:使用|用|发动)?魔力之源[:,]?)?"
+    slot = r"(?:[一1]个)?(?P<level>[12一二两])环(?:法术位|位)"
+    points = r"(?:([123一二两三])点?)?术法点"
+    convert = r"(?:转化?|转换|换|化)(?:成|为)?"
+    create = re.fullmatch(
+        rf"{_BONUS_LEAD}{font}(?:(?:{_SPEND}|把|将)?{points},?(?:来)?(?:{_MAKE_SLOT}|{convert})|{_MAKE_SLOT})"
+        rf"{slot}(?:,?{_SPEND}{points})?", compact,
+    )
+    if create:
+        level = _number(create["level"])
+        cost, _, suffix = create.groups()
+        if (cost and suffix) or ((cost or suffix) and _number(cost or suffix) != level + 1):
+            return {}
+        return {"action": "use_feature", "feature_id": "create_spell_slot", "slot_level": level}
+    gain = re.fullmatch(
+        rf"{_ACTION_LEAD}{font}(?:将|把|{_SPEND}|转换|转化)?{slot},?(?:{convert}|为|获得|得到|换取){points}",
+        compact,
+    )
+    if gain:
+        level = _number(gain["level"])
+        if not gain[2] or _number(gain[2]) == level:
+            return {"action": "use_feature", "feature_id": "convert_spell_slot", "slot_level": level}
+    return {}
+
+
+def _named_creature(label, state):
+    """A direction anchor or a heightened target must name just one creature."""
+    names = _label_index(_actor_rows(state))
+    keys = names.get(label) or names.get(_normalize_enemy_refs(label), ())
+    return TargetRef(names=tuple(keys), direct=True) if len(keys) == 1 else None
+
+
+def _burning_hands_args(compact, state):
+    level = r"(?:(?:升环(?:到|至)?|升至)?[12一二两]环(?:法术位|位)?)"
+    cast = rf"(?:使用|用|施放|施展|释放)?(?:{level}(?:施放|施展|释放|的)?)?{_BURNING_HANDS}"
+    aim = r"(?:朝着?|向着?|往|面向|对着?|瞄准)"
+    match = (re.fullmatch(rf"{_ACTION_LEAD}(?:(?:使用|用)?{level})?{aim}(.+?),?{cast}", compact, re.I)
+             or re.fullmatch(rf"{_ACTION_LEAD}{cast}[:,]?(?:施放|释放)?{aim}?(.+)", compact, re.I))
+    if not match:
+        return {}
+    levels = re.findall(r"([12一二两])环", compact)
+    slot = _number(levels[0]) if levels else 1
+    if len(levels) > 1 or "升" in compact and slot != 2:
+        return {}
+    args = {"action": "cast_spell", "spell_id": "burning_hands", "slot_level": slot}
+    label = match[1]
+    if re.fullmatch(_CELL, label):
+        return dict(args, point=tuple(map(int, _POINT.search(label).groups())))
+    compass = re.fullmatch(r"正?([东西南北上下左右]{1,2})(?:方向|方|边)?", label)
+    if compass and compass[1] in _CONE_DIRECTIONS:
+        return dict(args, direction=_CONE_DIRECTIONS[compass[1]])
+    if label.lower() in _CONE_DIRECTIONS.values():
+        return dict(args, direction=label.lower())
+    target = _named_creature(label, state)
+    return dict(args, target=target) if target else {}
+
+
+def _illusion_cast(compact):
+    # The ordinary illusion handler extracts a stimulus from free prose.
+    # Spending points also requires an unambiguous initial cast.
+    cast = r"(?:使用|用|施放|施展|释放)?(?:次级幻象|minor_?illusion)"
+    location = rf"(?:在|到)?(?:{_CELL}|{_OFFSET.pattern}|我(?:的)?脚下|自己脚下|原地)|{_ILLUSION_DOOR.pattern}"
+    subject = "|".join(pattern.pattern for pattern in minor_illusion.SUBJECTS.values())
+    return bool(re.fullmatch(
+        rf"{_ACTION_LEAD}(?:{cast}(?:{location})?|(?:{location}){cast})(?:制造|创造|造出|变出|模拟|发出|产生)?"
+        rf"(?:{_N}英?尺的?)?(?:{subject})(?:的?幻[象影])?", compact, re.I,
+    ))
+
+
+def _metamagic_spell(compact, state, rules):
+    """Reuse complete ordinary cast grammars, never a move, Ready or summon command."""
+    if _SORCERER.search(compact) or re.search(r"预备|控制|操控|操纵|指挥|命令|让|免费|契约|专注点", compact):
+        return
+    # The bare hand appears on the caster's square. Explicit placement can
+    # precede the spell as well as follow it.
+    if match := re.fullmatch(rf"在(?P<cell>{_CELL})(?:施放|施展|释放|召唤)?法[师术]之手", compact):
+        compact = "法师之手在" + match["cell"]
+    if re.search(_RAY, compact, re.I):
+        compact = re.sub(rf"({_N})束", r"\1道", compact)
+    parsed = parse_intent(compact, state, rules)
+    spell = rules.spells.get(parsed.spell_id)
+    if (parsed.spell_id not in _META_SPELLS or not spell or spell.cost != "action" or parsed.unexecuted_clause
+            or parsed.action not in ("cast_spell", "mage_hand")):
+        return
+    slot = parsed.slot_level if parsed.slot_level is not None else spell.level
+    if (spell.level and not spell.level <= slot <= 2 or not spell.level and "环" in compact
+            or "升" in compact and slot <= spell.level):
+        return
+    if parsed.spell_id == "mage_hand":
+        if parsed.verb and (parsed.verb == "drop" or not parsed.target.direct):
+            return
+        if re.fullmatch(rf"{_ACTION_LEAD}{_HAND_LEAD}", compact, re.I):
+            origin = state["actors"][state.get("player_id", "pc")]["pos"]
+            parsed = replace(parsed, point=tuple(origin))
+    elif parsed.spell_id == "minor_illusion":
+        if not _illusion_cast(compact):
+            return
+    elif parsed.spell_id == "scorching_ray":
+        if parsed.ray_targets and len(parsed.ray_targets) != slot + 1:
+            return
+    elif not (parsed.target.direct or parsed.target.ground in ("point", "web", "patch")
+              or parsed.spell_id == "entangle" and parsed.point):
+        return
+    return replace(parsed, slot_level=slot or None)
+
+
+def _sorcerer_intent(empty, compact, state, rules):
+    if _DENY.search(compact) or _EXCLUSION.search(compact):
+        return empty
+    if feature := _sorcerer_feature(compact):
+        return replace(empty, **feature)
+
+    # Peel a single complete modifier, then restore the original clause for
+    # authorization. A second marker, bad price or unknown suffix must fail.
+    compact = re.sub(rf"《({_META_NAMES})》", r"\1", compact, flags=re.I)
+    if re.search(r"(?<![12一二两升])环|[\d.+一二两三四五六七八九十-][12一二两]环", compact):
+        return empty
+    modifier = _METAMAGIC.search(compact)
+    meta = modifier.lastgroup if modifier else None
+    designated = None
+    if meta:
+        before, after = compact[:modifier.start()], compact[modifier.end():]
+        lead = _BONUS_LEAD if meta == "quickened" else _ACTION_LEAD
+        before = re.sub(rf"^{lead}", "", before, count=1)
+        price = r"[2二两]点?术法点"
+        if payment := re.match(rf"{_SPEND}?{price},?", before):
+            before = before[payment.end():]
+        elif payment := re.search(rf",?{_SPEND}{price},?$", before):
+            before = before[:payment.start()]
+        elif payment := re.search(rf"(?:,{_SPEND}?|{_SPEND}){price}$", after):
+            after = after[:payment.start()]
+        # Allow a modifier before the whole instruction or immediately
+        # before a cast. It cannot bisect a name, a level or a direction.
+        cast = r"(?:使用|用|施放|施展|释放|召唤)?(?:(?:升环(?:到|至)?)?[12一二两]环(?:法术位|位)?(?:施放|的)?)?"
+        if before and not re.match(rf"{cast}(?:{_META_NAMES})", after, re.I):
+            return empty
+        if meta == "heightened" and (choice := re.search(
+            r",?(?:并且?)?(?:指定|选定|选择)(?:极效目标|目标)?(?:为|:)?(.+)$", after,
+        )):
+            designated = _named_creature(choice[1], state)
+            if not designated:
+                return empty
+            after = after[:choice.start()]
+            if re.fullmatch(rf"{cast}(?:定身术|圣火术)", before + after):
+                after += choice[1]
+        compact = before + after
+    if re.search(_BURNING_HANDS, compact, re.I):
+        args = _burning_hands_args(compact, state)
+        if not args:
+            return empty
+        parsed = replace(empty, **args)
+    elif meta:
+        parsed = _metamagic_spell(compact, state, rules)
+        if not parsed:
+            return empty
+    else:
+        return empty
+    if meta == "heightened":
+        if parsed.spell_id in _SAVE_SINGLES:
+            if designated is None:
+                designated = parsed.target
+            elif parsed.target.names and parsed.target.names != designated.names:
+                return empty
+        elif parsed.spell_id not in _SAVE_AREAS or not designated:
+            return empty
+    return replace(parsed, clause=empty.clause, unexecuted_clause=empty.unexecuted_clause,
+                   metamagic=meta, heightened_target=designated)
+
+
 def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     """Build one immutable syntax tree. In particular, the tail cannot supply a missing argument."""
     if state.get("pending"):
@@ -1440,6 +1674,8 @@ def parse_intent(text: str, state: dict, rules=DEFAULT_RULES) -> ParsedIntent:
     if not text:
         return intent()
     compact = re.sub(r"\s+", "", text).rstrip("!。")
+    if _SORCERER.search(compact):
+        return _sorcerer_intent(intent(), compact, state, rules)
     if _MONK.search(compact):
         return intent(**_monk_args(compact, state, rules))
     if _SMITE.search(compact):
