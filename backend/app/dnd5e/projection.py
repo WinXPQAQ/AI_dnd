@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from . import encounter as encounters
-from .compendium import DEFAULT_RULES, WILD_SHAPE_FORMS
+from .compendium import (
+    DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, PRIMARY_ABILITIES, WILD_SHAPE_FORMS,
+)
 from .grid import TacticalGrid, compass_direction, distance_ft, position
 from .kernel import (
     ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _NO_ACTION, _optional_rules, ability_modifier,
@@ -22,6 +24,8 @@ from .kernel import (
     brazier_refusal, companion_stance_refusal, help_refusal, inspiration_refusal, party_target_refusal,
     received_inspiration, rescue_refusal, stabilize_refusal, support_target_refusal, visible_cell, visible_surface,
     known_footing, web_ignitable,
+    advancement_class, attunement_refusal, attuned_item_active, attuned_items, level_four_hp_delta, level_up_refusal,
+    m22_enabled, potion_refusal,
 )
 
 _CONDITIONS_ZH = {
@@ -588,7 +592,10 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
              "light_ok": ready and brazier_refusal(state, grid, player_id, key, "light", rules) is None,
              "extinguish_ok": ready and brazier_refusal(state, grid, player_id, key, "extinguish", rules) is None,
              "fire_bolt_light_ok": ready and brazier_refusal(state, grid, player_id, key, "fire_bolt", rules) is None}
-            if grid.lighting_enabled and row.get("kind") == "brazier" else {})}
+            if grid.lighting_enabled and row.get("kind") == "brazier" else {}),
+         **({"object_kind": "potion" if row.get("equipment_id") == "potion_of_greater_healing" else "magic_item",
+             "equipment_id": row.get("equipment_id"), "requires_attunement": row.get("requires_attunement") is True}
+            if m22_enabled(state) and row.get("equipment_id") in M22_MAGIC_ITEMS else {})}
         for key, row in sorted(state["objects"].items())
         if in_view(row) and not row.get("hidden") and not row.get("spent") and not row.get("worn_by")
         and row.get("holder") in (None, row.get("zone"))
@@ -648,6 +655,74 @@ def project_tactical_map(state, player_id, grid, rules=DEFAULT_RULES):
                 area["remaining_sec"] = remaining
             areas.append(area)
     return {"cell_ft": 5, "cells": cells, "barriers": barriers, "tokens": tokens, "areas": areas}
+
+
+def _m22_fields(state, player, grid, rules):
+    if not m22_enabled(state):
+        return {}
+    actor = state["actors"][player]
+    class_id = advancement_class(actor)
+    fields = {"can_level_up": level_up_refusal(state, grid, player) is None}
+    if fields["can_level_up"]:
+        primary = PRIMARY_ABILITIES[class_id]
+        labels = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
+        fields["level_up_info"] = {
+            "target_level": 4, "primary_ability": primary, "primary_ability_label": labels[primary],
+            "hp_preview_base": level_four_hp_delta(actor, {}), "feat_options": [
+                {"id": key, **feat} for key, feat in LEVEL_FOUR_FEATS.items()
+            ],
+        }
+    if feats := actor.get("feats"):
+        fields["feats"] = [{"id": key, **LEVEL_FOUR_FEATS[key]} for key in feats if key in LEVEL_FOUR_FEATS]
+    if actor.get("level", 1) == 4:
+        notes = {
+            "barbarian": ["武器精通上限 3，本模组尚未启用武器精通。"],
+            "fighter": ["武器精通上限 4，本模组尚未启用武器精通。"],
+            "monk": ["轻身坠可减免 20 点坠落伤害，本模组暂无坠落场景。"],
+            "cleric": ["牧师戏法目前可用圣火术。"],
+            "druid": ["SRD 允许六种最高 CR ½ 的无飞行兽形，本模组开放狼与巨狼蛛。"],
+            "paladin": ["本模组开放四种一环圣武士法术。"],
+            "wizard": ["法术书扩充燃烧之手与粉碎音波，保留既有法术。"],
+        }
+        progression = {"class_level": 4}
+        if class_id in LEVEL_FOUR_SPELL_CAPS:
+            progression["cantrip_cap"], progression["prepared_cap"] = LEVEL_FOUR_SPELL_CAPS[class_id]
+        if class_id in notes:
+            progression["notes"] = notes[class_id]
+        fields["progression"] = progression
+
+    def item_view(oid, obj):
+        equipment_id = obj.get("equipment_id", oid)
+        return {
+            "id": oid, "equipment_id": equipment_id, "name": obj["name"],
+            "summary": rules.equipment.get(equipment_id, {}).get("summary", ""),
+            "active": attuned_item_active(state, player, obj),
+            **({"worn": obj.get("worn_by") == player} if obj.get("wearable") else {}),
+        }
+
+    items = []
+    for oid, obj in state["objects"].items():
+        if (obj.get("equipment_id") not in M22_MAGIC_ITEMS or obj.get("holder") != player
+                or obj.get("spent") or obj.get("hidden")):
+            continue
+        item = item_view(oid, obj)
+        item.update(
+            requires_attunement=obj.get("requires_attunement") is True, attuned=obj.get("attuned_to") == player,
+            can_attune=attunement_refusal(state, grid, player, oid) is None,
+            can_unattune=attunement_refusal(state, grid, player, oid, remove=True) is None,
+        )
+        if item["equipment_id"] == "potion_of_greater_healing":
+            item["can_drink"] = potion_refusal(state, grid, player, oid, player, rules) is None
+            item["can_feed_ally"] = potion_refusal(state, grid, player, oid, "ally", rules) is None
+        items.append(item)
+    if items:
+        fields["magic_items"] = items
+    bound = attuned_items(state, player)
+    if bound or any(item["requires_attunement"] for item in items):
+        fields["attunement"] = {
+            "used": len(bound), "max": 3, "items": [item_view(oid, obj) for oid, obj in bound],
+        }
+    return fields
 
 
 def project_view(state, player_id=None, rules=DEFAULT_RULES):
@@ -712,7 +787,8 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     sheet["weapons"] = weapons
     initiative = []
     if encounter:
-        active = encounter["order"][encounter["index"]]
+        swapping = (state.get("pending") or {}).get("continuation", {}).get("kind") == "alert_initiative_swap"
+        active = None if swapping else encounter["order"][encounter["index"]]
         for other in encounter["order"]:
             if not actor_visible(state, grid, player_id, other):
                 continue
@@ -848,6 +924,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
         "encounter_label": latest.get("label"), "completed_encounters_count": len(completed),
         "objective": project_objective(state, player_id),
         **_companion_fields(state, player_id, grid),
+        **_m22_fields(state, player_id, grid, rules),
         **({"lighting_enabled": True} if grid.lighting_enabled else {}),
         **druid,
         **({"bardic_inspiration": {"current": inspiration["uses"], "max": inspiration["max_uses"],
@@ -927,7 +1004,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
                                            for slot in range(restoration.level, 10))),
         "can_hide": bool(can_hide), "can_enter_turn_based": can_enter,
         "hit_dice": hit_dice_view(actor),
-        "can_short_rest": ready and rest_refusal(state, grid, player_id) is None,
+        "can_short_rest": ready and rest_refusal(state, grid, player_id, public_only=m22_enabled(state)) is None,
         "can_escape_web": (ready and effect_key(state, player_id, "web") is not None
                            and mundane_action_refusal(state, player_id) is None),
         "can_escape_entangle": ready and entangle_escape_refusal(state, player_id) is None,
@@ -982,7 +1059,8 @@ def project_rolls(events, player_id=None):
             if index == 0:
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
                              "martial_arts", "flurry_of_blows", "open_hand", "deflect_redirect", "jack_of_all_trades",
-                             "wild_shape", "shillelagh", "help", "pack_tactics"):
+                             "wild_shape", "shillelagh", "help", "pack_tactics", "savage_attacker", "greater_healing",
+                             "cloak_of_protection", "stone_of_good_luck", "alert_feat"):
                     if event.payload.get(flag):
                         record[flag] = True
                 if event.kind == "bardic_inspiration_used" or event.payload.get("bardic_inspiration"):
