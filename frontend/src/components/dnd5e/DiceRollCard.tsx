@@ -264,6 +264,31 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     火盆引燃
                   </span>
                 )}
+                {roll.savage_attacker && (
+                  <span className={styles.ragePill} data-testid="dnd-roll-savage-attacker">
+                    凶猛攻击者
+                  </span>
+                )}
+                {roll.greater_healing && (
+                  <span className={styles.radiantPill} data-testid="dnd-roll-greater-healing">
+                    强效药水
+                  </span>
+                )}
+                {roll.cloak_of_protection && (
+                  <span className={styles.faeriePill} data-testid="dnd-roll-cloak-of-protection">
+                    防护斗篷 +1
+                  </span>
+                )}
+                {roll.stone_of_good_luck && (
+                  <span className={styles.rangerPill} data-testid="dnd-roll-stone-of-good-luck">
+                    幸运石 +1
+                  </span>
+                )}
+                {roll.alert_feat && (
+                  <span className={styles.modePill} data-testid="dnd-roll-alert">
+                    警觉 +PB
+                  </span>
+                )}
                 {roll.danger_sense && (
                   <span className={styles.modePill} data-testid="dnd-roll-danger-sense">
                     危险感知

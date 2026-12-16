@@ -24,6 +24,7 @@ interface TacticalMiniMapProps {
   oilName?: string;
   hasThievesTools?: boolean;
   hasHealingPotion?: boolean;
+  hasGreaterHealingPotion?: boolean;
   onPrefillCommand?: (text: string) => void;
 }
 
@@ -101,6 +102,7 @@ function buildTileActions(
   oil: string | boolean | undefined,
   hasThievesTools: boolean,
   hasHealingPotion: boolean,
+  hasGreaterHealingPotion: boolean,
   barriersAtOrNear: DndTacticalMap['barriers'],
   map: DndTacticalMap,
   pcPos: [number, number],
@@ -572,6 +574,20 @@ function buildTileActions(
         command: `在(${x},${y})施展大地之助治疗${ally.label}`,
       });
     }
+    if (!inWildShape && !ally.dead && (allyInjured || allyDown) && distFt <= 5 && (!inCombat || canBonusAct)) {
+      if (hasGreaterHealingPotion) {
+        chips.push({
+          label: `喂强效药水`,
+          command: `给${ally.label}喂强效治疗药水`,
+        });
+      }
+      if (hasHealingPotion) {
+        chips.push({
+          label: `喂治疗药水`,
+          command: `给${ally.label}喂治疗药水`,
+        });
+      }
+    }
     if (!chips.length) {
       return {
         title,
@@ -743,6 +759,9 @@ function buildTileActions(
     }
     if (canMagicAct && prepared.some((s) => s.includes('祝福')) && slot1 !== null && !dnd?.concentration) {
       chips.push({ label: `${p1}祝福自身`, command: `对自己施放${p1}祝福术` });
+    }
+    if (!inWildShape && injured && (!inCombat || canBonusAct) && hasGreaterHealingPotion) {
+      chips.push({ label: '喝强效药水', command: '喝下强效治疗药水' });
     }
     if (!inWildShape && injured && (!inCombat || canBonusAct) && hasHealingPotion) {
       chips.push({ label: '喝治疗药水', command: '喝下治疗药水' });
@@ -939,6 +958,7 @@ export function TacticalMiniMap({
   oilName,
   hasThievesTools = false,
   hasHealingPotion = false,
+  hasGreaterHealingPotion = false,
   onPrefillCommand,
 }: TacticalMiniMapProps) {
   const [selectedPos, setSelectedPos] = useState<[number, number] | null>(null);
@@ -1011,6 +1031,7 @@ export function TacticalMiniMap({
           oilName,
           hasThievesTools,
           hasHealingPotion,
+          hasGreaterHealingPotion,
           map.barriers,
           map,
           pcToken.pos,

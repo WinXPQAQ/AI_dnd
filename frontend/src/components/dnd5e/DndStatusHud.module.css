@@ -768,3 +768,82 @@
   font-size: 0.66rem;
   font-weight: 600;
 }
+
+.levelUpRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(160, 114, 34, 0.28), rgba(86, 58, 22, 0.34));
+  border: 1px solid rgba(242, 198, 102, 0.52);
+  font-size: 0.74rem;
+  color: #fef3c7;
+}
+
+.levelUpLabel {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.levelUpHint {
+  color: #e6d19a;
+  font-size: 0.69rem;
+}
+
+.levelUpActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.levelUpBtn {
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 206, 118, 0.56);
+  background: rgba(217, 158, 52, 0.24);
+  color: #fff6db;
+  font-size: 0.69rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.levelUpBtn:hover:not(:disabled) {
+  background: rgba(234, 179, 64, 0.38);
+}
+
+.levelUpBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.attuneBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 128, 116, 0.28);
+  border: 1px solid rgba(72, 214, 192, 0.52);
+  color: #ccfbf1;
+  font-size: 0.69rem;
+  font-weight: 600;
+}
+
+.featBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(180, 120, 38, 0.24);
+  border: 1px solid rgba(235, 184, 92, 0.48);
+  color: #fde68a;
+  font-size: 0.69rem;
+  font-weight: 600;
+}

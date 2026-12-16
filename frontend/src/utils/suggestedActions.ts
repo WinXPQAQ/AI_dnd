@@ -357,7 +357,12 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       druidSlot1 !== null;
     const hasThievesTools = world.inventory.some((item) => item.name.includes('盗贼工具'));
     const hasHealingPotion = world.inventory.some(
-      (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
+      (item) =>
+        item.id === 'healing_potion' ||
+        (item.name.includes('治疗药水') && !item.name.includes('强效')),
+    );
+    const hasGreaterHealingPotion = world.inventory.some(
+      (item) => item.id === 'greater_healing_potion' || item.name.includes('强效治疗药水'),
     );
     const isAvailableWeapon = (w: { quantity?: number }) => w.quantity === undefined || w.quantity > 0;
     const primaryMelee =
@@ -1086,6 +1091,9 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
         const lsp = isDruid ? dp1 : p1;
         chips.push({ label: `${lsp}大步奔行`, text: `对自己施放${lsp}大步奔行`, kind: 'upgrade' });
       }
+      if (!inWildShape && canBonusAct && hasGreaterHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
+        chips.push({ label: '喝强效药水', text: '喝下强效治疗药水', kind: 'item' });
+      }
       if (!inWildShape && canBonusAct && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
         chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
       }
@@ -1788,14 +1796,55 @@ export function buildSuggestedActions(world: WorldView | null | undefined): Sugg
       }
     }
 
+    if (dnd.can_level_up) {
+      chips.unshift({
+        label: '升至4级·属性提升',
+        text: '升至4级并选择属性提升',
+        kind: 'upgrade',
+      });
+    }
+    const attunableHeld = (dnd.magic_items ?? []).find((it) => it.can_attune);
+    if (!inWildShape && attunableHeld) {
+      chips.push({
+        label: `短休同调${attunableHeld.name}`,
+        text: `短休并同调${attunableHeld.name}`,
+        kind: 'upgrade',
+      });
+    }
+    if (!inWildShape && hasGreaterHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
+      chips.push({ label: '喝强效药水', text: '喝下强效治疗药水', kind: 'item' });
+    }
     if (!inWildShape && hasHealingPotion && dnd.actor.hp < dnd.actor.max_hp) {
       chips.push({ label: '喝治疗药水', text: '喝下治疗药水', kind: 'item' });
     }
     const visiblePotionTok = mapTokens.find(
-      (t) => t.kind === 'object' && (t.id === 'healing_potion' || t.label.includes('治疗药水')),
+      (t) =>
+        t.kind === 'object' &&
+        (t.id === 'greater_healing_potion' ||
+          t.id === 'healing_potion' ||
+          t.label.includes('治疗药水')),
     );
-    if (!inWildShape && !hasHealingPotion && visiblePotionTok && distFtTo(visiblePotionTok.pos) <= 5) {
+    const alreadyHeldSamePotion =
+      visiblePotionTok?.id === 'greater_healing_potion'
+        ? hasGreaterHealingPotion
+        : hasHealingPotion;
+    if (!inWildShape && !alreadyHeldSamePotion && visiblePotionTok && distFtTo(visiblePotionTok.pos) <= 5) {
       chips.push({ label: `拿起${visiblePotionTok.label}`, text: `拿起${visiblePotionTok.label}`, kind: 'item' });
+    }
+    const visibleMagicLootTok = mapTokens.find(
+      (t) =>
+        t.kind === 'object' &&
+        (t.id === 'cloak_of_protection' ||
+          t.id === 'stone_of_good_luck' ||
+          t.requires_attunement) &&
+        distFtTo(t.pos) <= 5,
+    );
+    if (!inWildShape && visibleMagicLootTok) {
+      chips.push({
+        label: `拿起${visibleMagicLootTok.label}`,
+        text: `拿起${visibleMagicLootTok.label}`,
+        kind: 'item',
+      });
     }
     if (!inWildShape && oilName && pcTok && firstVisibleHostile) {
       const [hx, hy] = firstVisibleHostile.pos;

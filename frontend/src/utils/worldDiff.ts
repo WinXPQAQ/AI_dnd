@@ -262,11 +262,13 @@ export function computeWorldDiff(
   if (prev.location.id === next.location.id) {
     const prevNpcs = new Set(prev.npcs.map((n) => n.id));
     const nextNpcs = new Set(next.npcs.map((n) => n.id));
-    const entered = next.npcs.filter((n) => !prevNpcs.has(n.id));
-    // A change in light can hide a stationary NPC. A visible defeat already has its own narration.
+    // A visible actor can cross a zone boundary without crossing the edge of sight.
     const lighting = next.dnd5e?.lighting_enabled;
+    const entered = next.npcs.filter((n) => !prevNpcs.has(n.id) && !(
+      lighting && prev.dnd5e?.tactical_map?.tokens.some((t) => t.id === n.id)
+    ));
     const left = prev.npcs.filter((n) => !nextNpcs.has(n.id) && !(
-      lighting && next.dnd5e?.tactical_map?.tokens.some((t) => t.id === n.id && t.hp === 0)
+      lighting && next.dnd5e?.tactical_map?.tokens.some((t) => t.id === n.id)
     ));
     if (entered.length) {
       const names = entered.map((n) => n.name).join('、');

@@ -525,15 +525,16 @@ def _match_pending_option(state: dict[str, Any], action_id: str | None) -> tuple
     strict_window = bool(state.get("companion_id")) or lighting_enabled or any(
         str(opt.get("command_kind", "")) in (
             "use_ready", "divine_smite", "hellish_rebuke", "deflect_attacks", "deflect_redirect",
-            "cutting_words", "cutting_words_attack", "cutting_words_damage",
+            "cutting_words", "cutting_words_attack", "cutting_words_damage", "alert_initiative_swap",
         )
         or str(opt.get("option_id", "")) in (
             "pass_ready", "pass_rebuke", "pass_deflect", "pass_redirect",
             "pass_cutting_words_attack", "pass_cutting_words_damage",
+            "swap_initiative", "keep_initiative",
         )
         or str(opt.get("option_id", "")).startswith((
             "hellish_rebuke", "deflect_attacks", "deflect_redirect",
-            "cutting_words", "pass_cutting_words",
+            "cutting_words", "pass_cutting_words", "swap_initiative", "keep_initiative",
         ))
         for opt in options
     )
@@ -673,6 +674,10 @@ class Dnd5eEngine:
             victory["text"] = seed_victory["text"]
         if "healing_potion" in seed_objects and "healing_potion" not in (self.state.get("objects") or {}):
             self.state.setdefault("objects", {})["healing_potion"] = deepcopy(seed_objects["healing_potion"])
+        # M22 zero-regression invariant: NEVER backfill meta.m22_rules, milestone_encounter_id,
+        # or M22 magic loot (greater_healing_potion / cloak_of_protection / stone_of_good_luck)
+        # onto existing M1-M21 saves. Legacy saves remain byte-for-byte compatible unless the
+        # player explicitly commits a level_up command.
         seed_traps = self.dnd_seed.get("traps") or {}
         if seed_traps:
             existing_traps = self.state.setdefault("traps", {})
@@ -849,8 +854,17 @@ class Dnd5eEngine:
             and not actor.get("dead")
             and (actor.get("hp", 1) > 0 or aid == "ally" or actor.get("team") == "party")
         ]
+        def _item_state(obj: dict[str, Any]) -> str:
+            if obj.get("requires_attunement"):
+                if obj.get("attuned_to") == "pc":
+                    if obj.get("wearable") and obj.get("worn_by") == "pc":
+                        return "已同调·穿戴"
+                    return "已同调"
+                return "需同调"
+            return f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""
+
         inventory = [
-            {"id": oid, "name": obj.get("name", oid), "state": f"{obj['weight_lb']} lb" if obj.get("weight_lb") else ""}
+            {"id": oid, "name": obj.get("name", oid), "state": _item_state(obj)}
             for oid, obj in (self.state.get("objects") or {}).items()
             if obj.get("holder") == "pc" and not obj.get("spent")
         ]

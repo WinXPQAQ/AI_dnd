@@ -665,7 +665,13 @@ function App() {
               oilName={heldOilName(world.inventory)}
               hasThievesTools={world.inventory.some((item) => item.name.includes('盗贼工具'))}
               hasHealingPotion={world.inventory.some(
-                (item) => item.id === 'healing_potion' || item.name.includes('治疗药水'),
+                (item) =>
+                  item.id === 'healing_potion' ||
+                  (item.name.includes('治疗药水') && !item.name.includes('强效')),
+              )}
+              hasGreaterHealingPotion={world.inventory.some(
+                (item) =>
+                  item.id === 'greater_healing_potion' || item.name.includes('强效治疗药水'),
               )}
               onPrefillCommand={world.finished ? undefined : replaceDraftAction}
               onEndTurn={() => {

@@ -9,7 +9,7 @@
     "summary": "余烬未熄的矮人地库里，大地精战士守着锻厅。利用锻砧和石矮墙作掩护，绕过炽热的炉渣，寻找通往炉心秘库的路。",
     "level_range": [
       1,
-      3
+      4
     ],
     "theme": "ember_road",
     "objective_spec": {
@@ -70,7 +70,9 @@
         5,
         9
       ]
-    }
+    },
+    "m22_rules": true,
+    "milestone_encounter_id": "forge_vanguard"
   },
   "clock_sec": 0,
   "auto_monsters": true,
@@ -155,7 +157,7 @@
         "工匠偏室",
         "工具房"
       ],
-      "scene": "工具架旁摆着一张焦黑木案，案上放着一枚锻炉黄铜钥匙、一只偏室灯油壶与一瓶赤红治疗药水。",
+      "scene": "工具架旁摆着一张焦黑木案，案上放着锻炉黄铜钥匙、偏室灯油壶、一瓶治疗药水与一瓶更澄亮的强效治疗药水；架侧还收着一件织入银丝的防护斗篷与一枚温润幸运石。",
       "ambience": "壁炉余光摇曳，铁钳与锤头整齐挂在墙上。",
       "light": "dim",
       "bounds": [
@@ -769,6 +771,76 @@
       ],
       "weight_lb": 1.0,
       "magical": true,
+      "worn_by": null
+    },
+    "greater_healing_potion": {
+      "id": "greater_healing_potion",
+      "equipment_id": "potion_of_greater_healing",
+      "name": "强效治疗药水",
+      "aliases": [
+        "强效治疗药水",
+        "强效红药水",
+        "高级治疗药水",
+        "强效药水"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        8,
+        3
+      ],
+      "weight_lb": 0.5,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": false,
+      "worn_by": null
+    },
+    "cloak_of_protection": {
+      "id": "cloak_of_protection",
+      "equipment_id": "cloak_of_protection",
+      "name": "防护斗篷",
+      "aliases": [
+        "防护斗篷",
+        "保护斗篷",
+        "魔法斗篷",
+        "斗篷"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        9,
+        4
+      ],
+      "weight_lb": 1.0,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": true,
+      "wearable": true,
+      "attuned_to": null,
+      "worn_by": null
+    },
+    "stone_of_good_luck": {
+      "id": "stone_of_good_luck",
+      "equipment_id": "stone_of_good_luck",
+      "name": "幸运石",
+      "aliases": [
+        "幸运石",
+        "好运石",
+        "幸运玛瑙",
+        "护运石"
+      ],
+      "holder": "tool_annex",
+      "zone": "tool_annex",
+      "pos": [
+        9,
+        5
+      ],
+      "weight_lb": 0.1,
+      "magical": true,
+      "rarity": "uncommon",
+      "requires_attunement": true,
+      "wearable": false,
+      "attuned_to": null,
       "worn_by": null
     }
   },

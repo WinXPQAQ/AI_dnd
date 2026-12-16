@@ -30,6 +30,7 @@ interface DndStatusHudProps {
   oilName?: string;
   hasThievesTools?: boolean;
   hasHealingPotion?: boolean;
+  hasGreaterHealingPotion?: boolean;
   onEndTurn?: () => void;
   onPrefillCommand?: (text: string) => void;
 }
@@ -73,6 +74,7 @@ export function DndStatusHud({
   oilName,
   hasThievesTools = false,
   hasHealingPotion = false,
+  hasGreaterHealingPotion = false,
   onEndTurn,
   onPrefillCommand,
 }: DndStatusHudProps) {
@@ -99,7 +101,16 @@ export function DndStatusHud({
   const slotLevels = Object.keys(spell_slots).sort((a, b) => Number(a) - Number(b));
   const defeated = objective?.kind === 'defeat' || dnd.encounter_outcome === 'defeat';
   const withdrew = dnd.encounter_outcome === 'retreated';
-  const hasSheetDetails = Boolean(actor.abilities || actor.cantrips?.length || actor.prepared?.length || actor.weapons?.length);
+  const hasSheetDetails = Boolean(
+    actor.abilities ||
+      actor.cantrips?.length ||
+      actor.prepared?.length ||
+      actor.weapons?.length ||
+      dnd.feats?.length ||
+      dnd.attunement?.items?.length ||
+      dnd.magic_items?.length ||
+      dnd.progression?.notes?.length,
+  );
   const hasTacticalMap = Boolean(tactical_map && tactical_map.cells && tactical_map.cells.length > 0);
   const visibleFeatures = Array.isArray(features)
     ? features.filter(
@@ -328,6 +339,57 @@ export function DndStatusHud({
         </div>
       )}
 
+      {dnd.can_level_up && !dnd.pending && !defeated && (
+        <div
+          className={styles.levelUpRow}
+          data-testid="dnd-level-up-banner"
+          aria-label="里程碑升级可用"
+        >
+          <span className={styles.levelUpLabel}>
+            <Sparkles size={12} aria-hidden="true" />
+            <strong>
+              里程碑达成 · 可升至 {dnd.level_up_info?.target_level ?? actor.level + 1} 级
+            </strong>
+            {dnd.level_up_info?.primary_ability_label && (
+              <span className={styles.levelUpHint}>
+                主属性：{dnd.level_up_info.primary_ability_label}+2
+              </span>
+            )}
+          </span>
+          {onPrefillCommand && (
+            <span className={styles.levelUpActions}>
+              <button
+                type="button"
+                className={styles.levelUpBtn}
+                disabled={busy}
+                data-testid="dnd-level-up-asi-btn"
+                onClick={() => onPrefillCommand('升至4级并选择属性提升')}
+              >
+                属性提升 ({dnd.level_up_info?.primary_ability_label ?? '主属性'}+2)
+              </button>
+              <button
+                type="button"
+                className={styles.levelUpBtn}
+                disabled={busy}
+                data-testid="dnd-level-up-alert-btn"
+                onClick={() => onPrefillCommand('升至4级并选择警觉专长')}
+              >
+                警觉
+              </button>
+              <button
+                type="button"
+                className={styles.levelUpBtn}
+                disabled={busy}
+                data-testid="dnd-level-up-savage-btn"
+                onClick={() => onPrefillCommand('升至4级并选择凶猛攻击者专长')}
+              >
+                凶猛攻击者
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+
       {dnd.companion && (
         <div
           className={styles.companionRow}
@@ -476,8 +538,33 @@ export function DndStatusHud({
         dnd.shillelagh ||
         dnd.moonbeam ||
         dnd.death_save_tally ||
-        dnd.stable) && (
+        dnd.stable ||
+        (dnd.attunement && (dnd.attunement.used > 0 || dnd.attunement.items.length > 0)) ||
+        (dnd.feats && dnd.feats.length > 0)) && (
         <div className={styles.effectsRow}>
+          {dnd.attunement && (dnd.attunement.used > 0 || dnd.attunement.items.length > 0) && (
+            <span
+              className={styles.attuneBadge}
+              data-testid="dnd-attunement-badge"
+              title={`魔法物品同调：已同调 ${dnd.attunement.used}/${dnd.attunement.max} 件`}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              同调 {dnd.attunement.used}/{dnd.attunement.max}
+              {dnd.attunement.items.length > 0
+                ? ` · ${dnd.attunement.items.map((it) => `${it.name}${it.active ? '' : '(暂休)'}`).join('、')}`
+                : ''}
+            </span>
+          )}
+          {dnd.feats?.map((ft) => (
+            <span
+              key={ft.id}
+              className={styles.featBadge}
+              data-testid={`dnd-feat-${ft.id}`}
+              title={ft.summary || ft.name}
+            >
+              专长：{ft.name}
+            </span>
+          ))}
           {dnd.death_save_tally && actor.hp <= 0 && !dnd.stable && (
             <span
               className={styles.deathSaveBadge}
@@ -779,6 +866,7 @@ export function DndStatusHud({
           oilName={oilName}
           hasThievesTools={hasThievesTools}
           hasHealingPotion={hasHealingPotion}
+          hasGreaterHealingPotion={hasGreaterHealingPotion}
           onPrefillCommand={onPrefillCommand}
         />
       )}
@@ -810,6 +898,34 @@ export function DndStatusHud({
               <div className={styles.sheetLine} data-testid="dnd-jack-of-all-trades-row">
                 <span className={styles.sheetKey}>特长</span>
                 <span>万事通（未熟练技能检定 +1 · 察觉/隐匿专精）</span>
+              </div>
+            )}
+            {dnd.feats && dnd.feats.length > 0 && (
+              <div className={styles.sheetLine} data-testid="dnd-sheet-feats-row">
+                <span className={styles.sheetKey}>专长</span>
+                <span>
+                  {dnd.feats.map((f) => (f.summary ? `${f.name}（${f.summary}）` : f.name)).join(' · ')}
+                </span>
+              </div>
+            )}
+            {dnd.attunement && (
+              <div className={styles.sheetLine} data-testid="dnd-sheet-attunement-row">
+                <span className={styles.sheetKey}>
+                  魔法同调 ({dnd.attunement.used}/{dnd.attunement.max})
+                </span>
+                <span>
+                  {dnd.attunement.items.length > 0
+                    ? dnd.attunement.items
+                        .map((it) => `${it.name}${it.summary ? `（${it.summary}）` : ''}${it.active ? '' : '[未生效]'}`)
+                        .join(' · ')
+                    : '暂无已同调物品'}
+                </span>
+              </div>
+            )}
+            {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
+              <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
+                <span className={styles.sheetKey}>进阶</span>
+                <span>{dnd.progression.notes.join(' · ')}</span>
               </div>
             )}
             {actor.cantrips && actor.cantrips.length > 0 && (

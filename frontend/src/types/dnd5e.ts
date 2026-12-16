@@ -52,6 +52,11 @@ export interface DndRollRecord {
   spiritual_weapon?: boolean;
   pact_blade?: boolean;
   brazier_ignite?: boolean;
+  savage_attacker?: boolean;
+  greater_healing?: boolean;
+  cloak_of_protection?: boolean;
+  stone_of_good_luck?: boolean;
+  alert_feat?: boolean;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -258,7 +263,9 @@ export interface DndTacticalToken {
   can_lay_on_hands_cure?: boolean;
   shield_of_faith?: boolean;
   longstrider?: boolean;
-  object_kind?: 'brazier' | 'mechanism' | string;
+  object_kind?: 'brazier' | 'mechanism' | 'magic_item' | 'potion' | string;
+  equipment_id?: string;
+  requires_attunement?: boolean;
   lit?: boolean;
   light_ok?: boolean;
   extinguish_ok?: boolean;
@@ -308,6 +315,63 @@ export interface DndTacticalMap {
   barriers: DndTacticalBarrier[];
   tokens: DndTacticalToken[];
   areas: DndTacticalArea[];
+}
+
+export interface DndLevelUpFeatOption {
+  id: string;
+  name: string;
+  summary: string;
+}
+
+export interface DndLevelUpInfo {
+  target_level: number;
+  primary_ability: string;
+  primary_ability_label: string;
+  hp_preview_base: number;
+  feat_options: DndLevelUpFeatOption[];
+}
+
+export interface DndFeatEntry {
+  id: string;
+  name: string;
+  summary?: string;
+}
+
+export interface DndAttunedItemSummary {
+  id: string;
+  equipment_id: string;
+  name: string;
+  worn?: boolean;
+  active: boolean;
+  summary: string;
+}
+
+export interface DndAttunementView {
+  used: number;
+  max: number;
+  items: DndAttunedItemSummary[];
+}
+
+export interface DndMagicItemView {
+  id: string;
+  equipment_id: string;
+  name: string;
+  requires_attunement: boolean;
+  attuned: boolean;
+  worn?: boolean;
+  active: boolean;
+  can_attune: boolean;
+  can_unattune: boolean;
+  can_drink?: boolean;
+  can_feed_ally?: boolean;
+  summary: string;
+}
+
+export interface DndProgressionInfo {
+  class_level: number;
+  cantrip_cap?: number;
+  prepared_cap?: number;
+  notes?: string[];
 }
 
 export interface Dnd5eView {
@@ -413,6 +477,12 @@ export interface Dnd5eView {
   can_grant_bardic_inspiration?: boolean;
   lighting_enabled?: boolean;
   can_advance_rescue?: boolean;
+  can_level_up?: boolean;
+  level_up_info?: DndLevelUpInfo | null;
+  feats?: DndFeatEntry[];
+  attunement?: DndAttunementView | null;
+  magic_items?: DndMagicItemView[];
+  progression?: DndProgressionInfo | null;
   hit_dice?: DndHitDice | null;
   grappling_target_id?: string | null;
   actor: DndActorSheet;
