@@ -165,6 +165,19 @@ class TacticalGrid:
                     covered[cell] = cover
         return covered
 
+    def forward_cube_cells(self, origin, direction):
+        """The nine floor cells of a 15-foot cube starting on a cardinal face."""
+        x, y = position(origin)
+        dx, dy = COMPASS_DIRECTIONS[direction]
+        candidates = ((x + dx * depth - dy * side, y + dy * depth + dx * side)
+                      for depth in (1, 2, 3) for side in (-1, 0, 1))
+        return [cell for cell in candidates if self.has_clear_path(origin, cell)]
+
+    def center_path(self, origin, target):
+        """Centers swept along a ray, or None when it crosses total cover."""
+        ray = self._ray(origin, target)
+        return ray if ray is not None and not self.total_cover.intersection(ray) else None
+
     def cone_cover(self, origin, direction, length_ft):
         """Map covered cell centers to their Dexterity-save cover bonuses."""
         origin = position(origin)

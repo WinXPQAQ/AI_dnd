@@ -59,6 +59,11 @@ SPELLS = {
     "spiritual_weapon": Spell("Spiritual Weapon", "灵体武器", 2, "bonus", 60, True, True, 60, "VS"),
     "scorching_ray": Spell("Scorching Ray", "灼热射线", 2, "action", 120, True, components="VS"),
     "shatter": Spell("Shatter", "粉碎音波", 2, "action", 60, True, components="VSM"),
+    "shillelagh": Spell("Shillelagh", "橡棍术", 0, "bonus", 0, True, duration_sec=60, components="VSM"),
+    "starry_wisp": Spell("Starry Wisp", "星辰微光", 0, "action", 60, True, components="VS"),
+    "ray_of_frost": Spell("Ray of Frost", "冷冻射线", 0, "action", 60, True, components="VS"),
+    "thunderwave": Spell("Thunderwave", "雷鸣波", 1, "action", 0, True, components="VS"),
+    "moonbeam": Spell("Moonbeam", "月华之光", 2, "action", 120, True, True, 60, "VSM"),
     "shield": Spell("Shield", "护盾术", 1, "reaction", 0, True, components="VS"),
     "shield_of_faith": Spell("Shield of Faith", "虔诚护盾", 1, "bonus", 60, True, True, 600, "VSM"),
     "mage_hand": Spell("Mage Hand", "法师之手", 0, "action", 30, duration_sec=60, components="VS"),
@@ -73,7 +78,8 @@ SPELLS = {
 
 SORCERER_SPELLS = frozenset({
     "burning_hands", "fire_bolt", "fireball", "fog_cloud", "grease", "hold_person",
-    "mage_hand", "magic_missile", "minor_illusion", "misty_step", "scorching_ray", "shatter", "shield", "web",
+    "mage_hand", "magic_missile", "minor_illusion", "misty_step", "ray_of_frost", "scorching_ray", "shatter",
+    "shield", "thunderwave", "web",
 })
 
 
@@ -85,6 +91,8 @@ def lookup_spell(name):
     key = name.strip().casefold()
     if key == "治愈真言":
         return "healing_word"
+    if key == "星光微曳":
+        return "starry_wisp"
     return next((spell_id for spell_id, spell in SPELLS.items()
                  if key in (spell_id, spell.name.casefold(), spell.zh)), None)
 
@@ -103,6 +111,7 @@ CLASSES = {
     "rogue": {"hit_die": 8, "saving_throws": ("dex", "int")},
     "wizard": {"hit_die": 6, "saving_throws": ("int", "wis"), "spell_ability": "int"},
     "cleric": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "wis"},
+    "druid": {"hit_die": 8, "saving_throws": ("int", "wis"), "spell_ability": "wis"},
     "paladin": {"hit_die": 10, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
     "ranger": {"hit_die": 10, "saving_throws": ("str", "dex"), "spell_ability": "wis"},
     "warlock": {"hit_die": 8, "saving_throws": ("wis", "cha"), "spell_ability": "cha"},
@@ -135,6 +144,25 @@ WEAPONS = {
 
 # The implemented weapons that are simple melee or light martial melee.
 MONK_WEAPONS = frozenset({"dagger", "handaxe", "javelin", "mace", "quarterstaff", "shortsword"})
+
+WILD_SHAPE_FORMS = {
+    "wolf": {
+        "name": "狼", "ac": 12, "speed_ft": 40, "darkvision_ft": 60, "blindsight_ft": 0,
+        "abilities": {"str": 14, "dex": 15, "con": 12},
+        "skills": {"perception": 5, "stealth": 4},
+        "pack_tactics": True,
+        "attack": {"id": "wolf_bite", "name": "狼咬", "reach_ft": 5, "attack_bonus": 4,
+                   "attack_ability": "str", "damage": "1d6+2", "damage_type": "piercing"},
+    },
+    "giant_wolf_spider": {
+        "name": "巨狼蛛", "ac": 13, "speed_ft": 40, "darkvision_ft": 60, "blindsight_ft": 10,
+        "abilities": {"str": 12, "dex": 16, "con": 13},
+        "skills": {"perception": 3, "stealth": 7},
+        "attack": {"id": "giant_wolf_spider_bite", "name": "巨狼蛛噬咬", "reach_ft": 5, "attack_bonus": 5,
+                   "attack_ability": "dex", "damage": "1d4+3", "damage_type": "piercing",
+                   "extra_damage_dice": "2d4", "extra_damage_type": "poison"},
+    },
+}
 
 MONSTERS = {
     "goblin_warrior": {
