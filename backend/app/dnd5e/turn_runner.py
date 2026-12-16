@@ -12,16 +12,19 @@ from .compendium import DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
 from .intent_parser import (
     CONTROLS,
+    MONK_FEATURES,
     RAGE_FEATURES,
     READY_CANTRIPS,
     RESTORABLE,
     SUPPORT_SPELLS,
     THROWABLE,
     ParsedIntent,
+    Strike,
     TargetRef,
     devotion_clause,
     illusion_args,
     is_look,
+    monk_clause,
     named_targets,
     object_rows,
     parse_intent,
@@ -291,6 +294,40 @@ def _interaction_target(turn, actor, intent, objects):
 _DIVINE_SUPPORT = ("shield_of_faith", "lesser_restoration")
 _RANGER_SPELLS = ("hunters_mark", "longstrider", "entangle")
 _WARLOCK_SPELLS = ("eldritch_blast", "hex", "hellish_rebuke")
+_WINDOW_ONLY = ("hellish_rebuke", "pass_rebuke", "deflect_attacks", "pass_deflect",
+                "deflect_redirect", "pass_redirect")
+
+
+def _valid_ref(ref):
+    return (isinstance(ref, TargetRef) and type(ref.direct) is bool and type(ref.nearest) is bool
+            and isinstance(ref.coords, tuple)
+            and all(isinstance(pair, tuple) and len(pair) == 2 and all(type(n) is int for n in pair)
+                    for pair in ref.coords))
+
+
+def _monk_grant(turn, actor, intent):
+    """Bind both targets before preview can stop at the first attack roll."""
+    feature = intent.feature_id
+    args = {"feature_id": feature}
+    if feature in ("patient_defense", "step_of_the_wind"):
+        return dict(args, spend_focus=intent.spend_focus)
+    martial = feature == "martial_arts"
+    strikes = [Strike(intent.target)] if martial else intent.strikes
+    bound = []
+    for strike in strikes:
+        target = _opponent(turn, actor, strike.target)
+        if (not target or not turn.is_enemy(actor, target)
+                or distance_ft(turn.actors[actor]["pos"], turn.actors[target]["pos"]) > 5):
+            return None
+        item = {"target": target}
+        if strike.technique:
+            if "open_hand_technique" not in turn.actors[actor].get("traits", ()):
+                return None
+            item["technique"] = strike.technique
+            if strike.push_ft is not None:
+                item["push_ft"] = strike.push_ft
+        bound.append(item)
+    return dict(args, **bound[0]) if martial else dict(args, strikes=bound)
 
 
 def _propose(turn, actor, intent: ParsedIntent):
@@ -302,14 +339,15 @@ def _propose(turn, actor, intent: ParsedIntent):
     def command(kind, **args):
         return Command(kind, actor, args, state_version=state["state_version"])
 
-    if (not isinstance(intent.target, TargetRef)
+    if (not _valid_ref(intent.target)
             or any(type(flag) is not bool for flag in (
                 intent.throwing, intent.reckless, intent.sacred_weapon, intent.sacred_radiant, intent.bonus,
-                intent.drag, intent.free, intent.repel, intent.target.direct, intent.target.nearest,
+                intent.drag, intent.free, intent.repel,
             ))
-            or not isinstance(intent.target.coords, tuple)
-            or any(not isinstance(pair, tuple) or len(pair) != 2 or any(type(n) is not int for n in pair)
-                   for pair in intent.target.coords)
+            or intent.spend_focus is not None and type(intent.spend_focus) is not bool
+            or not isinstance(intent.strikes, tuple)
+            or any(not isinstance(s, Strike) or not _valid_ref(s.target)
+                   or s.push_ft is not None and type(s.push_ft) is not int for s in intent.strikes)
             or not isinstance(text, str) or not isinstance(intent.weapons, tuple)
             or intent.amount is not None and type(intent.amount) is not int
             or intent.repel_ft is not None and (not intent.repel or type(intent.repel_ft) is not int
@@ -319,10 +357,10 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     pending = state.get("pending")
     if pending:
-        # Only engine._match_pending_option receives the raw action_id. Text
-        # (even a copy of a valid button ID) cannot answer either rebuke option.
-        if any(opt.get("command_kind") == "hellish_rebuke" or opt.get("option_id") == "pass_rebuke"
-               or str(opt.get("option_id", "")).startswith("hellish_rebuke") for opt in pending["options"]):
+        # Only the engine sees the raw action_id. Never accept a copied button
+        # as player text, including the pass option in either deflection window.
+        if any(opt.get("command_kind") in _WINDOW_ONLY
+               or str(opt.get("option_id", "")).startswith(_WINDOW_ONLY) for opt in pending["options"]):
             return
         if pending["responder_id"] == actor and intent == ParsedIntent(text, None, "control"):
             for option in pending["options"]:
@@ -332,13 +370,16 @@ def _propose(turn, actor, intent: ParsedIntent):
         return
     # Re-bind protected instructions at the authorization boundary, including
     # when a stale intent has lost its modifier or gained a different recipient.
-    if intent.spell_id in ("divine_smite", "hellish_rebuke") or intent.feature_id == "paladins_smite":
+    if (intent.spell_id == "divine_smite" or intent.feature_id == "paladins_smite"
+            or intent.feature_id in _WINDOW_ONLY or intent.spell_id in _WINDOW_ONLY):
         return
     protected = (intent.sacred_weapon or intent.sacred_radiant or intent.amount is not None
                  or intent.condition is not None or intent.feature_id in ("lay_on_hands", "end_sacred_weapon")
                  or intent.spell_id in _DIVINE_SUPPORT or "javelin" in intent.weapons or "标枪" in text
                  or devotion_clause(text) or ranger_clause(text) or intent.free or intent.spell_id in _RANGER_SPELLS
                  or warlock_clause(text) or intent.spell_id in _WARLOCK_SPELLS or intent.repel
+                 or monk_clause(text) or intent.feature_id in MONK_FEATURES or intent.strikes
+                 or intent.spend_focus is not None or (pc.get("class_id") == "monk" and action == "attack")
                  or intent.ability is not None or action in ("move_hex", "recover_consciousness")
                  or action in ("move_hunters_mark", "escape_entangle", "escape_web", "escape_grapple", "end_concentration")
                  or "挣脱" in text or "预备" in text
@@ -351,6 +392,11 @@ def _propose(turn, actor, intent: ParsedIntent):
             yield command(CONTROLS[text])
         return
     if action is None or action == "look":
+        return
+    if intent.feature_id in MONK_FEATURES:
+        if (pc.get("class_id") == "monk" and turn.combat() and turn.current_actor() == actor
+                and (args := _monk_grant(turn, actor, intent))):
+            yield command("use_feature", **args)
         return
     if action == "end_concentration" and intent.spell_id:
         # A named release must not drop a different spell after a stale click.
@@ -471,6 +517,8 @@ def _propose(turn, actor, intent: ParsedIntent):
         if intent.throwing:
             flags["thrown"] = True
         if intent.reckless:
+            if "reckless_attack" not in pc.get("traits", ()):
+                return
             flags["reckless"] = True
         if intent.sacred_weapon:
             flags["sacred_weapon"] = True
@@ -822,6 +870,17 @@ def _legal_choices(state, intent, rules):
         elif weapon and intent.verb != "recast":
             return (), "already_summoned"
     scene = kernel._Turn(state, rules, _Preview())
+    if intent.feature_id in MONK_FEATURES:
+        pc = scene.actors[actor]
+        if not scene.combat() or scene.current_actor() != actor:
+            return (), "not_active_turn"
+        if pc.get("class_id") != "monk":
+            return (), "feature_unavailable"
+        if not pc["resources"]["bonus"]:
+            return (), "bonus_spent"
+        if (intent.feature_id == "flurry_of_blows" or intent.spend_focus is True) and not (
+                pc.get("features", {}).get("monks_focus", {}).get("uses", 0) > 0):
+            return (), "focus_insufficient"
     if (intent.spell_id == "lesser_restoration" and intent.condition is None
             and len(scene.conditions(actor).intersection(RESTORABLE)) > 1):
         return (), "choose_condition"
@@ -918,6 +977,14 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         pc = state["actors"][state.get("player_id", "pc")]
         if state.get("pending"):
             reason = "pending_decision"
+        elif intent.feature_id in MONK_FEATURES:
+            # Never translate these failures to the exploration wait/retry path.
+            if reason == "resource_spent":
+                reason = "bonus_spent"
+            elif reason == "no_choice":
+                reason = "monk_target"
+        elif not intent.action and monk_clause(text):
+            reason = "invalid_monk_action"
         elif intent.spell_id == "hellish_rebuke":
             reason = "reaction_trigger_required"
         elif intent.action in ("move_hunters_mark", "move_hex"):
@@ -965,7 +1032,7 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
         elif reason == "no_choice" and "预备" in text:
             reason = "invalid_ready"
         elif reason == "no_choice" and "鲁莽" in text:
-            reason = "reckless_target"
+            reason = "reckless_target" if "reckless_attack" in pc.get("traits", ()) else "feature_unavailable"
         elif reason == "no_choice" and intent.throwing:
             reason = "invalid_throw"
         elif reason == "no_choice" and intent.spell_id == "fog_cloud":
@@ -1024,6 +1091,9 @@ def _resolve_intent(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "focus_insufficient": "专注点不足，完成短休或长休可以恢复。",
+    "monk_target": "请为每一击指定 5 英尺内可见的敌人。散打技法只能配合疾风连击使用。",
+    "invalid_monk_action": "请核对武僧招式、目标和专注点消耗。附赠打击不能擒抱或推撞，拨挡与反制需要在窗口中选择。",
     "smite_window_only": "请先单独发动攻击。命中后若能施放至圣斩，会出现选择窗口。",
     "sacred_target": "请指定要圣化的武器和攻击目标，例如「圣化长剑攻击最近的敌人」。",
     "sacred_weapon_unavailable": "圣化武器需要可用的引导神力和一把近战武器。",
@@ -1139,7 +1209,7 @@ def _join_fact(first, second, separator):
 
 def _join_control(save, result):
     """Keep the saving creature as subject when both public summaries name it."""
-    failed = re.fullmatch(r"(.+)的(?:力量|敏捷)(?:推撞|擒抱)?豁免失败。", save)
+    failed = re.fullmatch(r"(.+)的(?:力量|敏捷)(?:推撞|擒抱|推击|击倒)?豁免失败。", save)
     if failed:
         source, matched, effect = result.partition("将" + failed[1])
         if matched and source:
@@ -1164,6 +1234,8 @@ def _story_facts(result):
                            "web_save", "trap_save", "search_check", "short_rest_healing",
                            "hunters_mark_moved", "hunters_mark_damage", "colossus_slayer", "entangle_save", "escape_entangle",
                            "hex_moved", "hex_damage", "repelling_blast", "dark_ones_blessing", "hellish_rebuke_save",
+                           "martial_arts", "flurry_of_blows", "open_hand_save", "deflect_attacks",
+                           "redirect_attack", "redirect_save", "focus_points_restored",
                            "stable_recovered", "pact_slots_restored", "adventure_defeated",
                            "frenzy", "weapon_landed", "lay_on_hands", "sacred_weapon_started")
             or event.kind in spell_effects
@@ -1175,7 +1247,13 @@ def _story_facts(result):
     earlier = previous = None
     finished = False
     damaged_name = ""
-    for kind, actor, target, summary in adjudicator.narration_facts(result):
+    previous_strike = None
+    for kind, actor, target, summary, strike_index in adjudicator.narration_rows(result):
+        # Repeated targets can be identical even when the next fact belongs
+        # to a different strike, particularly after a window was resumed.
+        if previous_strike is not None and strike_index is not None and strike_index != previous_strike:
+            earlier = previous = None
+        previous_strike = strike_index
         if kind == "adventure_completed":
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
@@ -1184,8 +1262,8 @@ def _story_facts(result):
             summary = "你已阵亡，冒险以战败告终。"
         if compact and kind in ("saving_throw", "concentration_save", "grease_save", "shove_save", "grapple_save",
                                 "turn_undead_save", "undead_fortitude_save", "web_save", "trap_save", "entangle_save",
-                                "hellish_rebuke_save"):
-            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|蛛网|陷阱|纠缠(?:术)?)?豁免)",
+                                "hellish_rebuke_save", "open_hand_save", "redirect_save"):
+            summary = re.sub(r"(STR|DEX|CON|INT|WIS|CHA)(?=(?:推撞|擒抱|推击|击倒|蛛网|陷阱|纠缠(?:术)?)?豁免)",
                              lambda m: adjudicator.ABILITY_NAMES[m[1].lower()], summary)
         if kind in ("damage", "ember_damage"):
             subject, sep, _ = summary.partition("受到")
@@ -1221,6 +1299,8 @@ def _story_facts(result):
                 labels.append(f"掩护 +{cover[1]}")
             if labels:
                 outcome += f"（{'、'.join(labels)}）"
+            if (strike := re.search(r"第\s*[一二12]\s*击", summary)) and not re.search(r"第\s*[一二12]\s*击", lines[index]):
+                lines[index] = f"{strike[0]}，" + lines[index]
             lines[index] = lines[index].removesuffix("。") + f"，{outcome}。"
         elif kind == "hidden_started" and previous == ("hide_check", actor, target):
             lines[-1] = _join_fact(lines[-1], summary, "的隐匿检定")
@@ -1240,7 +1320,9 @@ def _story_facts(result):
                 lines[-1] = lines[-1].removesuffix("。") + "，" + condition
             else:
                 lines.append(summary)
-        elif kind in ("short_rest_healing", "pact_slots_restored") and previous == ("short_rest", actor, None):
+        elif (kind in ("short_rest_healing", "pact_slots_restored", "focus_points_restored")
+              and previous == ("short_rest", actor, None)
+              or kind == "short_rest_healing" and previous == ("focus_points_restored", actor, None)):
             lines[-1] = _join_fact(lines[-1], summary, "完成了短休")
         elif kind == "trap_discovered" and previous and previous[:2] == ("search_check", actor):
             # The search uses second person, while the discovery can name the PC.
@@ -1249,10 +1331,16 @@ def _story_facts(result):
             lines[-1] = _join_fact(lines[-1], summary, "的敏捷")
         elif kind == "damage" and previous == ("hellish_rebuke_save", target, actor):
             lines[-1] = _join_fact(lines[-1], summary.replace("点伤害", "点火焰伤害"), "的敏捷")
+        elif (kind == "redirect_save" and previous == ("redirect_attack", target, actor)
+              or kind == "damage" and previous == ("redirect_save", target, actor)):
+            if kind == "damage" and damaged_name and damaged_name + "的敏捷" in lines[-1]:
+                summary = summary.removeprefix(damaged_name)
+            lines[-1] = lines[-1].removesuffix("。") + "，" + summary
         elif kind in ("shove_save", "grapple_save") and summary.endswith(("豁免成功。", "豁免成功（危险感知）。")):
             outcome = "抵住了推撞" if kind == "shove_save" else "未被擒住"
             lines.append(summary.removesuffix("。") + f"，{outcome}。")
         elif (kind in ("shove_prone", "shove_pushed") and previous == ("shove_save", target, actor)
+              or kind in ("open_hand_push", "open_hand_topple") and previous == ("open_hand_save", target, actor)
               or kind == "grapple_started" and previous == ("grapple_save", target, actor)):
             # A failed save alone cannot establish a grapple against an immune target.
             lines[-1] = _join_control(lines[-1], summary)
@@ -1314,29 +1402,44 @@ def _story_facts(result):
     return ["冒险结束了。"] if finished and not lines else lines
 
 
+def _rest_prompt(result, player):
+    # Only resources already restored in this step precede the die choice.
+    prompt = "你可以花一枚生命骰恢复体力，也可以结束短休。"
+    for event in result.events:
+        if event.public is not True or event.actor_id != player:
+            continue
+        if event.kind == "pact_slots_restored":
+            return "契约法术位已恢复。" + prompt
+        if event.kind == "focus_points_restored":
+            restored, current, maximum = (event.payload.get(k) for k in ("restored", "current", "max"))
+            if all(type(n) is int for n in (restored, current, maximum)) and 0 < restored <= current <= maximum:
+                return f"专注点恢复了 {restored} 点，当前 {current}/{maximum}。" + prompt
+    return "短休中，" + prompt
+
+
 def _feedback(result, *, structured=False):
     """Use only public facts for world claims. Feedback never interpolates model text."""
     facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
         return " ".join(facts)
     if result.status == "pending":
-        if (result.pending and result.pending.kind == "reaction"
-                and {o.option_id for o in result.pending.options} == {"use_ready", "pass_ready"}):
-            return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
-        if (result.pending and result.pending.kind == "reaction"
-                and result.pending.responder_id == result.state.get("player_id", "pc")
-                and any(o.command_kind == "hellish_rebuke" for o in result.pending.options)):
-            return "你受到了伤害。是否消耗反应和法术位施放炼狱叱喝？"
-        if result.pending and result.pending.kind == "decision":
-            if (result.pending.responder_id == result.state.get("player_id", "pc")
-                    and any(option.command_kind == "divine_smite" for option in result.pending.options)):
+        window = result.pending
+        player = result.state.get("player_id", "pc")
+        commands = {o.command_kind for o in window.options} if window and window.responder_id == player else set()
+        if window and window.kind == "reaction":
+            if "deflect_attacks" in commands:
+                return "你被命中了。是否消耗反应使用拨挡攻击？"
+            if "hellish_rebuke" in commands:
+                return "你受到了伤害。是否消耗反应和法术位施放炼狱叱喝？"
+            if window.responder_id == player and {o.option_id for o in window.options} == {"use_ready", "pass_ready"}:
+                return "预备动作已触发。执行会消耗反应，忽略本次触发则保留反应和预备动作。"
+        if window and window.kind == "decision":
+            if "deflect_redirect" in commands:
+                return "拨挡已将伤害减至 0。是否消耗 1 点专注进行反制偏转？"
+            if "divine_smite" in commands:
                 return "攻击已命中。是否以附赠动作施放至圣斩？"
-            if any(option.command_kind == "short_rest_hit_die" for option in result.pending.options):
-                # The pact slots are restored once, before choosing a hit die.
-                if any(e.public is True and e.kind == "pact_slots_restored"
-                       and e.actor_id == result.state.get("player_id", "pc") for e in result.events):
-                    return "契约法术位已恢复。你可以花一枚生命骰恢复体力，也可以结束短休。"
-                return "短休中，你可以花一枚生命骰恢复体力，也可以结束短休。"
+            if "short_rest_hit_die" in commands:
+                return _rest_prompt(result, player)
             return "还有一项选择待确认，请先做决定。"
         return "眼前的动作还没结算，请选择反应。"
     if result.status == "rejected":

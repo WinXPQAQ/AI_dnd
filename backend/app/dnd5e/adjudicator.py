@@ -5,6 +5,7 @@ player intent. Never use the model's plan as the source of these grants.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from copy import deepcopy
 from itertools import groupby
@@ -105,6 +106,9 @@ def adjudicate(state, proposal, rules, rng, *, resolve, **scope) -> Resolution:
 ABILITY_NAMES = {"str": "力量", "dex": "敏捷", "con": "体质", "int": "智力", "wis": "感知", "cha": "魅力"}
 _HIT_RIDERS = {"colossus_slayer": "巨像杀手", "hunters_mark_damage": "猎人印记", "hex_damage": "脆弱诅咒（黯蚀）"}
 _EXTRA_PACKETS = {"hunters_mark_damage": "force", "hex_damage": "necrotic"}
+_DAMAGE_NAMES = {"bludgeoning": "钝击", "piercing": "穿刺", "slashing": "挥砍", "poison": "毒素",
+                 "fire": "火焰", "cold": "寒冷", "lightning": "闪电", "thunder": "雷鸣", "acid": "酸蚀",
+                 "radiant": "光耀", "necrotic": "黯蚀", "force": "力场", "psychic": "心灵"}
 
 
 def _fold_hit(parts):
@@ -158,31 +162,51 @@ def _group_summaries(events):
             return event.kind, event.actor_id, event.target_id
         if event.kind == "web_ignited" and event.summary:
             return event.kind, event.summary
-        if event.kind == "repelling_blast" and event.payload.get("distance_ft") == 5 and event.summary:
-            return event.kind, event.actor_id, event.target_id, event.summary
+        if ((event.kind == "repelling_blast"
+             or event.kind == "open_hand_push" and type(event.payload.get("strike_index")) is int)
+                and event.summary
+                and event.payload.get("distance_ft") == 5 and event.payload.get("applied") is not False):
+            return event.kind, event.actor_id, event.target_id, event.payload.get("strike_index"), event.summary
         if (event.kind in ("divine_smite", "damage") or event.kind in _HIT_RIDERS) and event.summary:
-            return "hit", event.actor_id, event.target_id
+            return "hit", event.actor_id, event.target_id, event.payload.get("strike_index")
         return None
 
+    deflection = None
     for key, group in groupby(events, key=group_key):
+        prior, deflection = deflection, None
         if key is None:
             for event in group:
+                deflection = event if event.kind == "deflect_attacks" else None
                 yield event, event.summary
         elif key[0] == "web_ignited":
             fires = list(group)
             yield fires[0], fires[0].summary if len(fires) == 1 else f"{len(fires)} 格蛛网燃烧起来了。"
-        elif key[0] == "repelling_blast":
-            # Only two consecutive, publicly linked steps establish a 10 ft push.
+        elif key[0] in ("repelling_blast", "open_hand_push"):
+            # Sum observed steps of one strike, never its requested distance.
             steps = list(group)
-            join = steps[0].payload.get("to_pos")
-            if (len(steps) == 2 and join is not None and steps[1].payload.get("from_pos") == join
-                    and " 5 英尺" in steps[0].summary):
-                yield steps[0], steps[0].summary.replace(" 5 英尺", " 10 英尺")
+            limit = 3 if key[0] == "open_hand_push" else 2
+            feet = re.search(r"(?<!\d)5(?=\s*(?:英?尺|ft))", steps[0].summary)
+            if (2 <= len(steps) <= limit and feet
+                    and all(a.payload.get("to_pos") is not None and a.payload["to_pos"] == b.payload.get("from_pos")
+                            for a, b in zip(steps, steps[1:]))):
+                line = steps[0].summary
+                yield steps[0], line[:feet.start()] + str(len(steps) * 5) + line[feet.end():]
             else:
                 for step in steps:
                     yield step, step.summary
         elif key[0] == "hit":
             parts = list(group)
+            # A deflection already states the post-defense total. Only a
+            # complete adjacent packet group can explain that total by type.
+            if (prior and prior.summary and key[2:] == (prior.actor_id, prior.payload.get("strike_index"))
+                    and all(e.kind == "damage" and type(e.payload.get("amount")) is int
+                            and e.payload["amount"] >= 0 for e in parts)
+                    and sum(e.payload["amount"] for e in parts) == prior.payload.get("remaining")):
+                positive = [e.payload for e in parts if e.payload["amount"]]
+                if len(positive) > 1 and all(p.get("damage_type") in _DAMAGE_NAMES for p in positive):
+                    detail = "、".join(f"{p['amount']} 点{_DAMAGE_NAMES[p['damage_type']]}" for p in positive)
+                    yield parts[0], f"其中有 {detail}伤害。"
+                continue
             if folded := _fold_hit(parts):
                 yield from folded
                 continue
@@ -210,6 +234,28 @@ def _tactical_summary(event, summary):
     """Use settled flags, even when opposing sources of Advantage cancel."""
     if not summary:
         return _READY_FACTS.get(event.kind, "")
+    if event.kind in ("attack_hit", "attack_missed") and event.payload.get("flurry_of_blows") is True:
+        index = event.payload.get("strike_index")
+        if type(index) is int and index in (0, 1) and not re.search(r"第\s*[一二12]\s*击", summary):
+            summary = ("第一击，" if index == 0 else "第二击，") + summary
+    if event.kind == "damage" and event.payload.get("deflect_redirect") is True:
+        kind = _DAMAGE_NAMES.get(event.payload.get("damage_type"))
+        if kind:
+            summary = summary.replace("点伤害", f"点{kind}伤害")
+    if event.kind == "deflect_attacks" and len(event.rolls) == 1:
+        # The roll may exceed the entire hit. Only the finalized public event
+        # can give the amount prevented and the damage left after defenses.
+        reduced, remaining = event.payload.get("reduced"), event.payload.get("remaining")
+        subject, marker, _ = summary.partition("拨挡攻击")
+        if marker and all(type(n) is int and n >= 0 for n in (reduced, remaining)):
+            summary = (f"{subject}拨挡攻击掷出 {event.rolls[0].total}，"
+                       f"实际减免 {reduced} 点，剩余 {remaining} 点伤害。")
+    if event.kind == "open_hand_save":
+        technique = {"push": "推击", "topple": "击倒"}.get(event.payload.get("technique"))
+        if technique and technique not in summary:
+            summary = summary.replace("豁免", technique + "豁免", 1)
+    if event.kind == "redirect_save" and event.payload.get("success") is True and summary.endswith("豁免成功。"):
+        summary = summary.removesuffix("。") + "，免受反制伤害。"
     labels = []
     if event.kind in ("hunters_mark_applied", "hex_applied"):
         # Only the initial cast spends a slot. Favored Enemy applies to Mark alone.
@@ -240,7 +286,7 @@ def _tactical_summary(event, summary):
             minutes, seconds = divmod(rest, 60)
             elapsed = " ".join(f"{n} {unit}" for n, unit in ((hours, "小时"), (minutes, "分钟"), (seconds, "秒")) if n)
             summary = f"{elapsed}后，{summary}"
-    if event.kind in ("attack_hit", "attack_missed", "saving_throw", "hellish_rebuke_save"):
+    if event.kind in ("attack_hit", "attack_missed", "saving_throw", "hellish_rebuke_save", "redirect_save"):
         bonus = event.payload.get("cover_bonus")
         if type(bonus) is int and bonus in (2, 5) and "掩护" not in summary:
             labels.append(f"掩护 +{bonus}")
@@ -253,7 +299,7 @@ def _tactical_summary(event, summary):
     return summary
 
 
-def narration_facts(result: Resolution):
+def narration_rows(result: Resolution):
     """Expose only committed summaries and the keys needed to group adjacent events."""
     if result.status != "committed":
         return
@@ -270,14 +316,17 @@ def narration_facts(result: Resolution):
                 return traps.get(trap_id, {}).get("discovered") is True
         return True
 
-    for event, summary in _group_summaries(filter(disclosed, result.events)):
+    # A hidden event also breaks a sequence of otherwise adjacent public steps.
+    batches = groupby(result.events, key=disclosed)
+    facts = (fact for visible, batch in batches if visible for fact in _group_summaries(batch))
+    for event, summary in facts:
         # A check is public even on a miss. Never echo a hidden target,
         # discovery DC or count from a search, even in a diagnostic summary.
         if event.kind == "search_check":
             if event.summary:
                 found = any(e.kind == "trap_discovered" and disclosed(e) for e in result.events)
                 text = "你仔细搜查了周围。" if found else "你仔细搜查了周围，没有新的发现。"
-                yield event.kind, event.actor_id, None, text
+                yield event.kind, event.actor_id, None, text, None
             continue
         # Fortitude changes the result of this damage packet only. A later
         # hit in the same command can still drop the same creature.
@@ -291,6 +340,10 @@ def narration_facts(result: Resolution):
               and "推倒" in event.summary):
             # Keep explicit immunity/already-prone outcomes, never claim a new fall.
             continue
+        elif (event.kind in ("open_hand_topple", "open_hand_push", "open_hand_addle")
+              and event.payload.get("applied") is False
+              and not any(word in summary for word in ("免疫", "已倒地", "未", "无法"))):
+            summary = "散打技法未生效。"
         if (event.kind == "effect_ended" and not summary and event.payload.get("reason") == "voluntary"
                 and event.actor_id == result.state.get("player_id", "pc")):
             # A voluntary release discloses the player's spell only.
@@ -312,7 +365,12 @@ def narration_facts(result: Resolution):
                 name, _, _ = summary.rpartition("恢复了")
                 summary = f"{name}恢复了 {amount} 点生命值。"
         self_healer = event.actor_id if event.kind in ("potion_used", "lay_on_hands") else None
-        yield event.kind, event.actor_id, event.target_id, summary
+        yield event.kind, event.actor_id, event.target_id, summary, event.payload.get("strike_index")
+
+
+def narration_facts(result: Resolution):
+    for kind, actor, target, summary, _ in narration_rows(result):
+        yield kind, actor, target, summary
 
 
 def public_facts(result: Resolution) -> tuple[str, ...]:
