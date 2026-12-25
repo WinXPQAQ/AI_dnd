@@ -255,15 +255,15 @@
 .composeLine textarea {
   flex: 1;
   min-width: 0;
-  height: 46px;
-  min-height: 44px;
+  height: 48px;
+  min-height: 48px;
   max-height: 18vh;
   padding: 8px 11px;
   border: 1px solid var(--line-strong);
   background: var(--surface-input);
   border-radius: 4px;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.45;
   resize: vertical;
 }
@@ -402,13 +402,14 @@
     gap: 7px;
   }
   .composeLine textarea {
-    height: 44px;
-    min-height: 42px;
+    height: 50px;
+    min-height: 50px;
     padding: 7px 10px;
-    font-size: 14.5px;
+    font-size: 13.5px;
+    line-height: 1.4;
   }
   .primary {
-    min-height: 44px;
+    min-height: 50px;
     padding-inline: 12px;
     gap: 6px;
   }

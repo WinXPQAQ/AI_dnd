@@ -23,6 +23,8 @@ function rulingMeta(ruling: SoftAdjudicationFeedback['ruling']) {
       return { badge: '险中见效', icon: <Flame size={13} aria-hidden="true" /> };
     case 'bounded_refusal':
       return { badge: '法术丝线崩断', icon: <Unlink size={13} aria-hidden="true" /> };
+    case 'concentration_broken':
+      return { badge: '专注中断 · 联动清场', icon: <Flame size={13} aria-hidden="true" /> };
     case 'resisted':
       return { badge: '目标抵御 / 免疫', icon: <ShieldOff size={13} aria-hidden="true" /> };
   }
@@ -35,6 +37,10 @@ export function SoftRulingCard({
 }: SoftRulingCardProps) {
   const meta = rulingMeta(feedback.ruling);
   const levelLabel = feedback.spell_level === 0 ? '戏法' : `${feedback.spell_level} 环法术`;
+  const headingTitle =
+    feedback.ruling === 'concentration_broken'
+      ? `《${feedback.spell_name}》专注中断`
+      : `《${feedback.spell_name}》`;
 
   return (
     <article
@@ -44,7 +50,7 @@ export function SoftRulingCard({
     >
       <header className={styles.head}>
         <div className={styles.spellTitle}>
-          <strong className={styles.spellName}>《{feedback.spell_name}》</strong>
+          <strong className={styles.spellName}>{headingTitle}</strong>
           <span className={styles.spellLevel}>{levelLabel}</span>
         </div>
         <span className={`${styles.rulingBadge} ${styles[`badge_${feedback.ruling}`]}`}>

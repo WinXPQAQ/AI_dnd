@@ -37,6 +37,12 @@
   background: linear-gradient(135deg, rgba(28, 36, 48, 0.92), rgba(17, 21, 30, 0.95));
 }
 
+.outcome_concentration_broken {
+  border-left-color: #f97316;
+  border-color: rgba(251, 146, 60, 0.56);
+  background: linear-gradient(135deg, rgba(64, 28, 16, 0.92), rgba(22, 18, 28, 0.95));
+}
+
 .head {
   display: flex;
   flex-wrap: wrap;
@@ -97,6 +103,12 @@
   background: rgba(100, 116, 139, 0.28);
   border: 1px solid rgba(148, 163, 184, 0.6);
   color: #e2e8f0;
+}
+
+.badge_concentration_broken {
+  background: rgba(234, 88, 12, 0.28);
+  border: 1px solid rgba(251, 146, 60, 0.72);
+  color: #ffedd5;
 }
 
 .intentLine {

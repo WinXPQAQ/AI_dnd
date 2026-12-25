@@ -42,8 +42,8 @@ function neighborFromSide(x: number, y: number, side: string): [number, number] 
 }
 
 /**
- * Build a set of blocked orthogonal borders strictly from already-revealed barriers.
- * Iron grates are pass-through for line-of-effect spells; solid walls and closed/locked doors block.
+ * Build blocked borders strictly from already-revealed barriers.
+ * Iron grates allow line-of-effect spells through; solid walls and closed/locked doors block.
  */
 function buildBlockingEdges(barriers: DndTacticalBarrier[]): Set<string> {
   const blocked = new Set<string>();
@@ -59,100 +59,209 @@ function buildBlockingEdges(barriers: DndTacticalBarrier[]): Set<string> {
   return blocked;
 }
 
-function isStepBlocked(
+function isOpenStep(
   ax: number,
   ay: number,
   bx: number,
   by: number,
+  visibleCells: Map<string, [number, number]>,
   blockedEdges: Set<string>,
 ): boolean {
-  const dx = bx - ax;
-  const dy = by - ay;
-  if (Math.abs(dx) + Math.abs(dy) === 1) {
-    return blockedEdges.has(edgeKey(ax, ay, bx, by));
-  }
-  if (Math.abs(dx) === 1 && Math.abs(dy) === 1) {
-    // Diagonal cannot squeeze through two orthogonal walls forming a corner or solid barrier wall.
-    const path1Blocked =
-      blockedEdges.has(edgeKey(ax, ay, bx, ay)) || blockedEdges.has(edgeKey(bx, ay, bx, by));
-    const path2Blocked =
-      blockedEdges.has(edgeKey(ax, ay, ax, by)) || blockedEdges.has(edgeKey(ax, by, bx, by));
-    return path1Blocked && path2Blocked;
-  }
-  return false;
+  return (
+    visibleCells.has(posKey(ax, ay)) &&
+    visibleCells.has(posKey(bx, by)) &&
+    !blockedEdges.has(edgeKey(ax, ay, bx, by))
+  );
 }
 
 /**
- * Strictly zero-leak BFS flood-fill over ONLY currently visible map.cells,
- * stopping cleanly at revealed walls and closed/locked doors.
+ * Exact 1:1 mirror of backend TacticalGrid._cross restricted to visibleCells & revealed barriers.
  */
-function collectVisibleAoECells(
-  origin: [number, number],
+function canCrossStep(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
   visibleCells: Map<string, [number, number]>,
   blockedEdges: Set<string>,
-  predicate: (x: number, y: number) => boolean,
-): [number, number][] {
-  const startKey = posKey(origin[0], origin[1]);
-  if (!visibleCells.has(startKey)) return [];
-  const visited = new Set<string>([startKey]);
-  const result: [number, number][] = [origin];
-  const queue: [number, number][] = [origin];
-  const dirs: [number, number][] = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-  ];
+): boolean {
+  if (ax === bx || ay === by) {
+    return isOpenStep(ax, ay, bx, by, visibleCells, blockedEdges);
+  }
+  // Diagonal crossing requires at least one unobstructed orthogonal side at the shared corner.
+  const side1Open =
+    isOpenStep(ax, ay, ax, by, visibleCells, blockedEdges) &&
+    isOpenStep(ax, by, bx, by, visibleCells, blockedEdges);
+  const side2Open =
+    isOpenStep(ax, ay, bx, ay, visibleCells, blockedEdges) &&
+    isOpenStep(bx, ay, bx, by, visibleCells, blockedEdges);
+  return side1Open || side2Open;
+}
 
-  while (queue.length > 0) {
-    const [cx, cy] = queue.shift()!;
-    for (const [dx, dy] of dirs) {
-      const nx = cx + dx;
-      const ny = cy + dy;
-      const nk = posKey(nx, ny);
-      if (visited.has(nk)) continue;
-      if (!visibleCells.has(nk)) continue;
-      if (!predicate(nx, ny)) continue;
-      if (isStepBlocked(cx, cy, nx, ny, blockedEdges)) continue;
-      visited.add(nk);
-      result.push([nx, ny]);
-      queue.push([nx, ny]);
+/**
+ * Exact straight-line cell-center Line-of-Effect ray (no corner wrapping, zero floating-point drift).
+ * 1:1 mirror of backend TacticalGrid._ray / has_clear_path strictly inside visibleCells.
+ */
+function hasClearRay(
+  origin: [number, number],
+  target: [number, number],
+  visibleCells: Map<string, [number, number]>,
+  blockedEdges: Set<string>,
+): boolean {
+  if (!visibleCells.has(posKey(origin[0], origin[1])) || !visibleCells.has(posKey(target[0], target[1]))) {
+    return false;
+  }
+  let px = origin[0];
+  let py = origin[1];
+  const tx = target[0];
+  const ty = target[1];
+  if (px === tx && py === ty) return true;
+
+  const dx = tx - px;
+  const dy = ty - py;
+  const stepX = dx > 0 ? 1 : -1;
+  const stepY = dy > 0 ? 1 : -1;
+  const spanX = Math.abs(dx);
+  const spanY = Math.abs(dy);
+  let crossedX = 0;
+  let crossedY = 0;
+
+  while (px !== tx || py !== ty) {
+    let moveX = false;
+    let moveY = false;
+    if (crossedX < spanX && crossedY < spanY) {
+      // Exact integer comparison of Fraction(2*crossedX + 1, 2*spanX) vs Fraction(2*crossedY + 1, 2*spanY)
+      const lhs = (2 * crossedX + 1) * spanY;
+      const rhs = (2 * crossedY + 1) * spanX;
+      if (lhs < rhs) {
+        moveX = true;
+      } else if (rhs < lhs) {
+        moveY = true;
+      } else {
+        moveX = true;
+        moveY = true;
+      }
+    } else if (crossedX < spanX) {
+      moveX = true;
+    } else {
+      moveY = true;
+    }
+
+    const nx = moveX ? px + stepX : px;
+    const ny = moveY ? py + stepY : py;
+    if (!canCrossStep(px, py, nx, ny, visibleCells, blockedEdges)) {
+      return false;
+    }
+    if (moveX) crossedX += 1;
+    if (moveY) crossedY += 1;
+    px = nx;
+    py = ny;
+  }
+  return true;
+}
+
+/**
+ * Exact 1:1 mirror of backend grid.compass_direction(origin, target).
+ */
+function compassVector(origin: [number, number], target: [number, number]): [number, number] | null {
+  const dx = target[0] - origin[0];
+  const dy = target[1] - origin[1];
+  if (dx === 0 && dy === 0) return null;
+  const cross = 2 * Math.abs(dx * dy);
+  if (dx * dx + cross < dy * dy) {
+    return [0, dy > 0 ? 1 : -1];
+  }
+  if (dy * dy + cross < dx * dx) {
+    return [dx > 0 ? 1 : -1, 0];
+  }
+  return [dx > 0 ? 1 : -1, dy > 0 ? 1 : -1];
+}
+
+function collectVisibleCircleCells(
+  center: [number, number],
+  radiusCells: number,
+  visibleCells: Map<string, [number, number]>,
+  blockedEdges: Set<string>,
+): [number, number][] {
+  const [cx, cy] = center;
+  const rSq = radiusCells * radiusCells;
+  const result: [number, number][] = [];
+  for (const cell of visibleCells.values()) {
+    const dx = cell[0] - cx;
+    const dy = cell[1] - cy;
+    if (dx * dx + dy * dy <= rSq && hasClearRay(center, cell, visibleCells, blockedEdges)) {
+      result.push(cell);
     }
   }
   return result;
 }
 
-interface AoESpec {
+/**
+ * Southwest-anchored square/cube footprint: [x..x+count-1] x [y..y+count-1]
+ * with straight-line LoE from anchor and strictly inside visibleCells.
+ */
+function collectVisibleAnchoredSquareCells(
+  anchor: [number, number],
+  sideCells: number,
+  visibleCells: Map<string, [number, number]>,
+  blockedEdges: Set<string>,
+): [number, number][] {
+  const [ax, ay] = anchor;
+  if (!visibleCells.has(posKey(ax, ay))) return [];
+  const result: [number, number][] = [];
+  for (let dx = 0; dx < sideCells; dx++) {
+    for (let dy = 0; dy < sideCells; dy++) {
+      const cell: [number, number] = [ax + dx, ay + dy];
+      if (visibleCells.has(posKey(cell[0], cell[1])) && hasClearRay(anchor, cell, visibleCells, blockedEdges)) {
+        result.push(cell);
+      }
+    }
+  }
+  return result;
+}
+
+function parseSpellSlotLevel(text: string): number {
+  if (/三环|3环/.test(text)) return 3;
+  if (/二环|2环/.test(text)) return 2;
+  return 1;
+}
+
+interface SquareAoESpec {
   match: RegExp;
   name: string;
-  shape: 'sphere' | 'cube';
+  sideCells: number;
+  sizeLabel: string;
+  tone: PreviewTone;
+}
+
+const SQUARE_AOE_SPECS: SquareAoESpec[] = [
+  { match: /催眠图纹/, name: '催眠图纹', sideCells: 6, sizeLabel: '30ft 立方', tone: 'psychic' },
+  { match: /蛛网术/, name: '蛛网术', sideCells: 4, sizeLabel: '20ft 立方', tone: 'fog' },
+  { match: /纠缠术/, name: '纠缠术', sideCells: 4, sizeLabel: '20ft 方形', tone: 'nature' },
+  { match: /妖火/, name: '妖火', sideCells: 4, sizeLabel: '20ft 立方', tone: 'radiant' },
+  { match: /油腻术/, name: '油腻术', sideCells: 2, sizeLabel: '10ft 方形', tone: 'grease' },
+];
+
+interface SphereAoESpec {
+  match: RegExp;
+  name: string;
   radiusCells: number;
   sizeLabel: string;
   tone: PreviewTone;
 }
 
-const AOE_SPECS: AoESpec[] = [
-  { match: /火球术/, name: '火球术', shape: 'sphere', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'fire' },
-  { match: /沉默术/, name: '沉默术', shape: 'sphere', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'silence' },
-  { match: /荆棘丛生/, name: '荆棘丛生', shape: 'sphere', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'nature' },
-  { match: /云雾术/, name: '云雾术', shape: 'sphere', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'fog' },
-  { match: /催眠图纹/, name: '催眠图纹', shape: 'cube', radiusCells: 2, sizeLabel: '30ft 立方', tone: 'psychic' },
-  { match: /蛛网术/, name: '蛛网术', shape: 'cube', radiusCells: 2, sizeLabel: '20ft 立方', tone: 'fog' },
-  { match: /纠缠术/, name: '纠缠术', shape: 'cube', radiusCells: 2, sizeLabel: '20ft 方形', tone: 'nature' },
-  { match: /妖火/, name: '妖火', shape: 'cube', radiusCells: 2, sizeLabel: '20ft 立方', tone: 'radiant' },
-  { match: /粉碎音波/, name: '粉碎音波', shape: 'sphere', radiusCells: 2, sizeLabel: '10ft 球形', tone: 'frost' },
-  { match: /大地之助/, name: '大地之助', shape: 'sphere', radiusCells: 2, sizeLabel: '10ft 球形', tone: 'nature' },
-  { match: /油腻术/, name: '油腻术', shape: 'cube', radiusCells: 1, sizeLabel: '10ft 方形', tone: 'grease' },
-  { match: /月华之光/, name: '月华之光', shape: 'sphere', radiusCells: 1, sizeLabel: '5ft 光柱', tone: 'frost' },
+const SPHERE_AOE_SPECS: SphereAoESpec[] = [
+  { match: /火球术/, name: '火球术', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'fire' },
+  { match: /沉默术/, name: '沉默术', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'silence' },
+  { match: /荆棘丛生/, name: '荆棘丛生', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'nature' },
+  { match: /粉碎音波/, name: '粉碎音波', radiusCells: 2, sizeLabel: '10ft 球形', tone: 'frost' },
+  { match: /大地之助/, name: '大地之助', radiusCells: 2, sizeLabel: '10ft 球形', tone: 'nature' },
+  { match: /月华之光/, name: '月华之光', radiusCells: 1, sizeLabel: '5ft 光柱', tone: 'frost' },
 ];
 
 /**
- * Pure zero-leak tactical preview calculator.
- * Uses ONLY `map.cells` (currently visible squares) and `map.barriers` (revealed edges).
+ * Pure zero-leak tactical preview calculator aligned 1:1 with backend grid.py & kernel.py geometry.
+ * Strictly reads ONLY `map.cells` (`visibility !== 'seen'`) and revealed `map.barriers`.
  */
 export function computeZeroLeakPreview(
   map: DndTacticalMap,
@@ -173,34 +282,17 @@ export function computeZeroLeakPreview(
   const distFt =
     Math.max(Math.abs(pcPos[0] - selectedPos[0]), Math.abs(pcPos[1] - selectedPos[1])) * cellFt;
 
-  // 1. Lightning Bolt: 100ft x 5ft 8-way straight line from pcPos toward selectedPos
+  // 1. Lightning Bolt: 100ft x 5ft exact 8-way straight ray (grid.compass_direction + line_cover)
   if (/闪电束/.test(text)) {
-    const dx = selectedPos[0] - pcPos[0];
-    const dy = selectedPos[1] - pcPos[1];
-    if (dx === 0 && dy === 0) return null;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-    let stepX = 0;
-    let stepY = 0;
-    if (absX > absY * 2) {
-      stepX = Math.sign(dx);
-    } else if (absY > absX * 2) {
-      stepY = Math.sign(dy);
-    } else {
-      stepX = Math.sign(dx);
-      stepY = Math.sign(dy);
-    }
+    const dir = compassVector(pcPos, selectedPos);
+    if (!dir) return null;
+    const [vx, vy] = dir;
     const lineCells: [number, number][] = [];
-    let cx = pcPos[0];
-    let cy = pcPos[1];
-    for (let i = 0; i < 20; i++) {
-      const nx = cx + stepX;
-      const ny = cy + stepY;
-      if (isStepBlocked(cx, cy, nx, ny, blockedEdges)) break;
-      if (!visibleCells.has(posKey(nx, ny))) break;
-      lineCells.push([nx, ny]);
-      cx = nx;
-      cy = ny;
+    for (let step = 1; step <= 20; step++) {
+      const cell: [number, number] = [pcPos[0] + step * vx, pcPos[1] + step * vy];
+      if (!visibleCells.has(posKey(cell[0], cell[1]))) break;
+      if (!hasClearRay(pcPos, cell, visibleCells, blockedEdges)) break;
+      lineCells.push(cell);
     }
     if (!lineCells.length) return null;
     return {
@@ -211,19 +303,30 @@ export function computeZeroLeakPreview(
     };
   }
 
-  // 2. Spherical & Cubic AoE spells
-  for (const spec of AOE_SPECS) {
+  // 2. Fog Cloud with upcast radius support (1st=20ft/r4, 2nd=40ft/r8, 3rd=60ft/r12)
+  if (/云雾术/.test(text)) {
+    const slotLvl = parseSpellSlotLevel(text);
+    const radiusCells = slotLvl * 4;
+    const radiusFt = radiusCells * cellFt;
+    const cells = collectVisibleCircleCells(selectedPos, radiusCells, visibleCells, blockedEdges);
+    if (!cells.length) return null;
+    return {
+      tone: 'fog',
+      cells,
+      targetCell: selectedPos,
+      summary: `云雾术 ${radiusFt}ft 球形 · 覆盖可见 ${cells.length} 格`,
+    };
+  }
+
+  // 3. Southwest-anchored Square / Cubic AoE spells (Grease 2x2, Web/Entangle/Faerie 4x4, Hypnotic 6x6)
+  for (const spec of SQUARE_AOE_SPECS) {
     if (!spec.match.test(text)) continue;
-    const [ox, oy] = selectedPos;
-    const r = spec.radiusCells;
-    const cells = collectVisibleAoECells(selectedPos, visibleCells, blockedEdges, (x, y) => {
-      const ddx = x - ox;
-      const ddy = y - oy;
-      if (spec.shape === 'sphere') {
-        return ddx * ddx + ddy * ddy <= r * r + 0.25;
-      }
-      return Math.max(Math.abs(ddx), Math.abs(ddy)) <= r;
-    });
+    const cells = collectVisibleAnchoredSquareCells(
+      selectedPos,
+      spec.sideCells,
+      visibleCells,
+      blockedEdges,
+    );
     if (!cells.length) return null;
     return {
       tone: spec.tone,
@@ -233,33 +336,85 @@ export function computeZeroLeakPreview(
     };
   }
 
-  // 3. Burning Hands (15ft cone) / Thunderwave (15ft directional cube)
-  if (/燃烧之手|雷鸣波/.test(text)) {
-    const isCone = /燃烧之手/.test(text);
-    const dx = selectedPos[0] - pcPos[0];
-    const dy = selectedPos[1] - pcPos[1];
-    const dirX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-    const dirY = Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0;
-    if (dirX === 0 && dirY === 0) return null;
-    const cells = collectVisibleAoECells(pcPos, visibleCells, blockedEdges, (x, y) => {
-      const rx = x - pcPos[0];
-      const ry = y - pcPos[1];
-      if (rx === 0 && ry === 0) return true;
-      const forward = rx * dirX + ry * dirY;
-      const lateral = Math.abs(rx * dirY - ry * dirX);
-      if (forward < 1 || forward > 3) return false;
-      return isCone ? lateral <= forward - 1 : lateral <= 1;
-    }).filter(([x, y]) => !(x === pcPos[0] && y === pcPos[1]));
+  // 4. Spherical / Cylindrical AoE spells (exact dx^2 + dy^2 <= r^2 + straight-line LoE, no corner wrap)
+  for (const spec of SPHERE_AOE_SPECS) {
+    if (!spec.match.test(text)) continue;
+    const cells = collectVisibleCircleCells(selectedPos, spec.radiusCells, visibleCells, blockedEdges);
     if (!cells.length) return null;
     return {
-      tone: isCone ? 'fire' : 'frost',
+      tone: spec.tone,
       cells,
-      line: { from: pcPos, to: selectedPos, dashed: true },
-      summary: `${isCone ? '燃烧之手 15ft 锥形' : '雷鸣波 15ft 立方'} · 覆盖可见 ${cells.length} 格`,
+      targetCell: selectedPos,
+      summary: `${spec.name} ${spec.sizeLabel} · 覆盖可见 ${cells.length} 格`,
     };
   }
 
-  // 4. Movement / Teleport / Summon repositioning
+  // 5. Burning Hands: exact 8-way 15ft cone (mirror of grid.cone_cover)
+  if (/燃烧之手/.test(text)) {
+    const dir = compassVector(pcPos, selectedPos);
+    if (!dir) return null;
+    const [vx, vy] = dir;
+    const length = 3;
+    const maxDepthSq = length * length * (vx * vx + vy * vy);
+    const cells: [number, number][] = [];
+    for (let dx = -length; dx <= length; dx++) {
+      for (let dy = -length; dy <= length; dy++) {
+        const depth = dx * vx + dy * vy;
+        const lateral = Math.abs(dx * vy - dy * vx);
+        if (depth > 0 && depth * depth <= maxDepthSq && 2 * lateral <= depth) {
+          const cell: [number, number] = [pcPos[0] + dx, pcPos[1] + dy];
+          if (visibleCells.has(posKey(cell[0], cell[1])) && hasClearRay(pcPos, cell, visibleCells, blockedEdges)) {
+            cells.push(cell);
+          }
+        }
+      }
+    }
+    if (!cells.length) return null;
+    return {
+      tone: 'fire',
+      cells,
+      line: { from: pcPos, to: selectedPos, dashed: true },
+      summary: `燃烧之手 15ft 锥形 · 覆盖可见 ${cells.length} 格`,
+    };
+  }
+
+  // 6. Thunderwave: exact 15ft forward cardinal cube (mirror of grid.forward_cube_cells)
+  if (/雷鸣波/.test(text)) {
+    let dirX = 0;
+    let dirY = 0;
+    if (/朝北/.test(text)) dirY = 1;
+    else if (/朝南/.test(text)) dirY = -1;
+    else if (/朝东/.test(text)) dirX = 1;
+    else if (/朝西/.test(text)) dirX = -1;
+    else {
+      const dx = selectedPos[0] - pcPos[0];
+      const dy = selectedPos[1] - pcPos[1];
+      if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) dirY = Math.sign(dy);
+      else if (dx !== 0) dirX = Math.sign(dx);
+    }
+    if (dirX === 0 && dirY === 0) return null;
+    const cells: [number, number][] = [];
+    for (const depth of [1, 2, 3]) {
+      for (const side of [-1, 0, 1]) {
+        const cell: [number, number] = [
+          pcPos[0] + dirX * depth - dirY * side,
+          pcPos[1] + dirY * depth + dirX * side,
+        ];
+        if (visibleCells.has(posKey(cell[0], cell[1])) && hasClearRay(pcPos, cell, visibleCells, blockedEdges)) {
+          cells.push(cell);
+        }
+      }
+    }
+    if (!cells.length) return null;
+    return {
+      tone: 'frost',
+      cells,
+      line: { from: pcPos, to: selectedPos, dashed: true },
+      summary: `雷鸣波 15ft 立方 · 覆盖可见 ${cells.length} 格`,
+    };
+  }
+
+  // 7. Movement / Teleport / Summon repositioning
   if (/移动到|走到|战术转移|迷踪步|移动灵体武器|移动月华/.test(text)) {
     const isTeleport = /迷踪步/.test(text);
     const cells: [number, number][] = visibleCells.has(posKey(selectedPos[0], selectedPos[1]))
@@ -274,7 +429,7 @@ export function computeZeroLeakPreview(
     };
   }
 
-  // 5. Ranged single-target spells & bows / thrown weapons
+  // 8. Ranged single-target spells & bows / thrown weapons
   if (
     /灼热射线|魔法飞弹|火焰箭|魔能爆|曳光弹|圣火术|恶言相加|星辰微光|冷冻射线|魔杖飞弹|长弓|短弓|射击|投掷|掷出/.test(
       text,
@@ -298,20 +453,25 @@ export function computeZeroLeakPreview(
     };
   }
 
-  // 6. Melee reach / cleave / shove / grapple preview
+  // 9. Melee reach / cleave / shove / grapple preview (straight-line LoE, no corner wrap)
   if (/攻击|挥砍|推倒|推退|擒抱|迅击|副手|连击|徒手|橡棍|狼咬|噬咬/.test(text)) {
     const hasReach10 =
       /10ft|长柄刀/.test(text) ||
       Boolean(
-        dnd?.actor.weapons?.some(
-          (w) => (w.reach_ft ?? 5) >= 10 && text.includes(w.name),
-        ),
+        dnd?.actor.weapons?.some((w) => (w.reach_ft ?? 5) >= 10 && text.includes(w.name)),
       );
     const reachCells = hasReach10 ? 2 : 1;
     const reachFt = reachCells * cellFt;
-    const cells = collectVisibleAoECells(pcPos, visibleCells, blockedEdges, (x, y) => {
-      return Math.max(Math.abs(x - pcPos[0]), Math.abs(y - pcPos[1])) <= reachCells;
-    }).filter(([x, y]) => !(x === pcPos[0] && y === pcPos[1]));
+    const cells: [number, number][] = [];
+    for (let dx = -reachCells; dx <= reachCells; dx++) {
+      for (let dy = -reachCells; dy <= reachCells; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        const cell: [number, number] = [pcPos[0] + dx, pcPos[1] + dy];
+        if (visibleCells.has(posKey(cell[0], cell[1])) && hasClearRay(pcPos, cell, visibleCells, blockedEdges)) {
+          cells.push(cell);
+        }
+      }
+    }
     return {
       tone: 'reach',
       cells,

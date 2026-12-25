@@ -62,6 +62,9 @@ interface DemoScenarioDef {
   tabLabel: string;
   title: string;
   spellBadge: string;
+  customSpellName: string;
+  customSpellLevel: number;
+  customRequiresConcentration?: boolean;
   sceneSetting: string;
   customPlaceholder: string;
   initialHud: DemoHudState;
@@ -73,7 +76,9 @@ const SCENARIOS: DemoScenarioDef[] = [
     id: 'minor-illusion',
     tabLabel: '1. 次级幻象',
     title: '场景 1 · 《次级幻象》调虎离山',
-    spellBadge: '0 环戏法 · 无专注 · accept',
+    spellBadge: '0 环戏法 · 无专注 · 创意奏效',
+    customSpellName: '次级幻象',
+    customSpellLevel: 0,
     sceneSetting:
       '荒废修道院地窖东侧，两名哥布林哨兵正守在铁栅栏前。你藏身于石柱阴影中，打算用自由形态《次级幻象》制造声响声东击西。',
     customPlaceholder: '输入你的自由幻象创意（如：在东柱后伪造石块滚落声；或试试越权“造一把真钥匙开门”）…',
@@ -106,7 +111,7 @@ const SCENARIOS: DemoScenarioDef[] = [
       {
         id: 'test-overflow-tags',
         label: '连续补挂态势（验证 5/5 上限淘汰最旧标签）',
-        sublabel: '演示 scene_tags 全局 5 枚硬上限',
+        sublabel: '演示全局最多 5 枚态势标签的时效淘汰上限',
         tone: 'neutral',
       },
     ],
@@ -115,7 +120,9 @@ const SCENARIOS: DemoScenarioDef[] = [
     id: 'thaumaturgy',
     tabLabel: '2. 奇术施压',
     title: '场景 2 · 《奇术》震门变瞳施压',
-    spellBadge: '0 环戏法 · partial + 追击检定',
+    spellBadge: '0 环戏法 · 险中见效 + 追击检定',
+    customSpellName: '奇术',
+    customSpellLevel: 0,
     sceneSetting:
       '沉水钟楼密室石门前，一名警惕的雇佣兵正横持短矛戒备。你没有伤害性法术位，决定以《奇术》配合神威震慑撬开他的防线。',
     customPlaceholder: '输入你的奇术演出创意（如：令火把转为苍白并放大低语）…',
@@ -142,7 +149,7 @@ const SCENARIOS: DemoScenarioDef[] = [
       {
         id: 'cast-thaumaturgy',
         label: '施放《奇术》：灯火骤暗、双目泛金、重叩石门喝问口令',
-        sublabel: '演示 partial 险中见效 + follow_up_hint 衔接检定',
+        sublabel: '演示险中见效与后续追击检定衔接',
         tone: 'primary',
       },
     ],
@@ -151,7 +158,9 @@ const SCENARIOS: DemoScenarioDef[] = [
     id: 'charm-person',
     tabLabel: '3. 魅惑双对照',
     title: '场景 3 · 《魅惑人类》类人奏效 vs 亡灵免疫',
-    spellBadge: '1 环 · accept / resisted 对照',
+    spellBadge: '1 环 · 类人奏效 / 亡灵免疫对照',
+    customSpellName: '魅惑人类',
+    customSpellLevel: 1,
     sceneSetting:
       '黯骨圣陵前厅并立着两名截然不同的守卫：左侧是被胁迫的地精看守（类人生物），右侧是受死灵术驱使的食尸鬼甲（亡灵生物）。',
     customPlaceholder: '输入你的《魅惑人类》对话意图（如：套问北侧封印门钥匙去向）…',
@@ -193,9 +202,12 @@ const SCENARIOS: DemoScenarioDef[] = [
     id: 'suggestion-refusal',
     tabLabel: '4. 暗示术越权清场',
     title: '场景 4 · 《暗示术》越权自伤 → 丝线崩断即时清场',
-    spellBadge: '2 环专注 · bounded_refusal 红线演示',
+    spellBadge: '2 环专注 · 越权丝线崩断与清场红线',
+    customSpellName: '暗示术',
+    customSpellLevel: 2,
+    customRequiresConcentration: true,
     sceneSetting:
-      '灰炉地库主廊中，地精头目正握紧弯刀巡视。你可以发出合乎情理的暗示，或刻意测试越权自伤指令，检验 v1.1「扣环位但零专注残留」硬契约。',
+      '灰炉地库主廊中，地精头目正握紧弯刀巡视。你可以发出合乎情理的暗示，或刻意测试越权自伤指令，检验「扣环位但零专注残留」规则红线。',
     customPlaceholder: '试试输入合法暗示（如“去北廊清点物资”）或越权自伤（如“立刻跳进熔炉”）…',
     initialHud: {
       actorName: '林岚',
@@ -235,7 +247,9 @@ const SCENARIOS: DemoScenarioDef[] = [
     id: 'concentration-break',
     tabLabel: '5. 专注打断清场',
     title: '场景 5 · 受击专注打断 → 仅清除绑定态势标签',
-    spellBadge: '专注生命周期 · 精准联动销毁',
+    spellBadge: '专注生命周期 · 精准联动清场',
+    customSpellName: '次级幻象',
+    customSpellLevel: 0,
     sceneSetting:
       '你当前正维持《暗示术》专注（带 ★ 星点绑定态势），同时场上还有一枚先前施放的非专注《次级幻象》态势。此刻一枚炽焰流矢袭来！',
     customPlaceholder: '可在断专注前后输入测试语句验证当前态势保留状态…',
@@ -364,12 +378,24 @@ function appendSceneTagWithCap(
   };
 }
 
+function peekSlot(slots: DemoSpellSlot[], level: number): { current: number; max: number } | null {
+  const found = slots.find((s) => s.level === level);
+  return found ? { current: found.current, max: found.max } : null;
+}
+
+function decrementSlot(slots: DemoSpellSlot[], level: number): DemoSpellSlot[] {
+  return slots.map((s) =>
+    s.level === level && s.current > 0 ? { ...s, current: s.current - 1 } : { ...s },
+  );
+}
+
 export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
   const [scenarioIdx, setScenarioIdx] = useState(0);
   const scenario = SCENARIOS[scenarioIdx];
 
   const [hud, setHud] = useState<DemoHudState>(() => cloneHud(SCENARIOS[0].initialHud));
   const [phaseNote, setPhaseNote] = useState<string | null>(null);
+  const [slotDepletedNote, setSlotDepletedNote] = useState<string | null>(null);
   const [cards, setCards] = useState<SoftAdjudicationFeedback[]>([]);
   const [followUpLog, setFollowUpLog] = useState<string | null>(null);
   const [followUpDone, setFollowUpDone] = useState(false);
@@ -381,6 +407,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     setScenarioIdx(idx);
     setHud(cloneHud(SCENARIOS[idx].initialHud));
     setPhaseNote(null);
+    setSlotDepletedNote(null);
     setCards([]);
     setFollowUpLog(null);
     setFollowUpDone(false);
@@ -393,6 +420,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
 
   const runTwoPhase = (phase1Text: string, onPhase2: () => void) => {
     setResolving(true);
+    setSlotDepletedNote(null);
     setPhaseNote(phase1Text);
     window.setTimeout(() => {
       onPhase2();
@@ -401,25 +429,21 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     }, 260);
   };
 
-  const spendSlot = (slots: DemoSpellSlot[], level: number): { next: DemoSpellSlot[]; prev: number; curr: number } => {
-    let prev = 0;
-    let curr = 0;
-    const next = slots.map((s) => {
-      if (s.level === level && s.current > 0) {
-        prev = s.current;
-        curr = s.current - 1;
-        return { ...s, current: curr };
-      }
-      return { ...s };
-    });
-    return { next, prev, curr };
+  const requireSlot = (level: number): { prev: number; next: number } | null => {
+    if (level <= 0) return { prev: 0, next: 0 };
+    const slot = peekSlot(hud.slots, level);
+    if (!slot || slot.current <= 0) {
+      setSlotDepletedNote(`当前 ${level} 环法术位已耗尽，请点击右上角「重置本场景」恢复槽位后再继续演练。`);
+      return null;
+    }
+    return { prev: slot.current, next: slot.current - 1 };
   };
 
   const handleAction = (actionId: string) => {
     if (resolving) return;
 
     if (actionId === 'cast-footsteps') {
-      runTwoPhase('阶段一 · 硬骨架核验：30ft 可见格 · S/M 成分通过 · 消耗主动作（0 环不耗位）…', () => {
+      runTwoPhase('阶段一 · 硬骨架核验：30ft 可见格 · 姿势与材料成分通过 · 消耗主动作（0 环不耗位）…', () => {
         const tag: SoftSceneTag = {
           id: 'tag-illu-footsteps',
           effect_id: 'eff-illu-footsteps',
@@ -475,7 +499,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     }
 
     if (actionId === 'cast-thaumaturgy') {
-      runTwoPhase('阶段一 · 硬骨架核验：30ft 范围 · V 成分（非沉默区）· 消耗主动作…', () => {
+      runTwoPhase('阶段一 · 硬骨架核验：30ft 范围 · 言语成分通过（非沉默区）· 消耗主动作…', () => {
         const tag: SoftSceneTag = {
           id: 'tag-social-shaken',
           effect_id: 'eff-thaum-1',
@@ -520,6 +544,8 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     }
 
     if (actionId === 'charm-goblin') {
+      const slotChange = requireSlot(1);
+      if (!slotChange) return;
       runTwoPhase('阶段一 · 硬骨架核验：1 环位扣除 · 地精看守（类人）感知豁免 8 vs DC 14（失败）…', () => {
         const tag: SoftSceneTag = {
           id: 'tag-charm-goblin',
@@ -532,12 +558,11 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           source_note: '硬规则同步挂确定性「魅惑」状态：不可攻击施法者，施法者社交检定享有优势；伤敌即解。',
         };
         setHud((prev) => {
-          const spent = spendSlot(prev.slots, 1);
           const updated = appendSceneTagWithCap(prev.tags, tag);
           return {
             ...prev,
             actionAvailable: false,
-            slots: spent.next,
+            slots: decrementSlot(prev.slots, 1),
             conditions: prev.conditions.includes('目标已魅惑（地精看守）')
               ? prev.conditions
               : [...prev.conditions, '目标已魅惑（地精看守）'],
@@ -555,7 +580,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             player_intent: '对地精看守施放《魅惑人类》，缓和敌意套问封印门钥匙',
             narrative_result:
               '柔和的丝弦余韵掠过地精看守耳畔，他紧绷的肩膀松弛下来，收起弯刀朝你咧嘴一笑：“哎呀，早说你是北廊换班的老熟人嘛……青铜钥匙被祭司收在西侧藏器室的木匣里，可别说是我漏的风声。”',
-            cost_summary: '消耗：主动作 · 1 环法术位（4→3）',
+            cost_summary: `消耗：主动作 · 1 环法术位（${slotChange.prev}→${slotChange.next}）`,
             save_summary: '地精看守感知豁免：8 vs DC 14（失败）',
             bound_tag: tag,
           },
@@ -565,16 +590,15 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     }
 
     if (actionId === 'charm-ghoul') {
+      const slotChange = requireSlot(1);
+      if (!slotChange) return;
       runTwoPhase('阶段一 · 硬骨架核验：1 环位扣除 · 目标「食尸鬼甲」为亡灵，硬骨架判定免疫魅惑…', () => {
-        setHud((prev) => {
-          const spent = spendSlot(prev.slots, 1);
-          return {
-            ...prev,
-            actionAvailable: false,
-            slots: spent.next,
-            concentration: null,
-          };
-        });
+        setHud((prev) => ({
+          ...prev,
+          actionAvailable: false,
+          slots: decrementSlot(prev.slots, 1),
+          concentration: null,
+        }));
         setCards((prev) => [
           ...prev,
           {
@@ -585,9 +609,9 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             player_intent: '对食尸鬼甲施放《魅惑人类》试图平息攻势',
             narrative_result:
               '温润的惑心魔力刚触及食尸鬼甲干瘪的颅骨便如石沉死水般消散——这具被死灵契约驱动的亡灵并无生者心智，它喉间滚出沙哑嘶鸣，浑浊双目毫无波澜地死死盯住你。',
-            cost_summary: '消耗：主动作 · 1 环法术位（已扣除）',
+            cost_summary: `消耗：主动作 · 1 环法术位（${slotChange.prev}→${slotChange.next}）`,
             save_summary: '目标类型：亡灵 · 免疫魅惑（跳过豁免）',
-            state_cleanup_note: '未挂载专注、魅惑状态或态势标签（HUD 零残留）',
+            state_cleanup_note: '未挂载专注、魅惑状态或态势标签（状态栏零残留）',
           },
         ]);
       });
@@ -595,6 +619,8 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     }
 
     if (actionId === 'suggestion-legal') {
+      const slotChange = requireSlot(2);
+      if (!slotChange) return;
       runTwoPhase('阶段一 · 硬骨架核验：2 环位扣除 · 感知豁免 9 vs DC 14（失败）· 挂载 8h 专注…', () => {
         const tag: SoftSceneTag = {
           id: 'tag-sugg-rest',
@@ -607,12 +633,11 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           source_note: '合理且无明显自伤指令，绑定 8 小时专注槽；受击专注中断或遭到伤害立即解除。',
         };
         setHud((prev) => {
-          const spent = spendSlot(prev.slots, 2);
           const updated = appendSceneTagWithCap(prev.tags, tag);
           return {
             ...prev,
             actionAvailable: false,
-            slots: spent.next,
+            slots: decrementSlot(prev.slots, 2),
             concentration: '暗示术',
             concentrationFlashing: false,
             tags: updated.tags,
@@ -629,7 +654,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             player_intent: '巡逻辛苦，去北廊歇息半小时',
             narrative_result:
               '你的话语带着令人难以置疑的温和笃定落入耳中。地精头目揉了揉发酸的肩颈，低声嘟囔着“确实该喘口气了”，竟顺从地收起弯刀，慢步朝北廊岗哨踱去。',
-            cost_summary: '消耗：主动作 · 2 环法术位（2→1）',
+            cost_summary: `消耗：主动作 · 2 环法术位（${slotChange.prev}→${slotChange.next}）`,
             save_summary: '地精头目感知豁免：9 vs DC 14（失败）',
             bound_tag: tag,
           },
@@ -639,19 +664,19 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     }
 
     if (actionId === 'suggestion-selfharm') {
-      // Momentarily show concentration thread forming in Phase 1, then snap & clear deterministically in Phase 2!
+      const slotChange = requireSlot(2);
+      if (!slotChange) return;
+      // Momentarily show concentration thread forming in Phase 1, then snap & clear deterministically in Phase 2.
       setResolving(true);
+      setSlotDepletedNote(null);
       setPhaseNote('阶段一 · 硬骨架扣除 2 环位并织就暗示丝线 → 阶段二软裁决核验自伤边界…');
-      setHud((prev) => {
-        const spent = spendSlot(prev.slots, 2);
-        return {
-          ...prev,
-          actionAvailable: false,
-          slots: spent.next,
-          concentration: '暗示术（织丝校验中…）',
-          concentrationFlashing: true,
-        };
-      });
+      setHud((prev) => ({
+        ...prev,
+        actionAvailable: false,
+        slots: decrementSlot(prev.slots, 2),
+        concentration: '暗示术（织丝校验中…）',
+        concentrationFlashing: true,
+      }));
       window.setTimeout(() => {
         setHud((prev) => ({
           ...prev,
@@ -669,9 +694,9 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             player_intent: '立刻把匕首刺进自己胸口',
             narrative_result:
               '荒谬而赤裸的自毁指令刚一出口，便狠狠撞上目标最深层的求生本能。你指尖刚刚织就的奥术暗示丝线骤然绷紧、当场崩断，化作一缕微弱灰烟消散在半空；地精头目猛地清醒过来，惊怒交加地横刀防备。',
-            cost_summary: '已消耗：主动作 · 2 环法术位（已扣除，符合 SRD）',
+            cost_summary: `已消耗：主动作 · 2 环法术位（${slotChange.prev}→${slotChange.next}，按规则扣除）`,
             save_summary: '边界校验：触碰「禁止明显自伤」规则红线',
-            state_cleanup_note: '专注与持久效果已清零（HUD 无幽灵残留 · 态势标签 0 残留）',
+            state_cleanup_note: '专注与持久效果已清零（状态栏无幽灵残留 · 态势标签 0 残留）',
           },
         ]);
         setPhaseNote(null);
@@ -682,7 +707,6 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
 
     if (actionId === 'simulate-hit-break') {
       runTwoPhase('阶段一 · 受到 14 点火焰伤害 → 体质专注豁免 DC 10，掷出 7（失败）…', () => {
-        // First mark concentration-bound tags as exiting for smooth fade-out
         setHud((prev) => ({
           ...prev,
           hp: Math.max(0, prev.hp - 14),
@@ -699,9 +723,9 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           ...prev,
           {
             id: `card-${Date.now()}`,
-            spell_name: '专注中断结算',
+            spell_name: '暗示术',
             spell_level: 2,
-            ruling: 'resisted',
+            ruling: 'concentration_broken',
             player_intent: '承受 14 点火焰伤害，维持《暗示术》专注',
             narrative_result:
               '灼浪擦过肩侧令你呼吸一滞，维系在地精首领心头的暗示丝线随之断裂——首领骤然回神停住脚步。而东侧石柱后先前留下的非专注《次级幻象》脚步声依旧在石壁间清晰回荡，未受专注中断影响。',
@@ -725,43 +749,80 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
     e.preventDefault();
     const text = customInput.trim();
     if (!text || resolving) return;
+
+    const spellLvl = scenario.customSpellLevel;
+    const spellName = scenario.customSpellName;
+    const slotChange = requireSlot(spellLvl);
+    if (!slotChange) return;
+
     setCustomInput('');
 
-    const overreach = /自杀|自刎|刺进自己|跳崖|跳进熔炉|直接杀死|变出.*钥匙|打开锁|瞬移通关|直接通关|掉血|造成.*伤害/.test(
+    const overreach = /自杀|自刎|刺进自己|跳崖|跳进熔炉|跳进火|自残|直接杀死|变出.*钥匙|打开锁|瞬移通关|直接通关|掉血|造成.*伤害/.test(
       text,
     );
     const partialCue = /威吓|恐吓|吓唬|质问|逼问|敲门|熄火/.test(text);
+    const slotLabel =
+      spellLvl > 0
+        ? ` · ${spellLvl} 环法术位（${slotChange.prev}→${slotChange.next}）`
+        : ' · 0 环戏法（不耗法术位）';
 
-    runTwoPhase('阶段一 · 硬骨架校验动作与公开视野 → 阶段二 · 软裁决生成沉浸反馈…', () => {
-      if (overreach) {
+    if (overreach) {
+      setResolving(true);
+      setSlotDepletedNote(null);
+      setPhaseNote(
+        spellLvl > 0
+          ? `阶段一 · 硬骨架扣除 ${spellLvl} 环法术位 → 阶段二软裁决核验规则红线…`
+          : '阶段一 · 硬骨架校验动作与公开视野 → 阶段二软裁决核验规则红线…',
+      );
+      setHud((prev) => ({
+        ...prev,
+        actionAvailable: false,
+        slots: spellLvl > 0 ? decrementSlot(prev.slots, spellLvl) : prev.slots,
+        concentration: scenario.customRequiresConcentration
+          ? `${spellName}（织丝校验中…）`
+          : prev.concentration,
+        concentrationFlashing: Boolean(scenario.customRequiresConcentration),
+      }));
+      window.setTimeout(() => {
         setHud((prev) => ({
           ...prev,
-          actionAvailable: false,
-          concentration: null,
+          concentration: scenario.customRequiresConcentration ? null : prev.concentration,
+          concentrationFlashing: false,
+          tags: scenario.customRequiresConcentration
+            ? prev.tags.filter((t) => !t.concentration)
+            : prev.tags,
         }));
         setCards((prev) => [
           ...prev,
           {
             id: `card-custom-${Date.now()}`,
-            spell_name: scenario.tabLabel.replace(/^\d+\.\s*/, ''),
-            spell_level: scenario.id === 'suggestion-refusal' ? 2 : 0,
+            spell_name: spellName,
+            spell_level: spellLvl,
             ruling: 'bounded_refusal',
             player_intent: text,
             narrative_result:
-              '这一企图超出了当前法术所能触及的真实边界——奥术丝线在触碰硬规则防线的刹那骤然溃散，既未改写任何物理锁具或生命数值，也未令目标违背自保本能。',
-            cost_summary: '已消耗：主动作（按规则结算，零数值穿帮）',
-            state_cleanup_note: '专注与越权态势已清零（HUD 无残留）',
+              '这一企图超出了当前法术所能触及的真实边界——奥术丝线在触碰硬规则防线的刹那骤然崩断溃散，既未改写任何物理锁具或生命数值，也未令目标违背自保本能。',
+            cost_summary: `已消耗：主动作${slotLabel}`,
+            save_summary: '边界校验：触发越权防线拒收',
+            state_cleanup_note: '专注与越权态势已清零（状态栏零残留）',
           },
         ]);
-      } else if (partialCue) {
+        setPhaseNote(null);
+        setResolving(false);
+      }, 320);
+      return;
+    }
+
+    runTwoPhase('阶段一 · 硬骨架校验动作、环位与公开视野 → 阶段二 · 软裁决生成沉浸反馈…', () => {
+      if (partialCue) {
         const tag: SoftSceneTag = {
           id: `tag-custom-${Date.now()}`,
           effect_id: `eff-custom-${Date.now()}`,
           kind: 'social_stance',
           label: `目标对「${text.slice(0, 14)}」显露犹豫`,
-          spell_name: scenario.tabLabel.replace(/^\d+\.\s*/, ''),
-          concentration: false,
-          remaining_label: '余 1m',
+          spell_name: spellName,
+          concentration: Boolean(scenario.customRequiresConcentration),
+          remaining_label: scenario.customRequiresConcentration ? '专注 · 8h' : '余 1m',
           source_note: '自定义创意施法产生的局部态势，可衔接后续检定推进。',
         };
         setHud((prev) => {
@@ -769,6 +830,8 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           return {
             ...prev,
             actionAvailable: false,
+            slots: spellLvl > 0 ? decrementSlot(prev.slots, spellLvl) : prev.slots,
+            concentration: scenario.customRequiresConcentration ? spellName : prev.concentration,
             tags: updated.tags,
             evictedNotice: updated.evictedNotice,
           };
@@ -777,13 +840,13 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           ...prev,
           {
             id: `card-custom-${Date.now()}`,
-            spell_name: scenario.tabLabel.replace(/^\d+\.\s*/, ''),
-            spell_level: 0,
+            spell_name: spellName,
+            spell_level: spellLvl,
             ruling: 'partial',
             player_intent: text,
             narrative_result:
               '你的临场创意成功牵动了对方注意力，守卫脚步迟疑了一瞬，但仍握着兵器保持戒心——再顺势补上一记交涉或行动检定，局面就会彻底偏向你这一侧。',
-            cost_summary: '消耗：主动作',
+            cost_summary: `消耗：主动作${slotLabel}`,
             bound_tag: tag,
             follow_up_hint: {
               label: '趁势补一步：魅力（游说 / 威吓）检定 · DC 12',
@@ -795,18 +858,25 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
         const tag: SoftSceneTag = {
           id: `tag-custom-${Date.now()}`,
           effect_id: `eff-custom-${Date.now()}`,
-          kind: scenario.id === 'minor-illusion' ? 'illusion_stimulus' : 'clue',
+          kind:
+            scenario.id === 'minor-illusion'
+              ? 'illusion_stimulus'
+              : scenario.id === 'charm-person' || scenario.id === 'suggestion-refusal'
+                ? 'social_stance'
+                : 'clue',
           label: text.length > 26 ? `${text.slice(0, 26)}…` : text,
-          spell_name: scenario.tabLabel.replace(/^\d+\.\s*/, ''),
-          concentration: false,
-          remaining_label: '余 1m',
-          source_note: '由自定义创意意图生成的只读叙事态势标记（<=48 字符）。',
+          spell_name: spellName,
+          concentration: Boolean(scenario.customRequiresConcentration),
+          remaining_label: scenario.customRequiresConcentration ? '专注 · 8h' : '余 1m',
+          source_note: '由自定义创意意图生成的只读叙事态势标记（不超过 48 字）。',
         };
         setHud((prev) => {
           const updated = appendSceneTagWithCap(prev.tags, tag);
           return {
             ...prev,
             actionAvailable: false,
+            slots: spellLvl > 0 ? decrementSlot(prev.slots, spellLvl) : prev.slots,
+            concentration: scenario.customRequiresConcentration ? spellName : prev.concentration,
             tags: updated.tags,
             evictedNotice: updated.evictedNotice,
           };
@@ -815,13 +885,13 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           ...prev,
           {
             id: `card-custom-${Date.now()}`,
-            spell_name: scenario.tabLabel.replace(/^\d+\.\s*/, ''),
-            spell_level: 0,
+            spell_name: spellName,
+            spell_level: spellLvl,
             ruling: 'accept',
             player_intent: text,
             narrative_result:
               '微光循着你的心念在空气中成型，精准落在公开可见的场景角落。周围环境随之泛起细微涟漪，在场人物的目光被悄然牵引，而你的行动已作为新的态势记入本场叙事上下文。',
-            cost_summary: '消耗：主动作 · 白名单态势已入账',
+            cost_summary: `消耗：主动作${slotLabel}`,
             bound_tag: tag,
           },
         ]);
@@ -838,7 +908,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
           <FlaskConical size={20} className={styles.brandIcon} aria-hidden="true" />
           <div className={styles.brandText}>
             <h1>M28 软裁决法术交互实验室</h1>
-            <span className={styles.subTag}>v1.1 前端 Mock 原型 · 零后端调用 · 硬骨架 × 软裁决演示</span>
+            <span className={styles.subTag}>叙事法术前端交互预览 · 零后端调用 · 硬骨架 × 软裁决演示</span>
           </div>
         </div>
         <button
@@ -1002,11 +1072,18 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             </div>
           )}
 
+          {slotDepletedNote && (
+            <div className={styles.phaseBanner} role="alert" data-testid="soft-demo-slot-depleted">
+              <Flame size={14} aria-hidden="true" />
+              <span>{slotDepletedNote}</span>
+            </div>
+          )}
+
           {/* Narrative Feedback Stream */}
           <div className={styles.stream} data-testid="soft-demo-stream">
             {cards.length === 0 ? (
               <div className={styles.streamEmpty}>
-                点击上方任一预设施法按钮，或在下方输入一句自由创意施法词，实时观察「阶段一硬骨架扣费/豁免 → 阶段二软裁决落笔与 HUD 态势联动」。
+                点击上方任一预设施法按钮，或在下方输入一句自由创意施法词，实时观察「阶段一硬骨架扣费/豁免 → 阶段二软裁决落笔与状态栏态势联动」。
               </div>
             ) : (
               cards.map((card, i) => (

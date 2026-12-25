@@ -1226,7 +1226,9 @@ export function TacticalMiniMap({
   const rows = maxY - minY + 1;
   const width = cols * CELL_SIZE + PAD * 2;
   const height = rows * CELL_SIZE + PAD * 2;
-  const scaleFactor = zoomed ? 1.55 : 1.25;
+  // Adaptively fill the canvas height for compact slices while preserving clean 1.25x zoom.
+  const baseScale = height < 210 ? Math.min(1.55, 224 / height) : 1.25;
+  const scaleFactor = zoomed ? Math.max(1.65, baseScale * 1.25) : baseScale;
 
   const toRect = (x: number, y: number) => ({
     rx: PAD + (x - minX) * CELL_SIZE,
@@ -1280,20 +1282,11 @@ export function TacticalMiniMap({
     >
       <div className={styles.workbench}>
         <div className={styles.mapCol}>
-          <div className={styles.mapToolbar}>
+          <div className={styles.mapToolbar} data-testid="dnd-map-toolbar">
             <span className={styles.coordNote}>
               {pcToken ? `(${pcToken.pos[0]},${pcToken.pos[1]}) · ` : ''}
               可见 {map.cells.length} 格 · 1格={map.cell_ft}ft
             </span>
-            {activePreview && (
-              <span
-                className={`${styles.previewBadge} ${styles[`previewBadge_${activePreview.tone}`]}`}
-                data-testid="dnd-map-preview-badge"
-              >
-                <Crosshair size={11} aria-hidden="true" />
-                {activePreview.summary}
-              </span>
-            )}
             <button
               type="button"
               className={styles.zoomBtn}
@@ -1307,15 +1300,25 @@ export function TacticalMiniMap({
             </button>
           </div>
 
-          <div className={styles.canvasBox}>
-            <svg
-              className={`${styles.svg} ${zoomed ? styles.svgZoomed : ''}`}
-              width={Math.round(width * scaleFactor)}
-              height={Math.round(height * scaleFactor)}
-              viewBox={`0 0 ${width} ${height}`}
-              role="img"
-              aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
-            >
+          <div className={styles.canvasFrame}>
+            {activePreview && (
+              <span
+                className={`${styles.previewBadge} ${styles[`previewBadge_${activePreview.tone}`]}`}
+                data-testid="dnd-map-preview-badge"
+              >
+                <Crosshair size={11} aria-hidden="true" />
+                {activePreview.summary}
+              </span>
+            )}
+            <div className={styles.canvasBox}>
+              <svg
+                className={`${styles.svg} ${zoomed ? styles.svgZoomed : ''}`}
+                width={Math.round(width * scaleFactor)}
+                height={Math.round(height * scaleFactor)}
+                viewBox={`0 0 ${width} ${height}`}
+                role="img"
+                aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
+              >
           {/* Floor tiles */}
           {map.cells.map((cell) => {
             const [x, y] = cell.pos;
@@ -1813,7 +1816,8 @@ export function TacticalMiniMap({
                 </g>
               );
             })}
-            </svg>
+              </svg>
+            </div>
           </div>
         </div>
 

@@ -318,21 +318,6 @@ export function DndStatusHud({
               </span>
             )}
             <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
-            {drawerOpen && hasSecondaryDetails && (
-              <button
-                type="button"
-                className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
-                  drawerDetailsExpanded ? styles.toggleActive : ''
-                }`}
-                onClick={() => setDrawerDetailsExpanded((v) => !v)}
-                aria-expanded={drawerDetailsExpanded}
-                data-testid="dnd-hud-details-toggle-mobile"
-                title="展开或收起当前目标、战友与状态明细"
-              >
-                <span>{drawerDetailsExpanded ? '收起' : '详情'}</span>
-                {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-              </button>
-            )}
           </div>
 
           <div className={styles.vitals}>
@@ -414,20 +399,40 @@ export function DndStatusHud({
                 {isSheetVisible ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
               </button>
             )}
-
-            {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
-              <button
-                type="button"
-                className={styles.endTurnBtn}
-                disabled={busy}
-                onClick={onEndTurn}
-                data-testid="dnd-end-turn-btn"
-              >
-                <SkipForward size={13} aria-hidden="true" />
-                {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
-              </button>
-            )}
           </div>
+
+          {((isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn) ||
+          (drawerOpen && hasSecondaryDetails) ? (
+            <div className={styles.topEndActions}>
+              {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
+                <button
+                  type="button"
+                  className={styles.endTurnBtn}
+                  disabled={busy}
+                  onClick={onEndTurn}
+                  data-testid="dnd-end-turn-btn"
+                >
+                  <SkipForward size={13} aria-hidden="true" />
+                  {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
+                </button>
+              )}
+              {drawerOpen && hasSecondaryDetails && (
+                <button
+                  type="button"
+                  className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
+                    drawerDetailsExpanded ? styles.toggleActive : ''
+                  }`}
+                  onClick={() => setDrawerDetailsExpanded((v) => !v)}
+                  aria-expanded={drawerDetailsExpanded}
+                  data-testid="dnd-hud-details-toggle-mobile"
+                  title="展开或收起当前目标、战友与状态明细"
+                >
+                  <span>{drawerDetailsExpanded ? '收起' : '详情'}</span>
+                  {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className={styles.resourceRow}>
@@ -552,7 +557,7 @@ export function DndStatusHud({
                 data-testid="dnd-hud-details-toggle"
                 title="展开或收起当前目标、战友与状态明细"
               >
-                <span>{drawerDetailsExpanded ? '收起状态' : '战友/状态'}</span>
+                <span>{drawerDetailsExpanded ? '收起状态' : '战友 · 状态'}</span>
                 {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
               </button>
             )}
@@ -661,239 +666,275 @@ export function DndStatusHud({
         );
       })()}
 
-      {showSecondaryDetails && dnd.companion && (
-        <div
-          className={`${styles.companionRow} ${companionDown ? styles.companionRowDanger : ''}`}
-          data-testid="dnd-companion-bar"
-          aria-label="同行战友状态"
-        >
-          <span className={styles.companionWho}>
-            <Users size={12} aria-hidden="true" />
-            <strong>{dnd.companion.name}</strong>
-            <span className={styles.companionRole}>
-              {dnd.companion.role_label || dnd.companion.class_name}
-            </span>
-            {dnd.companion.visible && typeof dnd.companion.level === 'number' && (
-              <span className={styles.companionRole} data-testid="dnd-companion-level">
-                Lv.{dnd.companion.level}
-              </span>
-            )}
-          </span>
-          {dnd.companion.dead ? (
-            <span className={styles.companionStats}>
-              <span className={styles.companionDead} data-testid="dnd-companion-dead">
-                已阵亡
-              </span>
-              {dnd.companion.visible &&
-                (dnd.companion.can_revivify || dnd.can_revivify_ally) &&
-                onPrefillCommand && (
-                  <button
-                    type="button"
-                    className={styles.levelUpBtn}
-                    disabled={busy || Boolean(dnd.pending) || defeated}
-                    data-testid="dnd-companion-revivify"
-                    onClick={() => onPrefillCommand(`对${dnd.companion!.name}施放回生术`)}
-                  >
-                    回生术复活
-                  </button>
-                )}
-            </span>
-          ) : !dnd.companion.visible ? (
-            <span
-              className={styles.companionMissing}
-              data-testid="dnd-companion-out-of-sight"
-              title="战友当前不在主角视野内，无法确认实时位置与状态"
-            >
-              失联（视野外）
-            </span>
-          ) : (
-            <span className={styles.companionStats}>
-              {typeof dnd.companion.hp === 'number' && typeof dnd.companion.max_hp === 'number' && (
-                <span
-                  className={
-                    companionDown ? styles.companionDownBadge : styles.companionHpWrap
-                  }
-                  data-testid="dnd-companion-hp"
-                  title={
-                    (dnd.companion.max_hp_reduction ?? 0) > 0
-                      ? `生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}（原上限 ${dnd.companion.normal_max_hp ?? dnd.companion.max_hp + (dnd.companion.max_hp_reduction ?? 0)}，上限削减 -${dnd.companion.max_hp_reduction}，长休恢复）`
-                      : `战友生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}`
-                  }
-                >
-                  <Heart size={11} className={styles.companionHeartIcon} aria-hidden="true" />
-                  <span className={styles.companionHpTrack} aria-hidden="true">
-                    <span
-                      className={`${styles.companionHpFill} ${
-                        companionDown
-                          ? styles.companionHpFillDown
-                          : companionLowHp
-                            ? styles.companionHpFillWarn
-                            : ''
-                      }`}
-                      style={{ width: `${companionHpPct}%` }}
-                    />
+      {showSecondaryDetails && dnd.companion && (() => {
+        const comp = dnd.companion;
+        const compSpellSlots = comp.spell_slots
+          ? Object.entries(comp.spell_slots).filter(([, tier]) => tier.max > 0)
+          : [];
+        const hasCompanionExtras = Boolean(
+          comp.dead ||
+            !comp.visible ||
+            companionDown ||
+            (comp.max_hp_reduction ?? 0) > 0 ||
+            (comp.aid_bonus ?? 0) > 0 ||
+            comp.silenced ||
+            (comp.conditions && comp.conditions.length > 0) ||
+            comp.hasted ||
+            comp.haste_lethargy ||
+            comp.charmed_hypnotic ||
+            comp.can_shake_awake ||
+            comp.bardic_inspiration ||
+            compSpellSlots.length > 0 ||
+            dnd.can_advance_rescue,
+        );
+        return (
+          <div
+            className={`${styles.companionRow} ${companionDown ? styles.companionRowDanger : ''}`}
+            data-testid="dnd-companion-bar"
+            aria-label="同行战友状态"
+          >
+            <div className={styles.companionPrimary}>
+              <div className={styles.companionLead}>
+                <span className={styles.companionWho}>
+                  <Users size={12} aria-hidden="true" />
+                  <strong>{comp.name}</strong>
+                  <span className={styles.companionRole}>
+                    {comp.role_label || comp.class_name}
                   </span>
-                  <span className={styles.companionHpText}>
-                    {dnd.companion.hp}/{dnd.companion.max_hp}
-                    {(dnd.companion.temp_hp ?? 0) > 0 ? ` (+${dnd.companion.temp_hp})` : ''}
-                  </span>
-                </span>
-              )}
-              {companionDown && (
-                <span className={styles.companionRescuePulse} data-testid="dnd-companion-rescue-alert">
-                  <AlertTriangle size={11} aria-hidden="true" />
-                  需救援！
-                </span>
-              )}
-              {(dnd.companion.max_hp_reduction ?? 0) > 0 && (
-                <span
-                  className={styles.companionDownBadge}
-                  data-testid="dnd-companion-hp-reduction"
-                  title={`战友生命上限削减 -${dnd.companion.max_hp_reduction}，完成长休恢复`}
-                >
-                  上限-{dnd.companion.max_hp_reduction}
-                </span>
-              )}
-              {(dnd.companion.aid_bonus ?? 0) > 0 && (
-                <span
-                  className={styles.companionInspBadge}
-                  data-testid="dnd-companion-aid-bonus"
-                  title={`援助术：战友生命上限 +${dnd.companion.aid_bonus}`}
-                >
-                  援助+{dnd.companion.aid_bonus}
-                </span>
-              )}
-              {dnd.companion.silenced && (
-                <span
-                  className={styles.companionDownBadge}
-                  data-testid="dnd-companion-silenced"
-                  title="沉默区内：耳聋、免疫雷鸣伤害、禁施带言语(V)成分法术"
-                >
-                  沉默中
-                </span>
-              )}
-              {typeof dnd.companion.ac === 'number' && (
-                <span className={styles.companionAc}>
-                  <Shield size={11} aria-hidden="true" />
-                  AC {dnd.companion.ac}
-                </span>
-              )}
-              {typeof dnd.companion.hp === 'number' && dnd.companion.hp <= 0 && (
-                <span className={styles.companionDownBadge} data-testid="dnd-companion-down">
-                  {dnd.companion.stable
-                    ? '濒死·已稳定'
-                    : dnd.companion.death_save_tally
-                      ? `濒死 胜${dnd.companion.death_save_tally.successes}/败${dnd.companion.death_save_tally.failures}`
-                      : '濒死未稳定'}
-                </span>
-              )}
-              {dnd.companion.conditions && dnd.companion.conditions.length > 0 && (
-                <span className={styles.companionCond}>
-                  {dnd.companion.conditions
-                    .map((id) => (dnd.companion?.silenced && id === 'deafened' ? '耳聋' : id))
-                    .join('·')}
-                </span>
-              )}
-              {dnd.companion.hasted && (
-                <span
-                  className={styles.companionInspBadge}
-                  data-testid="dnd-companion-hasted"
-                  title="加速术生效中：移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作"
-                >
-                  加速中
-                </span>
-              )}
-              {dnd.companion.haste_lethargy && (
-                <span
-                  className={styles.companionDownBadge}
-                  data-testid="dnd-companion-lethargy"
-                  title="加速术反噬：失能且速度归零直至下一回合结束"
-                >
-                  昏睡反噬
-                </span>
-              )}
-              {dnd.companion.charmed_hypnotic && (
-                <span
-                  className={styles.companionDownBadge}
-                  data-testid="dnd-companion-hypnotized"
-                  title="催眠图纹影响中：魅惑、失能且速度归零（受伤或他人用动作摇醒可解除）"
-                >
-                  催眠失能
-                </span>
-              )}
-              {dnd.companion.can_shake_awake && onPrefillCommand && (
-                <button
-                  type="button"
-                  className={styles.levelUpBtn}
-                  disabled={busy || Boolean(dnd.pending) || defeated}
-                  data-testid="dnd-companion-shake-awake"
-                  onClick={() => onPrefillCommand(`摇醒${dnd.companion!.name}`)}
-                >
-                  摇醒{dnd.companion.name}
-                </button>
-              )}
-              {dnd.companion.bardic_inspiration && (
-                <span
-                  className={styles.companionInspBadge}
-                  data-testid="dnd-companion-inspiration"
-                  title={`战友持有诗人激励骰 1d${dnd.companion.bardic_inspiration.die}（余 ${dnd.companion.bardic_inspiration.remaining_sec} 秒，公开攻击或豁免差 1–${dnd.companion.bardic_inspiration.die} 自动加掷）`}
-                >
-                  <Music size={10} aria-hidden="true" />
-                  激励 d{dnd.companion.bardic_inspiration.die}
-                </span>
-              )}
-              {dnd.companion.spell_slots &&
-                Object.entries(dnd.companion.spell_slots)
-                  .filter(([, tier]) => tier.max > 0)
-                  .map(([lvl, tier]) => (
-                    <span key={lvl} className={styles.companionSlot}>
-                      {lvl}环 {tier.current}/{tier.max}
+                  {comp.visible && typeof comp.level === 'number' && (
+                    <span className={styles.companionRole} data-testid="dnd-companion-level">
+                      Lv.{comp.level}
                     </span>
-                  ))}
-            </span>
-          )}
-          {dnd.can_advance_rescue && (
-            <span className={styles.companionRescueTag} data-testid="dnd-can-advance-rescue">
-              可推进救援
-            </span>
-          )}
-          {!dnd.companion.dead && (
-            <span
-              className={styles.stanceGroup}
-              role="group"
-              aria-label="战友战术姿态"
-              data-testid="dnd-companion-stance-group"
-            >
-              {STANCE_OPTIONS.map((opt) => {
-                const currentStance = dnd.companion?.stance ?? dnd.companion_stance ?? 'balanced';
-                const isActive = currentStance === opt.id;
-                const stanceAllowed =
-                  !busy &&
-                  !defeated &&
-                  actor.hp > 0 &&
-                  dnd.companion?.can_change_stance !== false &&
-                  dnd.can_change_companion_stance !== false &&
-                  Boolean(onPrefillCommand);
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`${styles.stanceBtn} ${isActive ? styles.stanceBtnActive : ''}`}
-                    data-stance={opt.id}
-                    data-testid={`dnd-companion-stance-${opt.id}`}
-                    aria-pressed={isActive}
-                    disabled={!stanceAllowed || isActive}
-                    title={isActive ? `当前姿态：${opt.title}` : `切换为${opt.title}`}
-                    onClick={() => onPrefillCommand?.(opt.command)}
+                  )}
+                </span>
+                {!comp.dead && comp.visible && (
+                  <span className={styles.companionCoreVitals}>
+                    {typeof comp.hp === 'number' && typeof comp.max_hp === 'number' && (
+                      <span
+                        className={
+                          companionDown ? styles.companionDownBadge : styles.companionHpWrap
+                        }
+                        data-testid="dnd-companion-hp"
+                        title={
+                          (comp.max_hp_reduction ?? 0) > 0
+                            ? `生命值 ${comp.hp}/${comp.max_hp}（原上限 ${comp.normal_max_hp ?? comp.max_hp + (comp.max_hp_reduction ?? 0)}，上限削减 -${comp.max_hp_reduction}，长休恢复）`
+                            : `战友生命值 ${comp.hp}/${comp.max_hp}`
+                        }
+                      >
+                        <Heart size={11} className={styles.companionHeartIcon} aria-hidden="true" />
+                        <span className={styles.companionHpTrack} aria-hidden="true">
+                          <span
+                            className={`${styles.companionHpFill} ${
+                              companionDown
+                                ? styles.companionHpFillDown
+                                : companionLowHp
+                                  ? styles.companionHpFillWarn
+                                  : ''
+                            }`}
+                            style={{ width: `${companionHpPct}%` }}
+                          />
+                        </span>
+                        <span className={styles.companionHpText}>
+                          {comp.hp}/{comp.max_hp}
+                          {(comp.temp_hp ?? 0) > 0 ? ` (+${comp.temp_hp})` : ''}
+                        </span>
+                      </span>
+                    )}
+                    {typeof comp.ac === 'number' && (
+                      <span className={styles.companionAc}>
+                        <Shield size={11} aria-hidden="true" />
+                        AC {comp.ac}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {!comp.dead && (
+                <span
+                  className={styles.stanceGroup}
+                  role="group"
+                  aria-label="战友战术姿态"
+                  data-testid="dnd-companion-stance-group"
+                >
+                  {STANCE_OPTIONS.map((opt) => {
+                    const currentStance = comp.stance ?? dnd.companion_stance ?? 'balanced';
+                    const isActive = currentStance === opt.id;
+                    const stanceAllowed =
+                      !busy &&
+                      !defeated &&
+                      actor.hp > 0 &&
+                      comp.can_change_stance !== false &&
+                      dnd.can_change_companion_stance !== false &&
+                      Boolean(onPrefillCommand);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`${styles.stanceBtn} ${isActive ? styles.stanceBtnActive : ''}`}
+                        data-stance={opt.id}
+                        data-testid={`dnd-companion-stance-${opt.id}`}
+                        aria-pressed={isActive}
+                        disabled={!stanceAllowed || isActive}
+                        title={isActive ? `当前姿态：${opt.title}` : `切换为${opt.title}`}
+                        onClick={() => onPrefillCommand?.(opt.command)}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </span>
+              )}
+            </div>
+
+            {hasCompanionExtras && (
+              <div className={styles.companionExtras}>
+                {comp.dead ? (
+                  <>
+                    <span className={styles.companionDead} data-testid="dnd-companion-dead">
+                      已阵亡
+                    </span>
+                    {comp.visible &&
+                      (comp.can_revivify || dnd.can_revivify_ally) &&
+                      onPrefillCommand && (
+                        <button
+                          type="button"
+                          className={styles.levelUpBtn}
+                          disabled={busy || Boolean(dnd.pending) || defeated}
+                          data-testid="dnd-companion-revivify"
+                          onClick={() => onPrefillCommand(`对${comp.name}施放回生术`)}
+                        >
+                          回生术复活
+                        </button>
+                      )}
+                  </>
+                ) : !comp.visible ? (
+                  <span
+                    className={styles.companionMissing}
+                    data-testid="dnd-companion-out-of-sight"
+                    title="战友当前不在主角视野内，无法确认实时位置与状态"
                   >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </span>
-          )}
-        </div>
-      )}
+                    失联（视野外）
+                  </span>
+                ) : (
+                  <>
+                    {companionDown && (
+                      <span
+                        className={styles.companionRescuePulse}
+                        data-testid="dnd-companion-rescue-alert"
+                      >
+                        <AlertTriangle size={11} aria-hidden="true" />
+                        需救援！
+                      </span>
+                    )}
+                    {typeof comp.hp === 'number' && comp.hp <= 0 && (
+                      <span className={styles.companionDownBadge} data-testid="dnd-companion-down">
+                        {comp.stable
+                          ? '濒死·已稳定'
+                          : comp.death_save_tally
+                            ? `濒死 胜${comp.death_save_tally.successes}/败${comp.death_save_tally.failures}`
+                            : '濒死未稳定'}
+                      </span>
+                    )}
+                    {(comp.max_hp_reduction ?? 0) > 0 && (
+                      <span
+                        className={styles.companionDownBadge}
+                        data-testid="dnd-companion-hp-reduction"
+                        title={`战友生命上限削减 -${comp.max_hp_reduction}，完成长休恢复`}
+                      >
+                        上限-{comp.max_hp_reduction}
+                      </span>
+                    )}
+                    {(comp.aid_bonus ?? 0) > 0 && (
+                      <span
+                        className={styles.companionInspBadge}
+                        data-testid="dnd-companion-aid-bonus"
+                        title={`援助术：战友生命上限 +${comp.aid_bonus}`}
+                      >
+                        援助+{comp.aid_bonus}
+                      </span>
+                    )}
+                    {comp.silenced && (
+                      <span
+                        className={styles.companionDownBadge}
+                        data-testid="dnd-companion-silenced"
+                        title="沉默区内：耳聋、免疫雷鸣伤害、禁施带言语(V)成分法术"
+                      >
+                        沉默中
+                      </span>
+                    )}
+                    {comp.conditions && comp.conditions.length > 0 && (
+                      <span className={styles.companionCond}>
+                        {comp.conditions
+                          .map((id) => (comp.silenced && id === 'deafened' ? '耳聋' : id))
+                          .join('·')}
+                      </span>
+                    )}
+                    {comp.hasted && (
+                      <span
+                        className={styles.companionInspBadge}
+                        data-testid="dnd-companion-hasted"
+                        title="加速术生效中：移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作"
+                      >
+                        加速中
+                      </span>
+                    )}
+                    {comp.haste_lethargy && (
+                      <span
+                        className={styles.companionDownBadge}
+                        data-testid="dnd-companion-lethargy"
+                        title="加速术反噬：失能且速度归零直至下一回合结束"
+                      >
+                        昏睡反噬
+                      </span>
+                    )}
+                    {comp.charmed_hypnotic && (
+                      <span
+                        className={styles.companionDownBadge}
+                        data-testid="dnd-companion-hypnotized"
+                        title="催眠图纹影响中：魅惑、失能且速度归零（受伤或他人用动作摇醒可解除）"
+                      >
+                        催眠失能
+                      </span>
+                    )}
+                    {comp.can_shake_awake && onPrefillCommand && (
+                      <button
+                        type="button"
+                        className={styles.levelUpBtn}
+                        disabled={busy || Boolean(dnd.pending) || defeated}
+                        data-testid="dnd-companion-shake-awake"
+                        onClick={() => onPrefillCommand(`摇醒${comp.name}`)}
+                      >
+                        摇醒{comp.name}
+                      </button>
+                    )}
+                    {comp.bardic_inspiration && (
+                      <span
+                        className={styles.companionInspBadge}
+                        data-testid="dnd-companion-inspiration"
+                        title={`战友持有诗人激励骰 1d${comp.bardic_inspiration.die}（余 ${comp.bardic_inspiration.remaining_sec} 秒，公开攻击或豁免差 1–${comp.bardic_inspiration.die} 自动加掷）`}
+                      >
+                        <Music size={10} aria-hidden="true" />
+                        激励 d{comp.bardic_inspiration.die}
+                      </span>
+                    )}
+                    {compSpellSlots.map(([lvl, tier]) => (
+                      <span key={lvl} className={styles.companionSlot}>
+                        {lvl}环 {tier.current}/{tier.max}
+                      </span>
+                    ))}
+                  </>
+                )}
+                {dnd.can_advance_rescue && (
+                  <span className={styles.companionRescueTag} data-testid="dnd-can-advance-rescue">
+                    可推进救援
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {showSecondaryDetails && hasEffectsContent && (
         <div className={styles.effectsRow}>

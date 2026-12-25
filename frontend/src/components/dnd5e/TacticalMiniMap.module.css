@@ -24,9 +24,11 @@
 
 .mapToolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
+  height: 32px;
   min-height: 32px;
 }
 
@@ -34,6 +36,9 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.7rem;
   color: #b7ae9c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .zoomBtn {
@@ -62,59 +67,76 @@
   color: #fff6dc;
 }
 
+.canvasFrame {
+  position: relative;
+  min-width: 0;
+}
+
 .previewBadge {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  transform: translateX(-50%);
+  z-index: 4;
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  max-width: calc(100% - 14px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.69rem;
   font-weight: 650;
-  border: 1px solid rgba(242, 200, 114, 0.52);
-  background: rgba(242, 200, 114, 0.16);
+  border: 1px solid rgba(242, 200, 114, 0.56);
+  background: rgba(16, 20, 32, 0.86);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
   color: #fef0c7;
 }
 
 .previewBadge_fire {
-  border-color: rgba(251, 146, 60, 0.72);
-  background: rgba(234, 88, 12, 0.26);
+  border-color: rgba(251, 146, 60, 0.78);
+  background: rgba(92, 34, 12, 0.88);
   color: #ffedd5;
 }
 
 .previewBadge_lightning {
-  border-color: rgba(56, 189, 248, 0.78);
-  background: rgba(14, 165, 233, 0.26);
+  border-color: rgba(56, 189, 248, 0.82);
+  background: rgba(12, 54, 82, 0.88);
   color: #e0f2fe;
 }
 
 .previewBadge_silence {
-  border-color: rgba(129, 140, 248, 0.74);
-  background: rgba(99, 102, 241, 0.26);
+  border-color: rgba(129, 140, 248, 0.78);
+  background: rgba(34, 38, 86, 0.88);
   color: #e0e7ff;
 }
 
 .previewBadge_nature {
-  border-color: rgba(132, 204, 22, 0.72);
-  background: rgba(101, 163, 13, 0.24);
+  border-color: rgba(132, 204, 22, 0.76);
+  background: rgba(34, 58, 16, 0.88);
   color: #ecfccb;
 }
 
 .previewBadge_psychic {
-  border-color: rgba(232, 121, 249, 0.74);
-  background: rgba(192, 38, 211, 0.24);
+  border-color: rgba(232, 121, 249, 0.78);
+  background: rgba(68, 20, 78, 0.88);
   color: #fae8ff;
 }
 
 .previewBadge_fog,
 .previewBadge_frost {
-  border-color: rgba(125, 211, 252, 0.72);
-  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(125, 211, 252, 0.78);
+  background: rgba(16, 46, 68, 0.88);
   color: #e0f2fe;
 }
 
 .previewBadge_move {
-  border-color: rgba(52, 211, 153, 0.72);
-  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.78);
+  background: rgba(12, 54, 42, 0.88);
   color: #d1fae5;
 }
 
@@ -124,17 +146,17 @@
   align-items: center;
   overflow: auto;
   max-width: 100%;
-  max-height: 205px;
+  max-height: 214px;
   border-radius: 7px;
   background: radial-gradient(circle at center, rgba(24, 30, 44, 0.65), rgba(9, 12, 18, 0.92));
   border: 1px solid rgba(255, 255, 255, 0.06);
-  padding: 2px;
+  padding: 4px;
   scrollbar-width: thin;
 }
 
 .svg {
   max-width: 100%;
-  max-height: 196px;
+  max-height: 204px;
   height: auto;
   display: block;
 }

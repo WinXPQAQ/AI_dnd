@@ -39,6 +39,7 @@
 
 .identity,
 .vitals,
+.topEndActions,
 .economyGroup,
 .slotsGroup,
 .resourceRight {
@@ -46,6 +47,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 6px;
+}
+
+.vitals {
+  margin-left: auto;
+}
+
+.topEndActions {
+  flex: none;
 }
 
 .resourceRight {
@@ -635,18 +644,26 @@
 
 .detailsToggleMobile {
   display: none;
-  margin-left: auto;
 }
 
 .sheetDrawerBody {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 8px 10px;
+  padding: 8px 10px 14px;
   max-height: 245px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  /* Pure CSS local-vs-scroll bottom shadow cue indicating more scrollable sheet details */
+  background:
+    linear-gradient(rgba(11, 14, 22, 0.92) 30%, rgba(11, 14, 22, 0)) center top,
+    linear-gradient(rgba(11, 14, 22, 0), rgba(11, 14, 22, 0.94) 75%) center bottom,
+    radial-gradient(farthest-side at 50% 0, rgba(214, 178, 102, 0.22), rgba(0, 0, 0, 0)) center top,
+    radial-gradient(farthest-side at 50% 100%, rgba(214, 178, 102, 0.34), rgba(0, 0, 0, 0)) center bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 24px, 100% 24px, 100% 10px, 100% 12px;
+  background-attachment: local, local, scroll, scroll;
 }
 
 .abilityGrid {
@@ -882,6 +899,25 @@
   color: #dbeafe;
 }
 
+.companionPrimary {
+  display: contents;
+}
+
+.companionLead {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.companionCoreVitals,
+.companionExtras {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+}
+
 .companionRowDanger {
   border-color: rgba(248, 113, 113, 0.68);
   background: rgba(74, 22, 28, 0.62);
@@ -900,13 +936,6 @@
   font-size: 0.66rem;
   background: rgba(96, 165, 250, 0.2);
   color: #bae6fd;
-}
-
-.companionStats {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 
 .companionHpWrap {
@@ -1061,6 +1090,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  order: 3;
   margin-left: auto;
   padding: 2px;
   border-radius: 999px;
@@ -1243,12 +1273,22 @@
     gap: 4px;
   }
   .topRow {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 6px;
   }
   .identity {
+    grid-row: 1;
+    grid-column: 1;
     gap: 5px;
+    min-width: 0;
+  }
+  .topEndActions {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    gap: 4px;
   }
   .rulesetTag {
     display: none;
@@ -1260,6 +1300,9 @@
     display: inline-flex;
   }
   .vitals {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-left: 0;
     gap: 4px;
     justify-content: flex-start;
   }
@@ -1293,33 +1336,48 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Mobile Companion Row: clean two-line wrap, ZERO right clipping for all 3 stance buttons */
   .companionRow {
-    padding: 3px 7px;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 4px 7px;
+    gap: 4px;
+    overflow: visible;
+  }
+  .companionPrimary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+  .companionLead {
     gap: 4px 6px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    min-width: 0;
+    flex: 1 1 auto;
   }
-  .companionRow::-webkit-scrollbar {
-    display: none;
-  }
-  .companionWho,
-  .companionStats,
-  .stanceGroup {
-    flex-wrap: nowrap;
-    flex: none;
+  .companionCoreVitals {
+    gap: 5px;
   }
   .companionRole,
   .companionHpTrack {
     display: none;
   }
   .stanceGroup {
-    margin-left: auto;
+    order: 0;
+    margin-left: 0;
+    flex: none;
   }
   .stanceBtn {
     min-height: 32px;
     padding: 0 7px;
     font-size: 0.69rem;
+  }
+  .companionExtras {
+    padding-top: 3px;
+    border-top: 1px solid rgba(120, 184, 240, 0.16);
+    gap: 4px 5px;
   }
   .sheetDrawerBody {
     max-height: 230px;

@@ -12,7 +12,12 @@ export interface SoftSceneTag {
   exiting?: boolean;
 }
 
-export type SoftRulingOutcome = 'accept' | 'partial' | 'bounded_refusal' | 'resisted';
+export type SoftRulingOutcome =
+  | 'accept'
+  | 'partial'
+  | 'bounded_refusal'
+  | 'resisted'
+  | 'concentration_broken';
 
 export interface SoftFollowUpHint {
   label: string;
