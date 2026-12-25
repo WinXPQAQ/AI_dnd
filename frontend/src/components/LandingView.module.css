@@ -124,11 +124,12 @@
 }
 
 .heroWide {
-  background:
-    radial-gradient(circle at 86% 14%, rgba(201, 138, 58, 0.16), transparent 44%),
-    radial-gradient(circle at 14% 90%, rgba(56, 85, 81, 0.26), transparent 48%),
-    linear-gradient(135deg, #252f34 0%, #1d252b 52%, #181f26 100%);
-  border: 1px solid rgba(228, 182, 114, 0.22);
+  background: var(
+    --dnd-hero-bg,
+    linear-gradient(135deg, #252f34 0%, #1d252b 52%, #181f26 100%)
+  );
+  border: 1px solid var(--dnd-hero-border, rgba(228, 182, 114, 0.22));
+  transition: background 240ms ease, border-color 240ms ease;
 }
 
 .coverArt {

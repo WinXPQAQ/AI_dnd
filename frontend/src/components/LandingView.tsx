@@ -115,6 +115,7 @@ export function LandingView({
 
   const isNightTrain = storyTheme === 'night_train';
   const isEmberRoad = storyTheme === 'ember_road';
+  const isDndTheme = Boolean(storyTheme && storyTheme.startsWith('dnd_'));
   const effectiveThemeAttr =
     storyTheme && storyTheme !== 'emberlight' && storyTheme !== 'tidepost'
       ? storyTheme
@@ -147,7 +148,7 @@ export function LandingView({
     stories.length > 1 && activeStory
       ? activeStory.summary
       : reader?.premise || '用自己的话推进一场强世界状态约束的多角色中文文字冒险。';
-  const showCoverArt = Boolean(reader?.cover) && !isNightTrain && !isEmberRoad;
+  const showCoverArt = Boolean(reader?.cover) && !isNightTrain && !isEmberRoad && !isDndTheme;
 
   const launchStoryShort = activeStory ? shortStoryTitle(activeStory.title) : place;
 
@@ -256,7 +257,7 @@ export function LandingView({
                   {isNightTrain ? <TrainFront size={15} /> : <BookOpen size={15} />}
                   {isNightTrain
                     ? '深夜悬疑 · 封闭车厢多 Agent 叙事'
-                    : isEmberRoad
+                    : isDndTheme || isEmberRoad
                       ? 'D&D 5e SRD 5.2.1 · 战术格网与确定性推演'
                       : '多 Agent 中文文字冒险'}
                 </p>

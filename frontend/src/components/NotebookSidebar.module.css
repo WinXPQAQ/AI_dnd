@@ -618,3 +618,198 @@
   font-size: 11px;
   color: var(--muted);
 }
+
+/* ---------- D&D 5e Tactical Notebook Board ---------- */
+
+.dndBoard {
+  display: flex;
+  flex-direction: column;
+}
+
+.dndInitList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dndInitCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  background: var(--paper-bright);
+}
+
+.dndInitParty {
+  border-left-color: #2d8f66;
+}
+
+.dndInitHostile {
+  border-left-color: #b83d3d;
+}
+
+.dndInitActive {
+  border-color: var(--rust-border);
+  background: var(--card-active-bg);
+  box-shadow: 0 0 0 1px var(--rust-border);
+}
+
+.dndInitHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.dndInitScore,
+.dndRoleDot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--cream);
+  border: 1px solid var(--line-strong);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--heading-ink);
+  flex: none;
+}
+
+.dndInitName {
+  font-weight: 650;
+  color: var(--heading-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dndInitDist {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  flex: none;
+}
+
+.dndInitHpRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dndHpIcon {
+  color: #b83d3d;
+  flex: none;
+}
+
+.dndHpTrack {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+
+.dndHpFill {
+  display: block;
+  height: 100%;
+  transition: width 180ms ease;
+}
+
+.dndHpParty {
+  background: #2d8f66;
+}
+
+.dndHpHostile {
+  background: #c24141;
+}
+
+.dndInitHpText {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.dndInitTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dndConcPill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  background: var(--gold-soft);
+  border: 1px solid var(--rust-border);
+  color: var(--rust-ink);
+}
+
+.dndCondPill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: var(--cream);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.dndMagicMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dndMagicSub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dndRestBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dndRestBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--heading-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.dndRestBtn:hover:not(:disabled) {
+  border-color: var(--forest-btn);
+  background: var(--forest-btn);
+  color: var(--btn-ink);
+}
+
+.dndRestBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}

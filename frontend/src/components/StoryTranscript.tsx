@@ -1,11 +1,13 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import type { RefObject } from 'react';
 import {
   ArrowDown,
   Award,
+  Check,
   ChevronRight,
   Clock,
   CornerDownRight,
+  Download,
   FlameKindling,
   Handshake,
   HelpCircle,
@@ -26,6 +28,8 @@ import type {
 import { DiceRollCard } from './dnd5e/DiceRollCard';
 import { ChapterHeader } from './ChapterHeader';
 import styles from './StoryTranscript.module.css';
+
+type TranscriptFilterMode = 'all' | 'combat' | 'story';
 
 interface StoryTranscriptProps {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -92,6 +96,75 @@ function TurnDiffBanner({ diff }: { diff: TurnDiffSummary }) {
   );
 }
 
+function buildTranscriptMarkdown(
+  world: WorldView,
+  playerName: string,
+  messages: DialogueLine[],
+): string {
+  const lines: string[] = [
+    `# ${world.title} · 冒险战报`,
+    '',
+    `- **角色**：${playerName}${world.dnd5e?.actor.class_name ? `（${world.dnd5e.actor.class_name} Lv.${world.dnd5e.actor.level}）` : ''}`,
+    `- **地点**：${world.location.name}`,
+    `- **导出时间**：${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false }).format(new Date())}`,
+    '',
+    '---',
+    '',
+  ];
+
+  let turn = 0;
+  for (const line of messages) {
+    if (line.kind === 'player') {
+      turn += 1;
+      lines.push(`### 第 ${turn} 步 · ${playerName}`);
+      lines.push(`> ${line.text.replace(/\n/g, '\n> ')}`);
+      lines.push('');
+      continue;
+    }
+    if (line.kind === 'npc') {
+      lines.push(`**${line.speaker || '人物'}**：${line.text}`);
+    } else if (line.kind === 'hint') {
+      lines.push(`*线索提示：${line.text}*`);
+    } else {
+      lines.push(line.text);
+    }
+    if (line.rolls && line.rolls.length > 0) {
+      lines.push('');
+      lines.push('| 检定项目 | 骰式 | 掷骰结果 | 合计 | 判定 |');
+      lines.push('|---|---|---|---:|---|');
+      for (const r of line.rolls) {
+        const mod = r.modifier === 0 ? '' : r.modifier > 0 ? `+${r.modifier}` : `${r.modifier}`;
+        const out =
+          r.outcome === 'crit'
+            ? '大成功'
+            : r.outcome === 'fumble'
+              ? '大失败'
+              : r.outcome === 'hit'
+                ? '命中'
+                : r.outcome === 'miss'
+                  ? '未中'
+                  : r.outcome === 'success'
+                    ? '通过'
+                    : r.outcome === 'failure'
+                      ? '失败'
+                      : '—';
+        lines.push(`| ${r.label || '检定'} | \`${r.formula}\` | [${r.rolls.join(', ')}]${mod} | **${r.total}** | ${out} |`);
+      }
+    }
+    lines.push('');
+  }
+
+  if (world.finished && world.ending) {
+    lines.push('---');
+    lines.push(`## 终局：${world.ending.title}`);
+    if (world.ending.scene) lines.push(world.ending.scene);
+    if (world.ending.text) lines.push(world.ending.text);
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
 export function StoryTranscript({
   scrollRef,
   endingRef,
@@ -110,12 +183,16 @@ export function StoryTranscript({
   inspectorOpen,
   onInspectTurn,
 }: StoryTranscriptProps) {
+  const [filterMode, setFilterMode] = useState<TranscriptFilterMode>('all');
+  const [exported, setExported] = useState(false);
+
   const lineMeta: {
     turnForPlayer: number | null;
     endOfTurn: number | null;
     turnIndex: number;
   }[] = [];
   const turnHasProse = new Set<number>();
+  const combatTurnIndices = new Set<number>();
   let runningTurn = 0;
   for (let i = 0; i < messages.length; i++) {
     const line = messages[i];
@@ -125,6 +202,9 @@ export function StoryTranscript({
     } else {
       if (line.kind === 'dm' || line.kind === 'npc') {
         turnHasProse.add(runningTurn);
+      }
+      if (line.rolls && line.rolls.length > 0) {
+        combatTurnIndices.add(runningTurn);
       }
       lineMeta.push({ turnForPlayer: null, endOfTurn: null, turnIndex: runningTurn });
     }
@@ -141,6 +221,47 @@ export function StoryTranscript({
   if (currentTurn > 0 && messages.length > 0 && !busy) {
     lineMeta[messages.length - 1].endOfTurn = currentTurn;
   }
+
+  for (const [turnKey, diff] of Object.entries(turnDiffs)) {
+    if (diff.badges.some((b) => b.kind === 'combat' || b.kind === 'upgrade')) {
+      combatTurnIndices.add(Number(turnKey));
+    }
+  }
+
+  const handleExportMarkdown = () => {
+    try {
+      const md = buildTranscriptMarkdown(world, playerName, messages);
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const shortModule = (world.title.split('·')[0] || world.title).trim().replace(/[\\/:*?"<>|\s]+/g, '');
+      const safeName = playerName.trim().replace(/[\\/:*?"<>|\s]+/g, '') || '冒险者';
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${safeName}-${shortModule || '冒险'}-战报.md`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExported(true);
+      window.setTimeout(() => setExported(false), 1800);
+    } catch {
+      // Ignore export errors in restricted environments
+    }
+  };
+
+  const visibleIndices = messages
+    .map((line, index) => ({ line, index, meta: lineMeta[index] }))
+    .filter(({ line, meta }) => {
+      if (filterMode === 'all') return true;
+      if (filterMode === 'combat') {
+        if (line.rolls && line.rolls.length > 0) return true;
+        if (line.kind === 'player' && combatTurnIndices.has(meta.turnIndex)) return true;
+        if (meta.endOfTurn !== null && combatTurnIndices.has(meta.endOfTurn)) return true;
+        return false;
+      }
+      // story-only mode: keep player/dm/npc narrative prose, skip system/note/hint clutter
+      return line.kind === 'dm' || line.kind === 'npc' || line.kind === 'player';
+    });
 
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
   const chapterKicker = `${playerName}的手记`;
@@ -159,7 +280,49 @@ export function StoryTranscript({
         <article className={styles.transcript}>
           <ChapterHeader kicker={chapterKicker} title={chapterTitle} />
 
-          {messages.map((line, index) => {
+          {messages.length > 0 && (
+            <div className={styles.transcriptToolbar} data-testid="transcript-toolbar">
+              <div className={styles.filterGroup} role="tablist" aria-label="战报视图筛选">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['combat', '仅战斗与检定'],
+                    ['story', '仅剧情叙事'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={filterMode === mode}
+                    className={`${styles.filterBtn} ${filterMode === mode ? styles.filterBtnActive : ''}`}
+                    onClick={() => setFilterMode(mode)}
+                    data-testid={`transcript-filter-${mode}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={`${styles.exportBtn} ${exported ? styles.exportBtnDone : ''}`}
+                onClick={handleExportMarkdown}
+                data-testid="export-transcript-md-btn"
+                title="导出当前完整冒险战报（Markdown 文件）"
+              >
+                {exported ? <Check size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
+                <span>{exported ? '已导出战报' : '导出战报'}</span>
+              </button>
+            </div>
+          )}
+
+          {filterMode === 'combat' && visibleIndices.length === 0 && (
+            <div className={styles.filterEmptyNote} data-testid="transcript-combat-empty">
+              当前尚无检定记录，切回「全部」查看完整剧情。
+            </div>
+          )}
+
+          {visibleIndices.map(({ line, index, meta }) => {
             if (
               world.ending?.afterword &&
               index === messages.length - 1 &&
@@ -167,11 +330,11 @@ export function StoryTranscript({
             ) {
               return null;
             }
-            const meta = lineMeta[index];
             const turnNum = meta?.turnForPlayer ?? null;
             const endTurn = meta?.endOfTurn ?? null;
-            const diff = endTurn !== null ? turnDiffs[endTurn] : undefined;
+            const diff = filterMode !== 'story' && endTurn !== null ? turnDiffs[endTurn] : undefined;
             const isInspected = inspectorOpen && turnNum !== null && selectedInspectTurn === turnNum;
+            const showRolls = filterMode !== 'story' && Boolean(line.rolls && line.rolls.length > 0);
 
             if (line.kind === 'hint') {
               const isStandaloneHint = !turnHasProse.has(meta?.turnIndex ?? 0);
@@ -232,9 +395,9 @@ export function StoryTranscript({
                     <p className={isWhisper ? styles.whisperText : styles.passageText}>
                       {line.text}
                     </p>
-                    {line.rolls && line.rolls.length > 0 && <DiceRollCard rolls={line.rolls} />}
+                    {showRolls && line.rolls && <DiceRollCard rolls={line.rolls} />}
                   </div>
-                  {line.hint && (
+                  {filterMode !== 'story' && line.hint && (
                     <details
                       className={styles.hintDisclosure}
                       data-testid="turn-hint-disclosure"
@@ -269,8 +432,8 @@ export function StoryTranscript({
               <Fragment key={index}>
                 <div className={styles[line.kind]}>
                   <p className={styles.passageText}>{displayPassageText}</p>
-                  {line.rolls && line.rolls.length > 0 && <DiceRollCard rolls={line.rolls} />}
-                  {line.unexecuted_clause && (
+                  {showRolls && line.rolls && <DiceRollCard rolls={line.rolls} />}
+                  {filterMode !== 'story' && line.unexecuted_clause && (
                     <div
                       className={styles.unexecutedNotice}
                       role="note"
@@ -282,7 +445,7 @@ export function StoryTranscript({
                       </span>
                     </div>
                   )}
-                  {line.hint && (
+                  {filterMode !== 'story' && line.hint && (
                     <details
                       className={styles.hintDisclosure}
                       data-testid="turn-hint-disclosure"

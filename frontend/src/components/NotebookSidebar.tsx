@@ -8,8 +8,14 @@ import {
   Eye,
   Flame,
   Hand,
+  Heart,
   MapPin,
   MessageSquare,
+  Moon,
+  Search,
+  Sparkles,
+  Sun,
+  Swords,
   Users,
 } from 'lucide-react';
 import type { ActionOption, TurnActionInput, WorldView } from '../types';
@@ -34,6 +40,9 @@ export function NotebookSidebar({
 }: NotebookSidebarProps) {
   const isOpenTrpg = world.mode === 'open_trpg';
   const isDnd5e = world.mode === 'dnd5e';
+  const dnd = isDnd5e ? world.dnd5e ?? null : null;
+  const dndInCombat = Boolean(dnd && dnd.mode === 'turn_based');
+  const dndActionLocked = Boolean(busy || world.finished || dnd?.pending);
   const readOnlyNpcs = isOpenTrpg || isDnd5e;
   const interactive = !world.finished && !busy;
   const inCombat = Boolean(world.combat?.encounter);
@@ -78,30 +87,32 @@ export function NotebookSidebar({
           {world.finished ? '收场时所在' : '此刻所在'}
         </p>
         <h2>{world.location.name}</h2>
-        <div
-          className={`${styles.sceneTimeRow} ${
-            isTimeCritical || isDeadlineStage ? styles.sceneTimeUrgent : ''
-          }`}
-          data-testid="scene-time-row"
-        >
-          <p className={styles.sceneTime}>{world.time}</p>
-          {isDeadlineStage ? (
-            <span className={styles.urgentBadge} data-testid="deadline-frozen-badge">
-              <Clock size={11} />
-              时钟冻结 · 最后对质
-            </span>
-          ) : (
-            isTimeCritical && (
-              <span
-                className={`${styles.urgentBadge} ${styles.urgentBadgePulse}`}
-                data-testid="time-urgent-badge"
-              >
+        {!isDnd5e && (
+          <div
+            className={`${styles.sceneTimeRow} ${
+              isTimeCritical || isDeadlineStage ? styles.sceneTimeUrgent : ''
+            }`}
+            data-testid="scene-time-row"
+          >
+            <p className={styles.sceneTime}>{world.time}</p>
+            {isDeadlineStage ? (
+              <span className={styles.urgentBadge} data-testid="deadline-frozen-badge">
                 <Clock size={11} />
-                仅余 {remainingMinutes} 分钟
+                时钟冻结 · 最后对质
               </span>
-            )
-          )}
-        </div>
+            ) : (
+              isTimeCritical && (
+                <span
+                  className={`${styles.urgentBadge} ${styles.urgentBadgePulse}`}
+                  data-testid="time-urgent-badge"
+                >
+                  <Clock size={11} />
+                  仅余 {remainingMinutes} 分钟
+                </span>
+              )
+            )}
+          </div>
+        )}
         {world.weather && (
           <p className={styles.weather}>
             <CloudRain size={15} />
@@ -109,6 +120,293 @@ export function NotebookSidebar({
           </p>
         )}
       </div>
+
+      {dnd && (() => {
+        const mapTokens = dnd.tactical_map?.tokens ?? [];
+        const cellFt = dnd.tactical_map?.cell_ft || 5;
+        const pcTok = mapTokens.find((t) => t.kind === 'pc');
+        const visibleCreatures = mapTokens.filter(
+          (t) =>
+            (t.kind === 'pc' || t.kind === 'ally' || t.kind === 'hostile') &&
+            !t.dead &&
+            (typeof t.hp !== 'number' || t.hp > 0 || t.kind === 'ally' || t.kind === 'pc'),
+        );
+        const magicItems = dnd.magic_items ?? [];
+        const hasMagicSection = Boolean(dnd.attunement || magicItems.length > 0);
+        const canShortRest = !dndActionLocked && !dndInCombat;
+        const canLongRest = !dndActionLocked && !dndInCombat;
+        return (
+          <div className={styles.dndBoard} data-testid="dnd-tactical-notebook">
+            <section data-testid="dnd-notebook-initiative">
+              <div className={styles.sectionHeader}>
+                <h3>
+                  <Swords size={13} />
+                  {dndInCombat ? `先攻序列 · 第 ${dnd.round || 1} 轮` : '战场态势'}
+                </h3>
+                <span className={styles.hint}>
+                  {dndInCombat ? '回合制交战' : '公开视野'}
+                </span>
+              </div>
+
+              {dndInCombat && dnd.initiative_order.length > 0 ? (
+                <ul className={styles.dndInitList}>
+                  {dnd.initiative_order.map((entry) => {
+                    const hpPct =
+                      typeof entry.hp === 'number' && typeof entry.max_hp === 'number' && entry.max_hp > 0
+                        ? Math.max(0, Math.min(100, (entry.hp / entry.max_hp) * 100))
+                        : null;
+                    const focus =
+                      entry.concentration ??
+                      mapTokens.find((t) => t.kind === 'hostile' && t.id === entry.id)?.concentration;
+                    return (
+                      <li
+                        key={entry.id}
+                        className={`${styles.dndInitCard} ${
+                          entry.faction === 'hostile' ? styles.dndInitHostile : styles.dndInitParty
+                        } ${entry.active ? styles.dndInitActive : ''}`}
+                      >
+                        <div className={styles.dndInitHead}>
+                          <span className={styles.dndInitScore}>{entry.initiative}</span>
+                          <strong className={styles.dndInitName}>{entry.name}</strong>
+                          {typeof entry.distance_ft === 'number' && (
+                            <span className={styles.dndInitDist}>{entry.distance_ft}ft</span>
+                          )}
+                        </div>
+                        {hpPct !== null && (
+                          <div className={styles.dndInitHpRow}>
+                            <Heart size={10} className={styles.dndHpIcon} aria-hidden="true" />
+                            <span className={styles.dndHpTrack} aria-hidden="true">
+                              <span
+                                className={`${styles.dndHpFill} ${
+                                  entry.faction === 'hostile' ? styles.dndHpHostile : styles.dndHpParty
+                                }`}
+                                style={{ width: `${hpPct}%` }}
+                              />
+                            </span>
+                            <span className={styles.dndInitHpText}>
+                              {entry.hp}/{entry.max_hp}
+                            </span>
+                          </div>
+                        )}
+                        {(focus || (entry.conditions && entry.conditions.length > 0)) && (
+                          <div className={styles.dndInitTags}>
+                            {focus && (
+                              <span className={styles.dndConcPill}>专注:{focus.spell_name}</span>
+                            )}
+                            {entry.conditions?.map((cond) => (
+                              <span key={cond} className={styles.dndCondPill}>
+                                {cond}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : visibleCreatures.length > 0 ? (
+                <ul className={styles.dndInitList}>
+                  {visibleCreatures.map((tok) => {
+                    const dist =
+                      pcTok && tok.kind !== 'pc'
+                        ? Math.max(
+                            Math.abs(pcTok.pos[0] - tok.pos[0]),
+                            Math.abs(pcTok.pos[1] - tok.pos[1]),
+                          ) * cellFt
+                        : null;
+                    const hpPct =
+                      typeof tok.hp === 'number' && typeof tok.max_hp === 'number' && tok.max_hp > 0
+                        ? Math.max(0, Math.min(100, (tok.hp / tok.max_hp) * 100))
+                        : null;
+                    return (
+                      <li
+                        key={tok.id}
+                        className={`${styles.dndInitCard} ${
+                          tok.kind === 'hostile' ? styles.dndInitHostile : styles.dndInitParty
+                        }`}
+                      >
+                        <div className={styles.dndInitHead}>
+                          <span className={styles.dndRoleDot}>
+                            {tok.kind === 'pc' ? '我' : tok.kind === 'ally' ? '盟' : '敌'}
+                          </span>
+                          <strong className={styles.dndInitName}>{tok.label}</strong>
+                          {dist !== null && <span className={styles.dndInitDist}>{dist}ft</span>}
+                        </div>
+                        {hpPct !== null && (
+                          <div className={styles.dndInitHpRow}>
+                            <Heart size={10} className={styles.dndHpIcon} aria-hidden="true" />
+                            <span className={styles.dndHpTrack} aria-hidden="true">
+                              <span
+                                className={`${styles.dndHpFill} ${
+                                  tok.kind === 'hostile' ? styles.dndHpHostile : styles.dndHpParty
+                                }`}
+                                style={{ width: `${hpPct}%` }}
+                              />
+                            </span>
+                            <span className={styles.dndInitHpText}>
+                              {tok.hp}/{tok.max_hp}
+                            </span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className={styles.quiet}>当前视野内未发现敌对目标。</p>
+              )}
+            </section>
+
+            {dnd.summons.length > 0 && (
+              <section data-testid="dnd-notebook-summons">
+                <h3>
+                  <Hand size={13} />
+                  场上召唤物
+                </h3>
+                <ul className={styles.ledgerList}>
+                  {dnd.summons.map((s) => (
+                    <li key={s.id} className={styles.ledgerRow}>
+                      <div className={styles.ledgerRowHead}>
+                        <span className={styles.ledgerName}>{s.name}</span>
+                        {typeof s.distance_ft === 'number' && (
+                          <span className={styles.ledgerMeta}>{s.distance_ft}ft</span>
+                        )}
+                        {typeof s.remaining_rounds === 'number' && (
+                          <span className={styles.ledgerStatePill}>余 {s.remaining_rounds} 轮</span>
+                        )}
+                      </div>
+                      {(s.zone_name || s.holding) && (
+                        <p className={styles.ledgerStatus}>
+                          {[s.zone_name, s.holding ? `正持有「${s.holding}」` : '']
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {hasMagicSection && (
+              <section data-testid="dnd-notebook-magic-items">
+                <div className={styles.sectionHeader}>
+                  <h3>
+                    <Sparkles size={13} />
+                    魔法物品与同调
+                  </h3>
+                  {dnd.attunement && (
+                    <span className={styles.hint}>
+                      同调 {dnd.attunement.used}/{dnd.attunement.max}
+                    </span>
+                  )}
+                </div>
+                {magicItems.length > 0 ? (
+                  <ul className={styles.inventoryList}>
+                    {magicItems.map((it) => (
+                      <li key={it.id} className={styles.inventoryItem}>
+                        <div className={styles.dndMagicMeta}>
+                          <span className={styles.inventoryName}>{it.name}</span>
+                          <span className={styles.dndMagicSub}>
+                            {it.wand
+                              ? `充能 ${it.charges ?? 0}/${it.max_charges ?? 7}`
+                              : it.attuned
+                                ? '已同调'
+                                : it.worn
+                                  ? '已装备'
+                                  : it.summary}
+                          </span>
+                        </div>
+                        <span className={styles.itemActions}>
+                          {(it.can_attune || it.can_unattune) && (
+                            <button
+                              type="button"
+                              className={styles.microBtn}
+                              disabled={dndActionLocked}
+                              onClick={() =>
+                                onPrefillAction(
+                                  it.can_unattune
+                                    ? `短休并解除同调${it.name}`
+                                    : `短休并同调${it.name}`,
+                                )
+                              }
+                            >
+                              {it.can_unattune ? '解调' : '同调'}
+                            </button>
+                          )}
+                          {(it.can_equip || it.can_unequip) && (
+                            <button
+                              type="button"
+                              className={styles.microBtn}
+                              disabled={dndActionLocked}
+                              onClick={() =>
+                                onPrefillAction(it.can_unequip ? `卸下${it.name}` : `装备${it.name}`)
+                              }
+                            >
+                              {it.can_unequip ? '卸下' : '装备'}
+                            </button>
+                          )}
+                          {it.can_drink && (
+                            <button
+                              type="button"
+                              className={styles.microBtn}
+                              disabled={dndActionLocked}
+                              onClick={() => onPrefillAction(`喝下${it.name}`)}
+                            >
+                              饮用
+                            </button>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className={styles.quiet}>尚未同调任何魔法物品。</p>
+                )}
+              </section>
+            )}
+
+            <section data-testid="dnd-notebook-rest-bar">
+              <h3>
+                <Sun size={13} />
+                整备与休息
+              </h3>
+              <div className={styles.dndRestBar}>
+                <button
+                  type="button"
+                  className={styles.dndRestBtn}
+                  disabled={!canShortRest}
+                  title={dndInCombat ? '交战中无法短休' : '预填短休整备指令（掷生命骰回复并恢复短休特性）'}
+                  onClick={() => onPrefillAction('短休')}
+                >
+                  <Sun size={13} aria-hidden="true" />
+                  短休整备
+                </button>
+                <button
+                  type="button"
+                  className={styles.dndRestBtn}
+                  disabled={!canLongRest}
+                  title={dndInCombat ? '交战中无法长休' : '预填长休回复指令（回复全生命、法术位并可换备武器精通）'}
+                  onClick={() => onPrefillAction('长休')}
+                >
+                  <Moon size={13} aria-hidden="true" />
+                  长休回复
+                </button>
+                <button
+                  type="button"
+                  className={styles.dndRestBtn}
+                  disabled={dndActionLocked}
+                  title="预填搜查周围环境指令"
+                  onClick={() => onPrefillAction('仔细搜查周围')}
+                >
+                  <Search size={13} aria-hidden="true" />
+                  搜查周围
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
       {world.combat && (
         <CombatPanel
@@ -304,6 +602,7 @@ export function NotebookSidebar({
         )}
       </section>
 
+      {!dnd && (
       <section>
         <div className={styles.sectionHeader}>
           <h3>
@@ -413,6 +712,7 @@ export function NotebookSidebar({
           <p className={styles.quiet}>此刻只有你自己。</p>
         )}
       </section>
+      )}
 
       <section>
         <div className={styles.sectionHeader}>
@@ -584,32 +884,34 @@ export function NotebookSidebar({
         </section>
       )}
 
-      <section>
-        <h3>已知线索</h3>
-        {world.clues.length ? (
-          <ul className={styles.clues}>
-            {world.clues.map((clue) => {
-              const isLinkCard = /^对照[：:]/.test(clue.text.trim());
-              const isFresh = freshClueIds.includes(clue.id);
-              return (
-                <li
-                  key={clue.id}
-                  className={`${isLinkCard ? styles.clueLinkCard : ''} ${
-                    isFresh ? styles.clueFresh : ''
-                  }`}
-                >
-                  <span>{clue.text}</span>
-                  {isOpenTrpg && clue.source && (
-                    <span className={styles.clueSource}>{clue.source}</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className={styles.quiet}>还没有记下线索。</p>
-        )}
-      </section>
+      {(!isDnd5e || world.clues.length > 0) && (
+        <section>
+          <h3>已知线索</h3>
+          {world.clues.length ? (
+            <ul className={styles.clues}>
+              {world.clues.map((clue) => {
+                const isLinkCard = /^对照[：:]/.test(clue.text.trim());
+                const isFresh = freshClueIds.includes(clue.id);
+                return (
+                  <li
+                    key={clue.id}
+                    className={`${isLinkCard ? styles.clueLinkCard : ''} ${
+                      isFresh ? styles.clueFresh : ''
+                    }`}
+                  >
+                    <span>{clue.text}</span>
+                    {isOpenTrpg && clue.source && (
+                      <span className={styles.clueSource}>{clue.source}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className={styles.quiet}>还没有记下线索。</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -11,6 +11,8 @@ import {
   Send,
   Shield,
   Sparkles,
+  Volume2,
+  VolumeX,
   Wand2,
 } from 'lucide-react';
 import type {
@@ -18,6 +20,12 @@ import type {
   SoftFollowUpHint,
   SoftSceneTag,
 } from '../../types/softAdjudication';
+import {
+  isTabletopAudioEnabled,
+  playSoftAccept,
+  playSoftSnap,
+  setTabletopAudioEnabled,
+} from '../../utils/tabletopAudio';
 import { SceneTagsBar } from './SceneTagsBar';
 import { SoftRulingCard } from './SoftRulingCard';
 import styles from './SoftAdjudicationDemo.module.css';
@@ -402,6 +410,11 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
   const [customInput, setCustomInput] = useState('');
   const [overflowStep, setOverflowStep] = useState(0);
   const [resolving, setResolving] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(() => isTabletopAudioEnabled());
+
+  const toggleAudio = () => {
+    setAudioEnabled((prev) => setTabletopAudioEnabled(!prev));
+  };
 
   const selectScenario = (idx: number) => {
     setScenarioIdx(idx);
@@ -477,6 +490,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             bound_tag: tag,
           },
         ]);
+        playSoftAccept();
       });
       return;
     }
@@ -539,6 +553,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             },
           },
         ]);
+        playSoftAccept();
       });
       return;
     }
@@ -585,6 +600,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             bound_tag: tag,
           },
         ]);
+        playSoftAccept();
       });
       return;
     }
@@ -659,6 +675,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             bound_tag: tag,
           },
         ]);
+        playSoftAccept();
       });
       return;
     }
@@ -699,6 +716,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             state_cleanup_note: '专注与持久效果已清零（状态栏无幽灵残留 · 态势标签 0 残留）',
           },
         ]);
+        playSoftSnap();
         setPhaseNote(null);
         setResolving(false);
       }, 360);
@@ -734,6 +752,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             state_cleanup_note: '仅销毁绑定专注的《暗示术》态势 · 非专注《次级幻象》态势完好保留',
           },
         ]);
+        playSoftSnap();
       });
     }
   };
@@ -807,6 +826,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             state_cleanup_note: '专注与越权态势已清零（状态栏零残留）',
           },
         ]);
+        playSoftSnap();
         setPhaseNote(null);
         setResolving(false);
       }, 320);
@@ -854,6 +874,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             },
           },
         ]);
+        playSoftAccept();
       } else {
         const tag: SoftSceneTag = {
           id: `tag-custom-${Date.now()}`,
@@ -895,6 +916,7 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             bound_tag: tag,
           },
         ]);
+        playSoftAccept();
       }
     });
   };
@@ -911,15 +933,28 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
             <span className={styles.subTag}>叙事法术前端交互预览 · 零后端调用 · 硬骨架 × 软裁决演示</span>
           </div>
         </div>
-        <button
-          type="button"
-          className={styles.exitBtn}
-          onClick={onExit}
-          data-testid="soft-demo-exit-btn"
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          返回主界面
-        </button>
+        <div className={styles.topBarActions}>
+          <button
+            type="button"
+            className={`${styles.audioToggleBtn} ${audioEnabled ? styles.audioToggleBtnOn : ''}`}
+            onClick={toggleAudio}
+            aria-pressed={audioEnabled}
+            data-testid="audio-toggle-btn"
+            title={audioEnabled ? '桌游声效已开启（点击静音）' : '桌游声效已静音（点击开启合成音效）'}
+          >
+            {audioEnabled ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
+            <span>{audioEnabled ? '音效开' : '静音'}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.exitBtn}
+            onClick={onExit}
+            data-testid="soft-demo-exit-btn"
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            返回主界面
+          </button>
+        </div>
       </header>
 
       <nav className={styles.scenarioTabs} role="tablist" aria-label="软裁决法术演示场景">

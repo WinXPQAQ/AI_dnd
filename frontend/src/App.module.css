@@ -261,6 +261,12 @@
   display: inline-flex;
 }
 
+.audioBtnOn {
+  color: var(--gold) !important;
+  border-color: rgba(231, 186, 113, 0.42) !important;
+  background: rgba(231, 186, 113, 0.12) !important;
+}
+
 .readerLayout {
   min-height: 0;
   flex: 1;
@@ -641,6 +647,9 @@
     gap: 4px;
     font-size: 12px;
     white-space: nowrap;
+  }
+  .audioLabel {
+    display: none;
   }
   .inspectorSlot {
     inset: 48px 0 0 0;

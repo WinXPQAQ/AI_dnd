@@ -599,9 +599,10 @@
 
 .sheetHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 5px 10px;
   background: rgba(24, 29, 42, 0.9);
   border-bottom: 1px solid rgba(214, 178, 102, 0.2);
@@ -613,6 +614,178 @@
   gap: 6px;
   font-size: 0.76rem;
   color: #f4dfab;
+}
+
+.sheetTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.sheetTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sheetTabBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cfc5b4;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.sheetTabBtn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff6dc;
+}
+
+.sheetTabBtnActive,
+.sheetTabBtnActive:hover {
+  border-color: rgba(242, 200, 114, 0.78);
+  background: rgba(214, 178, 102, 0.22);
+  color: #fff3cf;
+}
+
+.sheetTabCount {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f7e4b2;
+}
+
+/* Spellbook inside 3-Tab Sheet */
+.spellbookWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spellbookHint {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  color: #b7ad9a;
+}
+
+.spellEmptyNote {
+  margin: 4px 0;
+  font-size: 0.76rem;
+  color: #b7ad9a;
+}
+
+.spellGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spellGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spellGroupSlot {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.69rem;
+  color: #a9ccf8;
+}
+
+.spellChipGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.spellChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(125, 178, 242, 0.42);
+  background: rgba(46, 72, 114, 0.28);
+  color: #e8f2ff;
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.spellChip:hover:not(:disabled) {
+  border-color: rgba(242, 200, 114, 0.82);
+  background: rgba(214, 178, 102, 0.24);
+  color: #fff6dc;
+}
+
+.spellChipReaction {
+  border-style: dashed;
+  border-color: rgba(176, 142, 245, 0.48);
+  background: rgba(112, 76, 184, 0.2);
+  color: #dfd0ff;
+}
+
+.spellChipBlocked {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #8f8a80;
+}
+
+.spellChip:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.spellChipName {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.spellConcStar {
+  color: #fde047;
+  font-size: 0.7rem;
+}
+
+.spellCostTag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(244, 173, 86, 0.24);
+  color: #ffd89b;
+  font-size: 0.65rem;
+}
+
+.spellRangeTag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  color: #b7c8e0;
+}
+
+.spellWarnTag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(220, 38, 38, 0.26);
+  color: #fecaca;
+  font-size: 0.64rem;
 }
 
 .sheetRuleset {

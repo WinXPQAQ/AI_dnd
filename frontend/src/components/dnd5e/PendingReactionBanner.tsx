@@ -12,7 +12,47 @@ interface PendingReactionBannerProps {
 function optionLabel({ command_kind, label }: DndPendingOption) {
   const start = label.indexOf('（');
   if (command_kind !== 'deflect_redirect' || start < 0) return label;
-  return <>{label.slice(0, start)}<span className={styles.detail}>{label.slice(start)}</span></>;
+  return (
+    <>
+      {label.slice(0, start)}
+      <span className={styles.detail}>{label.slice(start)}</span>
+    </>
+  );
+}
+
+function resolveReactionPresentation(pending: DndPendingWindow): {
+  title: string;
+  tone: string;
+} {
+  const opts = pending.options;
+  if (opts.some((o) => o.command_kind === 'counterspell')) {
+    return { title: '反制法术', tone: 'arcane' };
+  }
+  if (opts.some((o) => o.command_kind === 'cleave')) {
+    return { title: '武器顺劈', tone: 'cleave' };
+  }
+  if (opts.some((o) => o.command_kind === 'cunning_strike')) {
+    return { title: '诡诈打击', tone: 'stealth' };
+  }
+  if (opts.some((o) => o.command_kind === 'alert_initiative_swap')) {
+    return { title: '警觉 · 先攻交换', tone: 'alert' };
+  }
+  if (opts.some((o) => o.command_kind === 'stunning_strike')) {
+    return { title: '震慑击', tone: 'ki' };
+  }
+  if (opts.some((o) => o.command_kind === 'uncanny_dodge')) {
+    return { title: '直觉闪避', tone: 'frost' };
+  }
+  if (opts.some((o) => o.command_kind.startsWith('cutting_words'))) {
+    return { title: '尖刻嘲弄', tone: 'bard' };
+  }
+  if (opts.some((o) => o.command_kind === 'divine_smite')) {
+    return { title: '至圣斩', tone: 'radiant' };
+  }
+  if (pending.kind === 'reaction') {
+    return { title: '反应窗口', tone: 'reaction' };
+  }
+  return { title: '待决选择', tone: 'decision' };
 }
 
 export function PendingReactionBanner({
@@ -24,6 +64,8 @@ export function PendingReactionBanner({
   const isWithdrawal = (opt: DndPendingOption) =>
     opt.command_kind === 'cunning_strike' && opt.option_id.startsWith('cunning_strike_withdraw:');
   const withdrawals = pending.options.filter(isWithdrawal);
+  const { title, tone } = resolveReactionPresentation(pending);
+
   const button = (opt: DndPendingOption) => (
     <button
       key={opt.option_id}
@@ -44,6 +86,7 @@ export function PendingReactionBanner({
       role="region"
       aria-label="反应裁决窗口"
       data-testid="dnd-pending-reaction-banner"
+      data-reaction-tone={tone}
       data-multi-redirect={
         pending.options.filter((option) => option.command_kind === 'deflect_redirect').length > 2 || undefined
       }
@@ -51,25 +94,7 @@ export function PendingReactionBanner({
       <div className={styles.head}>
         <span className={styles.badge}>
           <ShieldAlert size={14} aria-hidden="true" />
-          {pending.options.some((o) => o.command_kind === 'counterspell')
-            ? '反制法术 · COUNTERSPELL'
-            : pending.options.some((o) => o.command_kind === 'cleave')
-              ? '武器顺劈 · CLEAVE'
-              : pending.options.some((o) => o.command_kind === 'cunning_strike')
-              ? '诡诈打击 · CUNNING STRIKE'
-              : pending.options.some((o) => o.command_kind === 'alert_initiative_swap')
-              ? '警觉先攻交换 · ALERT'
-              : pending.options.some((o) => o.command_kind === 'stunning_strike')
-                ? '震慑击 · STUNNING STRIKE'
-                : pending.options.some((o) => o.command_kind === 'uncanny_dodge')
-                  ? '直觉闪避 · UNCANNY DODGE'
-                  : pending.options.some((o) => o.command_kind.startsWith('cutting_words'))
-                    ? '尖刻嘲弄 · CUTTING WORDS'
-                    : pending.kind === 'reaction'
-                      ? '反应窗口 · REACTION'
-                      : pending.options.some((o) => o.command_kind === 'divine_smite')
-                        ? '至圣斩决策 · DIVINE SMITE'
-                        : '待决选择'}
+          {title}
         </span>
         <span className={styles.hint}>请先结清本窗口再继续其他行动</span>
       </div>

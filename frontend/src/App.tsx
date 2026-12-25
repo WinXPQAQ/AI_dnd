@@ -11,6 +11,8 @@ import {
   ScrollText,
   SlidersHorizontal,
   TrainFront,
+  Volume2,
+  VolumeX,
   Wrench,
 } from 'lucide-react';
 import { useDebugToken } from './hooks/useDebugToken';
@@ -26,6 +28,14 @@ import type {
 import { buildMastheadModelBadge } from './utils/modelDisplay';
 import { resolveStoryTheme } from './utils/storyTheme';
 import { buildSuggestedActions, heldOilName } from './utils/suggestedActions';
+import {
+  isTabletopAudioEnabled,
+  playCrit,
+  playDiceRoll,
+  playFumble,
+  playPendingAlert,
+  setTabletopAudioEnabled,
+} from './utils/tabletopAudio';
 import { getEmberFogHeightPercent } from './utils/timePressure';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
@@ -91,6 +101,9 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
   const [selectedCompanionId, setSelectedCompanionId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [nearBottom, setNearBottom] = useState(true);
+  const [audioEnabled, setAudioEnabled] = useState(() => isTabletopAudioEnabled());
+  const prevMsgCountRef = useRef<number | null>(null);
+  const prevPendingIdRef = useRef<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const endingRef = useRef<HTMLParagraphElement>(null);
@@ -204,6 +217,40 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
       scrollRef.current.scrollTop = latestTop(scrollRef.current);
     }
   }, [messages, session?.session_id, turnDiffs, latestTop]);
+
+  const toggleAudio = useCallback(() => {
+    setAudioEnabled((prev) => setTabletopAudioEnabled(!prev));
+  }, []);
+
+  // Subtle procedural tabletop SFX for newly arriving dice rolls and reaction windows
+  useEffect(() => {
+    if (prevMsgCountRef.current === null) {
+      prevMsgCountRef.current = messages.length;
+      return;
+    }
+    if (messages.length > prevMsgCountRef.current) {
+      const added = messages.slice(prevMsgCountRef.current);
+      const rolls = added.flatMap((line) => line.rolls ?? []);
+      if (rolls.length > 0) {
+        if (rolls.some((r) => r.outcome === 'crit')) {
+          playCrit();
+        } else if (rolls.some((r) => r.outcome === 'fumble')) {
+          playFumble();
+        } else {
+          playDiceRoll();
+        }
+      }
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages]);
+
+  const activePendingId = world?.dnd5e?.pending?.pending_id ?? null;
+  useEffect(() => {
+    if (activePendingId && activePendingId !== prevPendingIdRef.current) {
+      playPendingAlert();
+    }
+    prevPendingIdRef.current = activePendingId;
+  }, [activePendingId]);
 
   const openArchives = () => {
     setModal('archive');
@@ -643,6 +690,17 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
               </button>
             </>
           )}
+          <button
+            type="button"
+            className={`${styles.audioBtn} ${audioEnabled ? styles.audioBtnOn : ''}`}
+            onClick={toggleAudio}
+            aria-pressed={audioEnabled}
+            data-testid="audio-toggle-btn"
+            title={audioEnabled ? '桌游声效已开启（点击静音）' : '桌游声效已静音（点击开启合成音效）'}
+          >
+            {audioEnabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+            <span className={styles.audioLabel}>{audioEnabled ? '音效开' : '静音'}</span>
+          </button>
           <button type="button" onClick={openArchives} disabled={busy}>
             <FolderOpen size={16} />
             存档

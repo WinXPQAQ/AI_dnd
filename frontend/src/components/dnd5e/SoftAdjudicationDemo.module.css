@@ -50,6 +50,38 @@
   color: #b7ae9c;
 }
 
+.topBarActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audioToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dcd3c1;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.audioToggleBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.audioToggleBtnOn {
+  border-color: rgba(235, 194, 108, 0.65);
+  background: rgba(214, 178, 102, 0.2);
+  color: #fde6a8;
+}
+
 .exitBtn {
   display: inline-flex;
   align-items: center;

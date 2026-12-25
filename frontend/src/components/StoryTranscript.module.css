@@ -12,7 +12,75 @@
 .transcript {
   max-width: 740px;
   margin: auto;
-  padding: clamp(24px, 3.8vw, 52px) clamp(20px, 4.8vw, 68px) 32px;
+  padding: clamp(20px, 3.2vw, 44px) clamp(20px, 4.8vw, 68px) 32px;
+}
+
+.transcriptToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.filterGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.filterBtn,
+.exportBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.filterBtn:hover,
+.exportBtn:hover {
+  border-color: var(--rust-border);
+  color: var(--heading-ink);
+  background: var(--surface-hover);
+}
+
+.filterBtnActive,
+.filterBtnActive:hover {
+  border-color: var(--forest-btn);
+  background: var(--forest-btn);
+  color: var(--btn-ink);
+}
+
+.exportBtnDone {
+  border-color: var(--sage-border);
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.filterEmptyNote {
+  margin: 12px 0 18px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px dashed var(--line-strong);
+  background: var(--cream);
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.6;
 }
 
 .passageText {

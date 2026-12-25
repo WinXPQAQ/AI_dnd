@@ -21,9 +21,11 @@ import {
   Sparkles,
   Swords,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
+import { lookupSpellMeta, spellCostLabel } from '../../utils/spellCatalog';
 import { resolveWeaponMasteryMeta } from '../../utils/weaponMastery';
 import { TacticalMiniMap } from './TacticalMiniMap';
 import styles from './DndStatusHud.module.css';
@@ -125,6 +127,7 @@ export function DndStatusHud({
   onPrefillCommand,
 }: DndStatusHudProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetTab, setSheetTab] = useState<'combat' | 'spells' | 'build'>('combat');
   const [mapOpen, setMapOpen] = useState(false);
   const [drawerDetailsExpanded, setDrawerDetailsExpanded] = useState(false);
 
@@ -1344,260 +1347,442 @@ export function DndStatusHud({
         />
       )}
 
-      {isSheetVisible && (
-        <div className={styles.sheetDrawer} data-testid="dnd-sheet-drawer">
-          <div className={styles.sheetHeader}>
-            <span className={styles.sheetTitle}>
-              <BookOpen size={13} aria-hidden="true" />
-              <strong>{actor.name} · 角色卡</strong>
-              <span className={styles.sheetRuleset}>{dnd.ruleset_id}</span>
-            </span>
-            <button
-              type="button"
-              className={styles.sheetCloseBtn}
-              onClick={() => setSheetOpen(false)}
-              aria-label="收起角色卡"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-          <div className={styles.sheetDrawerBody}>
-            {actor.abilities && (
-              <div className={styles.abilityGrid}>
-                {(
-                  [
-                    ['力量', actor.abilities.str],
-                    ['敏捷', actor.abilities.dex],
-                    ['体质', actor.abilities.con],
-                    ['智力', actor.abilities.int],
-                    ['感知', actor.abilities.wis],
-                    ['魅力', actor.abilities.cha],
-                  ] as const
-                ).map(([label, score]) => (
-                  <div key={label} className={styles.abilityCell}>
-                    <span className={styles.abilityLabel}>{label}</span>
-                    <strong>{score}</strong>
-                    <span className={styles.abilityMod}>{abilityMod(score)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+      {isSheetVisible && (() => {
+        const cantripMetas = (actor.cantrips ?? []).map((name) => lookupSpellMeta(name, 0));
+        const preparedMetas = (actor.prepared ?? []).map((name) => lookupSpellMeta(name, 1));
+        const totalSpellCount = cantripMetas.length + preparedMetas.length;
+        const rawSpellGroups: { level: 0 | 1 | 2 | 3; label: string; spells: typeof cantripMetas }[] = [
+          { level: 0, label: '0 环戏法', spells: cantripMetas },
+          { level: 1, label: '1 环法术', spells: preparedMetas.filter((s) => s.level === 1) },
+          { level: 2, label: '2 环法术', spells: preparedMetas.filter((s) => s.level === 2) },
+          { level: 3, label: '3 环法术', spells: preparedMetas.filter((s) => s.level === 3) },
+        ];
+        const groupedSpells = rawSpellGroups.filter((g) => g.spells.length > 0);
 
-            {actor.weapons && actor.weapons.length > 0 && (
-              <div className={styles.weaponSection} data-testid="dnd-sheet-weapons-section">
-                <div className={styles.weaponSectionHead}>
-                  <span className={styles.sheetKey}>
-                    <Swords size={12} aria-hidden="true" />
-                    武器装备
-                  </span>
-                </div>
-                <div className={styles.weaponGrid}>
-                  {actor.weapons.map((w, idx) => {
-                    const masteryMeta = w.mastered
-                      ? resolveWeaponMasteryMeta(w.mastery, w.mastery_name)
-                      : null;
-                    return (
-                      <div
-                        key={w.instance_id || `${w.id}-${idx}`}
-                        className={`${styles.weaponCard} ${w.magical ? styles.weaponCardMagic : ''}`}
-                      >
-                        <div className={styles.weaponCardTop}>
-                          <strong className={styles.weaponName}>
-                            {formatWeaponName(w)}
-                            {typeof w.quantity === 'number' ? ` ×${w.quantity}` : ''}
-                          </strong>
-                          {w.magical && !w.name.includes('+1') && (
-                            <span className={styles.weaponMagicPill}>魔法 +1</span>
-                          )}
-                          {w.damage_dice && (
-                            <span className={styles.weaponDice}>
-                              {w.damage_dice}
-                              {w.damage_type ? ` ${formatDamageType(w.damage_type)}` : ''}
-                            </span>
-                          )}
+        const lowestSlotFor = (lvl: number): number | null => {
+          if (lvl === 0) return 0;
+          const regular = slotLevels
+            .map(Number)
+            .filter((n) => n >= lvl && (spell_slots[String(n)]?.current ?? 0) > 0);
+          const pact =
+            dnd.pact_magic && dnd.pact_magic.current > 0 && dnd.pact_magic.slot_level >= lvl
+              ? [dnd.pact_magic.slot_level]
+              : [];
+          const all = [...regular, ...pact].sort((a, b) => a - b);
+          return all.length > 0 ? all[0] : null;
+        };
+
+        const slotStatusLabel = (lvl: 0 | 1 | 2 | 3): string => {
+          if (lvl === 0) return '不耗环位';
+          const tier = spell_slots[String(lvl)];
+          if (tier) return `环位 ${tier.current}/${tier.max}`;
+          if (dnd.pact_magic && dnd.pact_magic.slot_level >= lvl) {
+            return `契约 ${dnd.pact_magic.current}/${dnd.pact_magic.max} (${dnd.pact_magic.slot_level}环)`;
+          }
+          const up = lowestSlotFor(lvl);
+          return up !== null ? `可用 ${up} 环升环` : '环位耗尽';
+        };
+
+        const hasBuildEntries = Boolean(
+          dnd.jack_of_all_trades ||
+            (dnd.feats && dnd.feats.length > 0) ||
+            dnd.attunement ||
+            (dnd.magic_items &&
+              dnd.magic_items.some((it) => it.shield || it.can_equip || it.can_unequip || it.wand)) ||
+            (dnd.progression?.notes && dnd.progression.notes.length > 0),
+        );
+
+        const handleCastPrefill = (spell: (typeof cantripMetas)[number]) => {
+          if (!onPrefillCommand || spell.cost === 'reaction') return;
+          const slotUsed = lowestSlotFor(spell.level);
+          if (spell.level > 0 && slotUsed === null) return;
+          const upcastPrefix =
+            spell.level > 0 && slotUsed !== null && slotUsed > spell.level
+              ? ({ 2: '二环', 3: '三环', 4: '四环', 5: '五环' }[slotUsed] ?? `${slotUsed}环`)
+              : '';
+          const cmd = spell.buildPrefillCommand(upcastPrefix);
+          if (!cmd) return;
+          onPrefillCommand(cmd);
+          setSheetOpen(false);
+        };
+
+        return (
+          <div className={styles.sheetDrawer} data-testid="dnd-sheet-drawer">
+            <div className={styles.sheetHeader}>
+              <span className={styles.sheetTitle}>
+                <BookOpen size={13} aria-hidden="true" />
+                <strong>{actor.name} · 角色卡</strong>
+                <span className={styles.sheetRuleset}>{dnd.ruleset_id}</span>
+              </span>
+              <div className={styles.sheetTabs} role="tablist" aria-label="角色卡分页">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sheetTab === 'combat'}
+                  className={`${styles.sheetTabBtn} ${sheetTab === 'combat' ? styles.sheetTabBtnActive : ''}`}
+                  onClick={() => setSheetTab('combat')}
+                  data-testid="dnd-sheet-tab-combat"
+                >
+                  战力与装备
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sheetTab === 'spells'}
+                  className={`${styles.sheetTabBtn} ${sheetTab === 'spells' ? styles.sheetTabBtnActive : ''}`}
+                  onClick={() => setSheetTab('spells')}
+                  data-testid="dnd-sheet-tab-spells"
+                >
+                  <Wand2 size={12} aria-hidden="true" />
+                  法术书
+                  {totalSpellCount > 0 && <span className={styles.sheetTabCount}>{totalSpellCount}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sheetTab === 'build'}
+                  className={`${styles.sheetTabBtn} ${sheetTab === 'build' ? styles.sheetTabBtnActive : ''}`}
+                  onClick={() => setSheetTab('build')}
+                  data-testid="dnd-sheet-tab-build"
+                >
+                  专长 · 物品与进阶
+                </button>
+              </div>
+              <button
+                type="button"
+                className={styles.sheetCloseBtn}
+                onClick={() => setSheetOpen(false)}
+                aria-label="收起角色卡"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className={styles.sheetDrawerBody}>
+              {sheetTab === 'combat' && (
+                <>
+                  {actor.abilities && (
+                    <div className={styles.abilityGrid}>
+                      {(
+                        [
+                          ['力量', actor.abilities.str],
+                          ['敏捷', actor.abilities.dex],
+                          ['体质', actor.abilities.con],
+                          ['智力', actor.abilities.int],
+                          ['感知', actor.abilities.wis],
+                          ['魅力', actor.abilities.cha],
+                        ] as const
+                      ).map(([label, score]) => (
+                        <div key={label} className={styles.abilityCell}>
+                          <span className={styles.abilityLabel}>{label}</span>
+                          <strong>{score}</strong>
+                          <span className={styles.abilityMod}>{abilityMod(score)}</span>
                         </div>
-                        <div className={styles.weaponMetaTags}>
-                          {typeof w.reach_ft === 'number' && w.reach_ft > 5 && (
-                            <span className={styles.weaponPropTag}>触及 {w.reach_ft}ft</span>
-                          )}
-                          {typeof w.thrown_range_ft === 'number' && (
-                            <span className={styles.weaponPropTag}>
-                              投掷 {w.thrown_range_ft}/{w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft
-                            </span>
-                          )}
-                          {w.light && <span className={styles.weaponPropTag}>轻型</span>}
-                          {w.mastered && w.mastery_name && (
-                            <span
-                              className={`${styles.masteryBadge} ${
-                                masteryMeta ? styles[`mastery_${masteryMeta.tone}`] : ''
-                              }`}
-                              title={masteryMeta ? `${masteryMeta.label}：${masteryMeta.shortDesc}` : w.mastery_name}
-                            >
-                              精通·{w.mastery_name}
-                              {masteryMeta && (
-                                <span className={styles.masteryInlineDesc}> · {masteryMeta.shortDesc}</span>
-                              )}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {dnd.weapon_masteries && dnd.weapon_masteries.length > 0 && (
-              <div className={styles.masteryPanel} data-testid="dnd-sheet-masteries-row">
-                <div className={styles.masteryPanelHead}>
-                  <span className={styles.sheetKey}>
-                    武器精通配置
-                    {typeof dnd.weapon_mastery_cap === 'number'
-                      ? ` (${dnd.weapon_masteries.length}/${dnd.weapon_mastery_cap})`
-                      : ''}
-                  </span>
-                </div>
-                <div className={styles.masteryChipsRow}>
-                  {dnd.weapon_masteries.map((m) => {
-                    const meta = resolveWeaponMasteryMeta(m.mastery, m.mastery_name);
-                    return (
-                      <span
-                        key={`${m.weapon_id}-${m.mastery}`}
-                        className={`${styles.masteryBadge} ${meta ? styles[`mastery_${meta.tone}`] : ''}`}
-                        title={meta ? `${m.weapon_name}（${m.mastery_name}）：${meta.shortDesc}` : `${m.weapon_name}（${m.mastery_name}）`}
-                      >
-                        <strong>{m.weapon_name}</strong>
-                        <span>（{m.mastery_name}）</span>
-                        {meta && <span className={styles.masteryInlineDesc}>· {meta.shortDesc}</span>}
-                      </span>
-                    );
-                  })}
-                </div>
-                {typeof dnd.weapon_mastery_cap === 'number' && dnd.weapon_mastery_cap > 0 && (
-                  <p className={styles.masterySwapHint}>
-                    <Info size={11} aria-hidden="true" />
-                    长休可声明换备武器精通（如「长休并把长剑精通换成巨斧」）
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className={styles.sheetMetaRows}>
-              {dnd.jack_of_all_trades && (
-                <div className={styles.sheetLine} data-testid="dnd-jack-of-all-trades-row">
-                  <span className={styles.sheetKey}>特长</span>
-                  <span>万事通（未熟练技能检定 +1 · 察觉/隐匿专精）</span>
-                </div>
-              )}
-              {dnd.feats && dnd.feats.length > 0 && (
-                <div className={styles.sheetLine} data-testid="dnd-sheet-feats-row">
-                  <span className={styles.sheetKey}>专长</span>
-                  <span>
-                    {dnd.feats.map((f) => (f.summary ? `${f.name}（${f.summary}）` : f.name)).join(' · ')}
-                  </span>
-                </div>
-              )}
-              {dnd.attunement && (
-                <div className={styles.sheetLine} data-testid="dnd-sheet-attunement-row">
-                  <span className={styles.sheetKey}>
-                    魔法同调 ({dnd.attunement.used}/{dnd.attunement.max})
-                  </span>
-                  <span>
-                    {dnd.attunement.items.length > 0
-                      ? dnd.attunement.items
-                          .map((it) => `${it.name}${it.summary ? `（${it.summary}）` : ''}${it.active ? '' : '[未生效]'}`)
-                          .join(' · ')
-                      : '暂无已同调物品'}
-                  </span>
-                  {onPrefillCommand &&
-                    (dnd.magic_items ?? [])
-                      .filter((it) => it.can_attune || it.can_unattune)
-                      .map((it) => (
-                        <button
-                          key={it.id}
-                          type="button"
-                          className={styles.levelUpBtn}
-                          disabled={busy || Boolean(dnd.pending) || defeated}
-                          data-testid={`dnd-sheet-${it.can_unattune ? 'unattune' : 'attune'}-${it.id}`}
-                          onClick={() =>
-                            onPrefillCommand(
-                              it.can_unattune ? `短休并解除同调${it.name}` : `短休并同调${it.name}`,
-                            )
-                          }
-                        >
-                          {it.can_unattune ? `解除同调${it.name}` : `同调${it.name}`}
-                        </button>
                       ))}
+                    </div>
+                  )}
+
+                  {actor.weapons && actor.weapons.length > 0 && (
+                    <div className={styles.weaponSection} data-testid="dnd-sheet-weapons-section">
+                      <div className={styles.weaponSectionHead}>
+                        <span className={styles.sheetKey}>
+                          <Swords size={12} aria-hidden="true" />
+                          武器装备
+                        </span>
+                      </div>
+                      <div className={styles.weaponGrid}>
+                        {actor.weapons.map((w, idx) => {
+                          const masteryMeta = w.mastered
+                            ? resolveWeaponMasteryMeta(w.mastery, w.mastery_name)
+                            : null;
+                          return (
+                            <div
+                              key={w.instance_id || `${w.id}-${idx}`}
+                              className={`${styles.weaponCard} ${w.magical ? styles.weaponCardMagic : ''}`}
+                            >
+                              <div className={styles.weaponCardTop}>
+                                <strong className={styles.weaponName}>
+                                  {formatWeaponName(w)}
+                                  {typeof w.quantity === 'number' ? ` ×${w.quantity}` : ''}
+                                </strong>
+                                {w.magical && !w.name.includes('+1') && (
+                                  <span className={styles.weaponMagicPill}>魔法 +1</span>
+                                )}
+                                {w.damage_dice && (
+                                  <span className={styles.weaponDice}>
+                                    {w.damage_dice}
+                                    {w.damage_type ? ` ${formatDamageType(w.damage_type)}` : ''}
+                                  </span>
+                                )}
+                              </div>
+                              <div className={styles.weaponMetaTags}>
+                                {typeof w.reach_ft === 'number' && w.reach_ft > 5 && (
+                                  <span className={styles.weaponPropTag}>触及 {w.reach_ft}ft</span>
+                                )}
+                                {typeof w.thrown_range_ft === 'number' && (
+                                  <span className={styles.weaponPropTag}>
+                                    投掷 {w.thrown_range_ft}/{w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft
+                                  </span>
+                                )}
+                                {w.light && <span className={styles.weaponPropTag}>轻型</span>}
+                                {w.mastered && w.mastery_name && (
+                                  <span
+                                    className={`${styles.masteryBadge} ${
+                                      masteryMeta ? styles[`mastery_${masteryMeta.tone}`] : ''
+                                    }`}
+                                    title={masteryMeta ? `${masteryMeta.label}：${masteryMeta.shortDesc}` : w.mastery_name}
+                                  >
+                                    精通·{w.mastery_name}
+                                    {masteryMeta && (
+                                      <span className={styles.masteryInlineDesc}> · {masteryMeta.shortDesc}</span>
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {dnd.weapon_masteries && dnd.weapon_masteries.length > 0 && (
+                    <div className={styles.masteryPanel} data-testid="dnd-sheet-masteries-row">
+                      <div className={styles.masteryPanelHead}>
+                        <span className={styles.sheetKey}>
+                          武器精通配置
+                          {typeof dnd.weapon_mastery_cap === 'number'
+                            ? ` (${dnd.weapon_masteries.length}/${dnd.weapon_mastery_cap})`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className={styles.masteryChipsRow}>
+                        {dnd.weapon_masteries.map((m) => {
+                          const meta = resolveWeaponMasteryMeta(m.mastery, m.mastery_name);
+                          return (
+                            <span
+                              key={`${m.weapon_id}-${m.mastery}`}
+                              className={`${styles.masteryBadge} ${meta ? styles[`mastery_${meta.tone}`] : ''}`}
+                              title={meta ? `${m.weapon_name}（${m.mastery_name}）：${meta.shortDesc}` : `${m.weapon_name}（${m.mastery_name}）`}
+                            >
+                              <strong>{m.weapon_name}</strong>
+                              <span>（{m.mastery_name}）</span>
+                              {meta && <span className={styles.masteryInlineDesc}>· {meta.shortDesc}</span>}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      {typeof dnd.weapon_mastery_cap === 'number' && dnd.weapon_mastery_cap > 0 && (
+                        <p className={styles.masterySwapHint}>
+                          <Info size={11} aria-hidden="true" />
+                          长休可声明换备武器精通（如「长休并把长剑精通换成巨斧」）
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {sheetTab === 'spells' && (
+                <div className={styles.spellbookWrap} data-testid="dnd-sheet-spellbook">
+                  {totalSpellCount === 0 ? (
+                    <p className={styles.spellEmptyNote}>
+                      该职业以武艺与体能见长，无需法术书。
+                    </p>
+                  ) : (
+                    <>
+                      <p className={styles.spellbookHint}>
+                        <Sparkles size={11} aria-hidden="true" />
+                        点击法术芯片即可一键预填中文施法指令（★ 为专注法术，反应法术将在触发窗自动弹出）
+                      </p>
+                      {groupedSpells.map((group) => (
+                        <div key={group.level} className={styles.spellGroup}>
+                          <div className={styles.spellGroupHead}>
+                            <span className={styles.sheetKey}>{group.label}</span>
+                            <span className={styles.spellGroupSlot}>{slotStatusLabel(group.level)}</span>
+                          </div>
+                          <div className={styles.spellChipGrid}>
+                            {group.spells.map((spell) => {
+                              const isReaction = spell.cost === 'reaction';
+                              const silenceBlocked = Boolean(dnd.silenced && !spell.silencedSafe);
+                              const slotMissing = spell.level > 0 && lowestSlotFor(spell.level) === null;
+                              const chipDisabled =
+                                busy ||
+                                Boolean(dnd.pending) ||
+                                defeated ||
+                                !onPrefillCommand ||
+                                isReaction ||
+                                silenceBlocked ||
+                                slotMissing;
+                              const chipTitle = isReaction
+                                ? `${spell.zh}（反应法术 · 触发条件满足时将在反应窗口自动弹出）`
+                                : silenceBlocked
+                                  ? `${spell.zh}（沉默区内无法施放含言语成分的法术）`
+                                  : slotMissing
+                                    ? `${spell.zh}（当前可用法术位不足）`
+                                    : `点击预填施放「${spell.zh}」 · ${spellCostLabel(spell.cost)} · 射程 ${spell.rangeLabel}${spell.concentration ? ' · 专注' : ''}`;
+                              return (
+                                <button
+                                  key={`${group.level}-${spell.id}-${spell.zh}`}
+                                  type="button"
+                                  className={`${styles.spellChip} ${
+                                    isReaction ? styles.spellChipReaction : ''
+                                  } ${silenceBlocked || slotMissing ? styles.spellChipBlocked : ''}`}
+                                  disabled={chipDisabled}
+                                  title={chipTitle}
+                                  data-testid="dnd-spellbook-chip"
+                                  data-spell-id={spell.id}
+                                  onClick={() => handleCastPrefill(spell)}
+                                >
+                                  <span className={styles.spellChipName}>
+                                    {spell.concentration && (
+                                      <span className={styles.spellConcStar} aria-hidden="true">
+                                        ★
+                                      </span>
+                                    )}
+                                    {spell.zh}
+                                  </span>
+                                  {spell.cost !== 'action' && (
+                                    <span className={styles.spellCostTag}>{spellCostLabel(spell.cost)}</span>
+                                  )}
+                                  <span className={styles.spellRangeTag}>{spell.rangeLabel}</span>
+                                  {silenceBlocked && (
+                                    <span className={styles.spellWarnTag}>沉默禁V</span>
+                                  )}
+                                  {!silenceBlocked && slotMissing && (
+                                    <span className={styles.spellWarnTag}>缺环位</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
                 </div>
               )}
-              {dnd.magic_items &&
-                dnd.magic_items.some((it) => it.shield || it.can_equip || it.can_unequip) && (
-                  <div className={styles.sheetLine} data-testid="dnd-sheet-shield-row">
-                    <span className={styles.sheetKey}>魔法护具</span>
-                    <span>
-                      {dnd.magic_items
-                        .filter((it) => it.shield || it.can_equip || it.can_unequip)
-                        .map((it) => `${it.name}（${it.worn ? '已装备' : '未装备'}${it.summary ? ` · ${it.summary}` : ''}）`)
-                        .join(' · ')}
-                    </span>
-                    {onPrefillCommand &&
-                      dnd.magic_items
-                        .filter((it) => it.can_equip || it.can_unequip)
-                        .map((it) => (
-                          <button
-                            key={it.id}
-                            type="button"
-                            className={styles.levelUpBtn}
-                            disabled={busy || Boolean(dnd.pending) || defeated}
-                            data-testid={`dnd-sheet-${it.can_unequip ? 'unequip' : 'equip'}-${it.id}`}
-                            onClick={() =>
-                              onPrefillCommand(
-                                it.can_unequip ? `卸下${it.name}` : `装备${it.name}`,
-                              )
-                            }
-                          >
-                            {it.can_unequip ? `卸下${it.name}` : `装备${it.name}`}
-                          </button>
-                        ))}
-                  </div>
-                )}
-              {dnd.magic_items &&
-                dnd.magic_items.some((it) => it.wand) && (
-                  <div className={styles.sheetLine} data-testid="dnd-sheet-wand-row">
-                    <span className={styles.sheetKey}>充能魔杖</span>
-                    <span>
-                      {dnd.magic_items
-                        .filter((it) => it.wand)
-                        .map(
-                          (it) =>
-                            `${it.name}（充能 ${it.charges ?? 0}/${it.max_charges ?? 7}${it.summary ? ` · ${it.summary}` : ''}）`,
-                        )
-                        .join(' · ')}
-                    </span>
-                  </div>
-                )}
-              {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
-                <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
-                  <span className={styles.sheetKey}>进阶</span>
-                  <span>{dnd.progression.notes.join(' · ')}</span>
-                </div>
-              )}
-              {actor.cantrips && actor.cantrips.length > 0 && (
-                <div className={styles.sheetLine}>
-                  <span className={styles.sheetKey}>戏法</span>
-                  <span>{actor.cantrips.join(' · ')}</span>
-                </div>
-              )}
-              {actor.prepared && actor.prepared.length > 0 && (
-                <div className={styles.sheetLine}>
-                  <span className={styles.sheetKey}>已备法术</span>
-                  <span>{actor.prepared.join(' · ')}</span>
+
+              {sheetTab === 'build' && (
+                <div className={styles.sheetMetaRows} data-testid="dnd-sheet-build-panel">
+                  {dnd.jack_of_all_trades && (
+                    <div className={styles.sheetLine} data-testid="dnd-jack-of-all-trades-row">
+                      <span className={styles.sheetKey}>特长</span>
+                      <span>万事通（未熟练技能检定 +1 · 察觉/隐匿专精）</span>
+                    </div>
+                  )}
+                  {dnd.feats && dnd.feats.length > 0 && (
+                    <div className={styles.sheetLine} data-testid="dnd-sheet-feats-row">
+                      <span className={styles.sheetKey}>专长</span>
+                      <span>
+                        {dnd.feats.map((f) => (f.summary ? `${f.name}（${f.summary}）` : f.name)).join(' · ')}
+                      </span>
+                    </div>
+                  )}
+                  {dnd.attunement && (
+                    <div className={styles.sheetLine} data-testid="dnd-sheet-attunement-row">
+                      <span className={styles.sheetKey}>
+                        魔法同调 ({dnd.attunement.used}/{dnd.attunement.max})
+                      </span>
+                      <span>
+                        {dnd.attunement.items.length > 0
+                          ? dnd.attunement.items
+                              .map((it) => `${it.name}${it.summary ? `（${it.summary}）` : ''}${it.active ? '' : '[未生效]'}`)
+                              .join(' · ')
+                          : '暂无已同调物品'}
+                      </span>
+                      {onPrefillCommand &&
+                        (dnd.magic_items ?? [])
+                          .filter((it) => it.can_attune || it.can_unattune)
+                          .map((it) => (
+                            <button
+                              key={it.id}
+                              type="button"
+                              className={styles.levelUpBtn}
+                              disabled={busy || Boolean(dnd.pending) || defeated}
+                              data-testid={`dnd-sheet-${it.can_unattune ? 'unattune' : 'attune'}-${it.id}`}
+                              onClick={() =>
+                                onPrefillCommand(
+                                  it.can_unattune ? `短休并解除同调${it.name}` : `短休并同调${it.name}`,
+                                )
+                              }
+                            >
+                              {it.can_unattune ? `解除同调${it.name}` : `同调${it.name}`}
+                            </button>
+                          ))}
+                    </div>
+                  )}
+                  {dnd.magic_items &&
+                    dnd.magic_items.some((it) => it.shield || it.can_equip || it.can_unequip) && (
+                      <div className={styles.sheetLine} data-testid="dnd-sheet-shield-row">
+                        <span className={styles.sheetKey}>魔法护具</span>
+                        <span>
+                          {dnd.magic_items
+                            .filter((it) => it.shield || it.can_equip || it.can_unequip)
+                            .map((it) => `${it.name}（${it.worn ? '已装备' : '未装备'}${it.summary ? ` · ${it.summary}` : ''}）`)
+                            .join(' · ')}
+                        </span>
+                        {onPrefillCommand &&
+                          dnd.magic_items
+                            .filter((it) => it.can_equip || it.can_unequip)
+                            .map((it) => (
+                              <button
+                                key={it.id}
+                                type="button"
+                                className={styles.levelUpBtn}
+                                disabled={busy || Boolean(dnd.pending) || defeated}
+                                data-testid={`dnd-sheet-${it.can_unequip ? 'unequip' : 'equip'}-${it.id}`}
+                                onClick={() =>
+                                  onPrefillCommand(
+                                    it.can_unequip ? `卸下${it.name}` : `装备${it.name}`,
+                                  )
+                                }
+                              >
+                                {it.can_unequip ? `卸下${it.name}` : `装备${it.name}`}
+                              </button>
+                            ))}
+                      </div>
+                    )}
+                  {dnd.magic_items &&
+                    dnd.magic_items.some((it) => it.wand) && (
+                      <div className={styles.sheetLine} data-testid="dnd-sheet-wand-row">
+                        <span className={styles.sheetKey}>充能魔杖</span>
+                        <span>
+                          {dnd.magic_items
+                            .filter((it) => it.wand)
+                            .map(
+                              (it) =>
+                                `${it.name}（充能 ${it.charges ?? 0}/${it.max_charges ?? 7}${it.summary ? ` · ${it.summary}` : ''}）`,
+                            )
+                            .join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                  {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
+                    <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
+                      <span className={styles.sheetKey}>进阶</span>
+                      <span>{dnd.progression.notes.join(' · ')}</span>
+                    </div>
+                  )}
+                  {hit_dice && (
+                    <div className={styles.sheetLine}>
+                      <span className={styles.sheetKey}>生命骰</span>
+                      <span>
+                        当前余 {hit_dice.current}/{hit_dice.max} 枚（1d{hit_dice.die} · 短休可掷骰回血）
+                      </span>
+                    </div>
+                  )}
+                  {!hasBuildEntries && (
+                    <p className={styles.spellEmptyNote}>
+                      当前尚未习得专长或同调魔法物品，升级至 4 级或在探索中拾获秘宝后将自动收录。
+                    </p>
+                  )}
                 </div>
               )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {isTurnBased && initiative_order.length > 0 && (
         <div className={styles.initRow} aria-label="先攻序列" data-testid="dnd-initiative-bar">

@@ -96,6 +96,15 @@
   --shadow-drawer: -12px 0 32px rgba(23, 45, 40, 0.11);
   --shadow-card: 0 1px 2px rgba(23, 45, 40, 0.05);
 
+  /* Tactical Map Ambiance Defaults */
+  --map-surface-bg: radial-gradient(circle at center, rgba(24, 30, 44, 0.65), rgba(9, 12, 18, 0.92));
+  --map-border-glow: rgba(214, 178, 102, 0.28);
+  --dnd-hero-bg:
+    radial-gradient(circle at 86% 14%, rgba(201, 138, 58, 0.16), transparent 44%),
+    radial-gradient(circle at 14% 90%, rgba(56, 85, 81, 0.26), transparent 48%),
+    linear-gradient(135deg, #252f34 0%, #1d252b 52%, #181f26 100%);
+  --dnd-hero-border: rgba(228, 182, 114, 0.22);
+
   color: var(--ink);
   background: var(--paper);
   font-synthesis: none;
@@ -312,6 +321,315 @@
 
   --shadow-drawer: -12px 0 32px rgba(36, 44, 47, 0.12);
   --shadow-card: 0 1px 2px rgba(36, 44, 47, 0.06);
+
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* ==========================================================================
+   D&D 5e Module Atmospheric Skins (High-contrast eye-friendly light paper >= 7:1)
+   ========================================================================== */
+
+/* 1. Ruin Cellar (遗迹地窖): Warm Torchlit Stone */
+[data-story-theme='dnd_ruin_cellar'] {
+  --ink: #272019;
+  --ink-soft: #43372b;
+  --heading-ink: #1e1610;
+  --forest: #35271a;
+  --forest-mid: #855024;
+  --forest-btn: #6f421d;
+  --btn-ink: #fcf6ea;
+  --muted: #6b5d4d;
+
+  --paper: #f6f1e4;
+  --paper-bright: #fcf8ee;
+  --paper-bar: #eee7d6;
+  --cream: #e8e0cd;
+  --surface-hover: #e5dcc6;
+  --surface-input: #fdfaf2;
+  --sidebar-bg: #ebe4d2;
+
+  --line: #d4c8b0;
+  --line-soft: #e0d6c2;
+  --line-strong: #bfaE92;
+
+  --rust: #b56124;
+  --rust-ink: #8f4714;
+  --rust-soft: #f5e6d6;
+  --rust-border: #d4a678;
+  --gold: #df9f4b;
+  --gold-soft: #f7ebd4;
+
+  --masthead-bg: #231c16;
+  --masthead-ink: #f6eedc;
+  --masthead-nav-ink: #e8dcc4;
+  --masthead-nav-hover-ink: #ffd794;
+  --masthead-border: #140f0b;
+  --masthead-accent: rgba(201, 123, 44, 0.72);
+
+  --hero-bg: #231c16;
+  --hero-accent-line: rgba(201, 123, 44, 0.72);
+  --hero-genre: #ebba74;
+  --hero-btn-bg: #c97b2c;
+  --hero-btn-hover: #da8b3b;
+  --hero-btn-ink: #1d150e;
+
+  --dnd-hero-bg:
+    radial-gradient(circle at 86% 14%, rgba(217, 134, 48, 0.24), transparent 46%),
+    radial-gradient(circle at 12% 88%, rgba(140, 76, 30, 0.22), transparent 48%),
+    linear-gradient(135deg, #2b2119 0%, #201812 54%, #17120d 100%);
+  --dnd-hero-border: rgba(224, 154, 72, 0.32);
+
+  --side-title-ink: #6a4523;
+  --side-title-rule: #b88b58;
+  --card-active-bg: #f3ead6;
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(46, 34, 22, 0.78), rgba(15, 11, 8, 0.95));
+  --map-border-glow: rgba(217, 146, 62, 0.38);
+
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* 2. Sunken Belfry (沉水钟楼): Midnight Brass & Sea Mist */
+[data-story-theme='dnd_sunken_belfry'] {
+  --ink: #1b2830;
+  --ink-soft: #354752;
+  --heading-ink: #121f27;
+  --forest: #1c3544;
+  --forest-mid: #2f5b75;
+  --forest-btn: #25485d;
+  --btn-ink: #f3f8fa;
+  --muted: #566873;
+
+  --paper: #eff3f4;
+  --paper-bright: #f8fbfc;
+  --paper-bar: #e5ecee;
+  --cream: #dde6e9;
+  --surface-hover: #d7e2e6;
+  --surface-input: #fafcfd;
+  --sidebar-bg: #e1e9ec;
+
+  --line: #c2cfd4;
+  --line-soft: #d3dde1;
+  --line-strong: #a7bac1;
+
+  --rust: #966b28;
+  --rust-ink: #7d571d;
+  --rust-soft: #f2ead9;
+  --rust-border: #ccb07b;
+  --gold: #c89a4b;
+  --gold-soft: #f3ebda;
+
+  --masthead-bg: #15222c;
+  --masthead-ink: #edf3f6;
+  --masthead-nav-ink: #d5e2e8;
+  --masthead-nav-hover-ink: #f0ca82;
+  --masthead-border: #0c151c;
+  --masthead-accent: rgba(200, 154, 75, 0.72);
+
+  --hero-bg: #15222c;
+  --hero-accent-line: rgba(200, 154, 75, 0.72);
+  --hero-genre: #e2be79;
+  --hero-btn-bg: #c89a4b;
+  --hero-btn-hover: #d8ab5c;
+  --hero-btn-ink: #131d25;
+
+  --dnd-hero-bg:
+    radial-gradient(circle at 86% 14%, rgba(200, 154, 75, 0.22), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(44, 102, 126, 0.24), transparent 50%),
+    linear-gradient(135deg, #1b2c38 0%, #14212b 54%, #0e1820 100%);
+  --dnd-hero-border: rgba(200, 154, 75, 0.32);
+
+  --side-title-ink: #2c4e61;
+  --side-title-rule: #7e98a6;
+  --card-active-bg: #e6eff2;
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(22, 40, 54, 0.8), rgba(9, 16, 23, 0.96));
+  --map-border-glow: rgba(200, 154, 75, 0.36);
+
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* 3. Ember Forge (灰炉地库): Basalt & Molten Gold */
+[data-story-theme='dnd_ember_forge'] {
+  --ink: #291e1c;
+  --ink-soft: #483733;
+  --heading-ink: #1e1514;
+  --forest: #3c221c;
+  --forest-mid: #964126;
+  --forest-btn: #7c351e;
+  --btn-ink: #fcf5f0;
+  --muted: #6c5a54;
+
+  --paper: #f4efea;
+  --paper-bright: #fbf7f3;
+  --paper-bar: #eae3dc;
+  --cream: #e3dad2;
+  --surface-hover: #ded3ca;
+  --surface-input: #fcf9f6;
+  --sidebar-bg: #e6ded6;
+
+  --line: #d0c3b8;
+  --line-soft: #ded3ca;
+  --line-strong: #b8a799;
+
+  --rust: #c24e22;
+  --rust-ink: #9c3a16;
+  --rust-soft: #f6e2d8;
+  --rust-border: #d99d82;
+  --gold: #e69b4a;
+  --gold-soft: #f6e8d4;
+
+  --masthead-bg: #221918;
+  --masthead-ink: #f6ede6;
+  --masthead-nav-ink: #e6d6cc;
+  --masthead-nav-hover-ink: #ffba78;
+  --masthead-border: #140d0c;
+  --masthead-accent: rgba(212, 92, 42, 0.8);
+
+  --hero-bg: #221918;
+  --hero-accent-line: rgba(212, 92, 42, 0.78);
+  --hero-genre: #f0a868;
+  --hero-btn-bg: #d45c2a;
+  --hero-btn-hover: #e46c38;
+  --hero-btn-ink: #fff7f2;
+
+  --dnd-hero-bg:
+    radial-gradient(circle at 86% 14%, rgba(212, 92, 42, 0.26), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(186, 114, 42, 0.2), transparent 50%),
+    linear-gradient(135deg, #2d201d 0%, #211716 54%, #171010 100%);
+  --dnd-hero-border: rgba(226, 112, 62, 0.34);
+
+  --side-title-ink: #7d3820;
+  --side-title-rule: #b87e64;
+  --card-active-bg: #f1e5dc;
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(48, 26, 20, 0.8), rgba(14, 10, 10, 0.96));
+  --map-border-glow: rgba(226, 106, 52, 0.4);
+
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* 4. Ashen Crypt (黯骨圣陵): Pale Bone & Spectral Emerald */
+[data-story-theme='dnd_ashen_crypt'] {
+  --ink: #1d2825;
+  --ink-soft: #374742;
+  --heading-ink: #131f1c;
+  --forest: #17332c;
+  --forest-mid: #2a715b;
+  --forest-btn: #215948;
+  --btn-ink: #f3faf7;
+  --muted: #586963;
+
+  --paper: #f1f3ef;
+  --paper-bright: #f8faf6;
+  --paper-bar: #e7ebe5;
+  --cream: #dfe5dd;
+  --surface-hover: #d8e0d6;
+  --surface-input: #fafcf9;
+  --sidebar-bg: #e3e8e1;
+
+  --line: #c4cfc3;
+  --line-soft: #d5ded4;
+  --line-strong: #a8b9a8;
+
+  --rust: #27755d;
+  --rust-ink: #1e5f4b;
+  --rust-soft: #dceee7;
+  --rust-border: #86baa8;
+  --gold: #c4a964;
+  --gold-soft: #f2ecd9;
+
+  --masthead-bg: #142220;
+  --masthead-ink: #edf4f1;
+  --masthead-nav-ink: #d4e3dd;
+  --masthead-nav-hover-ink: #92e6c8;
+  --masthead-border: #0a1412;
+  --masthead-accent: rgba(47, 143, 114, 0.78);
+
+  --hero-bg: #142220;
+  --hero-accent-line: rgba(47, 143, 114, 0.76);
+  --hero-genre: #8cdbb9;
+  --hero-btn-bg: #2f8f72;
+  --hero-btn-hover: #3ba384;
+  --hero-btn-ink: #f4fcf8;
+
+  --dnd-hero-bg:
+    radial-gradient(circle at 86% 14%, rgba(47, 143, 114, 0.25), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(196, 169, 100, 0.16), transparent 50%),
+    linear-gradient(135deg, #1b2e2b 0%, #13211f 54%, #0d1716 100%);
+  --dnd-hero-border: rgba(72, 186, 148, 0.32);
+
+  --side-title-ink: #245c4b;
+  --side-title-rule: #789e90;
+  --card-active-bg: #e5efe9;
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(20, 44, 38, 0.8), rgba(9, 16, 15, 0.96));
+  --map-border-glow: rgba(58, 174, 138, 0.36);
+
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* 5. Frost Watch (寒鸦哨塔): Glacial Cold Silver */
+[data-story-theme='dnd_frost_watch'] {
+  --ink: #1a2432;
+  --ink-soft: #354457;
+  --heading-ink: #101926;
+  --forest: #1c2e45;
+  --forest-mid: #376b96;
+  --forest-btn: #2b5478;
+  --btn-ink: #f4f9fd;
+  --muted: #56667a;
+
+  --paper: #f0f4f8;
+  --paper-bright: #f8fbfe;
+  --paper-bar: #e5ecf4;
+  --cream: #dce5f0;
+  --surface-hover: #d5e1ee;
+  --surface-input: #fafcff;
+  --sidebar-bg: #e0e8f1;
+
+  --line: #c0cedd;
+  --line-soft: #d1dce8;
+  --line-strong: #a4b8cd;
+
+  --rust: #366c99;
+  --rust-ink: #29557a;
+  --rust-soft: #deebf7;
+  --rust-border: #8eb5d6;
+  --gold: #9bc4e4;
+  --gold-soft: #e6eff8;
+
+  --masthead-bg: #162030;
+  --masthead-ink: #eef4fa;
+  --masthead-nav-ink: #d4e0ee;
+  --masthead-nav-hover-ink: #bae0ff;
+  --masthead-border: #0c131e;
+  --masthead-accent: rgba(94, 156, 208, 0.78);
+
+  --hero-bg: #162030;
+  --hero-accent-line: rgba(94, 156, 208, 0.76);
+  --hero-genre: #a5d0f2;
+  --hero-btn-bg: #4a88b8;
+  --hero-btn-hover: #5c99c8;
+  --hero-btn-ink: #f6fbff;
+
+  --dnd-hero-bg:
+    radial-gradient(circle at 86% 14%, rgba(94, 156, 208, 0.26), transparent 46%),
+    radial-gradient(circle at 14% 88%, rgba(164, 196, 224, 0.16), transparent 50%),
+    linear-gradient(135deg, #1d2b40 0%, #152030 54%, #101824 100%);
+  --dnd-hero-border: rgba(116, 174, 222, 0.34);
+
+  --side-title-ink: #2c5174;
+  --side-title-rule: #7d9bb8;
+  --card-active-bg: #e4eef7;
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(22, 36, 56, 0.82), rgba(9, 14, 22, 0.96));
+  --map-border-glow: rgba(112, 174, 224, 0.38);
 
   color: var(--ink);
   background: var(--paper);
