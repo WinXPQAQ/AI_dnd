@@ -1,37 +1,25 @@
 .hud {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 14px;
-  background: linear-gradient(180deg, rgba(20, 23, 33, 0.94), rgba(15, 18, 26, 0.92));
-  border-bottom: 1px solid rgba(214, 178, 102, 0.26);
+  gap: 5px;
+  padding: 7px 14px;
+  background: linear-gradient(180deg, rgba(20, 23, 33, 0.96), rgba(15, 18, 26, 0.94));
+  border-bottom: 1px solid rgba(214, 178, 102, 0.28);
   color: #efe7d6;
   font-size: 0.78rem;
   flex-shrink: 0;
-  max-height: 52dvh;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  overflow: visible;
 }
 
 .hud > * {
   flex-shrink: 0;
 }
 
-@media (max-width: 720px), (max-height: 860px) {
-  .hud {
-    max-height: 40dvh;
-    padding: 7px 10px;
-  }
-}
-
-@media (max-width: 420px) and (max-height: 720px) {
-  .hud {
-    max-height: 34dvh;
-    gap: 4px;
-    padding: 5px 8px;
-  }
+.stickyHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .topRow,
@@ -41,43 +29,51 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .effectsRow {
   justify-content: flex-start;
-  gap: 6px;
+  gap: 5px;
 }
 
 .identity,
 .vitals,
 .economyGroup,
-.slotsGroup {
+.slotsGroup,
+.resourceRight {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px 6px;
+}
+
+.resourceRight {
+  margin-left: auto;
 }
 
 .name {
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   color: #f8eed9;
+  white-space: nowrap;
 }
 
 .classMeta {
   color: #c9bfa9;
+  white-space: nowrap;
 }
 
 .modeTag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 600;
   background: rgba(114, 165, 224, 0.16);
   color: #9ec9f8;
+  white-space: nowrap;
 }
 
 .modeTag[data-mode='turn_based'] {
@@ -89,7 +85,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 7px;
+  padding: 2px 7px;
   border-radius: 999px;
   font-size: 0.71rem;
   font-weight: 600;
@@ -123,6 +119,7 @@
   border: 1px solid rgba(214, 178, 102, 0.24);
   color: #ece0c4;
   font-size: 0.73rem;
+  min-width: 0;
 }
 
 .objectiveRow[data-status='completed'] {
@@ -164,6 +161,7 @@
 .objectiveLabel {
   color: inherit;
   line-height: 1.35;
+  min-width: 0;
 }
 
 .featureBadge {
@@ -172,7 +170,7 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   background: rgba(214, 178, 102, 0.16);
   border: 1px solid rgba(226, 192, 118, 0.4);
   color: #f3dba2;
@@ -191,18 +189,21 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
 }
 
 .hpIcon {
   color: #df6464;
+  flex: none;
 }
 
 .hpTrack {
-  width: 64px;
+  width: 58px;
   height: 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
+  flex: none;
 }
 
 .hpFill {
@@ -211,21 +212,27 @@
   transition: width 0.2s ease;
 }
 
+.hpFillLow {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+}
+
 .hpText {
-  font-weight: 600;
+  font-weight: 650;
   color: #f6ded9;
+  font-variant-numeric: tabular-nums;
 }
 
 .statBadge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 7px;
+  padding: 3px 7px;
   border-radius: 6px;
   background: rgba(214, 178, 102, 0.14);
   border: 1px solid rgba(214, 178, 102, 0.3);
   color: #f3d48a;
-  font-weight: 600;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .pip {
@@ -233,6 +240,7 @@
   border-radius: 6px;
   font-size: 0.72rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .pipAction {
@@ -272,6 +280,7 @@
   gap: 3px;
   color: #a6cdf5;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .slotLockTag {
@@ -342,7 +351,7 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.71rem;
 }
 
 .radiantBadge {
@@ -515,34 +524,53 @@
   color: #b7b0a0;
 }
 
+/* Ergonomic >=32px Buttons across all viewports */
 .sheetToggle,
-.endTurnBtn {
+.endTurnBtn,
+.detailsToggleBtn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 0.72rem;
-  font-weight: 600;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  font-weight: 650;
   cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.sheetToggle {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+.sheetToggle,
+.detailsToggleBtn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   color: #e6dcc8;
 }
 
-.toggleActive {
-  background: rgba(214, 178, 102, 0.18);
-  border-color: rgba(232, 196, 118, 0.55);
+.sheetToggle:hover,
+.detailsToggleBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(235, 194, 108, 0.48);
+  color: #fff5da;
+}
+
+.toggleActive,
+.toggleActive:hover {
+  background: rgba(214, 178, 102, 0.22);
+  border-color: rgba(238, 200, 118, 0.68);
   color: #fff2cf;
 }
 
 .endTurnBtn {
-  background: rgba(214, 152, 64, 0.22);
-  border: 1px solid rgba(244, 192, 102, 0.6);
+  background: rgba(214, 152, 64, 0.24);
+  border: 1px solid rgba(244, 192, 102, 0.65);
   color: #fff2d4;
+}
+
+.endTurnBtn:hover:not(:disabled) {
+  background: rgba(228, 168, 72, 0.36);
 }
 
 .endTurnBtn:disabled {
@@ -550,14 +578,75 @@
   cursor: not-allowed;
 }
 
+/* Sheet Drawer with Pinned Header & Bounded Internal Scroll */
 .sheetDrawer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px;
   border-radius: 9px;
-  background: rgba(11, 14, 22, 0.76);
-  border: 1px solid rgba(214, 178, 102, 0.22);
+  background: rgba(11, 14, 22, 0.88);
+  border: 1px solid rgba(214, 178, 102, 0.28);
+  overflow: hidden;
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: rgba(24, 29, 42, 0.9);
+  border-bottom: 1px solid rgba(214, 178, 102, 0.2);
+}
+
+.sheetTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: #f4dfab;
+}
+
+.sheetRuleset {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.66rem;
+  color: #a49a86;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sheetCloseBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbc2b0;
+  cursor: pointer;
+}
+
+.sheetCloseBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff6dc;
+}
+
+.detailsToggleMobile {
+  display: none;
+  margin-left: auto;
+}
+
+.sheetDrawerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  max-height: 245px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .abilityGrid {
@@ -586,10 +675,180 @@
   color: #d9ba72;
 }
 
-.sheetMetaRows {
+/* Structured Weapon Cards & Weapon Mastery Config */
+.weaponSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.weaponSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.weaponGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px;
+}
+
+.weaponCard {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(24, 29, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.weaponCardMagic {
+  border-color: rgba(242, 200, 114, 0.45);
+  background: linear-gradient(135deg, rgba(44, 36, 20, 0.72), rgba(22, 27, 40, 0.82));
+}
+
+.weaponCardTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.weaponName {
+  font-size: 0.75rem;
+  color: #f8eed9;
+}
+
+.weaponMagicPill {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(242, 200, 114, 0.22);
+  border: 1px solid rgba(242, 200, 114, 0.58);
+  color: #fde6a8;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.weaponDice {
+  margin-left: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  color: #e4c686;
+}
+
+.weaponMetaTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.weaponPropTag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #c2bab0;
+  font-size: 0.66rem;
+}
+
+.masteryPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(20, 26, 38, 0.76);
+  border: 1px solid rgba(214, 178, 102, 0.24);
+}
+
+.masteryPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.masteryChipsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.masteryBadge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  color: #d0f2fe;
+}
+
+.masteryInlineDesc {
+  font-weight: 400;
+  opacity: 0.88;
+}
+
+.mastery_cleave {
+  background: rgba(234, 158, 52, 0.22);
+  border-color: rgba(251, 191, 36, 0.56);
+  color: #fef0c7;
+}
+
+.mastery_graze {
+  background: rgba(217, 119, 6, 0.24);
+  border-color: rgba(245, 158, 11, 0.52);
+  color: #fde6b8;
+}
+
+.mastery_topple {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(147, 197, 253, 0.55);
+  color: #dbeafe;
+}
+
+.mastery_slow {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #cffafe;
+}
+
+.mastery_vex {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #fef3c7;
+}
+
+.mastery_sap {
+  background: rgba(139, 92, 246, 0.24);
+  border-color: rgba(196, 181, 253, 0.55);
+  color: #ede9fe;
+}
+
+.mastery_nick {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(110, 231, 183, 0.55);
+  color: #d1fae5;
+}
+
+.masterySwapHint {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  color: #b7ad9a;
+}
+
+.sheetMetaRows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   font-size: 0.74rem;
   color: #dcd3c1;
 }
@@ -597,25 +856,35 @@
 .sheetLine {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
 .sheetKey {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: #bfa978;
-  font-weight: 600;
+  font-weight: 650;
 }
 
+/* Companion Row with Compact HP Bar & Segmented Stance Control */
 .companionRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
-  padding: 5px 9px;
+  padding: 4px 9px;
   border-radius: 7px;
-  background: rgba(20, 42, 62, 0.52);
+  background: rgba(20, 42, 62, 0.56);
   border: 1px solid rgba(120, 184, 240, 0.32);
   font-size: 0.74rem;
   color: #dbeafe;
+}
+
+.companionRowDanger {
+  border-color: rgba(248, 113, 113, 0.68);
+  background: rgba(74, 22, 28, 0.62);
 }
 
 .companionWho {
@@ -640,7 +909,73 @@
   gap: 6px;
 }
 
-.companionHp,
+.companionHpWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+.companionHeartIcon {
+  color: #60a5fa;
+  flex: none;
+}
+
+.companionHpTrack {
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  flex: none;
+}
+
+.companionHpFill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #34d399);
+  transition: width 0.2s ease;
+}
+
+.companionHpFillWarn {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.companionHpFillDown {
+  background: #ef4444;
+}
+
+.companionHpText {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.companionRescuePulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.36);
+  border: 1px solid rgba(248, 113, 113, 0.78);
+  color: #fee2e2;
+  font-size: 0.69rem;
+  font-weight: 700;
+  animation: rescuePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes rescuePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(248, 113, 113, 0);
+  }
+}
+
 .companionAc,
 .companionSlot {
   display: inline-flex;
@@ -721,37 +1056,56 @@
   font-size: 0.68rem;
 }
 
+/* Segmented Pill Control for Companion Stance (>=32px tall everywhere) */
 .stanceGroup {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   margin-left: auto;
-  padding: 1px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.48);
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(11, 18, 32, 0.66);
+  border: 1px solid rgba(148, 163, 184, 0.34);
 }
 
 .stanceBtn {
-  padding: 1px 6px;
-  border: none;
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
-  color: #94a3b8;
-  font-size: 0.67rem;
-  font-weight: 600;
+  color: #a8b7cc;
+  font-size: 0.72rem;
+  font-weight: 650;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .stanceBtn:hover:not(:disabled) {
-  background: rgba(148, 163, 184, 0.22);
-  color: #f1f5f9;
+  background: rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
 }
 
-.stanceBtnActive {
-  background: rgba(59, 130, 246, 0.32);
-  color: #e0f2fe;
+.stanceBtnActive[data-stance='balanced'] {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(234, 179, 8, 0.22));
+  border-color: rgba(125, 211, 252, 0.68);
+  color: #f0f9ff;
+}
+
+.stanceBtnActive[data-stance='guard'] {
+  background: rgba(16, 185, 129, 0.3);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #ecfdf5;
+}
+
+.stanceBtnActive[data-stance='aggressive'] {
+  background: rgba(239, 68, 68, 0.3);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fef2f2;
 }
 
 .stanceBtn:disabled:not(.stanceBtnActive) {
@@ -802,13 +1156,17 @@
 }
 
 .levelUpBtn {
-  padding: 2px 8px;
-  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
   border: 1px solid rgba(245, 206, 118, 0.56);
   background: rgba(217, 158, 52, 0.24);
   color: #fff6db;
-  font-size: 0.69rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 650;
   cursor: pointer;
   transition: background-color 120ms ease;
 }
@@ -846,4 +1204,136 @@
   color: #fde68a;
   font-size: 0.69rem;
   font-weight: 600;
+}
+
+/* Foldable / Tablet dedicated tier: 601px - 1079px (Z Fold7 680x820) */
+@media (max-width: 1079px) and (min-width: 601px) {
+  .hud {
+    padding: 7px 12px;
+    gap: 5px;
+  }
+  .rulesetTag {
+    display: none;
+  }
+  .hpTrack {
+    width: 48px;
+  }
+  .sheetToggle,
+  .endTurnBtn,
+  .detailsToggleBtn,
+  .stanceBtn {
+    min-height: 32px;
+  }
+  .sheetDrawerBody {
+    max-height: 250px;
+  }
+  .weaponGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Narrow Mobile single-hand tier: <= 600px (390x844) */
+@media (max-width: 600px) {
+  .hud {
+    padding: 5px 9px;
+    gap: 4px;
+    font-size: 0.74rem;
+  }
+  .stickyHeader {
+    gap: 4px;
+  }
+  .topRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .identity {
+    gap: 5px;
+  }
+  .rulesetTag {
+    display: none;
+  }
+  .detailsToggleDesktop {
+    display: none;
+  }
+  .detailsToggleMobile {
+    display: inline-flex;
+  }
+  .vitals {
+    gap: 4px;
+    justify-content: flex-start;
+  }
+  .hpTrack {
+    display: none;
+  }
+  .hpText {
+    font-size: 0.72rem;
+  }
+  .statBadge {
+    padding: 2px 5px;
+    font-size: 0.69rem;
+  }
+  .sheetToggle,
+  .endTurnBtn,
+  .detailsToggleBtn {
+    min-height: 32px;
+    padding: 3px 6px;
+    font-size: 0.7rem;
+    gap: 3px;
+  }
+  .resourceRow {
+    gap: 4px 6px;
+  }
+  .objectiveRow {
+    padding: 3px 7px;
+    font-size: 0.71rem;
+  }
+  .objectiveLabel {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .companionRow {
+    padding: 3px 7px;
+    gap: 4px 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .companionRow::-webkit-scrollbar {
+    display: none;
+  }
+  .companionWho,
+  .companionStats,
+  .stanceGroup {
+    flex-wrap: nowrap;
+    flex: none;
+  }
+  .companionRole,
+  .companionHpTrack {
+    display: none;
+  }
+  .stanceGroup {
+    margin-left: auto;
+  }
+  .stanceBtn {
+    min-height: 32px;
+    padding: 0 7px;
+    font-size: 0.69rem;
+  }
+  .sheetDrawerBody {
+    max-height: 230px;
+  }
+  .abilityGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .weaponGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companionRescuePulse {
+    animation: none;
+  }
 }

@@ -299,23 +299,27 @@
 
 .latest {
   position: absolute;
-  bottom: 148px;
-  right: 24px;
-  z-index: 4;
-  padding: 7px 12px;
-  display: flex;
-  gap: 6px;
+  bottom: 12px;
+  right: 16px;
+  z-index: 6;
+  min-height: 32px;
+  padding: 5px 12px;
+  display: inline-flex;
+  gap: 5px;
   align-items: center;
-  background: var(--paper-bright);
+  background: color-mix(in srgb, var(--paper-bright) 88%, transparent);
+  backdrop-filter: blur(8px);
   color: var(--heading-ink);
   border: 1px solid var(--line-strong);
-  border-radius: 30px;
+  border-radius: 999px;
   font-size: 12px;
-  box-shadow: var(--shadow-card);
+  font-weight: 600;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.14);
 }
 
 .latest:hover {
-  background: var(--surface-hover);
+  background: var(--paper-bright);
+  border-color: var(--rust-border);
 }
 
 /* Ending section (§9.7) */
@@ -412,16 +416,19 @@
   color: var(--side-title-ink);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 600px) {
   .transcript {
-    padding: 24px 18px 18px;
+    padding: 18px 14px 28px;
   }
   .passageText {
-    line-height: 1.86;
+    line-height: 1.84;
   }
   .latest {
-    bottom: 136px;
-    right: 14px;
+    bottom: 10px;
+    right: 12px;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 11.5px;
   }
 }
 

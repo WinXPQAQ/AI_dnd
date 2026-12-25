@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Crosshair, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Dnd5eView, DndTacticalMap, DndTacticalToken } from '../../types/dnd5e';
 import {
   canOfferHex,
@@ -16,6 +16,7 @@ import {
   oilAt,
   tracksTurnEconomy,
 } from '../../utils/suggestedActions';
+import { computeZeroLeakPreview } from '../../utils/tacticalPreview';
 import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
@@ -1162,15 +1163,50 @@ export function TacticalMiniMap({
   onPrefillCommand,
 }: TacticalMiniMapProps) {
   const [selectedPos, setSelectedPos] = useState<[number, number] | null>(null);
+  const [previewChip, setPreviewChip] = useState<TileChip | null>(null);
+  const [zoomed, setZoomed] = useState(false);
 
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
+  const livingTokens = useMemo(
+    () =>
+      map.tokens.filter(
+        (tok) =>
+          tok.kind === 'pc' ||
+          (tok.kind === 'ally' && !tok.dead) ||
+          typeof tok.hp !== 'number' ||
+          tok.hp > 0,
+      ),
+    [map.tokens],
+  );
+  const corpse = useMemo(
+    () => map.tokens.find((tok) => tok.kind === 'ally' && tok.dead && tok.can_revivify),
+    [map.tokens],
+  );
+  const drawableTokens = useMemo(
+    () => (corpse ? [corpse, ...livingTokens] : livingTokens),
+    [corpse, livingTokens],
+  );
+  const pcToken = livingTokens.find((t) => t.kind === 'pc');
+  const activeTurnActorId = dnd?.initiative_order?.find((entry) => entry.active)?.id ?? null;
+  const interactive = Boolean(onPrefillCommand && !busy);
 
-  // Keep the grid and then its selected action list in view inside a short HUD.
-  useLayoutEffect(() => {
-    const section = selectedPos ? actionsRef.current : canvasRef.current;
-    section?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selectedPos]);
+  const visibleCellKeySet = useMemo(
+    () =>
+      new Set(
+        (map.cells ?? [])
+          .filter((c) => c.visibility !== 'seen')
+          .map((c) => `${c.pos[0]},${c.pos[1]}`),
+      ),
+    [map.cells],
+  );
+  const activeSelected =
+    onPrefillCommand && selectedPos && visibleCellKeySet.has(`${selectedPos[0]},${selectedPos[1]}`)
+      ? selectedPos
+      : null;
+
+  const activePreview = useMemo(() => {
+    if (!previewChip || !activeSelected || !pcToken) return null;
+    return computeZeroLeakPreview(map, pcToken.pos, activeSelected, previewChip, dnd);
+  }, [previewChip, activeSelected, pcToken, map, dnd]);
 
   if (!map.cells || map.cells.length === 0) return null;
 
@@ -1190,34 +1226,21 @@ export function TacticalMiniMap({
   const rows = maxY - minY + 1;
   const width = cols * CELL_SIZE + PAD * 2;
   const height = rows * CELL_SIZE + PAD * 2;
+  const scaleFactor = zoomed ? 1.55 : 1.25;
 
   const toRect = (x: number, y: number) => ({
     rx: PAD + (x - minX) * CELL_SIZE,
     ry: PAD + (maxY - y) * CELL_SIZE,
   });
 
-  const livingTokens = map.tokens.filter(
-    (tok) =>
-      tok.kind === 'pc' ||
-      (tok.kind === 'ally' && !tok.dead) ||
-      typeof tok.hp !== 'number' ||
-      tok.hp > 0,
-  );
-  const corpse = map.tokens.find((tok) => tok.kind === 'ally' && tok.dead && tok.can_revivify);
-  const drawableTokens = corpse ? [corpse, ...livingTokens] : livingTokens;
-  const pcToken = livingTokens.find((t) => t.kind === 'pc');
-  const interactive = Boolean(onPrefillCommand && !busy);
-
-  const visibleCellKeySet = new Set(
-    map.cells.filter((c) => c.visibility !== 'seen').map((c) => `${c.pos[0]},${c.pos[1]}`),
-  );
-  const activeSelected =
-    onPrefillCommand && selectedPos && visibleCellKeySet.has(`${selectedPos[0]},${selectedPos[1]}`)
-      ? selectedPos
-      : null;
+  const toCenter = (pos: [number, number]) => {
+    const { rx, ry } = toRect(pos[0], pos[1]);
+    return { cx: rx + CELL_SIZE / 2, cy: ry + CELL_SIZE / 2 };
+  };
 
   const handleSelectCell = (pos: [number, number]) => {
     if (!interactive) return;
+    setPreviewChip(null);
     setSelectedPos((prev) => (prev && prev[0] === pos[0] && prev[1] === pos[1] ? null : pos));
   };
 
@@ -1241,21 +1264,58 @@ export function TacticalMiniMap({
         )
       : null;
 
+  const hasVexed = livingTokens.some((t) => t.vexed);
+  const hasSapped = livingTokens.some((t) => t.sapped);
+  const hasSlowed = livingTokens.some((t) => t.weapon_slowed || t.ray_of_frost_slowed);
+  const hasSilenced = livingTokens.some((t) => t.silenced);
+  const hasHypnotized = livingTokens.some((t) => t.hypnotized);
+  const hasAid = livingTokens.some((t) => (t.aid_bonus ?? 0) > 0);
+  const quickActors = livingTokens.filter((t) => t.kind === 'hostile' || t.kind === 'ally');
+
   return (
     <div
       className={styles.wrap}
       data-testid="dnd-tactical-map"
       aria-label={onPrefillCommand ? '2D 战术态势图（点击可见格快速填入指令）' : '2D 战术态势图'}
     >
-      <div ref={canvasRef} className={styles.canvasBox}>
-        <svg
-          className={styles.svg}
-          width={Math.round(width * 1.25)}
-          height={Math.round(height * 1.25)}
-          viewBox={`0 0 ${width} ${height}`}
-          role="img"
-          aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
-        >
+      <div className={styles.workbench}>
+        <div className={styles.mapCol}>
+          <div className={styles.mapToolbar}>
+            <span className={styles.coordNote}>
+              {pcToken ? `(${pcToken.pos[0]},${pcToken.pos[1]}) · ` : ''}
+              可见 {map.cells.length} 格 · 1格={map.cell_ft}ft
+            </span>
+            {activePreview && (
+              <span
+                className={`${styles.previewBadge} ${styles[`previewBadge_${activePreview.tone}`]}`}
+                data-testid="dnd-map-preview-badge"
+              >
+                <Crosshair size={11} aria-hidden="true" />
+                {activePreview.summary}
+              </span>
+            )}
+            <button
+              type="button"
+              className={styles.zoomBtn}
+              onClick={() => setZoomed((z) => !z)}
+              aria-label={zoomed ? '恢复默认地图缩放' : '放大战术地图'}
+              title={zoomed ? '切换为 1× 适配视图' : '切换为 1.25× 放大视图'}
+              data-testid="dnd-map-zoom-btn"
+            >
+              {zoomed ? <ZoomOut size={13} aria-hidden="true" /> : <ZoomIn size={13} aria-hidden="true" />}
+              <span>{zoomed ? '1×' : '1.25×'}</span>
+            </button>
+          </div>
+
+          <div className={styles.canvasBox}>
+            <svg
+              className={`${styles.svg} ${zoomed ? styles.svgZoomed : ''}`}
+              width={Math.round(width * scaleFactor)}
+              height={Math.round(height * scaleFactor)}
+              viewBox={`0 0 ${width} ${height}`}
+              role="img"
+              aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
+            >
           {/* Floor tiles */}
           {map.cells.map((cell) => {
             const [x, y] = cell.pos;
@@ -1412,6 +1472,52 @@ export function TacticalMiniMap({
                 </rect>
               );
             }),
+          )}
+
+          {/* Zero-leak live AoE / Line / Reach / Move Preview Layer (strictly visible cells) */}
+          {activePreview && (
+            <g className={styles.previewLayer} data-testid="dnd-map-preview-layer">
+              {activePreview.cells.map(([px, py]) => {
+                const { rx, ry } = toRect(px, py);
+                return (
+                  <rect
+                    key={`pv-${px}-${py}`}
+                    x={rx + 1.5}
+                    y={ry + 1.5}
+                    width={CELL_SIZE - 3}
+                    height={CELL_SIZE - 3}
+                    rx={3.5}
+                    className={`${styles.previewCell} ${styles[`preview_${activePreview.tone}`]}`}
+                  />
+                );
+              })}
+              {activePreview.line && (() => {
+                const from = toCenter(activePreview.line.from);
+                const to = toCenter(activePreview.line.to);
+                return (
+                  <line
+                    x1={from.cx}
+                    y1={from.cy}
+                    x2={to.cx}
+                    y2={to.cy}
+                    className={`${styles.previewLine} ${styles[`previewLine_${activePreview.tone}`]} ${
+                      activePreview.line.dashed ? styles.previewLineDashed : ''
+                    }`}
+                  />
+                );
+              })()}
+              {activePreview.targetCell && (() => {
+                const tc = toCenter(activePreview.targetCell);
+                return (
+                  <circle
+                    cx={tc.cx}
+                    cy={tc.cy}
+                    r={11.5}
+                    className={`${styles.previewReticle} ${styles[`previewLine_${activePreview.tone}`]}`}
+                  />
+                );
+              })()}
+            </g>
           )}
 
           {/* Barriers (walls / doors / grates strictly on visible sides) */}
@@ -1576,6 +1682,27 @@ export function TacticalMiniMap({
                         ? styles.tokAllyDown
                         : styles.tokAlly;
 
+              const isLivingCreature =
+                (tok.kind === 'pc' || tok.kind === 'hostile' || tok.kind === 'ally') &&
+                !tok.dead;
+              const showHpBar =
+                isLivingCreature &&
+                typeof tok.hp === 'number' &&
+                typeof tok.max_hp === 'number' &&
+                tok.max_hp > 0;
+              const hpRatio = showHpBar ? Math.max(0, Math.min(1, tok.hp! / tok.max_hp!)) : 0;
+              const hpBarClass =
+                hpRatio <= 0.25
+                  ? styles.tokHpCritical
+                  : hpRatio <= 0.5
+                    ? styles.tokHpWarn
+                    : tok.kind === 'hostile'
+                      ? styles.tokHpHostile
+                      : styles.tokHpFriendly;
+              const isActiveTurn = Boolean(activeTurnActorId && tok.id === activeTurnActorId && !tok.dead);
+              const isSlowed = Boolean(tok.weapon_slowed || tok.ray_of_frost_slowed);
+              const hasAidBonus = (tok.aid_bonus ?? 0) > 0;
+
               return (
                 <g
                   key={`t-${tok.id}`}
@@ -1583,155 +1710,311 @@ export function TacticalMiniMap({
                   data-testid={`dnd-map-token-${tok.id}`}
                   onClick={() => handleSelectCell([x, y])}
                 >
-                  <circle cx={cx} cy={cy} r={9.5} className={circleClass}>
+                  {isActiveTurn && (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={12.8}
+                      className={styles.activeTurnRing}
+                      data-testid={`dnd-map-active-turn-${tok.id}`}
+                    />
+                  )}
+                  <circle cx={cx} cy={cy} r={9.2} className={circleClass}>
                     <title>{tooltip}</title>
                   </circle>
                   {dnd?.hunters_mark_target?.id === tok.id && (
-                    <circle cx={cx} cy={cy} r={11.8} className={styles.markedRing} />
+                    <circle cx={cx} cy={cy} r={11.5} className={styles.markedRing} />
                   )}
                   {dnd?.hex_target?.id === tok.id && (
-                    <circle cx={cx} cy={cy} r={11.8} className={styles.hexRing} />
+                    <circle cx={cx} cy={cy} r={11.5} className={styles.hexRing} />
                   )}
                   {(tok.faerie_fire || tok.starry_wisp_lit) && (
-                    <circle cx={cx} cy={cy} r={12.4} className={styles.faerieFireRing} />
+                    <circle cx={cx} cy={cy} r={12.2} className={styles.faerieFireRing} />
                   )}
                   {tok.concentration && (
-                    <circle cx={cx} cy={cy} r={12.2} className={styles.concRing} />
+                    <circle cx={cx} cy={cy} r={11.9} className={styles.concRing} />
                   )}
                   {tok.bardic_inspiration && (
-                    <circle cx={cx} cy={cy} r={12.2} className={styles.inspRing} />
+                    <circle cx={cx} cy={cy} r={11.9} className={styles.inspRing} />
                   )}
-                  <text x={cx} y={cy + 3.5} className={styles.tokText}>
+                  {tok.silenced && (
+                    <circle cx={cx} cy={cy} r={11.2} className={styles.silencedRing}>
+                      <title>沉默中（禁V/耳聋/免雷鸣）</title>
+                    </circle>
+                  )}
+                  {tok.hypnotized && (
+                    <circle cx={cx} cy={cy} r={12.1} className={styles.hypnotizedRing}>
+                      <title>催眠失能</title>
+                    </circle>
+                  )}
+                  <text x={cx} y={cy + 3.2} className={styles.tokText}>
                     {glyph}
                   </text>
+
+                  {/* Micro HP Bar for living creatures */}
+                  {showHpBar && (
+                    <g className={styles.tokHpGroup} data-testid={`dnd-map-hpbar-${tok.id}`}>
+                      <rect
+                        x={cx - 10}
+                        y={cy + 9.2}
+                        width={20}
+                        height={3}
+                        rx={1.5}
+                        className={styles.tokHpTrack}
+                      />
+                      <rect
+                        x={cx - 10}
+                        y={cy + 9.2}
+                        width={Math.max(1.5, Math.round(20 * hpRatio * 10) / 10)}
+                        height={3}
+                        rx={1.5}
+                        className={hpBarClass}
+                      />
+                    </g>
+                  )}
+
+                  {/* M27 Weapon Mastery & M26 Direct Micro-Badges */}
+                  {tok.vexed && (
+                    <polygon
+                      points={`${cx + 8.5},${cy - 11.2} ${cx + 11.2},${cy - 8.5} ${cx + 8.5},${cy - 5.8} ${cx + 5.8},${cy - 8.5}`}
+                      className={styles.badgeVex}
+                    >
+                      <title>扰乱（下一次攻击优势）</title>
+                    </polygon>
+                  )}
+                  {tok.sapped && (
+                    <circle cx={cx + 8.5} cy={cy + 5.2} r={3.1} className={styles.badgeSap}>
+                      <title>削弱（下一次攻击劣势）</title>
+                    </circle>
+                  )}
+                  {isSlowed && (
+                    <circle cx={cx - 8.5} cy={cy + 5.2} r={3.1} className={styles.badgeSlow}>
+                      <title>减速（移速 -10ft）</title>
+                    </circle>
+                  )}
+                  {hasAidBonus && (
+                    <g className={styles.badgeAid}>
+                      <circle cx={cx - 8.5} cy={cy - 8.5} r={3.3} className={styles.badgeAidBg} />
+                      <line x1={cx - 10.3} y1={cy - 8.5} x2={cx - 6.7} y2={cy - 8.5} className={styles.badgeAidCross} />
+                      <line x1={cx - 8.5} y1={cy - 10.3} x2={cx - 8.5} y2={cy - 6.7} className={styles.badgeAidCross} />
+                      <title>{`援助术 +${tok.aid_bonus} 生命上限`}</title>
+                    </g>
+                  )}
                   {tok.prone && (
-                    <circle cx={cx + 8} cy={cy - 8} r={3.5} className={styles.proneDot}>
+                    <circle
+                      cx={tok.vexed ? cx + 10.5 : cx + 8}
+                      cy={tok.vexed ? cy - 2 : cy - 8}
+                      r={3.2}
+                      className={styles.proneDot}
+                    >
                       <title>倒地（Prone）</title>
                     </circle>
                   )}
                 </g>
               );
             })}
-        </svg>
-      </div>
-
-      {selectedInfo && interactive && onPrefillCommand && (
-        <div ref={actionsRef} className={styles.actionBar} data-testid="dnd-map-action-bar">
-          <div className={styles.actionHead}>
-            <span className={styles.actionTitle}>{selectedInfo.title}</span>
-            <button
-              type="button"
-              className={styles.actionClose}
-              aria-label="收起选格操作"
-              onClick={() => setSelectedPos(null)}
-            >
-              <X size={12} aria-hidden="true" />
-            </button>
+            </svg>
           </div>
-          {selectedInfo.chips.length > 0 ? (
-            <div className={styles.actionChips}>
-              {selectedInfo.chips.map((chip) => (
+        </div>
+
+        <aside className={styles.sideCol} aria-label="选格战术操作与图例">
+          {selectedInfo && interactive && onPrefillCommand ? (
+            <div className={styles.actionBar} data-testid="dnd-map-action-bar">
+              <div className={styles.actionHead}>
+                <span className={styles.actionTitle}>{selectedInfo.title}</span>
                 <button
-                  key={chip.command}
                   type="button"
-                  className={styles.actionChip}
-                  data-testid="dnd-map-action-chip"
-                  disabled={busy}
-                  onClick={() => onPrefillCommand(chip.command)}
-                  title={`填入输入框：${chip.command}`}
+                  className={styles.actionClose}
+                  aria-label="收起选格操作"
+                  onClick={() => {
+                    setPreviewChip(null);
+                    setSelectedPos(null);
+                  }}
                 >
-                  {chip.label}
+                  <X size={14} aria-hidden="true" />
                 </button>
-              ))}
+              </div>
+              {selectedInfo.chips.length > 0 ? (
+                <div className={styles.actionChips}>
+                  {selectedInfo.chips.map((chip) => (
+                    <button
+                      key={chip.command}
+                      type="button"
+                      className={`${styles.actionChip} ${
+                        previewChip?.command === chip.command ? styles.actionChipPreviewing : ''
+                      }`}
+                      data-testid="dnd-map-action-chip"
+                      disabled={busy}
+                      onMouseEnter={() => setPreviewChip(chip)}
+                      onMouseLeave={() =>
+                        setPreviewChip((cur) => (cur?.command === chip.command ? null : cur))
+                      }
+                      onFocus={() => setPreviewChip(chip)}
+                      onBlur={() =>
+                        setPreviewChip((cur) => (cur?.command === chip.command ? null : cur))
+                      }
+                      onClick={() => onPrefillCommand(chip.command)}
+                      title={`填入输入框：${chip.command}`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                selectedInfo.note && (
+                  <div className={styles.actionNote} data-testid="dnd-map-action-note">
+                    {selectedInfo.note}
+                  </div>
+                )
+              )}
+              <p className={styles.previewHint}>
+                悬停或聚焦芯片可实时预览可见范围（严守视野零泄露）
+              </p>
             </div>
           ) : (
-            selectedInfo.note && (
-              <div className={styles.actionNote} data-testid="dnd-map-action-note">
-                {selectedInfo.note}
-              </div>
-            )
+            <div className={styles.idlePanel}>
+              <p className={styles.idleHint}>
+                {interactive
+                  ? '点击左侧任意可见格或下方目标，查看移动、攻击与施法芯片，悬停可实时预览可见 AoE / 触及范围。'
+                  : '当前展示主角视野内可见格网与实体分布。'}
+              </p>
+              {interactive && quickActors.length > 0 && (
+                <div className={styles.quickTargetList}>
+                  {quickActors.slice(0, 6).map((tok) => {
+                    const dist = pcToken
+                      ? chebyshevFt(pcToken.pos, tok.pos, map.cell_ft || 5)
+                      : null;
+                    return (
+                      <button
+                        key={tok.id}
+                        type="button"
+                        className={`${styles.quickTargetBtn} ${
+                          tok.kind === 'hostile' ? styles.quickTargetHostile : styles.quickTargetAlly
+                        }`}
+                        onClick={() => handleSelectCell(tok.pos)}
+                      >
+                        <span>{tok.label}</span>
+                        {typeof tok.hp === 'number' && typeof tok.max_hp === 'number' && (
+                          <span className={styles.quickTargetMeta}>
+                            {tok.hp}/{tok.max_hp}
+                          </span>
+                        )}
+                        {dist !== null && <span className={styles.quickTargetMeta}>{dist}ft</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
-        </div>
-      )}
 
-      <div className={styles.metaBar}>
-        <span className={styles.coordNote}>
-          {pcToken ? `坐标 (${pcToken.pos[0]},${pcToken.pos[1]}) · ` : ''}
-          可见 {map.cells.length} 格 · 1格={map.cell_ft}ft · 上北下南
-          {interactive ? ' · 点击格子填入指令' : ''}
-        </span>
-        <span className={styles.legend}>
-          <i className={styles.legPc} />我
-          {(livingTokens.some((t) => t.kind === 'ally') || Boolean(dnd?.companion)) && (
-            <>
-              <i className={styles.legAlly} />盟
-            </>
-          )}
-          <i className={styles.legHostile} />敌
-          <i className={styles.legObj} />物
-          <i className={styles.legGrease} />油腻
-          {map.areas.some((a) => a.kind === 'web' || a.kind === 'burning_web') && (
-            <>
-              <i className={styles.legWeb} />蛛网
-            </>
-          )}
-          {map.areas.some((a) => a.kind === 'entangle') && (
-            <>
-              <i className={styles.legEntangle} />藤蔓
-            </>
-          )}
-          {map.areas.some((a) => a.kind === 'moonbeam') && (
-            <>
-              <i className={styles.legMoonbeam} />月华
-            </>
-          )}
-          {map.areas.some((a) => a.kind === 'spirit_guardians') && (
-            <>
-              <i className={styles.legSpiritGuardians} />灵体守卫
-            </>
-          )}
-          {livingTokens.some((t) => t.kind === 'trap') && (
-            <>
-              <i className={styles.legTrap} />陷阱
-            </>
-          )}
-          {map.cells.some((c) => Boolean(c.cover_bonus)) && (
-            <>
-              <i className={styles.legCover} />掩体
-            </>
-          )}
-          {map.cells.some((c) => c.hazard === 'ember') && (
-            <>
-              <i className={styles.legEmber} />炉渣
-            </>
-          )}
-          {map.cells.some((c) => c.terrain === 'ice') && (
-            <>
-              <i className={styles.legIce} />冰面
-            </>
-          )}
-          {livingTokens.some((t) => t.kind === 'object' && (t.object_kind === 'brazier' || /火盆|炭盆|墓盆/.test(t.label))) && (
-            <>
-              <i className={styles.legBrazier} />火盆
-            </>
-          )}
-          {map.cells.some((c) => c.light === 'dim') && (
-            <>
-              <i className={styles.legDim} />微光
-            </>
-          )}
-          {map.cells.some((c) => c.light === 'dark') && (
-            <>
-              <i className={styles.legDark} />黑暗
-            </>
-          )}
-          {(map.cells.some((c) => c.obscured) || map.areas.some((a) => a.kind === 'fog_cloud')) && (
-            <>
-              <i className={styles.legObscured} />浓雾
-            </>
-          )}
-          <i className={styles.legDoor} />锁门
-        </span>
+          <div className={styles.metaBar}>
+            <span className={styles.legend}>
+              <i className={styles.legPc} />我
+              {(livingTokens.some((t) => t.kind === 'ally') || Boolean(dnd?.companion)) && (
+                <>
+                  <i className={styles.legAlly} />盟
+                </>
+              )}
+              <i className={styles.legHostile} />敌
+              <i className={styles.legObj} />物
+              <i className={styles.legGrease} />油腻
+              {map.areas.some((a) => a.kind === 'web' || a.kind === 'burning_web') && (
+                <>
+                  <i className={styles.legWeb} />蛛网
+                </>
+              )}
+              {map.areas.some((a) => a.kind === 'entangle') && (
+                <>
+                  <i className={styles.legEntangle} />藤蔓
+                </>
+              )}
+              {map.areas.some((a) => a.kind === 'moonbeam') && (
+                <>
+                  <i className={styles.legMoonbeam} />月华
+                </>
+              )}
+              {map.areas.some((a) => a.kind === 'spirit_guardians') && (
+                <>
+                  <i className={styles.legSpiritGuardians} />灵体守卫
+                </>
+              )}
+              {livingTokens.some((t) => t.kind === 'trap') && (
+                <>
+                  <i className={styles.legTrap} />陷阱
+                </>
+              )}
+              {map.cells.some((c) => Boolean(c.cover_bonus)) && (
+                <>
+                  <i className={styles.legCover} />掩体
+                </>
+              )}
+              {map.cells.some((c) => c.hazard === 'ember') && (
+                <>
+                  <i className={styles.legEmber} />炉渣
+                </>
+              )}
+              {map.cells.some((c) => c.terrain === 'ice') && (
+                <>
+                  <i className={styles.legIce} />冰面
+                </>
+              )}
+              {livingTokens.some(
+                (t) => t.kind === 'object' && (t.object_kind === 'brazier' || /火盆|炭盆|墓盆/.test(t.label)),
+              ) && (
+                <>
+                  <i className={styles.legBrazier} />火盆
+                </>
+              )}
+              {map.cells.some((c) => c.light === 'dim') && (
+                <>
+                  <i className={styles.legDim} />微光
+                </>
+              )}
+              {map.cells.some((c) => c.light === 'dark') && (
+                <>
+                  <i className={styles.legDark} />黑暗
+                </>
+              )}
+              {(map.cells.some((c) => c.obscured) || map.areas.some((a) => a.kind === 'fog_cloud')) && (
+                <>
+                  <i className={styles.legObscured} />浓雾
+                </>
+              )}
+              {hasVexed && (
+                <>
+                  <i className={styles.legVex} />扰乱
+                </>
+              )}
+              {hasSapped && (
+                <>
+                  <i className={styles.legSap} />削弱
+                </>
+              )}
+              {hasSlowed && (
+                <>
+                  <i className={styles.legSlow} />减速
+                </>
+              )}
+              {hasSilenced && (
+                <>
+                  <i className={styles.legSilence} />沉默
+                </>
+              )}
+              {hasHypnotized && (
+                <>
+                  <i className={styles.legHypno} />催眠
+                </>
+              )}
+              {hasAid && (
+                <>
+                  <i className={styles.legAid} />援助
+                </>
+              )}
+              <i className={styles.legDoor} />锁门
+            </span>
+          </div>
+        </aside>
       </div>
     </div>
   );

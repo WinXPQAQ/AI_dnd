@@ -36,6 +36,7 @@ import { ModelConfigModal } from './components/ModelConfigModal';
 import { NotebookSidebar } from './components/NotebookSidebar';
 import { DndStatusHud } from './components/dnd5e/DndStatusHud';
 import { PendingReactionBanner } from './components/dnd5e/PendingReactionBanner';
+import { SoftAdjudicationDemo } from './components/dnd5e/SoftAdjudicationDemo';
 import { SceneStatusBar } from './components/SceneStatusBar';
 import { StoryTranscript } from './components/StoryTranscript';
 import styles from './App.module.css';
@@ -54,7 +55,7 @@ function archiveName(place: string) {
   );
 }
 
-function App() {
+function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: () => void }) {
   const {
     session,
     messages,
@@ -538,6 +539,7 @@ function App() {
           onRefreshArchives={refreshArchives}
           onOpenArchivesModal={openArchives}
           onOpenModelsModal={() => setModal('models')}
+          onOpenSoftAdjudicationDemo={onOpenSoftAdjudicationDemo}
         />
         {archiveDialog}
         {modelsDialog}
@@ -820,6 +822,37 @@ function App() {
       {modelsDialog}
     </div>
   );
+}
+
+function App() {
+  const [softDemoOpen, setSoftDemoOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('demo') === 'soft-adjudication';
+  });
+
+  const openSoftAdjudicationDemo = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('demo', 'soft-adjudication');
+      window.history.replaceState({}, '', url.toString());
+    }
+    setSoftDemoOpen(true);
+  }, []);
+
+  const exitSoftAdjudicationDemo = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('demo');
+      window.history.replaceState({}, '', url.toString());
+    }
+    setSoftDemoOpen(false);
+  }, []);
+
+  if (softDemoOpen) {
+    return <SoftAdjudicationDemo onExit={exitSoftAdjudicationDemo} />;
+  }
+
+  return <GameApp onOpenSoftAdjudicationDemo={openSoftAdjudicationDemo} />;
 }
 
 export default App;

@@ -1,0 +1,241 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 19, 30, 0.78);
+  border: 1px solid rgba(214, 178, 102, 0.24);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.capacityBadge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(214, 178, 102, 0.16);
+  border: 1px solid rgba(214, 178, 102, 0.36);
+  color: #f3dba2;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.emptyNote {
+  font-size: 0.73rem;
+  color: #9e9684;
+}
+
+.tagList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tagPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    opacity 320ms ease,
+    transform 320ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.tagExiting {
+  opacity: 0;
+  transform: translateY(-5px) scale(0.92);
+  pointer-events: none;
+}
+
+.tagSelected {
+  box-shadow: 0 0 0 1.5px rgba(247, 217, 139, 0.72);
+}
+
+.kind_illusion_stimulus {
+  background: rgba(114, 92, 224, 0.24);
+  border-color: rgba(167, 139, 250, 0.56);
+  color: #ede9fe;
+}
+
+.kind_illusion_stimulus:hover {
+  background: rgba(114, 92, 224, 0.36);
+}
+
+.kind_social_stance {
+  background: rgba(217, 146, 46, 0.24);
+  border-color: rgba(251, 191, 36, 0.56);
+  color: #fef3c7;
+}
+
+.kind_social_stance:hover {
+  background: rgba(217, 146, 46, 0.36);
+}
+
+.kind_disguise {
+  background: rgba(16, 165, 128, 0.24);
+  border-color: rgba(52, 211, 153, 0.56);
+  color: #d1fae5;
+}
+
+.kind_disguise:hover {
+  background: rgba(16, 165, 128, 0.36);
+}
+
+.kind_clue {
+  background: rgba(168, 124, 72, 0.24);
+  border-color: rgba(214, 178, 124, 0.54);
+  color: #f6ead4;
+}
+
+.kind_clue:hover {
+  background: rgba(168, 124, 72, 0.36);
+}
+
+.concStar {
+  color: #fde047;
+  font-size: 0.72rem;
+  line-height: 1;
+  text-shadow: 0 0 6px rgba(250, 204, 21, 0.75);
+  flex: none;
+}
+
+.tagIcon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  opacity: 0.9;
+}
+
+.tagLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+.tagRemain {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.67rem;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  opacity: 0.9;
+  flex: none;
+}
+
+.evictedNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: #f3cf88;
+}
+
+.detailPopover {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(22, 27, 40, 0.94);
+  border: 1px solid rgba(235, 194, 108, 0.38);
+  color: #efe7d6;
+}
+
+.detailHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detailTitle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: #f8e8be;
+}
+
+.detailConcTag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(167, 139, 250, 0.24);
+  border: 1px solid rgba(196, 181, 253, 0.45);
+  color: #ede9fe;
+  font-size: 0.67rem;
+}
+
+.detailRemain {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  color: #c2b8a4;
+}
+
+.detailClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cfc5b4;
+  cursor: pointer;
+}
+
+.detailClose:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff6dc;
+}
+
+.detailSource {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: #e4dac6;
+}
+
+.detailReadonly {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.71rem;
+  color: #a9a292;
+}
+
+@media (max-width: 600px) {
+  .tagLabel {
+    max-width: 195px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tagPill {
+    transition: none;
+  }
+}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -9,6 +10,7 @@ import {
   Footprints,
   Hand,
   Heart,
+  Info,
   Map as MapIcon,
   Moon,
   Music,
@@ -19,8 +21,10 @@ import {
   Sparkles,
   Swords,
   Users,
+  X,
 } from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
+import { resolveWeaponMasteryMeta } from '../../utils/weaponMastery';
 import { TacticalMiniMap } from './TacticalMiniMap';
 import styles from './DndStatusHud.module.css';
 
@@ -43,6 +47,48 @@ const ABILITY_ZH: Record<string, string> = {
   wis: '感知',
   cha: '魅力',
 };
+
+const DAMAGE_TYPE_ZH: Record<string, string> = {
+  bludgeoning: '钝击',
+  slashing: '挥砍',
+  piercing: '穿刺',
+  fire: '火焰',
+  cold: '寒冷',
+  lightning: '闪电',
+  thunder: '雷鸣',
+  acid: '强酸',
+  poison: '毒素',
+  necrotic: '黯蚀',
+  radiant: '光耀',
+  psychic: '心灵',
+  force: '力场',
+};
+
+const WEAPON_NAME_ZH: Record<string, string> = {
+  quarterstaff: '橡木长棍',
+  longsword: '长剑',
+  shortsword: '短剑',
+  greataxe: '巨斧',
+  handaxe: '手斧',
+  dagger: '匕首',
+  mace: '钉头锤',
+  javelin: '标枪',
+  longbow: '长弓',
+  shortbow: '短弓',
+  glaive: '长柄刀',
+};
+
+function formatWeaponName(w: { id: string; name: string }): string {
+  if (/^[a-z0-9_ -]+$/i.test(w.name.trim())) {
+    return WEAPON_NAME_ZH[w.id.toLowerCase()] ?? WEAPON_NAME_ZH[w.name.trim().toLowerCase()] ?? w.name;
+  }
+  return w.name;
+}
+
+function formatDamageType(dtype?: string): string {
+  if (!dtype) return '';
+  return DAMAGE_TYPE_ZH[dtype.toLowerCase()] ?? dtype;
+}
 
 function abilityMod(score: number): string {
   const m = Math.floor((score - 10) / 2);
@@ -80,6 +126,8 @@ export function DndStatusHud({
 }: DndStatusHudProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [drawerDetailsExpanded, setDrawerDetailsExpanded] = useState(false);
+
   const {
     actor,
     economy,
@@ -135,264 +183,390 @@ export function DndStatusHud({
       )
     : [];
 
+  const hasEffectsContent = Boolean(
+    concentration ||
+      summons.length > 0 ||
+      conditions.length > 0 ||
+      visibleFeatures.length > 0 ||
+      hit_dice ||
+      ready_action ||
+      dnd.raging ||
+      dnd.reckless_active ||
+      dnd.frenzy_available ||
+      dnd.sacred_weapon_active ||
+      dnd.shield_of_faith ||
+      dnd.hunters_mark_target ||
+      dnd.can_move_hunters_mark ||
+      dnd.longstrider ||
+      dnd.pact_magic ||
+      dnd.hex_target ||
+      dnd.can_move_hex ||
+      dnd.focus_points ||
+      dnd.innate_sorcery ||
+      dnd.sorcery_points ||
+      dnd.bardic_inspiration ||
+      (dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0) ||
+      dnd.wild_shape_uses ||
+      dnd.wild_shape_form ||
+      dnd.shillelagh ||
+      dnd.moonbeam ||
+      dnd.spirit_guardians ||
+      dnd.hasted ||
+      dnd.haste_lethargy ||
+      dnd.silenced ||
+      dnd.aid ||
+      dnd.sapped ||
+      dnd.weapon_slowed ||
+      dnd.vex_target ||
+      dnd.death_save_tally ||
+      dnd.stable ||
+      dnd.attunement ||
+      (dnd.feats && dnd.feats.length > 0),
+  );
+
+  const isMapVisible = mapOpen && hasTacticalMap && Boolean(tactical_map);
+  const isSheetVisible = sheetOpen && hasSheetDetails;
+  const drawerOpen = isMapVisible || isSheetVisible;
+  const hasSecondaryDetails = Boolean(objective || dnd.companion || hasEffectsContent);
+  const showSecondaryDetails = !drawerOpen || drawerDetailsExpanded;
+
+  const toggleMap = () => {
+    setMapOpen((open) => {
+      const next = !open;
+      if (next) {
+        setSheetOpen(false);
+        setDrawerDetailsExpanded(false);
+      }
+      return next;
+    });
+  };
+
+  const toggleSheet = () => {
+    setSheetOpen((open) => {
+      const next = !open;
+      if (next) {
+        setMapOpen(false);
+        setDrawerDetailsExpanded(false);
+      }
+      return next;
+    });
+  };
+
+  const companionHpPct =
+    dnd.companion &&
+    typeof dnd.companion.hp === 'number' &&
+    typeof dnd.companion.max_hp === 'number' &&
+    dnd.companion.max_hp > 0
+      ? Math.max(0, Math.min(100, (dnd.companion.hp / dnd.companion.max_hp) * 100))
+      : 0;
+  const companionLowHp =
+    dnd.companion &&
+    typeof dnd.companion.hp === 'number' &&
+    typeof dnd.companion.max_hp === 'number' &&
+    dnd.companion.hp > 0 &&
+    dnd.companion.hp / Math.max(1, dnd.companion.max_hp) <= 0.4;
+  const companionDown = Boolean(
+    dnd.companion && typeof dnd.companion.hp === 'number' && dnd.companion.hp <= 0 && !dnd.companion.dead,
+  );
+
   return (
     <section
       className={styles.hud}
       aria-label="D&D 5e 角色与战术状态"
       data-testid="dnd-status-hud"
+      data-drawer-open={drawerOpen ? 'true' : undefined}
     >
-      <div className={styles.topRow}>
-        <div className={styles.identity}>
-          <strong className={styles.name}>{actor.name}</strong>
-          <span className={styles.classMeta}>
-            {actor.class_name ? `${actor.class_name} Lv.${actor.level}` : `Lv.${actor.level}`}
-          </span>
-          <span className={styles.modeTag} data-mode={dnd.mode}>
-            {isTurnBased ? (
-              <>
-                <Swords size={11} aria-hidden="true" />
-                {encounter_label ? `${encounter_label}` : '回合制'}
-                {dnd.round ? ` · R${dnd.round}` : ''}
-              </>
-            ) : (
-              '探索模式'
+      <div className={styles.stickyHeader} data-testid="dnd-hud-sticky-header">
+        <div className={styles.topRow}>
+          <div className={styles.identity}>
+            <strong className={styles.name}>{actor.name}</strong>
+            <span className={styles.classMeta}>
+              {actor.class_name ? `${actor.class_name} Lv.${actor.level}` : `Lv.${actor.level}`}
+            </span>
+            <span className={styles.modeTag} data-mode={dnd.mode}>
+              {isTurnBased ? (
+                <>
+                  <Swords size={11} aria-hidden="true" />
+                  {encounter_label ? `${encounter_label}` : '回合制'}
+                  {dnd.round ? ` · R${dnd.round}` : ''}
+                </>
+              ) : (
+                '探索模式'
+              )}
+            </span>
+            {!isTurnBased && encounter_status === 'paused' && (
+              <span
+                className={styles.encounterBadge}
+                data-status="paused"
+                data-testid="dnd-encounter-badge"
+                title="当前遇敌已暂停，先攻与位次保留"
+              >
+                <PauseCircle size={11} aria-hidden="true" />
+                {encounter_label ? `${encounter_label} · 暂停` : '遇敌暂停'}
+              </span>
             )}
-          </span>
-          {!isTurnBased && encounter_status === 'paused' && (
-            <span
-              className={styles.encounterBadge}
-              data-status="paused"
-              data-testid="dnd-encounter-badge"
-              title="当前遇敌已暂停，先攻与位次保留"
-            >
-              <PauseCircle size={11} aria-hidden="true" />
-              {encounter_label ? `${encounter_label} · 暂停` : '遇敌暂停'}
-            </span>
-          )}
-          {!isTurnBased && encounter_status === 'ended' && !defeated && (
-            <span
-              className={styles.encounterBadge}
-              data-status={withdrew ? 'retreated' : 'ended'}
-              data-testid="dnd-encounter-badge"
-              title={withdrew ? '已脱离上一场遭遇' : '上一场遇敌已清场结束'}
-            >
-              {!withdrew && <CheckCircle2 size={11} aria-hidden="true" />}
-              {encounter_label ? `${encounter_label} · ` : '本场'}
-              {withdrew ? '已脱战' : '已清场'}
-            </span>
-          )}
-          <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
-        </div>
+            {!isTurnBased && encounter_status === 'ended' && !defeated && (
+              <span
+                className={styles.encounterBadge}
+                data-status={withdrew ? 'retreated' : 'ended'}
+                data-testid="dnd-encounter-badge"
+                title={withdrew ? '已脱离上一场遭遇' : '上一场遇敌已清场结束'}
+              >
+                {!withdrew && <CheckCircle2 size={11} aria-hidden="true" />}
+                {encounter_label ? `${encounter_label} · ` : '本场'}
+                {withdrew ? '已脱战' : '已清场'}
+              </span>
+            )}
+            <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
+            {drawerOpen && hasSecondaryDetails && (
+              <button
+                type="button"
+                className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
+                  drawerDetailsExpanded ? styles.toggleActive : ''
+                }`}
+                onClick={() => setDrawerDetailsExpanded((v) => !v)}
+                aria-expanded={drawerDetailsExpanded}
+                data-testid="dnd-hud-details-toggle-mobile"
+                title="展开或收起当前目标、战友与状态明细"
+              >
+                <span>{drawerDetailsExpanded ? '收起' : '详情'}</span>
+                {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+          </div>
 
-        <div className={styles.vitals}>
-          <div
-            className={styles.hpWrap}
-            title={
-              reduction > 0
-                ? `生命值 ${actor.hp}/${actor.max_hp} · ${lossTitle}`
-                : `生命值 ${actor.hp}/${actor.max_hp}`
-            }
-          >
-            <Heart size={12} className={styles.hpIcon} aria-hidden="true" />
-            <div className={styles.hpTrack}>
-              <div className={styles.hpFill} style={{ width: `${hpPct}%` }} />
+          <div className={styles.vitals}>
+            <div
+              className={styles.hpWrap}
+              title={
+                reduction > 0
+                  ? `生命值 ${actor.hp}/${actor.max_hp} · ${lossTitle}`
+                  : `生命值 ${actor.hp}/${actor.max_hp}`
+              }
+            >
+              <Heart size={12} className={styles.hpIcon} aria-hidden="true" />
+              <div className={styles.hpTrack}>
+                <div
+                  className={`${styles.hpFill} ${hpPct <= 30 ? styles.hpFillLow : ''}`}
+                  style={{ width: `${hpPct}%` }}
+                />
+              </div>
+              <span className={styles.hpText}>
+                {actor.hp}/{actor.max_hp}
+                {actor.temp_hp ? ` (+${actor.temp_hp})` : ''}
+              </span>
             </div>
-            <span className={styles.hpText}>
-              {actor.hp}/{actor.max_hp}
-              {actor.temp_hp ? ` (+${actor.temp_hp})` : ''}
+            {reduction > 0 && (
+              <span
+                className={styles.rageBadge}
+                data-testid="dnd-hp-reduction"
+                title={lossTitle}
+              >
+                {lossLabel}（{dead ? '已死亡' : '长休复原'}）
+              </span>
+            )}
+            {aidBonus > 0 && (
+              <span
+                className={styles.rangerBadge}
+                data-testid="dnd-hp-aid-bonus"
+                title={`援助术：生命上限与当前生命 +${aidBonus}${typeof actor.aid_remaining_sec === 'number' ? `（剩余 ${Math.ceil(actor.aid_remaining_sec / 60)} 分钟）` : ''}`}
+              >
+                援助 +{aidBonus}
+              </span>
+            )}
+
+            <span className={styles.statBadge} title="护甲等级 AC">
+              <Shield size={12} aria-hidden="true" />
+              AC {actor.ac}
             </span>
+
+            {typeof actor.spell_save_dc === 'number' && (
+              <span className={styles.statBadge} title="法术豁免难度 DC">
+                <Sparkles size={12} aria-hidden="true" />
+                DC {actor.spell_save_dc}
+              </span>
+            )}
+
+            {hasTacticalMap && (
+              <button
+                type="button"
+                className={`${styles.sheetToggle} ${isMapVisible ? styles.toggleActive : ''}`}
+                onClick={toggleMap}
+                aria-expanded={isMapVisible}
+                data-testid="dnd-map-toggle"
+              >
+                <MapIcon size={13} aria-hidden="true" />
+                <span>战术图</span>
+                {isMapVisible ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+
+            {hasSheetDetails && (
+              <button
+                type="button"
+                className={`${styles.sheetToggle} ${isSheetVisible ? styles.toggleActive : ''}`}
+                onClick={toggleSheet}
+                aria-expanded={isSheetVisible}
+                data-testid="dnd-sheet-toggle"
+              >
+                <BookOpen size={13} aria-hidden="true" />
+                <span>角色卡</span>
+                {isSheetVisible ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+
+            {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
+              <button
+                type="button"
+                className={styles.endTurnBtn}
+                disabled={busy}
+                onClick={onEndTurn}
+                data-testid="dnd-end-turn-btn"
+              >
+                <SkipForward size={13} aria-hidden="true" />
+                {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
+              </button>
+            )}
           </div>
-          {reduction > 0 && (
+        </div>
+
+        <div className={styles.resourceRow}>
+          <div className={styles.economyGroup} aria-label="行动经济">
             <span
-              className={styles.rageBadge}
-              data-testid="dnd-hp-reduction"
-              title={lossTitle}
+              className={`${styles.pip} ${economy.action ? styles.pipAction : styles.pipSpent}`}
+              title={economy.action ? '动作可用' : '动作已消耗'}
             >
-              {lossLabel}（{dead ? '已死亡' : '长休复原'}）
+              动作
             </span>
-          )}
-          {aidBonus > 0 && (
+            {economy.extra_action && (
+              <span
+                className={`${styles.pip} ${styles.pipExtra}`}
+                title="动作如潮额外动作（SRD 5.2.1：不可用于 Magic 动作）"
+                data-testid="dnd-extra-action-pip"
+              >
+                额外动作
+              </span>
+            )}
+            {economy.haste_action && (
+              <span
+                className={`${styles.pip} ${styles.pipExtra}`}
+                title="加速术受限动作（SRD 5.2.1：仅限单次武器/徒手攻击、疾走、撤离、躲藏或 Utilize，不可施法）"
+                data-testid="dnd-haste-action-pip"
+              >
+                加速动作
+              </span>
+            )}
+            {typeof economy.attack_action_remaining === 'number' && economy.attack_action_remaining > 0 && (
+              <span
+                className={`${styles.pip} ${styles.pipExtra}`}
+                title={`额外攻击：本 Attack 动作还剩 ${economy.attack_action_remaining} 次武器/徒手攻击（中间可移动或切换目标）`}
+                data-testid="dnd-extra-attack-pip"
+              >
+                余 {economy.attack_action_remaining} 击
+              </span>
+            )}
+            {economy.nick_attack && (
+              <span
+                className={`${styles.pip} ${styles.pipExtra}`}
+                title="武器精通·迅击：本回合可用另一把匕首追加 1 次攻击（不消耗附赠动作，与轻型副手共享每回合一次）"
+                data-testid="dnd-nick-attack-pip"
+              >
+                迅击可用
+              </span>
+            )}
+            {economy.light_offhand_attack && !economy.nick_attack && (
+              <span
+                className={`${styles.pip} ${styles.pipBonus}`}
+                title="轻型副手攻击：本回合可消耗附赠动作以另一件轻型武器追加 1 次攻击"
+                data-testid="dnd-light-offhand-pip"
+              >
+                副手可用
+              </span>
+            )}
             <span
-              className={styles.rangerBadge}
-              data-testid="dnd-hp-aid-bonus"
-              title={`援助术：生命上限与当前生命 +${aidBonus}${typeof actor.aid_remaining_sec === 'number' ? `（剩余 ${Math.ceil(actor.aid_remaining_sec / 60)} 分钟）` : ''}`}
+              className={`${styles.pip} ${economy.bonus_action ? styles.pipBonus : styles.pipSpent}`}
+              title={economy.bonus_action ? '附赠动作可用' : '附赠动作已消耗'}
             >
-              援助 +{aidBonus}
+              附赠
             </span>
-          )}
-
-          <span className={styles.statBadge} title="护甲等级 AC">
-            <Shield size={12} aria-hidden="true" />
-            AC {actor.ac}
-          </span>
-
-          {typeof actor.spell_save_dc === 'number' && (
-            <span className={styles.statBadge} title="法术豁免难度 DC">
-              <Sparkles size={12} aria-hidden="true" />
-              DC {actor.spell_save_dc}
+            <span
+              className={`${styles.pip} ${economy.reaction ? styles.pipReaction : styles.pipSpent}`}
+              title={economy.reaction ? '反应可用' : '反应已消耗'}
+            >
+              反应
             </span>
-          )}
+            <span className={styles.moveBadge} title="剩余移动力">
+              <Footprints size={12} aria-hidden="true" />
+              {economy.movement_remaining_ft}ft
+            </span>
+            {economy.leveled_slot_used_this_turn && (
+              <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已消耗法术位施法">
+                本回已耗环位
+              </span>
+            )}
+            {economy.quickened_used_this_turn && !economy.leveled_slot_used_this_turn && (
+              <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已用瞬发超魔，不可再施放 1 环及以上法术">
+                本回已瞬发
+              </span>
+            )}
+          </div>
 
-          {hasTacticalMap && (
-            <button
-              type="button"
-              className={`${styles.sheetToggle} ${mapOpen ? styles.toggleActive : ''}`}
-              onClick={() => setMapOpen((open) => !open)}
-              aria-expanded={mapOpen}
-              data-testid="dnd-map-toggle"
-            >
-              <MapIcon size={12} aria-hidden="true" />
-              战术图
-              {mapOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            </button>
-          )}
+          <div className={styles.resourceRight}>
+            {slotLevels.length > 0 && (
+              <div className={styles.slotsGroup} aria-label="法术位">
+                {slotLevels.map((lvl) => {
+                  const tier = spell_slots[lvl];
+                  const created = dnd.created_spell_slots?.[lvl] ?? 0;
+                  const dotCount = Math.max(tier.max, tier.current);
+                  return (
+                    <span
+                      key={lvl}
+                      className={styles.slotTier}
+                      title={`${lvl} 环法术位：${tier.current}/${tier.max}${created > 0 ? `（含 ${created} 个魔力之源临时位）` : ''}`}
+                    >
+                      <span className={styles.slotLvl}>
+                        {lvl}环{created > 0 ? `+${created}` : ''}
+                      </span>
+                      <span className={styles.slotDots} aria-hidden="true">
+                        {Array.from({ length: dotCount }).map((_, i) => (
+                          <i
+                            key={i}
+                            className={i < tier.current ? styles.dotFull : styles.dotEmpty}
+                          />
+                        ))}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
-          {hasSheetDetails && (
-            <button
-              type="button"
-              className={styles.sheetToggle}
-              onClick={() => setSheetOpen((open) => !open)}
-              aria-expanded={sheetOpen}
-              data-testid="dnd-sheet-toggle"
-            >
-              <BookOpen size={12} aria-hidden="true" />
-              角色卡
-              {sheetOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            </button>
-          )}
-
-          {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
-            <button
-              type="button"
-              className={styles.endTurnBtn}
-              disabled={busy}
-              onClick={onEndTurn}
-              data-testid="dnd-end-turn-btn"
-            >
-              <SkipForward size={12} aria-hidden="true" />
-              {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
-            </button>
-          )}
+            {drawerOpen && hasSecondaryDetails && (
+              <button
+                type="button"
+                className={`${styles.detailsToggleBtn} ${styles.detailsToggleDesktop} ${
+                  drawerDetailsExpanded ? styles.toggleActive : ''
+                }`}
+                onClick={() => setDrawerDetailsExpanded((v) => !v)}
+                aria-expanded={drawerDetailsExpanded}
+                data-testid="dnd-hud-details-toggle"
+                title="展开或收起当前目标、战友与状态明细"
+              >
+                <span>{drawerDetailsExpanded ? '收起状态' : '战友/状态'}</span>
+                {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className={styles.resourceRow}>
-        <div className={styles.economyGroup} aria-label="行动经济">
-          <span
-            className={`${styles.pip} ${economy.action ? styles.pipAction : styles.pipSpent}`}
-            title={economy.action ? '动作可用' : '动作已消耗'}
-          >
-            动作
-          </span>
-          {economy.extra_action && (
-            <span
-              className={`${styles.pip} ${styles.pipExtra}`}
-              title="动作如潮额外动作（SRD 5.2.1：不可用于 Magic 动作）"
-              data-testid="dnd-extra-action-pip"
-            >
-              额外动作
-            </span>
-          )}
-          {economy.haste_action && (
-            <span
-              className={`${styles.pip} ${styles.pipExtra}`}
-              title="加速术受限动作（SRD 5.2.1：仅限单次武器/徒手攻击、疾走、撤离、躲藏或 Utilize，不可施法）"
-              data-testid="dnd-haste-action-pip"
-            >
-              加速动作
-            </span>
-          )}
-          {typeof economy.attack_action_remaining === 'number' && economy.attack_action_remaining > 0 && (
-            <span
-              className={`${styles.pip} ${styles.pipExtra}`}
-              title={`额外攻击：本 Attack 动作还剩 ${economy.attack_action_remaining} 次武器/徒手攻击（中间可移动或切换目标）`}
-              data-testid="dnd-extra-attack-pip"
-            >
-              余 {economy.attack_action_remaining} 击
-            </span>
-          )}
-          {economy.nick_attack && (
-            <span
-              className={`${styles.pip} ${styles.pipExtra}`}
-              title="武器精通·迅击：本回合可用另一把匕首追加 1 次攻击（不消耗附赠动作，与轻型副手共享每回合一次）"
-              data-testid="dnd-nick-attack-pip"
-            >
-              迅击可用
-            </span>
-          )}
-          {economy.light_offhand_attack && !economy.nick_attack && (
-            <span
-              className={`${styles.pip} ${styles.pipBonus}`}
-              title="轻型副手攻击：本回合可消耗附赠动作以另一件轻型武器追加 1 次攻击"
-              data-testid="dnd-light-offhand-pip"
-            >
-              副手可用
-            </span>
-          )}
-          <span
-            className={`${styles.pip} ${economy.bonus_action ? styles.pipBonus : styles.pipSpent}`}
-            title={economy.bonus_action ? '附赠动作可用' : '附赠动作已消耗'}
-          >
-            附赠
-          </span>
-          <span
-            className={`${styles.pip} ${economy.reaction ? styles.pipReaction : styles.pipSpent}`}
-            title={economy.reaction ? '反应可用' : '反应已消耗'}
-          >
-            反应
-          </span>
-          <span className={styles.moveBadge} title="剩余移动力">
-            <Footprints size={12} aria-hidden="true" />
-            {economy.movement_remaining_ft}ft
-          </span>
-          {economy.leveled_slot_used_this_turn && (
-            <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已消耗法术位施法">
-              本回已耗环位
-            </span>
-          )}
-          {economy.quickened_used_this_turn && !economy.leveled_slot_used_this_turn && (
-            <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已用瞬发超魔，不可再施放 1 环及以上法术">
-              本回已瞬发
-            </span>
-          )}
-        </div>
-
-        {slotLevels.length > 0 && (
-          <div className={styles.slotsGroup} aria-label="法术位">
-            {slotLevels.map((lvl) => {
-              const tier = spell_slots[lvl];
-              const created = dnd.created_spell_slots?.[lvl] ?? 0;
-              const dotCount = Math.max(tier.max, tier.current);
-              return (
-                <span
-                  key={lvl}
-                  className={styles.slotTier}
-                  title={`${lvl} 环法术位：${tier.current}/${tier.max}${created > 0 ? `（含 ${created} 个魔力之源临时位）` : ''}`}
-                >
-                  <span className={styles.slotLvl}>
-                    {lvl}环{created > 0 ? `+${created}` : ''}
-                  </span>
-                  <span className={styles.slotDots} aria-hidden="true">
-                    {Array.from({ length: dotCount }).map((_, i) => (
-                      <i
-                        key={i}
-                        className={i < tier.current ? styles.dotFull : styles.dotEmpty}
-                      />
-                    ))}
-                  </span>
-                </span>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {objective && (
+      {showSecondaryDetails && objective && (
         <div
           className={styles.objectiveRow}
           data-status={objective.kind === 'defeat' ? 'failed' : objective.status}
           data-testid="dnd-objective-bar"
           aria-label="当前冒险目标"
+          title={objective.label}
         >
           {objective.status === 'completed' ? (
             <CheckCircle2 size={12} className={styles.objectiveIconDone} aria-hidden="true" />
@@ -423,9 +597,7 @@ export function DndStatusHud({
           >
             <span className={styles.levelUpLabel}>
               <Sparkles size={12} aria-hidden="true" />
-              <strong>
-                里程碑达成 · 可升至 {targetLvl} 级
-              </strong>
+              <strong>里程碑达成 · 可升至 {targetLvl} 级</strong>
               {isLv5 ? (
                 <span className={styles.levelUpHint}>
                   {dnd.level_up_info?.summary || '熟练加值 +3 · Tier-2 职业特性与戏法/环位跃升'}
@@ -489,9 +661,9 @@ export function DndStatusHud({
         );
       })()}
 
-      {dnd.companion && (
+      {showSecondaryDetails && dnd.companion && (
         <div
-          className={styles.companionRow}
+          className={`${styles.companionRow} ${companionDown ? styles.companionRowDanger : ''}`}
           data-testid="dnd-companion-bar"
           aria-label="同行战友状态"
         >
@@ -539,18 +711,38 @@ export function DndStatusHud({
               {typeof dnd.companion.hp === 'number' && typeof dnd.companion.max_hp === 'number' && (
                 <span
                   className={
-                    dnd.companion.hp <= 0 ? styles.companionDownBadge : styles.companionHp
+                    companionDown ? styles.companionDownBadge : styles.companionHpWrap
                   }
                   data-testid="dnd-companion-hp"
                   title={
                     (dnd.companion.max_hp_reduction ?? 0) > 0
                       ? `生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}（原上限 ${dnd.companion.normal_max_hp ?? dnd.companion.max_hp + (dnd.companion.max_hp_reduction ?? 0)}，上限削减 -${dnd.companion.max_hp_reduction}，长休恢复）`
-                      : undefined
+                      : `战友生命值 ${dnd.companion.hp}/${dnd.companion.max_hp}`
                   }
                 >
-                  <Heart size={11} aria-hidden="true" />
-                  {dnd.companion.hp}/{dnd.companion.max_hp}
-                  {(dnd.companion.temp_hp ?? 0) > 0 ? ` (+${dnd.companion.temp_hp})` : ''}
+                  <Heart size={11} className={styles.companionHeartIcon} aria-hidden="true" />
+                  <span className={styles.companionHpTrack} aria-hidden="true">
+                    <span
+                      className={`${styles.companionHpFill} ${
+                        companionDown
+                          ? styles.companionHpFillDown
+                          : companionLowHp
+                            ? styles.companionHpFillWarn
+                            : ''
+                      }`}
+                      style={{ width: `${companionHpPct}%` }}
+                    />
+                  </span>
+                  <span className={styles.companionHpText}>
+                    {dnd.companion.hp}/{dnd.companion.max_hp}
+                    {(dnd.companion.temp_hp ?? 0) > 0 ? ` (+${dnd.companion.temp_hp})` : ''}
+                  </span>
+                </span>
+              )}
+              {companionDown && (
+                <span className={styles.companionRescuePulse} data-testid="dnd-companion-rescue-alert">
+                  <AlertTriangle size={11} aria-hidden="true" />
+                  需救援！
                 </span>
               )}
               {(dnd.companion.max_hp_reduction ?? 0) > 0 && (
@@ -598,7 +790,7 @@ export function DndStatusHud({
               {dnd.companion.conditions && dnd.companion.conditions.length > 0 && (
                 <span className={styles.companionCond}>
                   {dnd.companion.conditions
-                    .map((id) => dnd.companion?.silenced && id === 'deafened' ? '耳聋' : id)
+                    .map((id) => (dnd.companion?.silenced && id === 'deafened' ? '耳聋' : id))
                     .join('·')}
                 </span>
               )}
@@ -687,6 +879,7 @@ export function DndStatusHud({
                     key={opt.id}
                     type="button"
                     className={`${styles.stanceBtn} ${isActive ? styles.stanceBtnActive : ''}`}
+                    data-stance={opt.id}
                     data-testid={`dnd-companion-stance-${opt.id}`}
                     aria-pressed={isActive}
                     disabled={!stanceAllowed || isActive}
@@ -702,44 +895,7 @@ export function DndStatusHud({
         </div>
       )}
 
-      {(concentration ||
-        summons.length > 0 ||
-        conditions.length > 0 ||
-        visibleFeatures.length > 0 ||
-        hit_dice ||
-        ready_action ||
-        dnd.raging ||
-        dnd.reckless_active ||
-        dnd.frenzy_available ||
-        dnd.sacred_weapon_active ||
-        dnd.shield_of_faith ||
-        dnd.hunters_mark_target ||
-        dnd.can_move_hunters_mark ||
-        dnd.longstrider ||
-        dnd.pact_magic ||
-        dnd.hex_target ||
-        dnd.can_move_hex ||
-        dnd.focus_points ||
-        dnd.innate_sorcery ||
-        dnd.sorcery_points ||
-        dnd.bardic_inspiration ||
-        (dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0) ||
-        dnd.wild_shape_uses ||
-        dnd.wild_shape_form ||
-        dnd.shillelagh ||
-        dnd.moonbeam ||
-        dnd.spirit_guardians ||
-        dnd.hasted ||
-        dnd.haste_lethargy ||
-        dnd.silenced ||
-        dnd.aid ||
-        dnd.sapped ||
-        dnd.weapon_slowed ||
-        dnd.vex_target ||
-        dnd.death_save_tally ||
-        dnd.stable ||
-        dnd.attunement ||
-        (dnd.feats && dnd.feats.length > 0)) && (
+      {showSecondaryDetails && hasEffectsContent && (
         <div className={styles.effectsRow}>
           {dnd.attunement && (
             <span
@@ -1134,7 +1290,7 @@ export function DndStatusHud({
         </div>
       )}
 
-      {mapOpen && hasTacticalMap && tactical_map && (
+      {isMapVisible && tactical_map && (
         <TacticalMiniMap
           map={tactical_map}
           dnd={dnd}
@@ -1147,176 +1303,257 @@ export function DndStatusHud({
         />
       )}
 
-      {sheetOpen && hasSheetDetails && (
+      {isSheetVisible && (
         <div className={styles.sheetDrawer} data-testid="dnd-sheet-drawer">
-          {actor.abilities && (
-            <div className={styles.abilityGrid}>
-              {(
-                [
-                  ['力量', actor.abilities.str],
-                  ['敏捷', actor.abilities.dex],
-                  ['体质', actor.abilities.con],
-                  ['智力', actor.abilities.int],
-                  ['感知', actor.abilities.wis],
-                  ['魅力', actor.abilities.cha],
-                ] as const
-              ).map(([label, score]) => (
-                <div key={label} className={styles.abilityCell}>
-                  <span className={styles.abilityLabel}>{label}</span>
-                  <strong>{score}</strong>
-                  <span className={styles.abilityMod}>{abilityMod(score)}</span>
+          <div className={styles.sheetHeader}>
+            <span className={styles.sheetTitle}>
+              <BookOpen size={13} aria-hidden="true" />
+              <strong>{actor.name} · 角色卡</strong>
+              <span className={styles.sheetRuleset}>{dnd.ruleset_id}</span>
+            </span>
+            <button
+              type="button"
+              className={styles.sheetCloseBtn}
+              onClick={() => setSheetOpen(false)}
+              aria-label="收起角色卡"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div className={styles.sheetDrawerBody}>
+            {actor.abilities && (
+              <div className={styles.abilityGrid}>
+                {(
+                  [
+                    ['力量', actor.abilities.str],
+                    ['敏捷', actor.abilities.dex],
+                    ['体质', actor.abilities.con],
+                    ['智力', actor.abilities.int],
+                    ['感知', actor.abilities.wis],
+                    ['魅力', actor.abilities.cha],
+                  ] as const
+                ).map(([label, score]) => (
+                  <div key={label} className={styles.abilityCell}>
+                    <span className={styles.abilityLabel}>{label}</span>
+                    <strong>{score}</strong>
+                    <span className={styles.abilityMod}>{abilityMod(score)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {actor.weapons && actor.weapons.length > 0 && (
+              <div className={styles.weaponSection} data-testid="dnd-sheet-weapons-section">
+                <div className={styles.weaponSectionHead}>
+                  <span className={styles.sheetKey}>
+                    <Swords size={12} aria-hidden="true" />
+                    武器装备
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
-          <div className={styles.sheetMetaRows}>
-            {dnd.jack_of_all_trades && (
-              <div className={styles.sheetLine} data-testid="dnd-jack-of-all-trades-row">
-                <span className={styles.sheetKey}>特长</span>
-                <span>万事通（未熟练技能检定 +1 · 察觉/隐匿专精）</span>
-              </div>
-            )}
-            {dnd.feats && dnd.feats.length > 0 && (
-              <div className={styles.sheetLine} data-testid="dnd-sheet-feats-row">
-                <span className={styles.sheetKey}>专长</span>
-                <span>
-                  {dnd.feats.map((f) => (f.summary ? `${f.name}（${f.summary}）` : f.name)).join(' · ')}
-                </span>
-              </div>
-            )}
-            {dnd.attunement && (
-              <div className={styles.sheetLine} data-testid="dnd-sheet-attunement-row">
-                <span className={styles.sheetKey}>
-                  魔法同调 ({dnd.attunement.used}/{dnd.attunement.max})
-                </span>
-                <span>
-                  {dnd.attunement.items.length > 0
-                    ? dnd.attunement.items
-                        .map((it) => `${it.name}${it.summary ? `（${it.summary}）` : ''}${it.active ? '' : '[未生效]'}`)
-                        .join(' · ')
-                    : '暂无已同调物品'}
-                </span>
-                {onPrefillCommand &&
-                  (dnd.magic_items ?? [])
-                    .filter((it) => it.can_attune || it.can_unattune)
-                    .map((it) => (
-                      <button
-                        key={it.id}
-                        type="button"
-                        className={styles.levelUpBtn}
-                        disabled={busy || Boolean(dnd.pending) || defeated}
-                        data-testid={`dnd-sheet-${it.can_unattune ? 'unattune' : 'attune'}-${it.id}`}
-                        onClick={() =>
-                          onPrefillCommand(
-                            it.can_unattune ? `短休并解除同调${it.name}` : `短休并同调${it.name}`,
-                          )
-                        }
+                <div className={styles.weaponGrid}>
+                  {actor.weapons.map((w, idx) => {
+                    const masteryMeta = w.mastered
+                      ? resolveWeaponMasteryMeta(w.mastery, w.mastery_name)
+                      : null;
+                    return (
+                      <div
+                        key={w.instance_id || `${w.id}-${idx}`}
+                        className={`${styles.weaponCard} ${w.magical ? styles.weaponCardMagic : ''}`}
                       >
-                        {it.can_unattune ? `解除同调${it.name}` : `同调${it.name}`}
-                      </button>
-                    ))}
+                        <div className={styles.weaponCardTop}>
+                          <strong className={styles.weaponName}>
+                            {formatWeaponName(w)}
+                            {typeof w.quantity === 'number' ? ` ×${w.quantity}` : ''}
+                          </strong>
+                          {w.magical && !w.name.includes('+1') && (
+                            <span className={styles.weaponMagicPill}>魔法 +1</span>
+                          )}
+                          {w.damage_dice && (
+                            <span className={styles.weaponDice}>
+                              {w.damage_dice}
+                              {w.damage_type ? ` ${formatDamageType(w.damage_type)}` : ''}
+                            </span>
+                          )}
+                        </div>
+                        <div className={styles.weaponMetaTags}>
+                          {typeof w.reach_ft === 'number' && w.reach_ft > 5 && (
+                            <span className={styles.weaponPropTag}>触及 {w.reach_ft}ft</span>
+                          )}
+                          {typeof w.thrown_range_ft === 'number' && (
+                            <span className={styles.weaponPropTag}>
+                              投掷 {w.thrown_range_ft}/{w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft
+                            </span>
+                          )}
+                          {w.light && <span className={styles.weaponPropTag}>轻型</span>}
+                          {w.mastered && w.mastery_name && (
+                            <span
+                              className={`${styles.masteryBadge} ${
+                                masteryMeta ? styles[`mastery_${masteryMeta.tone}`] : ''
+                              }`}
+                              title={masteryMeta ? `${masteryMeta.label}：${masteryMeta.shortDesc}` : w.mastery_name}
+                            >
+                              精通·{w.mastery_name}
+                              {masteryMeta && (
+                                <span className={styles.masteryInlineDesc}> · {masteryMeta.shortDesc}</span>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
-            {dnd.magic_items &&
-              dnd.magic_items.some((it) => it.shield || it.can_equip || it.can_unequip) && (
-                <div className={styles.sheetLine} data-testid="dnd-sheet-shield-row">
-                  <span className={styles.sheetKey}>魔法护具</span>
+
+            {dnd.weapon_masteries && dnd.weapon_masteries.length > 0 && (
+              <div className={styles.masteryPanel} data-testid="dnd-sheet-masteries-row">
+                <div className={styles.masteryPanelHead}>
+                  <span className={styles.sheetKey}>
+                    武器精通配置
+                    {typeof dnd.weapon_mastery_cap === 'number'
+                      ? ` (${dnd.weapon_masteries.length}/${dnd.weapon_mastery_cap})`
+                      : ''}
+                  </span>
+                </div>
+                <div className={styles.masteryChipsRow}>
+                  {dnd.weapon_masteries.map((m) => {
+                    const meta = resolveWeaponMasteryMeta(m.mastery, m.mastery_name);
+                    return (
+                      <span
+                        key={`${m.weapon_id}-${m.mastery}`}
+                        className={`${styles.masteryBadge} ${meta ? styles[`mastery_${meta.tone}`] : ''}`}
+                        title={meta ? `${m.weapon_name}（${m.mastery_name}）：${meta.shortDesc}` : `${m.weapon_name}（${m.mastery_name}）`}
+                      >
+                        <strong>{m.weapon_name}</strong>
+                        <span>（{m.mastery_name}）</span>
+                        {meta && <span className={styles.masteryInlineDesc}>· {meta.shortDesc}</span>}
+                      </span>
+                    );
+                  })}
+                </div>
+                {typeof dnd.weapon_mastery_cap === 'number' && dnd.weapon_mastery_cap > 0 && (
+                  <p className={styles.masterySwapHint}>
+                    <Info size={11} aria-hidden="true" />
+                    长休可声明换备武器精通（如「长休并把长剑精通换成巨斧」）
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className={styles.sheetMetaRows}>
+              {dnd.jack_of_all_trades && (
+                <div className={styles.sheetLine} data-testid="dnd-jack-of-all-trades-row">
+                  <span className={styles.sheetKey}>特长</span>
+                  <span>万事通（未熟练技能检定 +1 · 察觉/隐匿专精）</span>
+                </div>
+              )}
+              {dnd.feats && dnd.feats.length > 0 && (
+                <div className={styles.sheetLine} data-testid="dnd-sheet-feats-row">
+                  <span className={styles.sheetKey}>专长</span>
                   <span>
-                    {dnd.magic_items
-                      .filter((it) => it.shield || it.can_equip || it.can_unequip)
-                      .map((it) => `${it.name}（${it.worn ? '已装备' : '未装备'}${it.summary ? ` · ${it.summary}` : ''}）`)
-                      .join(' · ')}
+                    {dnd.feats.map((f) => (f.summary ? `${f.name}（${f.summary}）` : f.name)).join(' · ')}
+                  </span>
+                </div>
+              )}
+              {dnd.attunement && (
+                <div className={styles.sheetLine} data-testid="dnd-sheet-attunement-row">
+                  <span className={styles.sheetKey}>
+                    魔法同调 ({dnd.attunement.used}/{dnd.attunement.max})
+                  </span>
+                  <span>
+                    {dnd.attunement.items.length > 0
+                      ? dnd.attunement.items
+                          .map((it) => `${it.name}${it.summary ? `（${it.summary}）` : ''}${it.active ? '' : '[未生效]'}`)
+                          .join(' · ')
+                      : '暂无已同调物品'}
                   </span>
                   {onPrefillCommand &&
-                    dnd.magic_items
-                      .filter((it) => it.can_equip || it.can_unequip)
+                    (dnd.magic_items ?? [])
+                      .filter((it) => it.can_attune || it.can_unattune)
                       .map((it) => (
                         <button
                           key={it.id}
                           type="button"
                           className={styles.levelUpBtn}
                           disabled={busy || Boolean(dnd.pending) || defeated}
-                          data-testid={`dnd-sheet-${it.can_unequip ? 'unequip' : 'equip'}-${it.id}`}
+                          data-testid={`dnd-sheet-${it.can_unattune ? 'unattune' : 'attune'}-${it.id}`}
                           onClick={() =>
                             onPrefillCommand(
-                              it.can_unequip ? `卸下${it.name}` : `装备${it.name}`,
+                              it.can_unattune ? `短休并解除同调${it.name}` : `短休并同调${it.name}`,
                             )
                           }
                         >
-                          {it.can_unequip ? `卸下${it.name}` : `装备${it.name}`}
+                          {it.can_unattune ? `解除同调${it.name}` : `同调${it.name}`}
                         </button>
                       ))}
                 </div>
               )}
-            {dnd.magic_items &&
-              dnd.magic_items.some((it) => it.wand) && (
-                <div className={styles.sheetLine} data-testid="dnd-sheet-wand-row">
-                  <span className={styles.sheetKey}>充能魔杖</span>
-                  <span>
-                    {dnd.magic_items
-                      .filter((it) => it.wand)
-                      .map(
-                        (it) =>
-                          `${it.name}（充能 ${it.charges ?? 0}/${it.max_charges ?? 7}${it.summary ? ` · ${it.summary}` : ''}）`,
-                      )
-                      .join(' · ')}
-                  </span>
+              {dnd.magic_items &&
+                dnd.magic_items.some((it) => it.shield || it.can_equip || it.can_unequip) && (
+                  <div className={styles.sheetLine} data-testid="dnd-sheet-shield-row">
+                    <span className={styles.sheetKey}>魔法护具</span>
+                    <span>
+                      {dnd.magic_items
+                        .filter((it) => it.shield || it.can_equip || it.can_unequip)
+                        .map((it) => `${it.name}（${it.worn ? '已装备' : '未装备'}${it.summary ? ` · ${it.summary}` : ''}）`)
+                        .join(' · ')}
+                    </span>
+                    {onPrefillCommand &&
+                      dnd.magic_items
+                        .filter((it) => it.can_equip || it.can_unequip)
+                        .map((it) => (
+                          <button
+                            key={it.id}
+                            type="button"
+                            className={styles.levelUpBtn}
+                            disabled={busy || Boolean(dnd.pending) || defeated}
+                            data-testid={`dnd-sheet-${it.can_unequip ? 'unequip' : 'equip'}-${it.id}`}
+                            onClick={() =>
+                              onPrefillCommand(
+                                it.can_unequip ? `卸下${it.name}` : `装备${it.name}`,
+                              )
+                            }
+                          >
+                            {it.can_unequip ? `卸下${it.name}` : `装备${it.name}`}
+                          </button>
+                        ))}
+                  </div>
+                )}
+              {dnd.magic_items &&
+                dnd.magic_items.some((it) => it.wand) && (
+                  <div className={styles.sheetLine} data-testid="dnd-sheet-wand-row">
+                    <span className={styles.sheetKey}>充能魔杖</span>
+                    <span>
+                      {dnd.magic_items
+                        .filter((it) => it.wand)
+                        .map(
+                          (it) =>
+                            `${it.name}（充能 ${it.charges ?? 0}/${it.max_charges ?? 7}${it.summary ? ` · ${it.summary}` : ''}）`,
+                        )
+                        .join(' · ')}
+                    </span>
+                  </div>
+                )}
+              {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
+                <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
+                  <span className={styles.sheetKey}>进阶</span>
+                  <span>{dnd.progression.notes.join(' · ')}</span>
                 </div>
               )}
-            {dnd.weapon_masteries && dnd.weapon_masteries.length > 0 && (
-              <div className={styles.sheetLine} data-testid="dnd-sheet-masteries-row">
-                <span className={styles.sheetKey}>
-                  武器精通
-                  {typeof dnd.weapon_mastery_cap === 'number'
-                    ? ` (${dnd.weapon_masteries.length}/${dnd.weapon_mastery_cap})`
-                    : ''}
-                </span>
-                <span>
-                  {dnd.weapon_masteries
-                    .map((m) => `${m.weapon_name}（${m.mastery_name}）`)
-                    .join(' · ')}
-                </span>
-              </div>
-            )}
-            {dnd.progression?.notes && dnd.progression.notes.length > 0 && (
-              <div className={styles.sheetLine} data-testid="dnd-sheet-progression-row">
-                <span className={styles.sheetKey}>进阶</span>
-                <span>{dnd.progression.notes.join(' · ')}</span>
-              </div>
-            )}
-            {actor.cantrips && actor.cantrips.length > 0 && (
-              <div className={styles.sheetLine}>
-                <span className={styles.sheetKey}>戏法</span>
-                <span>{actor.cantrips.join(' · ')}</span>
-              </div>
-            )}
-            {actor.prepared && actor.prepared.length > 0 && (
-              <div className={styles.sheetLine}>
-                <span className={styles.sheetKey}>已备法术</span>
-                <span>{actor.prepared.join(' · ')}</span>
-              </div>
-            )}
-            {actor.weapons && actor.weapons.length > 0 && (
-              <div className={styles.sheetLine}>
-                <span className={styles.sheetKey}>武器</span>
-                <span>
-                  {actor.weapons
-                    .map((w) => {
-                      const dmg = w.damage_dice ? `${w.name}(${w.damage_dice})` : w.name;
-                      const mag = w.magical && !w.name.includes('+1') ? '[魔法+1]' : '';
-                      const qty = typeof w.quantity === 'number' ? `×${w.quantity}` : '';
-                      const reach = typeof w.reach_ft === 'number' && w.reach_ft > 5 ? `[触及${w.reach_ft}ft]` : '';
-                      const thr =
-                        typeof w.thrown_range_ft === 'number'
-                          ? `[投掷${w.thrown_range_ft}/${w.thrown_long_range_ft ?? w.thrown_range_ft * 3}ft]`
-                          : '';
-                      const mst = w.mastered && w.mastery_name ? `[精通:${w.mastery_name}]` : '';
-                      return `${dmg}${mag}${qty}${reach}${thr}${mst}`;
-                    })
-                    .join(' · ')}
-                </span>
-              </div>
-            )}
+              {actor.cantrips && actor.cantrips.length > 0 && (
+                <div className={styles.sheetLine}>
+                  <span className={styles.sheetKey}>戏法</span>
+                  <span>{actor.cantrips.join(' · ')}</span>
+                </div>
+              )}
+              {actor.prepared && actor.prepared.length > 0 && (
+                <div className={styles.sheetLine}>
+                  <span className={styles.sheetKey}>已备法术</span>
+                  <span>{actor.prepared.join(' · ')}</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1325,9 +1562,10 @@ export function DndStatusHud({
         <div className={styles.initRow} aria-label="先攻序列" data-testid="dnd-initiative-bar">
           {initiative_order.map((entry) => {
             const dist = bandLabel(entry.distance_band, entry.distance_ft);
-            const focus = entry.concentration ?? tactical_map?.tokens.find(
-              (token) => token.kind === 'hostile' && token.id === entry.id,
-            )?.concentration;
+            const focus =
+              entry.concentration ??
+              tactical_map?.tokens.find((token) => token.kind === 'hostile' && token.id === entry.id)
+                ?.concentration;
             return (
               <span
                 key={entry.id}
