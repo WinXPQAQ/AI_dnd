@@ -1609,7 +1609,7 @@ def build_public_turn_facts(state, resolution, rules):
                 fact["location"] = _relative_location(reference or origin, dest)
         events.append(fact)
     zone = state["zones"].get(state["actors"][player].get("zone"), {})
-    return {
+    facts = {
         "mode": state["mode"],
         "location_name": zone.get("name", ""),
         "visible_actors": list(actors.values()),
@@ -1617,3 +1617,14 @@ def build_public_turn_facts(state, resolution, rules):
         "scene_tags": project_scene_tags(state, player, grid),
         **({"refusal": public_refusal(resolution.reason)} if resolution.reason else {}),
     }
+    current = state.get("encounter")
+    if state["mode"] == "turn_based" and current and encounters.status(state) == "active":
+        order = current.get("order", ())
+        visible = {person for person in order if person in actors and not private_ally_initiative(state, person)}
+        facts["initiative_order"] = [actors[person]["name"] for person in order if person in visible]
+        swapping = (state.get("pending") or {}).get("continuation", {}).get("kind") == "alert_initiative_swap"
+        index = current.get("index", 0)
+        # Read the active seat from the original order so filtering cannot advance the turn.
+        if not swapping and 0 <= index < len(order) and (active := order[index]) in visible:
+            facts["active_actor"] = actors[active]["name"]
+    return facts
