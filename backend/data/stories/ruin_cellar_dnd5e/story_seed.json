@@ -428,6 +428,7 @@
       "goblin_1": {
         "id": "goblin_1",
         "ai": "goblin",
+        "creature_type": "fey",
         "traits": [
           "nimble_escape"
         ],
@@ -482,6 +483,7 @@
       "goblin_2": {
         "id": "goblin_2",
         "ai": "goblin",
+        "creature_type": "fey",
         "traits": [
           "nimble_escape"
         ],
