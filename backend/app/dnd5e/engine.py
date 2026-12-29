@@ -1072,6 +1072,22 @@ class Dnd5eEngine:
             _sanitize_public_trace(trace)
         return {"turn": turn, "dry_run": True, "trace": trace}
 
+    def _combat_changes(self, resolution: Resolution) -> list[dict[str, str]]:
+        outcomes = {"died": "阵亡", "downed": "倒下"}
+        events = [ev for ev in narrator.public_events(resolution) if ev.kind in outcomes]
+        if not events:
+            return []
+        # A public event alone does not authorize naming someone behind fog or a wall.
+        facts = narrator.public_facts(resolution, self.rules)
+        visible = {actor["id"]: actor["name"] for actor in facts.get("visible_actors", ())}
+        changes = []
+        for event in events:
+            actor_id = event.actor_id or event.target_id
+            if name := visible.get(actor_id):
+                changes.append({"kind": "combat", "op": "update", "label": name + outcomes[event.kind],
+                                "target_id": actor_id, "target_name": name})
+        return changes
+
     def _rolls_from_events(self, events) -> list[dict[str, Any]]:
         if _projection is not None and hasattr(_projection, "project_rolls"):
             events = tuple(e for e in events if e.public is True and type(e.payload.get("event_id")) is int
@@ -1256,7 +1272,7 @@ class Dnd5eEngine:
                 "narration": dm_text,
                 "turn_entries": turn_entries,
                 "world_view": self.get_world_view(),
-                "changes": [],
+                "changes": self._combat_changes(resolution),
             }
             if unexecuted_clause:
                 public_result["unexecuted_clause"] = unexecuted_clause
