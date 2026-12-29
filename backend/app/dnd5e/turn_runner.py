@@ -1559,13 +1559,14 @@ def _surroundings(state, rules):
     zones = state.get("zones") or {}
     zone = zones.get(zone_id) or {}
     zone_name = zone.get("name", zone_id)
+
     def nearby(pos):
-        dx, dy = pos[0] - origin[0], pos[1] - origin[1]
-        if not dx and not dy:
+        direction = grid.compass_direction(origin, pos)
+        if not direction:
             return "脚边"
-        direction = ("西" if dx < 0 else "东" if dx else "") + ("北" if dy < 0 else "南" if dy else "")
-        return direction + "侧" + ("近处" if max(abs(dx), abs(dy)) <= 1 else
-                                "数步外" if max(abs(dx), abs(dy)) <= 5 else "远处")
+        feet = distance_ft(origin, pos)
+        return adjudicator._CAST_DIRECTIONS[direction] + "侧" + (
+            "近处" if feet <= 5 else "数步外" if feet <= 30 else "远处")
 
     parts = [f"你在{zone_name}停下脚步。"]
     lighting = lighting_enabled(state)
@@ -2779,8 +2780,21 @@ def _ordinary_attack(result):
     return False
 
 
+def _movement_prose(event):
+    """Use grid north for ordinary moves. Never reconstruct an undisclosed origin."""
+    if event.kind != "moved" or event.payload.get("movement_feature"):
+        return event
+    origin, dest = event.payload.get("from_pos"), event.payload.get("to_pos")
+    name, sep, _ = event.summary.partition("移到 ")
+    if not (sep and origin and dest and (direction := grid.compass_direction(origin, dest))):
+        return event
+    motion = "挪开一步" if distance_ft(origin, dest) == 5 else "快步移动"
+    return replace(event, summary=f"{name}向{adjudicator._CAST_DIRECTIONS[direction]}{motion}。")
+
+
 def _feedback(result, *, structured=False, empty="眼前没有新的可见变化。"):
     """Use only public facts for world claims. Feedback never interpolates model text."""
+    result = replace(result, events=tuple(map(_movement_prose, result.events)))
     facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
         message = " ".join(facts)
