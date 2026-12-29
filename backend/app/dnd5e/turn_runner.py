@@ -2779,7 +2779,7 @@ def _ordinary_attack(result):
     return False
 
 
-def _feedback(result, *, structured=False):
+def _feedback(result, *, structured=False, empty="眼前没有新的可见变化。"):
     """Use only public facts for world claims. Feedback never interpolates model text."""
     facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
@@ -2844,7 +2844,7 @@ def _feedback(result, *, structured=False):
                 result.reason == "visible_hostile_nearby" and hasattr(projection, "public_refusal")):
             return projection.public_refusal(result.reason)
         return _FEEDBACK.get(result.reason, "你暂时找不到下手的机会。不妨先环顾四周，再换个角度试试。")
-    return "眼前没有新的可见变化。"
+    return empty
 
 
 def _objective(state, rules, *, progress_only=False):
@@ -2872,12 +2872,21 @@ def _with_tail(message, tail):
 def narrate(result, rules=DEFAULT_RULES, *, structured=False, registry=None):
     """Keep mandatory facts in order, including enemy reactions after a soft ruling."""
     result = replace(result, events=narrator.public_events(result))
-    message = (_surroundings(result.state, rules) if result.reason == "read_only_look"
-               else _feedback(result, structured=structured))
     if card := result.trace.get("soft_ruling"):
-        tail = "" if message == "眼前没有新的可见变化。" else " " + message
-        message = card["narrative_result"] + tail
+        # The card and dice already cover the cast and save. Preserve the host
+        # status and pending window when describing subsequent enemy actions.
+        start = next((i + 1 for i, e in enumerate(result.events) if e.kind == "narrative_ruling"),
+                     len(result.events))
+        result = replace(result, events=result.events[start:])
+        tail = _feedback(result, structured=structured, empty="")
+        if "专注中断" not in tail and any(
+                e.kind == "effect_ended" and e.actor_id == "pc" and e.payload.get("effect") == "narrative_suggestion"
+                and e.payload.get("reason") in ("damage", "incapacitated") for e in result.events):
+            tail += " 你的专注中断，暗示随之消散。"
+        message = " ".join(filter(None, (card["narrative_result"], tail.strip())))
     else:
+        message = (_surroundings(result.state, rules) if result.reason == "read_only_look"
+                   else _feedback(result, structured=structured))
         message = narrator.render(result, rules, registry, message)
     message = narrator.clean(message)
     if structured:
