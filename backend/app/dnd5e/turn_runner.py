@@ -2784,6 +2784,16 @@ def _feedback(result, *, structured=False):
     facts = _story_facts(result) if structured else adjudicator.public_facts(result)
     if facts:
         message = " ".join(facts)
+        if structured:
+            # Keep resolved damage and reaction outcomes. Dice live on the roll card.
+            message = re.sub(r"对([^。，]{1,24})的攻击掷出\s*-?\d+，未命中", r"攻向\1，却扑了个空", message)
+            message = re.sub(r"对([^。，]{1,24})的攻击掷出\s*-?\d+，命中，\1受到\s*(\d+)\s*点伤害",
+                             r"一击命中\1，造成\2点伤害", message)
+            message = re.sub(r"的攻击掷出\s*-?\d+，命中", "的攻势正中目标", message)
+            message = re.sub(r"攻击掷出\s*-?\d+，未命中", "这一击擦身而过", message)
+            message = re.sub(r"攻击掷出\s*-?\d+，命中", "一击得手", message)
+            message = message.replace("已经阵亡。", "倒地，再没能站起来。")
+            message = re.sub(r"[^。！？ ]*遭遇战开始。", "战斗骤然打响。", message)
         pc = result.state.get("actors", {}).get("pc", {})
         if pc.get("attack_action") and kernel.attack_action_remaining(result.state, "pc") and _ordinary_attack(result):
             message += " 本次攻击动作还可再攻击一次。"

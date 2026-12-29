@@ -331,6 +331,6 @@ def dnd_registry(client=None):
                         os.getenv("NPC_SPEAK_MODEL_NAME") or "gemma3:27b",
                         npc.timeout, "ollama", allow_keyless=True)
     return AgentLLMRegistry(client, routes={
-        "dm_agent": replace(dm, timeout=float(os.getenv("DM_TIMEOUT") or min(15, dm.timeout))),
+        "dm_agent": dm,
         "npc_speak": replace(npc, timeout=float(os.getenv("NPC_SPEAK_TIMEOUT") or min(6, npc.timeout))),
     })

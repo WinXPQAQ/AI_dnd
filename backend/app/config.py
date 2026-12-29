@@ -1,6 +1,7 @@
 """Configuration for the text adventure's OpenAI-compatible model routes."""
 import os
 from dataclasses import dataclass, field
+from ipaddress import ip_address, ip_network
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -19,6 +20,20 @@ class LLMConfig:
 
 def is_loopback(base_url: str) -> bool:
     return urlsplit(base_url).hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+_DIRECT_NETWORKS = tuple(map(ip_network, ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
+def is_internal(base_url: str) -> bool:
+    """Use literal host addresses only. Do not resolve names or match URL prefixes."""
+    if is_loopback(base_url):
+        return True
+    try:
+        address = ip_address(urlsplit(base_url).hostname or "")
+    except ValueError:
+        return False
+    return any(address in network for network in _DIRECT_NETWORKS)
 
 
 def llm_provider(base_url: str, explicit: Optional[str] = None) -> str:
@@ -60,6 +75,7 @@ def get_role_llm_config(prefix: str, shared: LLMConfig) -> LLMConfig:
     endpoint = os.getenv(f"{prefix}_BASE_URL") or shared.base_url
     same_endpoint = endpoint.rstrip("/") == shared.base_url.rstrip("/")
     provider = os.getenv(f"{prefix}_PROVIDER")
+    company = prefix == "DM" and provider == "company_proxy"
     if prefix == "DM" and provider in {"openai_compat", "cli_bridge", "company_proxy"}:
         # Transport strategy and wire dialect are independent.
         provider = os.getenv("DM_HTTP_PROVIDER")
@@ -69,6 +85,7 @@ def get_role_llm_config(prefix: str, shared: LLMConfig) -> LLMConfig:
         base_url=endpoint,
         api_key=os.getenv(f"{prefix}_API_KEY") or (shared.api_key if same_endpoint else None),
         model_default=os.getenv(f"{prefix}_MODEL_NAME") or (shared.model_default if same_endpoint else ""),
-        timeout=float(os.getenv(f"{prefix}_TIMEOUT") or shared.timeout),
+        timeout=float(os.getenv(f"{prefix}_TIMEOUT") or (25 if prefix == "DM" else shared.timeout)),
+        allow_keyless=company or is_internal(endpoint),
         provider=llm_provider(endpoint, provider),
     )

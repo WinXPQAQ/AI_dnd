@@ -77,11 +77,11 @@ def speak(previous, result, rules, models, entries):
                     "夜雀": "这一笔，够本。", "江弦": "好重的拍子，余音还在呢。"}[party]
     draft = narrator.propose(models, "npc", (
         '你只扮演指定角色。按节拍用一句中文接话，输出 JSON {"line":"…"}，最多三十五字。'
-        '不写动作、旁白、姓名、规则、数字、结果、未见事物或过去台词，不许承诺改变战局。'),
+        '可称呼眼前的人，不写旁白、规则数值、未见事物或过去台词，不许承诺改变战局。'),
         {"speaker": actors[key], "voice": style, "beat": beat, "recent_lines": memory,
-         "location": facts["location_name"]})
+         "location": facts["location_name"], "visible_names": list(actors.values())})
     line = draft.get("line")
-    if not narrator.safe(line, 35) or line in memory:
+    if not narrator.safe(line, 35, state=state, facts=facts, role="npc") or line in memory:
         line = fallback
     if line in memory:
         return None

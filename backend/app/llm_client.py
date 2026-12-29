@@ -7,7 +7,7 @@ from openai import (
     DefaultHttpxClient, OpenAI, RateLimitError, UnprocessableEntityError,
 )
 
-from config import LLMConfig, get_llm_config, is_loopback, llm_provider, provider_body_defaults
+from config import LLMConfig, get_llm_config, is_internal, llm_provider, provider_body_defaults
 
 
 class AdventureError(RuntimeError):
@@ -49,7 +49,8 @@ class LLMClient:
         if self.provider not in {"deepseek", "ollama", "openai"}:
             raise AdventureError("模型服务类型无效。请检查服务端的模型配置。")
         key = api_key or (config.api_key if same_endpoint else None)
-        if not key and self.provider != "deepseek" and (config.allow_keyless or is_loopback(self.base_url)):
+        keyless = (same_endpoint and config.allow_keyless) or is_internal(self.base_url)
+        if not key and self.provider != "deepseek" and keyless:
             # Local inference servers can ignore the key that the SDK requires.
             key = "local"
         if not key:
@@ -60,7 +61,7 @@ class LLMClient:
         self.supports_json_mode = {}
         self.body_defaults = provider_body_defaults(self.provider)
         transport = DefaultHttpxClient(
-            follow_redirects=False, trust_env=not (direct_transport or is_loopback(self.base_url)),
+            follow_redirects=False, trust_env=not (direct_transport or is_internal(self.base_url)),
         )
         self.client = OpenAI(base_url=self.base_url, api_key=key, http_client=transport,
                              timeout=self.timeout, max_retries=max_retries)

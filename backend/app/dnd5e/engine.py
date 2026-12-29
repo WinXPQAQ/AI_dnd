@@ -834,9 +834,8 @@ class Dnd5eEngine:
                             stages["defeat_guardian"]["label"] = duo_label.strip()
                 if isinstance(opening, str) and opening.strip():
                     role_txt = comp.get("role_label") or ally_actor.get("class_name") or "战友"
-                    ax, ay = ally_actor["pos"][0], ally_actor["pos"][1]
                     opening = (
-                        f"{opening}\n\n同行战友「{ally_actor['name']}」（{role_txt}）正守在你身侧 ({ax},{ay})，随时准备与你并肩作战。"
+                        f"{opening}\n\n同行战友「{ally_actor['name']}」（{role_txt}）正守在你身侧，随时准备与你并肩作战。"
                     )
         if isinstance((seed.get("meta") or {}).get("duo_overrides"), dict):
             if seed is self.dnd_seed:
@@ -1221,7 +1220,7 @@ class Dnd5eEngine:
                 effect = previous["effects"].get(old, {})
                 if effect.get("kind") == "narrative_suggestion" and old not in resolution.state["effects"]:
                     turn_entries[-1]["soft_ruling"] = {
-                        "spell_name": "暗示术", "spell_level": 2, "ruling": "concentration_broken",
+                        "action_kind": "spell", "spell_name": "暗示术", "spell_level": 2, "ruling": "concentration_broken",
                         "player_intent": narrator.clean(display_text), "cost_summary": "未额外消耗法术位",
                         "narrative_result": "维系暗示的细线断了，那句话不再牵引对方的心思。",
                         "state_cleanup_note": "专注结束，暗示随之消散。",
