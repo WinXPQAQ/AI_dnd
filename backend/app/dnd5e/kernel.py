@@ -2436,7 +2436,7 @@ class _Turn:
             private = private_ally_initiative(self.state, person)
             _, total, rolls = self.test_roll(person, bonus, disadvantage=disadvantage, private=private)
             scores[person] = total
-            self.event("initiative", person, rolls=rolls, total=total, public=not private,
+            self.event("initiative", person, rolls=rolls, total=total, public=not private, actor_name=self.name(person),
                        **({"alert_feat": True} if has_alert else {}),
                        summary=f"{self.name(person)}的先攻为 {total}。")
         order = sorted(scores, key=lambda person: (-scores[person], person))
@@ -2657,9 +2657,17 @@ class _Turn:
             else:
                 template_id = encounter.local_template(self.state, marked["actor"], marked["targets"])
                 if template_id is not None:
-                    if current:
-                        self.finish_encounter(marked["actor"], {})
-                    self.enter_authored_encounter(marked["actor"], template_id)
+                    roster = self.state["encounters"][template_id]["roster"]
+                    remaining = encounter.undefeated_hostiles(self.state, roster)
+                    can_clear = not remaining and all(person in self.actors for person in roster)
+                    has_engaged_hostile = (encounter.undefeated_hostiles(self.state, marked["targets"])
+                                           or any(self.visible(person) for person in remaining))
+                    # A finished template can settle without initiative. Keep
+                    # unengaged enemies and future spawns for exploration.
+                    if can_clear or has_engaged_hostile:
+                        if current:
+                            self.finish_encounter(marked["actor"], {})
+                        self.enter_authored_encounter(marked["actor"], template_id)
         victory = self.state.get("victory")
         if (victory and actor in self.actors and not self.state.get("ending")
                 and encounter.cleared(self.state, victory["require_encounter_cleared"])
@@ -8727,7 +8735,8 @@ class _Turn:
             bonus = row.get("initiative_bonus", self.modifier(target, "dex"))
             _, total, rolls = self.test_roll(target, bonus)
             encounter.add_participant(self.state, target, total)
-            self.event("initiative", target, rolls=rolls, total=total, summary=f"{self.name(target)}重新加入战斗。")
+            self.event("initiative", target, rolls=rolls, total=total, actor_name=self.name(target),
+                       summary=f"{self.name(target)}重新加入战斗。")
         self.event("revivified", actor, target, hp_after=1, equipment_id="revivify_diamond", **cast,
                    summary=f"{self.name(actor)}消耗一颗钻石，使{self.name(target)}复活并恢复 1 点生命值。")
 

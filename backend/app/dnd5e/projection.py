@@ -1366,6 +1366,15 @@ def project_rolls(events, player_id=None):
         if not event.public or not event.rolls or event.kind == "attack_roll":
             continue
         label = "诗人激励" if event.kind == "bardic_inspiration_used" else _ROLL_LABELS.get(event.kind, "掷骰")
+        if event.kind == "initiative":
+            event_id = event.payload.get("event_id")
+            if event.public is not True or (type(event_id) is int and event_id < 0):
+                continue
+            name = event.payload.get("actor_name")
+            if not name and (match := re.fullmatch(r"(.+?)(?:的先攻为 -?\d+|重新加入战斗)[。.]?", event.summary)):
+                name = match[1]
+            if name:
+                label = f"{name} · 先攻"
         if event.payload.get("ready_attack"):
             label = "预备戏法豁免" if event.kind == "saving_throw" else "预备攻击"
         spell_id = event.payload.get("spell_id")
