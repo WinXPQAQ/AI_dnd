@@ -24,10 +24,13 @@ export interface SoftFollowUpHint {
   command: string;
 }
 
+export type SoftActionKind = 'spell' | 'social';
+
 export interface SoftAdjudicationFeedback {
   id?: string;
+  action_kind?: SoftActionKind;
   spell_name: string;
-  spell_level: number;
+  spell_level?: number | null;
   ruling: SoftRulingOutcome;
   player_intent: string;
   narrative_result: string;

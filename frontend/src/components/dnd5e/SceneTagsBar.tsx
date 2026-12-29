@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Info,
   ScrollText,
@@ -36,14 +36,54 @@ function kindIcon(kind: SceneTagKind) {
   }
 }
 
+function formatTagSourceName(spellName: string): string {
+  const trimmed = (spellName ?? '').trim();
+  if (!trimmed || trimmed === '交涉' || trimmed === '自由交涉') {
+    return '自由交涉';
+  }
+  if (trimmed === '场景观察' || trimmed === '开放行动') {
+    return trimmed;
+  }
+  return `《${trimmed}》`;
+}
+
 export function SceneTagsBar({
   tags,
   maxTags = 5,
   evictedNotice = null,
 }: SceneTagsBarProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
   const activeCount = tags.filter((t) => !t.exiting).length;
   const selectedTag = tags.find((t) => t.id === selectedId && !t.exiting) ?? null;
+
+  const updateScrollFade = useCallback(() => {
+    const el = rowRef.current;
+    if (!el) {
+      setCanScrollRight(false);
+      return;
+    }
+    const remaining = el.scrollWidth - el.clientWidth - el.scrollLeft;
+    setCanScrollRight(el.scrollWidth - el.clientWidth > 2 && remaining > 4);
+  }, []);
+
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el) return;
+    const rafId = window.requestAnimationFrame(updateScrollFade);
+    window.addEventListener('resize', updateScrollFade);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateScrollFade);
+      ro.observe(el);
+    }
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updateScrollFade);
+      ro?.disconnect();
+    };
+  }, [tags, updateScrollFade]);
 
   return (
     <div
@@ -51,56 +91,67 @@ export function SceneTagsBar({
       aria-label="当前叙事态势标签"
       data-testid="dnd-scene-tags-bar"
     >
-      <div className={styles.row}>
-        <span className={styles.capacityBadge} data-testid="dnd-scene-tags-count">
-          态势 {activeCount}/{maxTags}
-        </span>
-
-        {tags.length === 0 ? (
-          <span className={styles.emptyNote} data-testid="dnd-scene-tags-empty">
-            当前无活跃叙事态势（施放创意叙事法术或社交法术后自动挂载）
+      <div
+        className={`${styles.rowWrap} ${canScrollRight ? styles.rowWrapFadeRight : ''}`}
+        data-scroll-fade-right={canScrollRight ? 'true' : undefined}
+      >
+        <div
+          className={styles.row}
+          ref={rowRef}
+          onScroll={updateScrollFade}
+          data-testid="dnd-scene-tags-scroll"
+        >
+          <span className={styles.capacityBadge} data-testid="dnd-scene-tags-count">
+            态势 {activeCount}/{maxTags}
           </span>
-        ) : (
-          <div className={styles.tagList}>
-            {tags.map((tag) => {
-              const isOpen = selectedTag?.id === tag.id;
-              return (
-                <button
-                  key={tag.id}
-                  type="button"
-                  className={`${styles.tagPill} ${styles[`kind_${tag.kind}`]} ${
-                    tag.exiting ? styles.tagExiting : ''
-                  } ${isOpen ? styles.tagSelected : ''}`}
-                  aria-expanded={isOpen}
-                  data-testid={`dnd-scene-tag-${tag.id}`}
-                  data-kind={tag.kind}
-                  data-concentration={tag.concentration ? 'true' : undefined}
-                  onClick={() =>
-                    setSelectedId((cur) => (cur === tag.id ? null : tag.id))
-                  }
-                  title={`${KIND_META[tag.kind].zh} · ${tag.spell_name}${
-                    tag.concentration ? '（绑定专注）' : ''
-                  }`}
-                >
-                  {tag.concentration && (
-                    <span
-                      className={styles.concStar}
-                      title="绑定专注：专注打断时此态势将同步清除"
-                      aria-label="绑定专注"
-                    >
-                      ★
-                    </span>
-                  )}
-                  <span className={styles.tagIcon}>{kindIcon(tag.kind)}</span>
-                  <span className={styles.tagLabel}>{tag.label}</span>
-                  {tag.remaining_label && (
-                    <span className={styles.tagRemain}>{tag.remaining_label}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+
+          {tags.length === 0 ? (
+            <span className={styles.emptyNote} data-testid="dnd-scene-tags-empty">
+              当前无活跃叙事态势（施放创意叙事法术或社交法术后自动挂载）
+            </span>
+          ) : (
+            <div className={styles.tagList}>
+              {tags.map((tag) => {
+                const isOpen = selectedTag?.id === tag.id;
+                const sourceLabel = formatTagSourceName(tag.spell_name);
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    className={`${styles.tagPill} ${styles[`kind_${tag.kind}`]} ${
+                      tag.exiting ? styles.tagExiting : ''
+                    } ${isOpen ? styles.tagSelected : ''}`}
+                    aria-expanded={isOpen}
+                    data-testid={`dnd-scene-tag-${tag.id}`}
+                    data-kind={tag.kind}
+                    data-concentration={tag.concentration ? 'true' : undefined}
+                    onClick={() =>
+                      setSelectedId((cur) => (cur === tag.id ? null : tag.id))
+                    }
+                    title={`${KIND_META[tag.kind].zh} · ${sourceLabel}${
+                      tag.concentration ? '（绑定专注）' : ''
+                    }`}
+                  >
+                    {tag.concentration && (
+                      <span
+                        className={styles.concStar}
+                        title="绑定专注：专注打断时此态势将同步清除"
+                        aria-label="绑定专注"
+                      >
+                        ★
+                      </span>
+                    )}
+                    <span className={styles.tagIcon}>{kindIcon(tag.kind)}</span>
+                    <span className={styles.tagLabel}>{tag.label}</span>
+                    {tag.remaining_label && (
+                      <span className={styles.tagRemain}>{tag.remaining_label}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {evictedNotice && (
@@ -116,7 +167,7 @@ export function SceneTagsBar({
             <span className={styles.detailTitle}>
               {kindIcon(selectedTag.kind)}
               <strong>
-                {KIND_META[selectedTag.kind].zh} · 《{selectedTag.spell_name}》
+                {KIND_META[selectedTag.kind].zh} · {formatTagSourceName(selectedTag.spell_name)}
               </strong>
               {selectedTag.concentration && (
                 <span className={styles.detailConcTag}>★ 绑定专注</span>

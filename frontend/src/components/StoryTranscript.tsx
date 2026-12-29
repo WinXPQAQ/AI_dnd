@@ -28,6 +28,7 @@ import type {
 import { DiceRollCard } from './dnd5e/DiceRollCard';
 import { SoftRulingCard } from './dnd5e/SoftRulingCard';
 import { ChapterHeader } from './ChapterHeader';
+import { formatSoftRulingTitle } from '../utils/softRulingFormat';
 import { cleanStoryTitle } from '../utils/storyPresentation';
 import styles from './StoryTranscript.module.css';
 
@@ -134,6 +135,42 @@ function TurnDiffBanner({ diff }: { diff: TurnDiffSummary }) {
   );
 }
 
+function normalizeForMatch(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function splitTextAroundSoftRuling(
+  text: string,
+  narrativeResult?: string | null,
+): { before: string; after: string } {
+  const trimmedText = text.trim();
+  const trimmedResult = (narrativeResult ?? '').trim();
+  if (!trimmedText || !trimmedResult) {
+    return { before: trimmedText, after: '' };
+  }
+  if (
+    trimmedText === trimmedResult ||
+    normalizeForMatch(trimmedText) === normalizeForMatch(trimmedResult)
+  ) {
+    return { before: '', after: '' };
+  }
+  if (trimmedText.startsWith(trimmedResult)) {
+    const remainder = trimmedText.slice(trimmedResult.length).trim();
+    return { before: '', after: remainder };
+  }
+  const tokens = trimmedResult.split(/\s+/).filter(Boolean);
+  if (tokens.length > 0) {
+    const escaped = tokens.map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const prefixRegex = new RegExp(`^${escaped.join('\\s+')}\\s*`);
+    const match = trimmedText.match(prefixRegex);
+    if (match) {
+      const remainder = trimmedText.slice(match[0].length).trim();
+      return { before: '', after: remainder };
+    }
+  }
+  return { before: trimmedText, after: '' };
+}
+
 function buildTranscriptMarkdown(
   world: WorldView,
   playerName: string,
@@ -164,6 +201,16 @@ function buildTranscriptMarkdown(
       lines.push(`**${line.speaker || '人物'}**：${line.text}`);
     } else if (line.kind === 'hint') {
       lines.push(`*线索提示：${line.text}*`);
+    } else if (line.soft_ruling) {
+      const { before, after } = splitTextAroundSoftRuling(
+        line.text,
+        line.soft_ruling.narrative_result,
+      );
+      if (before) lines.push(before);
+      lines.push(
+        `> **${formatSoftRulingTitle(line.soft_ruling)}裁决**：${line.soft_ruling.narrative_result}（${line.soft_ruling.cost_summary}）`,
+      );
+      if (after) lines.push(after);
     } else {
       lines.push(line.text);
     }
@@ -190,9 +237,9 @@ function buildTranscriptMarkdown(
         lines.push(`| ${r.label || '检定'} | \`${r.formula}\` | [${r.rolls.join(', ')}]${mod} | **${r.total}** | ${out} |`);
       }
     }
-    if (line.soft_ruling) {
+    if (line.soft_ruling && (line.kind === 'npc' || line.kind === 'hint')) {
       lines.push(
-        `> **《${line.soft_ruling.spell_name}》裁决**：${line.soft_ruling.narrative_result}（${line.soft_ruling.cost_summary}）`,
+        `> **${formatSoftRulingTitle(line.soft_ruling)}裁决**：${line.soft_ruling.narrative_result}（${line.soft_ruling.cost_summary}）`,
       );
     }
     lines.push('');
@@ -497,7 +544,7 @@ export function StoryTranscript({
               );
             }
 
-            const displayPassageText = (() => {
+            const rawPassageText = (() => {
               let text = line.text;
               if (line.unexecuted_clause) {
                 const legacySuffix = `后续子动作尚未执行（${line.unexecuted_clause}）。`;
@@ -507,13 +554,22 @@ export function StoryTranscript({
                   text = text.slice(0, -legacySuffix.length).trimEnd();
                 }
               }
-              return text || line.text;
+              return text;
             })();
+            const { before: beforeRulingText, after: afterRulingText } = line.soft_ruling
+              ? splitTextAroundSoftRuling(rawPassageText, line.soft_ruling.narrative_result)
+              : { before: rawPassageText, after: '' };
 
             return (
               <Fragment key={index}>
                 <div className={styles[line.kind]}>
-                  {displayPassageText && <p className={styles.passageText}>{displayPassageText}</p>}
+                  {beforeRulingText && (
+                    <p
+                      className={`${styles.passageText} ${line.soft_ruling ? styles.preRulingText : ''}`}
+                    >
+                      {beforeRulingText}
+                    </p>
+                  )}
                   {line.soft_ruling && (
                     <SoftRulingCard
                       feedback={line.soft_ruling}
@@ -521,6 +577,14 @@ export function StoryTranscript({
                         onPrefillCommand ? (hint) => onPrefillCommand(hint.command) : undefined
                       }
                     />
+                  )}
+                  {afterRulingText && (
+                    <p
+                      className={`${styles.passageText} ${styles.postRulingText}`}
+                      data-testid="soft-ruling-post-text"
+                    >
+                      {afterRulingText}
+                    </p>
                   )}
                   {showRolls && line.rolls && <DiceRollCard rolls={line.rolls} />}
                   {filterMode !== 'story' && line.unexecuted_clause && (

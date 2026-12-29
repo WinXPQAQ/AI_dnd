@@ -21,12 +21,15 @@ import {
 import type { ActionOption, TurnActionInput, WorldView } from '../types';
 import { getActionMinutes, getRemainingMinutes } from '../utils/timePressure';
 import { CombatPanel } from './CombatPanel';
+import { DndCompanionPanel, DndObjectivePanel } from './dnd5e/DndTacticalPanels';
 import styles from './NotebookSidebar.module.css';
 
 interface NotebookSidebarProps {
   world: WorldView;
   busy: boolean;
   storyTheme?: string;
+  showDockedHudCards?: boolean;
+  onReplaceCommand?: (text: string) => void;
   onPrefillAction: (text: string) => void;
   onExecuteAction: (input: TurnActionInput) => void;
 }
@@ -35,6 +38,8 @@ export function NotebookSidebar({
   world,
   busy,
   storyTheme,
+  showDockedHudCards = false,
+  onReplaceCommand,
   onPrefillAction,
   onExecuteAction,
 }: NotebookSidebarProps) {
@@ -137,6 +142,32 @@ export function NotebookSidebar({
         const canLongRest = !dndActionLocked && !dndInCombat;
         return (
           <div className={styles.dndBoard} data-testid="dnd-tactical-notebook">
+            {showDockedHudCards && dnd.objective && (
+              <div className={styles.dndDockedObjective}>
+                <DndObjectivePanel dnd={dnd} layout="sidebar" />
+              </div>
+            )}
+
+            {showDockedHudCards && dnd.companion && (
+              <section className={styles.dndDockedSection} data-testid="dnd-notebook-companion">
+                <div className={styles.sectionHeader}>
+                  <h3>
+                    <Users size={13} />
+                    同行战友
+                  </h3>
+                  <span className={styles.hint}>战术姿态</span>
+                </div>
+                <DndCompanionPanel
+                  dnd={dnd}
+                  busy={dndActionLocked}
+                  layout="sidebar"
+                  onPrefillCommand={
+                    world.finished ? undefined : onReplaceCommand ?? onPrefillAction
+                  }
+                />
+              </section>
+            )}
+
             <section data-testid="dnd-notebook-initiative">
               <div className={styles.sectionHeader}>
                 <h3>

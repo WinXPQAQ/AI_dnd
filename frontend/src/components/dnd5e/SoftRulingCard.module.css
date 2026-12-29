@@ -71,6 +71,12 @@
   color: #cfc5b4;
 }
 
+.socialActionTag {
+  background: rgba(226, 180, 98, 0.16);
+  border: 1px solid rgba(226, 180, 98, 0.36);
+  color: #f2d598;
+}
+
 .rulingBadge {
   display: inline-flex;
   align-items: center;

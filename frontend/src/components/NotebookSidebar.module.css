@@ -3,7 +3,7 @@
 }
 
 .sceneHeading {
-  padding: 20px 0 16px;
+  padding: 14px 0 12px;
 }
 
 .tag {
@@ -624,6 +624,14 @@
 .dndBoard {
   display: flex;
   flex-direction: column;
+}
+
+.dndDockedObjective {
+  padding: 0 0 12px;
+}
+
+.dndDockedSection {
+  padding: 12px 0 !important;
 }
 
 .dndInitList {

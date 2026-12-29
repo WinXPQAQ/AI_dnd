@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -20,13 +19,13 @@ import {
   SkipForward,
   Sparkles,
   Swords,
-  Users,
   Wand2,
   X,
 } from 'lucide-react';
 import type { Dnd5eView } from '../../types/dnd5e';
 import { lookupSpellMeta, spellCostLabel } from '../../utils/spellCatalog';
 import { resolveWeaponMasteryMeta } from '../../utils/weaponMastery';
+import { DndCompanionPanel, DndObjectivePanel } from './DndTacticalPanels';
 import { SceneTagsBar } from './SceneTagsBar';
 import { TacticalMiniMap } from './TacticalMiniMap';
 import styles from './DndStatusHud.module.css';
@@ -35,6 +34,7 @@ interface DndStatusHudProps {
   dnd: Dnd5eView;
   locationName?: string;
   busy?: boolean;
+  dockedInSidebar?: boolean;
   oilName?: string;
   hasThievesTools?: boolean;
   hasHealingPotion?: boolean;
@@ -112,16 +112,11 @@ function bandLabel(band?: string, ft?: number | null): string {
   return base;
 }
 
-const STANCE_OPTIONS = [
-  { id: 'balanced', label: '均衡', command: '战友切换均衡姿态', title: '均衡协同：优先救援，兼顾协助、援护与输出' },
-  { id: 'guard', label: '护卫', command: '战友切换护卫姿态', title: '贴身护卫：优先救援，随后靠拢主角并协助干扰' },
-  { id: 'aggressive', label: '进攻', command: '战友切换进攻姿态', title: '主动进攻：优先救援，随后集火合法可见敌方' },
-] as const;
-
 export function DndStatusHud({
   dnd,
   locationName,
   busy = false,
+  dockedInSidebar = false,
   oilName,
   hasThievesTools = false,
   hasHealingPotion = false,
@@ -246,7 +241,8 @@ export function DndStatusHud({
   const isMapVisible = mapOpen && hasTacticalMap && Boolean(tactical_map);
   const isSheetVisible = sheetOpen && hasSheetDetails;
   const drawerOpen = isMapVisible || isSheetVisible;
-  const hasSecondaryDetails = Boolean(objective || dnd.companion || hasEffectsContent);
+  const hasInlineObjectiveOrCompanion = !dockedInSidebar && Boolean(objective || dnd.companion);
+  const hasSecondaryDetails = Boolean(hasInlineObjectiveOrCompanion || hasEffectsContent);
   const showSecondaryDetails = !drawerOpen || drawerDetailsExpanded;
 
   const toggleMap = () => {
@@ -255,6 +251,7 @@ export function DndStatusHud({
       if (next) {
         setSheetOpen(false);
         setDrawerDetailsExpanded(false);
+        setMobileDetailsOpen(false);
       }
       return next;
     });
@@ -266,24 +263,23 @@ export function DndStatusHud({
       if (next) {
         setMapOpen(false);
         setDrawerDetailsExpanded(false);
+        setMobileDetailsOpen(false);
       }
       return next;
     });
   };
 
-  const companionHpPct =
-    dnd.companion &&
-    typeof dnd.companion.hp === 'number' &&
-    typeof dnd.companion.max_hp === 'number' &&
-    dnd.companion.max_hp > 0
-      ? Math.max(0, Math.min(100, (dnd.companion.hp / dnd.companion.max_hp) * 100))
-      : 0;
-  const companionLowHp =
-    dnd.companion &&
-    typeof dnd.companion.hp === 'number' &&
-    typeof dnd.companion.max_hp === 'number' &&
-    dnd.companion.hp > 0 &&
-    dnd.companion.hp / Math.max(1, dnd.companion.max_hp) <= 0.4;
+  const toggleMobileDetails = () => {
+    setMobileDetailsOpen((open) => {
+      const next = !open;
+      if (next) {
+        setMapOpen(false);
+        setSheetOpen(false);
+      }
+      return next;
+    });
+  };
+
   const companionDown = Boolean(
     dnd.companion && typeof dnd.companion.hp === 'number' && dnd.companion.hp <= 0 && !dnd.companion.dead,
   );
@@ -441,8 +437,8 @@ export function DndStatusHud({
                   type="button"
                   className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
                     mobileDetailsOpen ? styles.toggleActive : ''
-                  }`}
-                  onClick={() => setMobileDetailsOpen((v) => !v)}
+                  } ${companionDown && !mobileDetailsOpen ? styles.detailsToggleAlert : ''}`}
+                  onClick={toggleMobileDetails}
                   aria-expanded={mobileDetailsOpen}
                   data-testid="dnd-hud-details-toggle-mobile"
                   title="展开或收起当前目标、战友与状态明细"
@@ -569,7 +565,7 @@ export function DndStatusHud({
               </div>
             )}
 
-            {drawerOpen && hasSecondaryDetails && (
+            {drawerOpen && hasInlineObjectiveOrCompanion && (
               <button
                 type="button"
                 className={`${styles.detailsToggleBtn} ${styles.detailsToggleDesktop} ${
@@ -578,13 +574,410 @@ export function DndStatusHud({
                 onClick={() => setDrawerDetailsExpanded((v) => !v)}
                 aria-expanded={drawerDetailsExpanded}
                 data-testid="dnd-hud-details-toggle"
-                title="展开或收起当前目标、战友与状态明细"
+                title="展开或收起当前目标与战友明细"
               >
                 <span>{drawerDetailsExpanded ? '收起状态' : '战友 · 状态'}</span>
                 {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
               </button>
             )}
           </div>
+
+          {hasEffectsContent && (
+            <div
+              className={`${styles.effectsRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
+            >
+              {dnd.attunement && (
+                <span
+                  className={styles.attuneBadge}
+                  data-testid="dnd-attunement-badge"
+                  title={`魔法物品同调：已同调 ${dnd.attunement.used}/${dnd.attunement.max} 件`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  同调 {dnd.attunement.used}/{dnd.attunement.max}
+                  {dnd.attunement.items.length > 0
+                    ? ` · ${dnd.attunement.items.map((it) => `${it.name}${it.active ? '' : '(暂休)'}`).join('、')}`
+                    : ''}
+                </span>
+              )}
+              {dnd.feats?.map((ft) => (
+                <span
+                  key={ft.id}
+                  className={styles.featBadge}
+                  data-testid={`dnd-feat-${ft.id}`}
+                  title={ft.summary || ft.name}
+                >
+                  专长：{ft.name}
+                </span>
+              ))}
+              {dnd.death_save_tally && actor.hp <= 0 && !dnd.stable && (
+                <span
+                  className={styles.deathSaveBadge}
+                  data-testid="dnd-death-save-tally"
+                  title={`死亡豁免进度：成功 ${dnd.death_save_tally.successes}/3（满 3 次稳定），失败 ${dnd.death_save_tally.failures}/3（满 3 次阵亡）`}
+                >
+                  <Heart size={11} aria-hidden="true" />
+                  死亡豁免 ✓{dnd.death_save_tally.successes}/3 · ×{dnd.death_save_tally.failures}/3
+                </span>
+              )}
+              {dnd.stable && actor.hp <= 0 && (
+                <span
+                  className={styles.stableBadge}
+                  data-testid="dnd-stable-badge"
+                  title="生命值 0 且已稳定，安全脱战后可等待 1d4 小时苏醒并恢复 1 点生命值"
+                >
+                  <Heart size={11} aria-hidden="true" />
+                  昏迷·已稳定{dnd.can_recover_stable ? '（可等待苏醒）' : ''}
+                </span>
+              )}
+              {dnd.focus_points && (
+                <span
+                  className={styles.monkBadge}
+                  data-testid="dnd-focus-points-badge"
+                  title={`武僧专注点：${dnd.focus_points.current}/${dnd.focus_points.max}（短休与长休全部恢复${
+                    dnd.monk_focus_dc ? ` · 专注豁免 DC ${dnd.monk_focus_dc}` : ''
+                  }${dnd.martial_arts_die ? ` · 武艺骰 1d${dnd.martial_arts_die}` : ''}）`}
+                >
+                  <Hand size={11} aria-hidden="true" />
+                  专注点 {dnd.focus_points.current}/{dnd.focus_points.max}
+                </span>
+              )}
+              {dnd.innate_sorcery && (
+                <span
+                  className={dnd.innate_sorcery.active ? styles.sorcererActiveBadge : styles.sorcererBadge}
+                  data-testid="dnd-innate-sorcery-badge"
+                  title={
+                    dnd.innate_sorcery.active
+                      ? `天生魔力已激活：术士法术豁免 DC +1，术士法术攻击检定享有优势（剩余 ${dnd.innate_sorcery.remaining_sec} 秒，非专注；剩余次数 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max}）`
+                      : `天生魔力：剩余 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max} 次（长休恢复，开启后 60 秒内术士法术 DC+1 且法术攻击优势）`
+                  }
+                >
+                  <Flame size={11} aria-hidden="true" />
+                  {dnd.innate_sorcery.active
+                    ? `天生魔力中（DC+1·优势 · ${dnd.innate_sorcery.remaining_sec}s）`
+                    : `天生魔力 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max}`}
+                </span>
+              )}
+              {dnd.sorcery_points && (
+                <span
+                  className={styles.sorcererBadge}
+                  data-testid="dnd-sorcery-points-badge"
+                  title={`魔力之源术法点：${dnd.sorcery_points.current}/${dnd.sorcery_points.max}（${actor.level >= 5 ? '每长休间一次短休至多恢复 2 点，' : ''}长休恢复全部，支持位点互换与瞬发/极效超魔）`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  术法点 {dnd.sorcery_points.current}/{dnd.sorcery_points.max}
+                </span>
+              )}
+              {dnd.bardic_inspiration && (
+                <span
+                  className={styles.bardBadge}
+                  data-testid="dnd-bardic-inspiration-badge"
+                  title={`诗人激励：${dnd.bardic_inspiration.current}/${dnd.bardic_inspiration.max} 枚（d${dnd.bardic_inspiration.die}，${actor.level >= 5 ? '短休或长休回满，可耗一个法术位恢复一次' : '长休回满'}。尖刻嘲弄可削减 60ft 内可见敌方的攻击检定或伤害）`}
+                >
+                  <Music size={11} aria-hidden="true" />
+                  诗人激励 {dnd.bardic_inspiration.current}/{dnd.bardic_inspiration.max} (d{dnd.bardic_inspiration.die})
+                </span>
+              )}
+              {dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0 && (
+                <span
+                  className={styles.faerieBadge}
+                  data-testid="dnd-faerie-fire-badge"
+                  title="妖火显形：受影响可见目标发出 10ft 微光、无法受益于隐形，对其攻击检定享有优势（专注）"
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  妖火显形 · {dnd.faerie_fire_targets.length} 目标
+                </span>
+              )}
+              {dnd.wild_shape_form && (
+                <span
+                  className={styles.druidActiveBadge}
+                  data-testid="dnd-wild-shape-form-badge"
+                  title={`荒野形态已激活：${dnd.wild_shape_form.name}（AC ${dnd.wild_shape_form.ac} · 移速 ${dnd.wild_shape_form.speed_ft}ft${
+                    dnd.wild_shape_form.blindsight_ft ? ` · 盲视 ${dnd.wild_shape_form.blindsight_ft}ft` : ''
+                  } · 剩余 ${dnd.wild_shape_form.remaining_sec} 秒；装备融合且禁止施放新法术，可移动月华之光与发动大地之助）`}
+                >
+                  <PawPrint size={11} aria-hidden="true" />
+                  兽形：{dnd.wild_shape_form.name}（AC {dnd.wild_shape_form.ac} · {dnd.wild_shape_form.speed_ft}ft
+                  {dnd.wild_shape_form.blindsight_ft ? ` · 盲视${dnd.wild_shape_form.blindsight_ft}ft` : ''}）
+                </span>
+              )}
+              {dnd.wild_shape_uses && (
+                <span
+                  className={styles.druidBadge}
+                  data-testid="dnd-wild-shape-uses-badge"
+                  title={`荒野形态：${dnd.wild_shape_uses.current}/${dnd.wild_shape_uses.max} 次（短休恢复 1 次、长休回满；可用于变身狼/巨狼蛛或发动大地之助）`}
+                >
+                  <PawPrint size={11} aria-hidden="true" />
+                  荒野形态 {dnd.wild_shape_uses.current}/{dnd.wild_shape_uses.max}
+                </span>
+              )}
+              {dnd.shillelagh && (
+                <span
+                  className={styles.druidBadge}
+                  data-testid="dnd-shillelagh-badge"
+                  title={`橡棍术生效中（剩余 ${dnd.shillelagh.remaining_sec} 秒，非专注），木棍近战改用感知${staffAttack}，伤害 ${staffDamage} 力场或钝击`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  橡棍术（{staffDamage} · {dnd.shillelagh.remaining_sec}s）
+                </span>
+              )}
+              {dnd.moonbeam && (
+                <span
+                  className={styles.moonbeamBadge}
+                  data-testid="dnd-moonbeam-badge"
+                  title={`月华之光光柱生效中（剩余 ${dnd.moonbeam.remaining_sec} 秒，专注；后续回合可用主动作移动 60ft）`}
+                >
+                  <Moon size={11} aria-hidden="true" />
+                  月华之光 · {dnd.moonbeam.remaining_sec}s
+                </span>
+              )}
+              {dnd.spirit_guardians && (
+                <span
+                  className={styles.radiantBadge}
+                  data-testid="dnd-spirit-guardians-badge"
+                  title={`灵体守卫 15ft 随身散发（剩余 ${dnd.spirit_guardians.remaining_sec} 秒，专注；敌方移速减半，${dnd.spirit_guardians.dice ?? '3d8'} ${dnd.spirit_guardians.damage_type === 'necrotic' ? '黯蚀' : '光耀'}${dnd.spirit_guardians.excluded_names?.length ? `，保护：${dnd.spirit_guardians.excluded_names.join('、')}` : ''}）`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  灵体守卫({dnd.spirit_guardians.dice ?? '3d8'}) · {dnd.spirit_guardians.remaining_sec}s
+                </span>
+              )}
+              {dnd.hasted && (
+                <span
+                  className={styles.rangerBadge}
+                  data-testid="dnd-hasted-badge"
+                  title={`加速术生效中（剩余 ${dnd.hasted.remaining_sec} 秒，移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作；结束时将陷入昏睡反噬至下回合末）`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  {dnd.hasted.target_name && dnd.hasted.target_name !== actor.name
+                    ? `${dnd.hasted.target_name}加速中`
+                    : '加速术 +2AC/×2速'} · {dnd.hasted.remaining_sec}s
+                </span>
+              )}
+              {dnd.haste_lethargy && (
+                <span
+                  className={styles.rageBadge}
+                  data-testid="dnd-haste-lethargy-badge"
+                  title="加速术反噬：失能且速度归零，无法移动或采取动作/附赠/反应直至你下一回合结束"
+                >
+                  加速反噬 · 失能/0速
+                </span>
+              )}
+              {dnd.silenced && (
+                <span
+                  className={styles.rageBadge}
+                  data-testid="dnd-silenced-badge"
+                  title="处于沉默术区域内：耳聋、免疫雷鸣伤害、无法施放含言语(V)成分的法术（反制法术、催眠图纹、次级幻象与无成分魔杖不受限）"
+                >
+                  沉默区内 · 禁V/耳聋/免雷鸣
+                </span>
+              )}
+              {dnd.aid && (
+                <span
+                  className={styles.rangerBadge}
+                  data-testid="dnd-aid-badge"
+                  title={`援助术生效中：生命上限与当前生命 +${dnd.aid.bonus}（剩余 ${Math.ceil(dnd.aid.remaining_sec / 60)} 分钟，无专注）`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  援助术 +{dnd.aid.bonus} HP · {Math.ceil(dnd.aid.remaining_sec / 60)}m
+                </span>
+              )}
+              {dnd.vex_target && (
+                <span
+                  className={styles.rangerBadge}
+                  data-testid="dnd-vex-badge"
+                  title={`武器精通·扰乱：下一次对「${dnd.vex_target.name}」的攻击检定具有优势（持续至你下回合结束）`}
+                >
+                  扰乱优 · {dnd.vex_target.name}
+                </span>
+              )}
+              {dnd.sapped && (
+                <span
+                  className={styles.rageBadge}
+                  data-testid="dnd-sapped-badge"
+                  title="武器精通·削弱：你在施加者下回合开始前的下一次攻击检定具有劣势"
+                >
+                  被削弱 · 下击劣势
+                </span>
+              )}
+              {dnd.weapon_slowed && (
+                <span
+                  className={styles.rageBadge}
+                  data-testid="dnd-weapon-slowed-badge"
+                  title="武器精通·减速：速度降低 10ft（持续至施加者下回合开始）"
+                >
+                  武器减速 -10ft
+                </span>
+              )}
+              {dnd.pact_magic && (
+                <span
+                  className={styles.warlockBadge}
+                  data-testid="dnd-pact-magic-badge"
+                  title={`契约魔法：${dnd.pact_magic.slot_level} 环契约位 ${dnd.pact_magic.current}/${dnd.pact_magic.max}（短休与长休全部恢复）`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  契约位({dnd.pact_magic.slot_level}环) {dnd.pact_magic.current}/{dnd.pact_magic.max}
+                </span>
+              )}
+              {dnd.hex_target && (
+                <span
+                  className={styles.warlockBadge}
+                  data-testid="dnd-hex-badge"
+                  title={`脆弱诅咒：命中该目标追加 1d6 黯蚀伤，目标${ABILITY_ZH[dnd.hex_target.ability] ?? dnd.hex_target.ability}属性检定受劣势（专注）`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  脆弱诅咒：{dnd.hex_target.name}（{ABILITY_ZH[dnd.hex_target.ability] ?? dnd.hex_target.ability}劣势）
+                </span>
+              )}
+              {!dnd.hex_target && dnd.can_move_hex && (
+                <span
+                  className={styles.warlockBadge}
+                  data-testid="dnd-hex-badge"
+                  title="原诅咒目标已倒下，后续本人回合可用附赠动作转移脆弱诅咒至 90ft 内可见新目标"
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  脆弱诅咒 · 可转移
+                </span>
+              )}
+              {dnd.hunters_mark_target && (
+                <span
+                  className={styles.rangerBadge}
+                  data-testid="dnd-hunters-mark-badge"
+                  title="猎人印记：命中该目标的攻击检定额外造成 1d6 力场伤害（专注）"
+                >
+                  <Compass size={11} aria-hidden="true" />
+                  猎人印记：{dnd.hunters_mark_target.name}
+                </span>
+              )}
+              {!dnd.hunters_mark_target && dnd.can_move_hunters_mark && (
+                <span
+                  className={styles.rangerBadge}
+                  data-testid="dnd-hunters-mark-badge"
+                  title="原标记目标已倒下，可用附赠动作转移猎人印记至 90ft 内可见新目标"
+                >
+                  <Compass size={11} aria-hidden="true" />
+                  猎人印记 · 可转移
+                </span>
+              )}
+              {dnd.longstrider && (
+                <span
+                  className={styles.rangerBadge}
+                  data-testid="dnd-longstrider-badge"
+                  title={`大步奔行：移动速度 +${dnd.longstrider.speed_bonus_ft}ft（非专注）`}
+                >
+                  <Footprints size={11} aria-hidden="true" />
+                  大步奔行 +{dnd.longstrider.speed_bonus_ft}ft
+                </span>
+              )}
+              {dnd.sacred_weapon_active && (
+                <span
+                  className={styles.radiantBadge}
+                  data-testid="dnd-sacred-weapon-badge"
+                  title="奉献誓言·圣化武器：命中额外加魅力调整值，可造成光耀伤害（不占专注）"
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  圣化武器：
+                  {dnd.sacred_weapon_active.weapon_name ||
+                    ({ longsword: '长剑', javelin: '标枪' }[dnd.sacred_weapon_active.weapon_id] ??
+                      dnd.sacred_weapon_active.weapon_id)}
+                  {typeof dnd.sacred_weapon_active.attack_bonus === 'number'
+                    ? ` (+${dnd.sacred_weapon_active.attack_bonus})`
+                    : ''}
+                </span>
+              )}
+              {dnd.shield_of_faith && (
+                <span
+                  className={styles.radiantBadge}
+                  data-testid="dnd-sof-badge"
+                  title="虔诚护盾：护甲等级 AC +2（专注）"
+                >
+                  <Shield size={11} aria-hidden="true" />
+                  虔诚护盾 +2 AC
+                </span>
+              )}
+              {dnd.raging && (
+                <span
+                  className={styles.rageBadge}
+                  data-testid="dnd-rage-badge"
+                  title="狂暴状态：钝击/穿刺/挥砍抗性、力量攻击+2伤害、力量检定与豁免优势（不可施法或维持专注）"
+                >
+                  <Flame size={11} aria-hidden="true" />
+                  狂暴中{dnd.rage_maintained === false ? '（待维持）' : ''}
+                </span>
+              )}
+              {dnd.reckless_active && (
+                <span
+                  className={styles.recklessBadge}
+                  data-testid="dnd-reckless-badge"
+                  title="鲁莽攻击：至你下回合开始前，你的力量攻击具优势，敌人对你的攻击也具优势"
+                >
+                  <Swords size={11} aria-hidden="true" />
+                  鲁莽（攻防优势）
+                </span>
+              )}
+              {dnd.frenzy_available && (
+                <span
+                  className={styles.rageBadge}
+                  data-testid="dnd-frenzy-badge"
+                  title="狂乱就绪：本回合首次命中的力量攻击额外造成 2d6 同类型伤害"
+                >
+                  <Flame size={11} aria-hidden="true" />
+                  狂乱就绪 +2d6
+                </span>
+              )}
+              {ready_action && (
+                <span
+                  className={styles.concBadge}
+                  data-testid="dnd-ready-badge"
+                  title={`预备动作（反应触发）：${ready_action.label}`}
+                >
+                  <Swords size={11} aria-hidden="true" />
+                  {ready_action.label}
+                </span>
+              )}
+              {hit_dice && (
+                <span
+                  className={styles.featureBadge}
+                  data-testid="dnd-hit-dice-badge"
+                  title={`生命骰：剩余 ${hit_dice.current}/${hit_dice.max} 枚（短休每枚掷 1d${hit_dice.die}+体质调整值恢复生命）`}
+                >
+                  生命骰 {hit_dice.current}/{hit_dice.max} (d{hit_dice.die})
+                </span>
+              )}
+              {visibleFeatures.map((feat) => (
+                <span
+                  key={feat.id}
+                  className={styles.featureBadge}
+                  data-testid={`dnd-feature-${feat.id}`}
+                  title={`${feat.name}：剩余 ${feat.uses}/${feat.max_uses} 次`}
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  {feat.name} {feat.uses}/{feat.max_uses}
+                </span>
+              ))}
+              {concentration && (
+                <span className={styles.concBadge} data-testid="dnd-concentration-badge">
+                  <Sparkles size={11} aria-hidden="true" />
+                  专注：{concentration.spell_id === 'ready' ? '预备法术' : concentration.spell_name}
+                </span>
+              )}
+              {summons.map((s) => {
+                const dist = bandLabel(s.distance_band, s.distance_ft);
+                return (
+                  <span key={s.id} className={styles.summonBadge} data-testid={`dnd-summon-${s.id}`}>
+                    <Hand size={11} aria-hidden="true" />
+                    {s.name}
+                    {dist ? ` · ${dist}` : ''}
+                    {typeof s.remaining_rounds === 'number' ? ` · 余${s.remaining_rounds}轮` : ''}
+                    {s.holding ? ` · 持「${s.holding}」` : ''}
+                  </span>
+                );
+              })}
+              {conditions.map((c) => (
+                <span key={c.id} className={styles.condBadge}>
+                  {c.name}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -592,30 +985,12 @@ export function DndStatusHud({
         <SceneTagsBar tags={dnd.scene_tags} />
       )}
 
-      {showSecondaryDetails && objective && (
-        <div
-          className={`${styles.objectiveRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
-          data-status={objective.kind === 'defeat' ? 'failed' : objective.status}
-          data-testid="dnd-objective-bar"
-          aria-label="当前冒险目标"
-          title={objective.label}
-        >
-          {objective.status === 'completed' ? (
-            <CheckCircle2 size={12} className={styles.objectiveIconDone} aria-hidden="true" />
-          ) : (
-            <Compass size={12} className={styles.objectiveIcon} aria-hidden="true" />
-          )}
-          <span className={styles.objectivePrefix}>
-            {objective.status === 'completed'
-              ? '通关达成'
-              : objective.status === 'failed' || objective.kind === 'defeat'
-                ? '冒险战败'
-                : '当前目标'}
-          </span>
-          {!(defeated && objective.label === '冒险战败') && (
-            <span className={styles.objectiveLabel}>{objective.label}</span>
-          )}
-        </div>
+      {!dockedInSidebar && showSecondaryDetails && objective && (
+        <DndObjectivePanel
+          dnd={dnd}
+          layout="hud"
+          collapsedOnCompact={!mobileDetailsOpen}
+        />
       )}
 
       {dnd.can_level_up && !dnd.pending && !defeated && (() => {
@@ -693,673 +1068,14 @@ export function DndStatusHud({
         );
       })()}
 
-      {showSecondaryDetails && dnd.companion && (() => {
-        const comp = dnd.companion;
-        const compSpellSlots = comp.spell_slots
-          ? Object.entries(comp.spell_slots).filter(([, tier]) => tier.max > 0)
-          : [];
-        const hasCompanionExtras = Boolean(
-          comp.dead ||
-            !comp.visible ||
-            companionDown ||
-            (comp.max_hp_reduction ?? 0) > 0 ||
-            (comp.aid_bonus ?? 0) > 0 ||
-            comp.silenced ||
-            (comp.conditions && comp.conditions.length > 0) ||
-            comp.hasted ||
-            comp.haste_lethargy ||
-            comp.charmed_hypnotic ||
-            comp.can_shake_awake ||
-            comp.bardic_inspiration ||
-            compSpellSlots.length > 0 ||
-            dnd.can_advance_rescue,
-        );
-        return (
-          <div
-            className={`${styles.companionRow} ${companionDown ? styles.companionRowDanger : ''} ${
-              !mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''
-            }`}
-            data-testid="dnd-companion-bar"
-            aria-label="同行战友状态"
-          >
-            <div className={styles.companionPrimary}>
-              <div className={styles.companionLead}>
-                <span className={styles.companionWho}>
-                  <Users size={12} aria-hidden="true" />
-                  <strong>{comp.name}</strong>
-                  <span className={styles.companionRole}>
-                    {comp.role_label || comp.class_name}
-                  </span>
-                  {comp.visible && typeof comp.level === 'number' && (
-                    <span className={styles.companionRole} data-testid="dnd-companion-level">
-                      Lv.{comp.level}
-                    </span>
-                  )}
-                </span>
-                {!comp.dead && comp.visible && (
-                  <span className={styles.companionCoreVitals}>
-                    {typeof comp.hp === 'number' && typeof comp.max_hp === 'number' && (
-                      <span
-                        className={
-                          companionDown ? styles.companionDownBadge : styles.companionHpWrap
-                        }
-                        data-testid="dnd-companion-hp"
-                        title={
-                          (comp.max_hp_reduction ?? 0) > 0
-                            ? `生命值 ${comp.hp}/${comp.max_hp}（原上限 ${comp.normal_max_hp ?? comp.max_hp + (comp.max_hp_reduction ?? 0)}，上限削减 -${comp.max_hp_reduction}，长休恢复）`
-                            : `战友生命值 ${comp.hp}/${comp.max_hp}`
-                        }
-                      >
-                        <Heart size={11} className={styles.companionHeartIcon} aria-hidden="true" />
-                        <span className={styles.companionHpTrack} aria-hidden="true">
-                          <span
-                            className={`${styles.companionHpFill} ${
-                              companionDown
-                                ? styles.companionHpFillDown
-                                : companionLowHp
-                                  ? styles.companionHpFillWarn
-                                  : ''
-                            }`}
-                            style={{ width: `${companionHpPct}%` }}
-                          />
-                        </span>
-                        <span className={styles.companionHpText}>
-                          {comp.hp}/{comp.max_hp}
-                          {(comp.temp_hp ?? 0) > 0 ? ` (+${comp.temp_hp})` : ''}
-                        </span>
-                      </span>
-                    )}
-                    {typeof comp.ac === 'number' && (
-                      <span className={styles.companionAc}>
-                        <Shield size={11} aria-hidden="true" />
-                        AC {comp.ac}
-                      </span>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              {!comp.dead && (
-                <span
-                  className={styles.stanceGroup}
-                  role="group"
-                  aria-label="战友战术姿态"
-                  data-testid="dnd-companion-stance-group"
-                >
-                  {STANCE_OPTIONS.map((opt) => {
-                    const currentStance = comp.stance ?? dnd.companion_stance ?? 'balanced';
-                    const isActive = currentStance === opt.id;
-                    const stanceAllowed =
-                      !busy &&
-                      !defeated &&
-                      actor.hp > 0 &&
-                      comp.can_change_stance !== false &&
-                      dnd.can_change_companion_stance !== false &&
-                      Boolean(onPrefillCommand);
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`${styles.stanceBtn} ${isActive ? styles.stanceBtnActive : ''}`}
-                        data-stance={opt.id}
-                        data-testid={`dnd-companion-stance-${opt.id}`}
-                        aria-pressed={isActive}
-                        disabled={!stanceAllowed || isActive}
-                        title={isActive ? `当前姿态：${opt.title}` : `切换为${opt.title}`}
-                        onClick={() => onPrefillCommand?.(opt.command)}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </span>
-              )}
-            </div>
-
-            {hasCompanionExtras && (
-              <div className={styles.companionExtras}>
-                {comp.dead ? (
-                  <>
-                    <span className={styles.companionDead} data-testid="dnd-companion-dead">
-                      已阵亡
-                    </span>
-                    {comp.visible &&
-                      (comp.can_revivify || dnd.can_revivify_ally) &&
-                      onPrefillCommand && (
-                        <button
-                          type="button"
-                          className={styles.levelUpBtn}
-                          disabled={busy || Boolean(dnd.pending) || defeated}
-                          data-testid="dnd-companion-revivify"
-                          onClick={() => onPrefillCommand(`对${comp.name}施放回生术`)}
-                        >
-                          回生术复活
-                        </button>
-                      )}
-                  </>
-                ) : !comp.visible ? (
-                  <span
-                    className={styles.companionMissing}
-                    data-testid="dnd-companion-out-of-sight"
-                    title="战友当前不在主角视野内，无法确认实时位置与状态"
-                  >
-                    失联（视野外）
-                  </span>
-                ) : (
-                  <>
-                    {companionDown && (
-                      <span
-                        className={styles.companionRescuePulse}
-                        data-testid="dnd-companion-rescue-alert"
-                      >
-                        <AlertTriangle size={11} aria-hidden="true" />
-                        需救援！
-                      </span>
-                    )}
-                    {typeof comp.hp === 'number' && comp.hp <= 0 && (
-                      <span className={styles.companionDownBadge} data-testid="dnd-companion-down">
-                        {comp.stable
-                          ? '濒死·已稳定'
-                          : comp.death_save_tally
-                            ? `濒死 胜${comp.death_save_tally.successes}/败${comp.death_save_tally.failures}`
-                            : '濒死未稳定'}
-                      </span>
-                    )}
-                    {(comp.max_hp_reduction ?? 0) > 0 && (
-                      <span
-                        className={styles.companionDownBadge}
-                        data-testid="dnd-companion-hp-reduction"
-                        title={`战友生命上限削减 -${comp.max_hp_reduction}，完成长休恢复`}
-                      >
-                        上限-{comp.max_hp_reduction}
-                      </span>
-                    )}
-                    {(comp.aid_bonus ?? 0) > 0 && (
-                      <span
-                        className={styles.companionInspBadge}
-                        data-testid="dnd-companion-aid-bonus"
-                        title={`援助术：战友生命上限 +${comp.aid_bonus}`}
-                      >
-                        援助+{comp.aid_bonus}
-                      </span>
-                    )}
-                    {comp.silenced && (
-                      <span
-                        className={styles.companionDownBadge}
-                        data-testid="dnd-companion-silenced"
-                        title="沉默区内：耳聋、免疫雷鸣伤害、禁施带言语(V)成分法术"
-                      >
-                        沉默中
-                      </span>
-                    )}
-                    {comp.conditions && comp.conditions.length > 0 && (
-                      <span className={styles.companionCond}>
-                        {comp.conditions
-                          .map((id) => (comp.silenced && id === 'deafened' ? '耳聋' : id))
-                          .join('·')}
-                      </span>
-                    )}
-                    {comp.hasted && (
-                      <span
-                        className={styles.companionInspBadge}
-                        data-testid="dnd-companion-hasted"
-                        title="加速术生效中：移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作"
-                      >
-                        加速中
-                      </span>
-                    )}
-                    {comp.haste_lethargy && (
-                      <span
-                        className={styles.companionDownBadge}
-                        data-testid="dnd-companion-lethargy"
-                        title="加速术反噬：失能且速度归零直至下一回合结束"
-                      >
-                        昏睡反噬
-                      </span>
-                    )}
-                    {comp.charmed_hypnotic && (
-                      <span
-                        className={styles.companionDownBadge}
-                        data-testid="dnd-companion-hypnotized"
-                        title="催眠图纹影响中：魅惑、失能且速度归零（受伤或他人用动作摇醒可解除）"
-                      >
-                        催眠失能
-                      </span>
-                    )}
-                    {comp.can_shake_awake && onPrefillCommand && (
-                      <button
-                        type="button"
-                        className={styles.levelUpBtn}
-                        disabled={busy || Boolean(dnd.pending) || defeated}
-                        data-testid="dnd-companion-shake-awake"
-                        onClick={() => onPrefillCommand(`摇醒${comp.name}`)}
-                      >
-                        摇醒{comp.name}
-                      </button>
-                    )}
-                    {comp.bardic_inspiration && (
-                      <span
-                        className={styles.companionInspBadge}
-                        data-testid="dnd-companion-inspiration"
-                        title={`战友持有诗人激励骰 1d${comp.bardic_inspiration.die}（余 ${comp.bardic_inspiration.remaining_sec} 秒，公开攻击或豁免差 1–${comp.bardic_inspiration.die} 自动加掷）`}
-                      >
-                        <Music size={10} aria-hidden="true" />
-                        激励 d{comp.bardic_inspiration.die}
-                      </span>
-                    )}
-                    {compSpellSlots.map(([lvl, tier]) => (
-                      <span key={lvl} className={styles.companionSlot}>
-                        {lvl}环 {tier.current}/{tier.max}
-                      </span>
-                    ))}
-                  </>
-                )}
-                {dnd.can_advance_rescue && (
-                  <span className={styles.companionRescueTag} data-testid="dnd-can-advance-rescue">
-                    可推进救援
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })()}
-
-      {showSecondaryDetails && hasEffectsContent && (
-        <div
-          className={`${styles.effectsRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
-        >
-          {dnd.attunement && (
-            <span
-              className={styles.attuneBadge}
-              data-testid="dnd-attunement-badge"
-              title={`魔法物品同调：已同调 ${dnd.attunement.used}/${dnd.attunement.max} 件`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              同调 {dnd.attunement.used}/{dnd.attunement.max}
-              {dnd.attunement.items.length > 0
-                ? ` · ${dnd.attunement.items.map((it) => `${it.name}${it.active ? '' : '(暂休)'}`).join('、')}`
-                : ''}
-            </span>
-          )}
-          {dnd.feats?.map((ft) => (
-            <span
-              key={ft.id}
-              className={styles.featBadge}
-              data-testid={`dnd-feat-${ft.id}`}
-              title={ft.summary || ft.name}
-            >
-              专长：{ft.name}
-            </span>
-          ))}
-          {dnd.death_save_tally && actor.hp <= 0 && !dnd.stable && (
-            <span
-              className={styles.deathSaveBadge}
-              data-testid="dnd-death-save-tally"
-              title={`死亡豁免进度：成功 ${dnd.death_save_tally.successes}/3（满 3 次稳定），失败 ${dnd.death_save_tally.failures}/3（满 3 次阵亡）`}
-            >
-              <Heart size={11} aria-hidden="true" />
-              死亡豁免 ✓{dnd.death_save_tally.successes}/3 · ×{dnd.death_save_tally.failures}/3
-            </span>
-          )}
-          {dnd.stable && actor.hp <= 0 && (
-            <span
-              className={styles.stableBadge}
-              data-testid="dnd-stable-badge"
-              title="生命值 0 且已稳定，安全脱战后可等待 1d4 小时苏醒并恢复 1 点生命值"
-            >
-              <Heart size={11} aria-hidden="true" />
-              昏迷·已稳定{dnd.can_recover_stable ? '（可等待苏醒）' : ''}
-            </span>
-          )}
-          {dnd.focus_points && (
-            <span
-              className={styles.monkBadge}
-              data-testid="dnd-focus-points-badge"
-              title={`武僧专注点：${dnd.focus_points.current}/${dnd.focus_points.max}（短休与长休全部恢复${
-                dnd.monk_focus_dc ? ` · 专注豁免 DC ${dnd.monk_focus_dc}` : ''
-              }${dnd.martial_arts_die ? ` · 武艺骰 1d${dnd.martial_arts_die}` : ''}）`}
-            >
-              <Hand size={11} aria-hidden="true" />
-              专注点 {dnd.focus_points.current}/{dnd.focus_points.max}
-            </span>
-          )}
-          {dnd.innate_sorcery && (
-            <span
-              className={dnd.innate_sorcery.active ? styles.sorcererActiveBadge : styles.sorcererBadge}
-              data-testid="dnd-innate-sorcery-badge"
-              title={
-                dnd.innate_sorcery.active
-                  ? `天生魔力已激活：术士法术豁免 DC +1，术士法术攻击检定享有优势（剩余 ${dnd.innate_sorcery.remaining_sec} 秒，非专注；剩余次数 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max}）`
-                  : `天生魔力：剩余 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max} 次（长休恢复，开启后 60 秒内术士法术 DC+1 且法术攻击优势）`
-              }
-            >
-              <Flame size={11} aria-hidden="true" />
-              {dnd.innate_sorcery.active
-                ? `天生魔力中（DC+1·优势 · ${dnd.innate_sorcery.remaining_sec}s）`
-                : `天生魔力 ${dnd.innate_sorcery.current}/${dnd.innate_sorcery.max}`}
-            </span>
-          )}
-          {dnd.sorcery_points && (
-            <span
-              className={styles.sorcererBadge}
-              data-testid="dnd-sorcery-points-badge"
-              title={`魔力之源术法点：${dnd.sorcery_points.current}/${dnd.sorcery_points.max}（${actor.level >= 5 ? '每长休间一次短休至多恢复 2 点，' : ''}长休恢复全部，支持位点互换与瞬发/极效超魔）`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              术法点 {dnd.sorcery_points.current}/{dnd.sorcery_points.max}
-            </span>
-          )}
-          {dnd.bardic_inspiration && (
-            <span
-              className={styles.bardBadge}
-              data-testid="dnd-bardic-inspiration-badge"
-              title={`诗人激励：${dnd.bardic_inspiration.current}/${dnd.bardic_inspiration.max} 枚（d${dnd.bardic_inspiration.die}，${actor.level >= 5 ? '短休或长休回满，可耗一个法术位恢复一次' : '长休回满'}。尖刻嘲弄可削减 60ft 内可见敌方的攻击检定或伤害）`}
-            >
-              <Music size={11} aria-hidden="true" />
-              诗人激励 {dnd.bardic_inspiration.current}/{dnd.bardic_inspiration.max} (d{dnd.bardic_inspiration.die})
-            </span>
-          )}
-          {dnd.faerie_fire_targets && dnd.faerie_fire_targets.length > 0 && (
-            <span
-              className={styles.faerieBadge}
-              data-testid="dnd-faerie-fire-badge"
-              title="妖火显形：受影响可见目标发出 10ft 微光、无法受益于隐形，对其攻击检定享有优势（专注）"
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              妖火显形 · {dnd.faerie_fire_targets.length} 目标
-            </span>
-          )}
-          {dnd.wild_shape_form && (
-            <span
-              className={styles.druidActiveBadge}
-              data-testid="dnd-wild-shape-form-badge"
-              title={`荒野形态已激活：${dnd.wild_shape_form.name}（AC ${dnd.wild_shape_form.ac} · 移速 ${dnd.wild_shape_form.speed_ft}ft${
-                dnd.wild_shape_form.blindsight_ft ? ` · 盲视 ${dnd.wild_shape_form.blindsight_ft}ft` : ''
-              } · 剩余 ${dnd.wild_shape_form.remaining_sec} 秒；装备融合且禁止施放新法术，可移动月华之光与发动大地之助）`}
-            >
-              <PawPrint size={11} aria-hidden="true" />
-              兽形：{dnd.wild_shape_form.name}（AC {dnd.wild_shape_form.ac} · {dnd.wild_shape_form.speed_ft}ft
-              {dnd.wild_shape_form.blindsight_ft ? ` · 盲视${dnd.wild_shape_form.blindsight_ft}ft` : ''}）
-            </span>
-          )}
-          {dnd.wild_shape_uses && (
-            <span
-              className={styles.druidBadge}
-              data-testid="dnd-wild-shape-uses-badge"
-              title={`荒野形态：${dnd.wild_shape_uses.current}/${dnd.wild_shape_uses.max} 次（短休恢复 1 次、长休回满；可用于变身狼/巨狼蛛或发动大地之助）`}
-            >
-              <PawPrint size={11} aria-hidden="true" />
-              荒野形态 {dnd.wild_shape_uses.current}/{dnd.wild_shape_uses.max}
-            </span>
-          )}
-          {dnd.shillelagh && (
-            <span
-              className={styles.druidBadge}
-              data-testid="dnd-shillelagh-badge"
-              title={`橡棍术生效中（剩余 ${dnd.shillelagh.remaining_sec} 秒，非专注），木棍近战改用感知${staffAttack}，伤害 ${staffDamage} 力场或钝击`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              橡棍术（{staffDamage} · {dnd.shillelagh.remaining_sec}s）
-            </span>
-          )}
-          {dnd.moonbeam && (
-            <span
-              className={styles.moonbeamBadge}
-              data-testid="dnd-moonbeam-badge"
-              title={`月华之光光柱生效中（剩余 ${dnd.moonbeam.remaining_sec} 秒，专注；后续回合可用主动作移动 60ft）`}
-            >
-              <Moon size={11} aria-hidden="true" />
-              月华之光 · {dnd.moonbeam.remaining_sec}s
-            </span>
-          )}
-          {dnd.spirit_guardians && (
-            <span
-              className={styles.radiantBadge}
-              data-testid="dnd-spirit-guardians-badge"
-              title={`灵体守卫 15ft 随身散发（剩余 ${dnd.spirit_guardians.remaining_sec} 秒，专注；敌方移速减半，${dnd.spirit_guardians.dice ?? '3d8'} ${dnd.spirit_guardians.damage_type === 'necrotic' ? '黯蚀' : '光耀'}${dnd.spirit_guardians.excluded_names?.length ? `，保护：${dnd.spirit_guardians.excluded_names.join('、')}` : ''}）`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              灵体守卫({dnd.spirit_guardians.dice ?? '3d8'}) · {dnd.spirit_guardians.remaining_sec}s
-            </span>
-          )}
-          {dnd.hasted && (
-            <span
-              className={styles.rangerBadge}
-              data-testid="dnd-hasted-badge"
-              title={`加速术生效中（剩余 ${dnd.hasted.remaining_sec} 秒，移速翻倍、AC +2、敏捷豁免优势、每回合额外一次受限动作；结束时将陷入昏睡反噬至下回合末）`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              {dnd.hasted.target_name && dnd.hasted.target_name !== actor.name
-                ? `${dnd.hasted.target_name}加速中`
-                : '加速术 +2AC/×2速'} · {dnd.hasted.remaining_sec}s
-            </span>
-          )}
-          {dnd.haste_lethargy && (
-            <span
-              className={styles.rageBadge}
-              data-testid="dnd-haste-lethargy-badge"
-              title="加速术反噬：失能且速度归零，无法移动或采取动作/附赠/反应直至你下一回合结束"
-            >
-              加速反噬 · 失能/0速
-            </span>
-          )}
-          {dnd.silenced && (
-            <span
-              className={styles.rageBadge}
-              data-testid="dnd-silenced-badge"
-              title="处于沉默术区域内：耳聋、免疫雷鸣伤害、无法施放含言语(V)成分的法术（反制法术、催眠图纹、次级幻象与无成分魔杖不受限）"
-            >
-              沉默区内 · 禁V/耳聋/免雷鸣
-            </span>
-          )}
-          {dnd.aid && (
-            <span
-              className={styles.rangerBadge}
-              data-testid="dnd-aid-badge"
-              title={`援助术生效中：生命上限与当前生命 +${dnd.aid.bonus}（剩余 ${Math.ceil(dnd.aid.remaining_sec / 60)} 分钟，无专注）`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              援助术 +{dnd.aid.bonus} HP · {Math.ceil(dnd.aid.remaining_sec / 60)}m
-            </span>
-          )}
-          {dnd.vex_target && (
-            <span
-              className={styles.rangerBadge}
-              data-testid="dnd-vex-badge"
-              title={`武器精通·扰乱：下一次对「${dnd.vex_target.name}」的攻击检定具有优势（持续至你下回合结束）`}
-            >
-              扰乱优 · {dnd.vex_target.name}
-            </span>
-          )}
-          {dnd.sapped && (
-            <span
-              className={styles.rageBadge}
-              data-testid="dnd-sapped-badge"
-              title="武器精通·削弱：你在施加者下回合开始前的下一次攻击检定具有劣势"
-            >
-              被削弱 · 下击劣势
-            </span>
-          )}
-          {dnd.weapon_slowed && (
-            <span
-              className={styles.rageBadge}
-              data-testid="dnd-weapon-slowed-badge"
-              title="武器精通·减速：速度降低 10ft（持续至施加者下回合开始）"
-            >
-              武器减速 -10ft
-            </span>
-          )}
-          {dnd.pact_magic && (
-            <span
-              className={styles.warlockBadge}
-              data-testid="dnd-pact-magic-badge"
-              title={`契约魔法：${dnd.pact_magic.slot_level} 环契约位 ${dnd.pact_magic.current}/${dnd.pact_magic.max}（短休与长休全部恢复）`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              契约位({dnd.pact_magic.slot_level}环) {dnd.pact_magic.current}/{dnd.pact_magic.max}
-            </span>
-          )}
-          {dnd.hex_target && (
-            <span
-              className={styles.warlockBadge}
-              data-testid="dnd-hex-badge"
-              title={`脆弱诅咒：命中该目标追加 1d6 黯蚀伤，目标${ABILITY_ZH[dnd.hex_target.ability] ?? dnd.hex_target.ability}属性检定受劣势（专注）`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              脆弱诅咒：{dnd.hex_target.name}（{ABILITY_ZH[dnd.hex_target.ability] ?? dnd.hex_target.ability}劣势）
-            </span>
-          )}
-          {!dnd.hex_target && dnd.can_move_hex && (
-            <span
-              className={styles.warlockBadge}
-              data-testid="dnd-hex-badge"
-              title="原诅咒目标已倒下，后续本人回合可用附赠动作转移脆弱诅咒至 90ft 内可见新目标"
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              脆弱诅咒 · 可转移
-            </span>
-          )}
-          {dnd.hunters_mark_target && (
-            <span
-              className={styles.rangerBadge}
-              data-testid="dnd-hunters-mark-badge"
-              title="猎人印记：命中该目标的攻击检定额外造成 1d6 力场伤害（专注）"
-            >
-              <Compass size={11} aria-hidden="true" />
-              猎人印记：{dnd.hunters_mark_target.name}
-            </span>
-          )}
-          {!dnd.hunters_mark_target && dnd.can_move_hunters_mark && (
-            <span
-              className={styles.rangerBadge}
-              data-testid="dnd-hunters-mark-badge"
-              title="原标记目标已倒下，可用附赠动作转移猎人印记至 90ft 内可见新目标"
-            >
-              <Compass size={11} aria-hidden="true" />
-              猎人印记 · 可转移
-            </span>
-          )}
-          {dnd.longstrider && (
-            <span
-              className={styles.rangerBadge}
-              data-testid="dnd-longstrider-badge"
-              title={`大步奔行：移动速度 +${dnd.longstrider.speed_bonus_ft}ft（非专注）`}
-            >
-              <Footprints size={11} aria-hidden="true" />
-              大步奔行 +{dnd.longstrider.speed_bonus_ft}ft
-            </span>
-          )}
-          {dnd.sacred_weapon_active && (
-            <span
-              className={styles.radiantBadge}
-              data-testid="dnd-sacred-weapon-badge"
-              title="奉献誓言·圣化武器：命中额外加魅力调整值，可造成光耀伤害（不占专注）"
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              圣化武器：
-              {dnd.sacred_weapon_active.weapon_name ||
-                ({ longsword: '长剑', javelin: '标枪' }[dnd.sacred_weapon_active.weapon_id] ??
-                  dnd.sacred_weapon_active.weapon_id)}
-              {typeof dnd.sacred_weapon_active.attack_bonus === 'number'
-                ? ` (+${dnd.sacred_weapon_active.attack_bonus})`
-                : ''}
-            </span>
-          )}
-          {dnd.shield_of_faith && (
-            <span
-              className={styles.radiantBadge}
-              data-testid="dnd-sof-badge"
-              title="虔诚护盾：护甲等级 AC +2（专注）"
-            >
-              <Shield size={11} aria-hidden="true" />
-              虔诚护盾 +2 AC
-            </span>
-          )}
-          {dnd.raging && (
-            <span
-              className={styles.rageBadge}
-              data-testid="dnd-rage-badge"
-              title="狂暴状态：钝击/穿刺/挥砍抗性、力量攻击+2伤害、力量检定与豁免优势（不可施法或维持专注）"
-            >
-              <Flame size={11} aria-hidden="true" />
-              狂暴中{dnd.rage_maintained === false ? '（待维持）' : ''}
-            </span>
-          )}
-          {dnd.reckless_active && (
-            <span
-              className={styles.recklessBadge}
-              data-testid="dnd-reckless-badge"
-              title="鲁莽攻击：至你下回合开始前，你的力量攻击具优势，敌人对你的攻击也具优势"
-            >
-              <Swords size={11} aria-hidden="true" />
-              鲁莽（攻防优势）
-            </span>
-          )}
-          {dnd.frenzy_available && (
-            <span
-              className={styles.rageBadge}
-              data-testid="dnd-frenzy-badge"
-              title="狂乱就绪：本回合首次命中的力量攻击额外造成 2d6 同类型伤害"
-            >
-              <Flame size={11} aria-hidden="true" />
-              狂乱就绪 +2d6
-            </span>
-          )}
-          {ready_action && (
-            <span
-              className={styles.concBadge}
-              data-testid="dnd-ready-badge"
-              title={`预备动作（反应触发）：${ready_action.label}`}
-            >
-              <Swords size={11} aria-hidden="true" />
-              {ready_action.label}
-            </span>
-          )}
-          {hit_dice && (
-            <span
-              className={styles.featureBadge}
-              data-testid="dnd-hit-dice-badge"
-              title={`生命骰：剩余 ${hit_dice.current}/${hit_dice.max} 枚（短休每枚掷 1d${hit_dice.die}+体质调整值恢复生命）`}
-            >
-              生命骰 {hit_dice.current}/{hit_dice.max} (d{hit_dice.die})
-            </span>
-          )}
-          {visibleFeatures.map((feat) => (
-            <span
-              key={feat.id}
-              className={styles.featureBadge}
-              data-testid={`dnd-feature-${feat.id}`}
-              title={`${feat.name}：剩余 ${feat.uses}/${feat.max_uses} 次`}
-            >
-              <Sparkles size={11} aria-hidden="true" />
-              {feat.name} {feat.uses}/{feat.max_uses}
-            </span>
-          ))}
-          {concentration && (
-            <span className={styles.concBadge} data-testid="dnd-concentration-badge">
-              <Sparkles size={11} aria-hidden="true" />
-              专注：{concentration.spell_id === 'ready' ? '预备法术' : concentration.spell_name}
-            </span>
-          )}
-          {summons.map((s) => {
-            const dist = bandLabel(s.distance_band, s.distance_ft);
-            return (
-              <span key={s.id} className={styles.summonBadge} data-testid={`dnd-summon-${s.id}`}>
-                <Hand size={11} aria-hidden="true" />
-                {s.name}
-                {dist ? ` · ${dist}` : ''}
-                {typeof s.remaining_rounds === 'number' ? ` · 余${s.remaining_rounds}轮` : ''}
-                {s.holding ? ` · 持「${s.holding}」` : ''}
-              </span>
-            );
-          })}
-          {conditions.map((c) => (
-            <span key={c.id} className={styles.condBadge}>
-              {c.name}
-            </span>
-          ))}
-        </div>
+      {!dockedInSidebar && showSecondaryDetails && dnd.companion && (
+        <DndCompanionPanel
+          dnd={dnd}
+          busy={busy}
+          layout="hud"
+          collapsedOnCompact={!mobileDetailsOpen}
+          onPrefillCommand={onPrefillCommand}
+        />
       )}
 
       {isMapVisible && tactical_map && (

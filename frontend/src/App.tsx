@@ -103,8 +103,17 @@ function GameApp() {
   const [draft, setDraft] = useState('');
   const [nearBottom, setNearBottom] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(() => isTabletopAudioEnabled());
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth,
+  );
   const prevMsgCountRef = useRef<number | null>(null);
   const prevPendingIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const endingRef = useRef<HTMLParagraphElement>(null);
@@ -174,6 +183,8 @@ function GameApp() {
 
   const activeInspectorOpen = devMode && inspectorOpen;
   const activeModal = !devMode && modal === 'models' ? null : modal;
+  const desktopSidebarVisible =
+    viewportWidth >= 1080 && (!activeInspectorOpen || viewportWidth >= 1620);
 
   const suggestions = useMemo(() => buildSuggestedActions(world), [world]);
 
@@ -745,6 +756,7 @@ function GameApp() {
               dnd={world.dnd5e}
               locationName={world.location.name}
               busy={busy || Boolean(world.dnd5e.pending)}
+              dockedInSidebar={desktopSidebarVisible}
               oilName={heldOilName(world.inventory)}
               hasThievesTools={world.inventory.some((item) => item.name.includes('盗贼工具'))}
               hasHealingPotion={world.inventory.some(
@@ -856,6 +868,8 @@ function GameApp() {
             world={world}
             busy={busy}
             storyTheme={effectiveThemeAttr}
+            showDockedHudCards={desktopSidebarVisible}
+            onReplaceCommand={world.finished ? undefined : replaceDraftAction}
             onPrefillAction={prefillAction}
             onExecuteAction={(input) => {
               void executeAction(input);
@@ -893,6 +907,8 @@ function GameApp() {
             world={world}
             busy={busy}
             storyTheme={effectiveThemeAttr}
+            showDockedHudCards={false}
+            onReplaceCommand={world.finished ? undefined : replaceDraftAction}
             onPrefillAction={prefillAction}
             onExecuteAction={(input) => {
               void executeAction(input);

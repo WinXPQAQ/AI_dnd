@@ -1,8 +1,8 @@
 .hud {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 7px 14px;
+  gap: 4px;
+  padding: 6px 14px;
   background: var(--paper-bar, linear-gradient(180deg, rgba(19, 22, 30, 0.97), rgba(14, 16, 23, 0.95)));
   border-bottom: 1px solid var(--line-strong, rgba(214, 178, 102, 0.26));
   color: #efe7d6;
@@ -19,7 +19,7 @@
 .stickyHeader {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .topRow,
@@ -29,12 +29,18 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 8px;
+  gap: 5px 8px;
+}
+
+.resourceRow {
+  justify-content: flex-start;
+  gap: 4px 8px;
 }
 
 .effectsRow {
   justify-content: flex-start;
-  gap: 5px;
+  gap: 4px 5px;
+  order: 2;
 }
 
 .identity,
@@ -46,7 +52,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 6px;
+  gap: 4px 6px;
+}
+
+.economyGroup {
+  order: 1;
 }
 
 .vitals {
@@ -58,6 +68,7 @@
 }
 
 .resourceRight {
+  order: 3;
   margin-left: auto;
 }
 
@@ -831,6 +842,12 @@
   display: none;
 }
 
+.detailsToggleAlert {
+  border-color: rgba(248, 113, 113, 0.68);
+  background: rgba(127, 29, 29, 0.36);
+  color: #fee2e2;
+}
+
 .mobileAlertDot {
   width: 6px;
   height: 6px;
@@ -1442,17 +1459,17 @@
   font-weight: 600;
 }
 
-/* Foldable / Tablet dedicated tier: 601px - 1079px (Z Fold7 680x820) */
+/* Foldable / Tablet dedicated tier: 601px - 1079px */
 @media (max-width: 1079px) and (min-width: 601px) {
   .hud {
-    padding: 7px 12px;
-    gap: 5px;
+    padding: 5px 11px;
+    gap: 4px;
   }
   .rulesetTag {
     display: none;
   }
   .hpTrack {
-    width: 48px;
+    width: 44px;
   }
   .sheetToggle,
   .endTurnBtn,
@@ -1465,6 +1482,88 @@
   }
   .weaponGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Compact collapse tier: <= 900px (covers Z Fold7 680x820 AND Mobile 390x844) */
+@media (max-width: 900px) {
+  .detailsToggleDesktop {
+    display: none;
+  }
+  .detailsToggleMobile {
+    display: inline-flex;
+  }
+  .mobileSecondaryCollapsed {
+    display: none !important;
+  }
+  .effectsRow {
+    order: 4;
+    flex: 1 0 100%;
+    padding-top: 2px;
+  }
+}
+
+/* Z Fold7 / Compact Tablet single-line header polish: 601px - 900px */
+@media (max-width: 900px) and (min-width: 601px) {
+  .hud {
+    padding: 5px 10px;
+    gap: 4px;
+    font-size: 0.73rem;
+  }
+  .topRow {
+    gap: 4px 4px;
+  }
+  .identity {
+    gap: 4px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .name {
+    font-size: 0.8rem;
+  }
+  .classMeta {
+    font-size: 0.69rem;
+  }
+  .vitals {
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
+  .topEndActions {
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
+  .modeTag {
+    max-width: 98px;
+    padding: 2px 6px;
+    font-size: 0.67rem;
+    gap: 3px;
+  }
+  .hpTrack {
+    display: none;
+  }
+  .hpText {
+    font-size: 0.71rem;
+  }
+  .statBadge {
+    padding: 2px 5px;
+    font-size: 0.68rem;
+    gap: 2px;
+  }
+  .sheetToggle,
+  .endTurnBtn,
+  .detailsToggleBtn {
+    min-height: 32px;
+    padding: 3px 6px;
+    font-size: 0.69rem;
+    gap: 3px;
+  }
+  .initRow {
+    padding-top: 1px;
+  }
+  .initChip {
+    padding: 2px 7px;
+    font-size: 0.71rem;
   }
 }
 

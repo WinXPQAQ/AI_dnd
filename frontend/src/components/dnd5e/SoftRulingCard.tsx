@@ -2,11 +2,13 @@ import {
   ArrowRight,
   CheckCircle2,
   Flame,
+  Handshake,
   ShieldOff,
   Sparkles,
   Unlink,
 } from 'lucide-react';
 import type { SoftAdjudicationFeedback, SoftFollowUpHint } from '../../types/softAdjudication';
+import { formatSoftRulingTitle, isSocialSoftRuling } from '../../utils/softRulingFormat';
 import styles from './SoftRulingCard.module.css';
 
 interface SoftRulingCardProps {
@@ -15,7 +17,21 @@ interface SoftRulingCardProps {
   followUpDone?: boolean;
 }
 
-function rulingMeta(ruling: SoftAdjudicationFeedback['ruling']) {
+function rulingMeta(ruling: SoftAdjudicationFeedback['ruling'], isSocial: boolean) {
+  if (isSocial) {
+    switch (ruling) {
+      case 'accept':
+        return { badge: '周旋见效', icon: <Handshake size={13} aria-hidden="true" /> };
+      case 'partial':
+        return { badge: '势头渐起', icon: <Flame size={13} aria-hidden="true" /> };
+      case 'bounded_refusal':
+        return { badge: '未能奏效', icon: <Unlink size={13} aria-hidden="true" /> };
+      case 'concentration_broken':
+        return { badge: '态势中断', icon: <Flame size={13} aria-hidden="true" /> };
+      case 'resisted':
+        return { badge: '未能奏效', icon: <ShieldOff size={13} aria-hidden="true" /> };
+    }
+  }
   switch (ruling) {
     case 'accept':
       return { badge: '法术奏效', icon: <Sparkles size={13} aria-hidden="true" /> };
@@ -35,23 +51,31 @@ export function SoftRulingCard({
   onSelectFollowUp,
   followUpDone = false,
 }: SoftRulingCardProps) {
-  const meta = rulingMeta(feedback.ruling);
-  const levelLabel = feedback.spell_level === 0 ? '戏法' : `${feedback.spell_level} 环法术`;
-  const headingTitle =
-    feedback.ruling === 'concentration_broken'
-      ? `《${feedback.spell_name}》专注中断`
-      : `《${feedback.spell_name}》`;
+  const isSocial = isSocialSoftRuling(feedback);
+  const meta = rulingMeta(feedback.ruling, isSocial);
+  const levelLabel = isSocial
+    ? '开放行动'
+    : feedback.spell_level === 0
+      ? '戏法'
+      : `${feedback.spell_level} 环法术`;
+  const headingTitle = formatSoftRulingTitle(feedback);
+  const intentPrefix = isSocial ? '行动意图' : '施法意图';
 
   return (
     <article
       className={`${styles.card} ${styles[`outcome_${feedback.ruling}`]}`}
       data-testid="dnd-soft-ruling-card"
       data-ruling={feedback.ruling}
+      data-action-kind={isSocial ? 'social' : 'spell'}
     >
       <header className={styles.head}>
         <div className={styles.spellTitle}>
           <strong className={styles.spellName}>{headingTitle}</strong>
-          <span className={styles.spellLevel}>{levelLabel}</span>
+          <span
+            className={`${styles.spellLevel} ${isSocial ? styles.socialActionTag : ''}`}
+          >
+            {levelLabel}
+          </span>
         </div>
         <span className={`${styles.rulingBadge} ${styles[`badge_${feedback.ruling}`]}`}>
           {meta.icon}
@@ -60,7 +84,7 @@ export function SoftRulingCard({
       </header>
 
       <p className={styles.intentLine}>
-        <span className={styles.intentPrefix}>施法意图</span>
+        <span className={styles.intentPrefix}>{intentPrefix}</span>
         <span>「{feedback.player_intent}」</span>
       </p>
 

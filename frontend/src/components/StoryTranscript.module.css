@@ -90,6 +90,14 @@
   color: var(--ink);
 }
 
+.preRulingText {
+  margin-bottom: 10px;
+}
+
+.postRulingText {
+  margin-top: 10px;
+}
+
 .dm,
 .npc,
 .player,
@@ -548,8 +556,12 @@
 }
 
 @media (max-width: 600px) {
+  .scroll {
+    padding-top: 8px;
+    scroll-padding-top: 12px;
+  }
   .transcript {
-    padding: 18px 14px 28px;
+    padding: 16px 14px 28px;
   }
   .passageText {
     line-height: 1.84;
