@@ -272,7 +272,11 @@ export function useGameEngine() {
               (line) => !(line.kind === 'hint' && line.request_id === requestId),
             );
             if (event.narration) {
-              committedEntries.push({ kind: 'dm', text: event.narration });
+              committedEntries.push({
+                kind: 'dm',
+                text: event.narration,
+                ...(event.soft_ruling ? { soft_ruling: event.soft_ruling } : {}),
+              });
             }
             if (Array.isArray(event.npc_lines)) {
               for (const line of event.npc_lines) {
@@ -281,6 +285,7 @@ export function useGameEngine() {
                     kind: 'npc',
                     speaker: line.name,
                     npc_id: line.npc_id,
+                    ...(line.faction ? { faction: line.faction } : {}),
                     text: line.text,
                     ...(line.whisper ? { whisper: true } : {}),
                   });
@@ -379,14 +384,18 @@ export function useGameEngine() {
             text: event.text,
             speaker: event.name,
             npc_id: event.npc_id,
+            ...(kind === 'npc' && event.faction ? { faction: event.faction } : {}),
             ...(kind === 'npc' && event.whisper ? { whisper: true } : {}),
+            ...(kind === 'dm' && event.soft_ruling ? { soft_ruling: event.soft_ruling } : {}),
           });
           active = chunk ? entries.length - 1 : null;
         } else {
           entries[active] = {
             ...entries[active],
             text: entries[active].text + event.text,
+            ...(kind === 'npc' && event.faction ? { faction: event.faction } : {}),
             ...(kind === 'npc' && event.whisper ? { whisper: true } : {}),
+            ...(kind === 'dm' && event.soft_ruling ? { soft_ruling: event.soft_ruling } : {}),
           };
         }
         setPreview([...entries]);

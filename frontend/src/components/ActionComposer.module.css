@@ -1,6 +1,6 @@
 .composer {
   padding: 8px clamp(16px, 3.6vw, 56px) max(10px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line-strong);
   background: var(--paper-bar);
   flex: none;
   position: relative;
@@ -351,6 +351,28 @@
   color: #fbf5ee;
 }
 
+@media (max-width: 1079px) {
+  .suggestionsBar:not(.suggestionsBarDeadline) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    margin-bottom: 6px;
+    padding-right: 18px;
+    mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+  }
+  .suggestionsBar:not(.suggestionsBarDeadline)::-webkit-scrollbar {
+    display: none;
+  }
+  .suggestionChip,
+  .boundChip {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+}
+
 @media (max-width: 960px) {
   .boundChip {
     min-height: 34px;
@@ -361,55 +383,48 @@
 /* Mobile <= 600px: Single-hand horizontal suggestion swipe rail (34px tall, zero mis-taps) */
 @media (max-width: 600px) {
   .composer {
-    padding: 7px 10px max(9px, env(safe-area-inset-bottom));
+    padding: 6px 10px max(7px, env(safe-area-inset-bottom));
   }
   .suggestionsBar:not(.suggestionsBarDeadline) {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    gap: 6px;
-    margin-bottom: 6px;
-    padding-right: 18px;
+    margin-bottom: 5px;
     mask-image: linear-gradient(to right, #000 88%, transparent 100%);
   }
-  .suggestionsBar:not(.suggestionsBarDeadline)::-webkit-scrollbar {
-    display: none;
-  }
-  .suggestionChip,
-  .boundChip {
-    flex: 0 0 auto;
-    scroll-snap-align: start;
-  }
   .suggestionMain {
-    min-height: 34px;
-    padding: 5px 10px;
-    font-size: 12.5px;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 12px;
   }
   .suggestionSend {
-    min-height: 34px;
-    min-width: 34px;
+    min-height: 32px;
+    min-width: 32px;
     border-left: 1.5px solid var(--line-strong);
   }
   .suggestionsBarDeadline {
     grid-template-columns: 1fr;
   }
   .actionLabel {
-    margin-bottom: 3px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
   .composeLine {
     gap: 7px;
   }
   .composeLine textarea {
-    height: 50px;
-    min-height: 50px;
+    height: 44px;
+    min-height: 44px;
     padding: 7px 10px;
     font-size: 13.5px;
     line-height: 1.4;
   }
   .primary {
-    min-height: 50px;
+    min-height: 44px;
     padding-inline: 12px;
     gap: 6px;
   }

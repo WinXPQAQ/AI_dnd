@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -27,11 +27,13 @@ import {
 import type { Dnd5eView } from '../../types/dnd5e';
 import { lookupSpellMeta, spellCostLabel } from '../../utils/spellCatalog';
 import { resolveWeaponMasteryMeta } from '../../utils/weaponMastery';
+import { SceneTagsBar } from './SceneTagsBar';
 import { TacticalMiniMap } from './TacticalMiniMap';
 import styles from './DndStatusHud.module.css';
 
 interface DndStatusHudProps {
   dnd: Dnd5eView;
+  locationName?: string;
   busy?: boolean;
   oilName?: string;
   hasThievesTools?: boolean;
@@ -118,6 +120,7 @@ const STANCE_OPTIONS = [
 
 export function DndStatusHud({
   dnd,
+  locationName,
   busy = false,
   oilName,
   hasThievesTools = false,
@@ -130,6 +133,19 @@ export function DndStatusHud({
   const [sheetTab, setSheetTab] = useState<'combat' | 'spells' | 'build'>('combat');
   const [mapOpen, setMapOpen] = useState(false);
   const [drawerDetailsExpanded, setDrawerDetailsExpanded] = useState(false);
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mapOpen && !sheetOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMapOpen(false);
+        setSheetOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mapOpen, sheetOpen]);
 
   const {
     actor,
@@ -289,12 +305,14 @@ export function DndStatusHud({
             <span className={styles.modeTag} data-mode={dnd.mode}>
               {isTurnBased ? (
                 <>
-                  <Swords size={11} aria-hidden="true" />
-                  {encounter_label ? `${encounter_label}` : '回合制'}
-                  {dnd.round ? ` · R${dnd.round}` : ''}
+                  <Swords size={11} aria-hidden="true" className={styles.modeTagIcon} />
+                  <span className={styles.modeTagText}>
+                    {encounter_label ? `${encounter_label}` : '回合制'}
+                    {dnd.round ? ` · R${dnd.round}` : ''}
+                  </span>
                 </>
               ) : (
-                '探索模式'
+                <span className={styles.modeTagText}>探索模式</span>
               )}
             </span>
             {!isTurnBased && encounter_status === 'paused' && (
@@ -320,7 +338,6 @@ export function DndStatusHud({
                 {withdrew ? '已脱战' : '已清场'}
               </span>
             )}
-            <span className={styles.rulesetTag}>{dnd.ruleset_id}</span>
           </div>
 
           <div className={styles.vitals}>
@@ -405,7 +422,7 @@ export function DndStatusHud({
           </div>
 
           {((isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn) ||
-          (drawerOpen && hasSecondaryDetails) ? (
+          hasSecondaryDetails ? (
             <div className={styles.topEndActions}>
               {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
                 <button
@@ -419,19 +436,22 @@ export function DndStatusHud({
                   {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
                 </button>
               )}
-              {drawerOpen && hasSecondaryDetails && (
+              {hasSecondaryDetails && (
                 <button
                   type="button"
                   className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
-                    drawerDetailsExpanded ? styles.toggleActive : ''
+                    mobileDetailsOpen ? styles.toggleActive : ''
                   }`}
-                  onClick={() => setDrawerDetailsExpanded((v) => !v)}
-                  aria-expanded={drawerDetailsExpanded}
+                  onClick={() => setMobileDetailsOpen((v) => !v)}
+                  aria-expanded={mobileDetailsOpen}
                   data-testid="dnd-hud-details-toggle-mobile"
                   title="展开或收起当前目标、战友与状态明细"
                 >
-                  <span>{drawerDetailsExpanded ? '收起' : '详情'}</span>
-                  {drawerDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  {companionDown && !mobileDetailsOpen && (
+                    <span className={styles.mobileAlertDot} aria-hidden="true" />
+                  )}
+                  <span>{mobileDetailsOpen ? '收起' : '状态'}</span>
+                  {mobileDetailsOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
               )}
             </div>
@@ -449,7 +469,7 @@ export function DndStatusHud({
             {economy.extra_action && (
               <span
                 className={`${styles.pip} ${styles.pipExtra}`}
-                title="动作如潮额外动作（SRD 5.2.1：不可用于 Magic 动作）"
+                title="动作如潮额外动作（不可用于施法动作）"
                 data-testid="dnd-extra-action-pip"
               >
                 额外动作
@@ -458,7 +478,7 @@ export function DndStatusHud({
             {economy.haste_action && (
               <span
                 className={`${styles.pip} ${styles.pipExtra}`}
-                title="加速术受限动作（SRD 5.2.1：仅限单次武器/徒手攻击、疾走、撤离、躲藏或 Utilize，不可施法）"
+                title="加速术受限动作（仅限单次武器/徒手攻击、疾走、撤离、躲藏或使用物品，不可施法）"
                 data-testid="dnd-haste-action-pip"
               >
                 加速动作
@@ -508,12 +528,12 @@ export function DndStatusHud({
               {economy.movement_remaining_ft}ft
             </span>
             {economy.leveled_slot_used_this_turn && (
-              <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已消耗法术位施法">
+              <span className={styles.slotLockTag} title="本回合已消耗法术位施法">
                 本回已耗环位
               </span>
             )}
             {economy.quickened_used_this_turn && !economy.leveled_slot_used_this_turn && (
-              <span className={styles.slotLockTag} title="SRD 5.2.1：本回合已用瞬发超魔，不可再施放 1 环及以上法术">
+              <span className={styles.slotLockTag} title="本回合已用瞬发超魔，不可再施放 1 环及以上法术">
                 本回已瞬发
               </span>
             )}
@@ -568,9 +588,13 @@ export function DndStatusHud({
         </div>
       </div>
 
+      {Array.isArray(dnd.scene_tags) && dnd.scene_tags.length > 0 && (
+        <SceneTagsBar tags={dnd.scene_tags} />
+      )}
+
       {showSecondaryDetails && objective && (
         <div
-          className={styles.objectiveRow}
+          className={`${styles.objectiveRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
           data-status={objective.kind === 'defeat' ? 'failed' : objective.status}
           data-testid="dnd-objective-bar"
           aria-label="当前冒险目标"
@@ -608,7 +632,7 @@ export function DndStatusHud({
               <strong>里程碑达成 · 可升至 {targetLvl} 级</strong>
               {isLv5 ? (
                 <span className={styles.levelUpHint}>
-                  {dnd.level_up_info?.summary || '熟练加值 +3 · Tier-2 职业特性与戏法/环位跃升'}
+                  {dnd.level_up_info?.summary || '熟练加值 +3 · 高阶职业特性与戏法/环位跃升'}
                 </span>
               ) : (
                 dnd.level_up_info?.primary_ability_label && (
@@ -692,7 +716,9 @@ export function DndStatusHud({
         );
         return (
           <div
-            className={`${styles.companionRow} ${companionDown ? styles.companionRowDanger : ''}`}
+            className={`${styles.companionRow} ${companionDown ? styles.companionRowDanger : ''} ${
+              !mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''
+            }`}
             data-testid="dnd-companion-bar"
             aria-label="同行战友状态"
           >
@@ -940,7 +966,9 @@ export function DndStatusHud({
       })()}
 
       {showSecondaryDetails && hasEffectsContent && (
-        <div className={styles.effectsRow}>
+        <div
+          className={`${styles.effectsRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
+        >
           {dnd.attunement && (
             <span
               className={styles.attuneBadge}
@@ -968,7 +996,7 @@ export function DndStatusHud({
             <span
               className={styles.deathSaveBadge}
               data-testid="dnd-death-save-tally"
-              title={`SRD 5.2.1 死亡豁免进度：成功 ${dnd.death_save_tally.successes}/3（满 3 次稳定），失败 ${dnd.death_save_tally.failures}/3（满 3 次阵亡）`}
+              title={`死亡豁免进度：成功 ${dnd.death_save_tally.successes}/3（满 3 次稳定），失败 ${dnd.death_save_tally.failures}/3（满 3 次阵亡）`}
             >
               <Heart size={11} aria-hidden="true" />
               死亡豁免 ✓{dnd.death_save_tally.successes}/3 · ×{dnd.death_save_tally.failures}/3
@@ -978,7 +1006,7 @@ export function DndStatusHud({
             <span
               className={styles.stableBadge}
               data-testid="dnd-stable-badge"
-              title="SRD 5.2.1：生命值 0 且已稳定，安全脱战后可等待 1d4 小时苏醒并恢复 1 点生命值"
+              title="生命值 0 且已稳定，安全脱战后可等待 1d4 小时苏醒并恢复 1 点生命值"
             >
               <Heart size={11} aria-hidden="true" />
               昏迷·已稳定{dnd.can_recover_stable ? '（可等待苏醒）' : ''}
@@ -1079,10 +1107,10 @@ export function DndStatusHud({
             <span
               className={styles.moonbeamBadge}
               data-testid="dnd-moonbeam-badge"
-              title={`月华之光光柱位于 (${dnd.moonbeam.pos[0]},${dnd.moonbeam.pos[1]})（剩余 ${dnd.moonbeam.remaining_sec} 秒，专注；后续回合可用主动作移动 60ft）`}
+              title={`月华之光光柱生效中（剩余 ${dnd.moonbeam.remaining_sec} 秒，专注；后续回合可用主动作移动 60ft）`}
             >
               <Moon size={11} aria-hidden="true" />
-              月华 ({dnd.moonbeam.pos[0]},{dnd.moonbeam.pos[1]}) · {dnd.moonbeam.remaining_sec}s
+              月华之光 · {dnd.moonbeam.remaining_sec}s
             </span>
           )}
           {dnd.spirit_guardians && (
@@ -1335,16 +1363,41 @@ export function DndStatusHud({
       )}
 
       {isMapVisible && tactical_map && (
-        <TacticalMiniMap
-          map={tactical_map}
-          dnd={dnd}
-          busy={busy}
-          oilName={oilName}
-          hasThievesTools={hasThievesTools}
-          hasHealingPotion={hasHealingPotion}
-          hasGreaterHealingPotion={hasGreaterHealingPotion}
-          onPrefillCommand={onPrefillCommand}
-        />
+        <div
+          className={styles.mapDrawerShell}
+          data-testid="dnd-map-drawer-overlay"
+          role="region"
+          aria-label="战术地图"
+        >
+          <div className={styles.mobileOverlayHead}>
+            <span className={styles.mobileOverlayTitle}>
+              <MapIcon size={14} aria-hidden="true" />
+              <strong>战术地图</strong>
+              {locationName && <span className={styles.mobileOverlayLoc}>· {locationName}</span>}
+            </span>
+            <button
+              type="button"
+              className={styles.mobileOverlayClose}
+              onClick={() => setMapOpen(false)}
+              data-testid="dnd-map-drawer-close"
+            >
+              <X size={14} aria-hidden="true" />
+              <span>收起地图</span>
+            </button>
+          </div>
+          <div className={styles.mapDrawerContent}>
+            <TacticalMiniMap
+              map={tactical_map}
+              dnd={dnd}
+              busy={busy}
+              oilName={oilName}
+              hasThievesTools={hasThievesTools}
+              hasHealingPotion={hasHealingPotion}
+              hasGreaterHealingPotion={hasGreaterHealingPotion}
+              onPrefillCommand={onPrefillCommand}
+            />
+          </div>
+        </div>
       )}
 
       {isSheetVisible && (() => {
@@ -1412,7 +1465,6 @@ export function DndStatusHud({
               <span className={styles.sheetTitle}>
                 <BookOpen size={13} aria-hidden="true" />
                 <strong>{actor.name} · 角色卡</strong>
-                <span className={styles.sheetRuleset}>{dnd.ruleset_id}</span>
               </span>
               <div className={styles.sheetTabs} role="tablist" aria-label="角色卡分页">
                 <button

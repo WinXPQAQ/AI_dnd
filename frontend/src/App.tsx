@@ -26,6 +26,7 @@ import type {
   TurnActionInput,
 } from './types';
 import { buildMastheadModelBadge } from './utils/modelDisplay';
+import { cleanStoryTitle, filterFlagshipStories } from './utils/storyPresentation';
 import { resolveStoryTheme } from './utils/storyTheme';
 import { buildSuggestedActions, heldOilName } from './utils/suggestedActions';
 import {
@@ -65,7 +66,7 @@ function archiveName(place: string) {
   );
 }
 
-function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: () => void }) {
+function GameApp() {
   const {
     session,
     messages,
@@ -131,10 +132,19 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
 
   const world = session?.world_view;
   const reader = session?.reader;
-  const place = reader?.place || '冒险';
-  const activeLandingStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
+  const visibleStories = useMemo(() => filterFlagshipStories(stories), [stories]);
+  const effectiveSelectedStoryId = useMemo(() => {
+    if (visibleStories.some((s) => s.id === selectedStoryId)) return selectedStoryId;
+    return visibleStories[0]?.id || selectedStoryId;
+  }, [visibleStories, selectedStoryId]);
+  const activeLandingStory =
+    visibleStories.find((s) => s.id === effectiveSelectedStoryId) ?? visibleStories[0];
+  const place = cleanStoryTitle(reader?.place || activeLandingStory?.title || '冒险', activeLandingStory?.id);
   const storyTitleById = useMemo(
-    () => Object.fromEntries(stories.map((story) => [story.id, story.title])),
+    () =>
+      Object.fromEntries(
+        stories.map((story) => [story.id, cleanStoryTitle(story.title, story.id)]),
+      ),
     [stories],
   );
   const inGameView = Boolean(world && session?.session_id && !showMainMenu);
@@ -209,8 +219,14 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
   );
 
   useEffect(() => {
-    if (reader) document.title = `${reader.title} · 交互式中文叙事工作台`;
-  }, [reader]);
+    if (world?.title) {
+      document.title = `${cleanStoryTitle(world.title, session?.story_id)} · 暗夜冒险剧场`;
+    } else if (activeLandingStory) {
+      document.title = `${cleanStoryTitle(activeLandingStory.title, activeLandingStory.id)} · 暗夜冒险剧场`;
+    } else if (reader) {
+      document.title = `${cleanStoryTitle(reader.title)} · 暗夜冒险剧场`;
+    }
+  }, [world?.title, session?.story_id, activeLandingStory, reader]);
 
   useEffect(() => {
     if (follow.current && scrollRef.current) {
@@ -317,8 +333,10 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
     classIdOverride?: string,
     companionIdOverride?: string | null,
   ) => {
-    const targetStoryId = storyIdOverride || selectedStoryId || undefined;
-    const activeStory = stories.find((s) => s.id === targetStoryId);
+    const targetStoryId = storyIdOverride || effectiveSelectedStoryId || undefined;
+    const activeStory =
+      visibleStories.find((s) => s.id === targetStoryId) ??
+      stories.find((s) => s.id === targetStoryId);
     const presets = activeStory?.character_presets ?? [];
     const companions = activeStory?.companion_presets ?? [];
     const targetClassId =
@@ -335,10 +353,11 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
     const chosenCompanion = targetCompanionId
       ? companions.find((c) => c.id === targetCompanionId)
       : undefined;
+    const cleanBaseTitle = cleanStoryTitle(activeStory?.title || place, activeStory?.id);
     const defaultLabel =
       chosenPreset && (chosenPreset.id !== 'wizard' || chosenCompanion)
-        ? `${activeStory?.title || place} · ${chosenPreset.class_name}${chosenPreset.name}${chosenCompanion ? `+${chosenCompanion.name}` : ''}`
-        : activeStory?.title || place;
+        ? `${cleanBaseTitle} · ${chosenPreset.class_name}${chosenPreset.name}${chosenCompanion ? `+${chosenCompanion.name}` : ''}`
+        : cleanBaseTitle;
     const ok = await startSession(
       dialogueId
         ? {
@@ -404,24 +423,26 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
             </button>
           )}
         </div>
-        {stories.length > 1 && (
+        {visibleStories.length > 1 && (
           <div className={styles.storySelectRow}>
-            <span>选择剧本</span>
+            <span>选择篇章</span>
             <select
-              aria-label="选择剧本"
-              value={selectedStoryId || stories[0]?.id || ''}
+              aria-label="选择篇章"
+              value={effectiveSelectedStoryId || visibleStories[0]?.id || ''}
               onChange={(e) => setSelectedStoryId(e.target.value)}
             >
-              {stories.map((story) => (
+              {visibleStories.map((story) => (
                 <option key={story.id} value={story.id}>
-                  {story.title}
+                  {cleanStoryTitle(story.title, story.id)}
                 </option>
               ))}
             </select>
           </div>
         )}
         {(() => {
-          const modalStory = stories.find((s) => s.id === (selectedStoryId || stories[0]?.id));
+          const modalStory = visibleStories.find(
+            (s) => s.id === (effectiveSelectedStoryId || visibleStories[0]?.id),
+          );
           const presets = modalStory?.character_presets ?? [];
           if (presets.length <= 1) return null;
           const activeId = presets.some((p) => p.id === selectedClassId) ? selectedClassId : presets[0].id;
@@ -496,26 +517,28 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
           />
         </div>
       </div>
-      <div className={styles.devToggleRow}>
-        <div className={styles.devToggleInfo}>
-          <span className={styles.devToggleTitle}>
-            <Wrench size={13} />
-            开发者工具
-          </span>
-          <span className={styles.devToggleHint}>
-            模型路由与导演透视（快捷键 Ctrl+Shift+D）
-          </span>
+      {devMode && (
+        <div className={styles.devToggleRow}>
+          <div className={styles.devToggleInfo}>
+            <span className={styles.devToggleTitle}>
+              <Wrench size={13} />
+              开发者工具
+            </span>
+            <span className={styles.devToggleHint}>
+              模型路由与导演透视（快捷键 Ctrl+Shift+D）
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={devMode}
+            className={`${styles.devToggleBtn} ${devMode ? styles.devToggleBtnOn : ''}`}
+            onClick={toggleDevMode}
+          >
+            {devMode ? '已开启' : '已关闭'}
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={devMode}
-          className={`${styles.devToggleBtn} ${devMode ? styles.devToggleBtnOn : ''}`}
-          onClick={toggleDevMode}
-        >
-          {devMode ? '已开启' : '已关闭'}
-        </button>
-      </div>
+      )}
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -549,7 +572,7 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
     const activeSessionSummary =
       world && session?.session_id
         ? {
-            title: world.title,
+            title: cleanStoryTitle(world.title, session.story_id),
             location: world.location.name,
             time: world.time,
           }
@@ -560,8 +583,8 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
           reader={reader}
           storyTheme={storyTheme}
           devMode={devMode}
-          stories={stories}
-          selectedStoryId={selectedStoryId}
+          stories={visibleStories}
+          selectedStoryId={effectiveSelectedStoryId}
           onSelectStory={setSelectedStoryId}
           loading={loading}
           busy={busy}
@@ -586,7 +609,6 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
           onRefreshArchives={refreshArchives}
           onOpenArchivesModal={openArchives}
           onOpenModelsModal={() => setModal('models')}
-          onOpenSoftAdjudicationDemo={onOpenSoftAdjudicationDemo}
         />
         {archiveDialog}
         {modelsDialog}
@@ -619,7 +641,7 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
             ) : (
               <FlameKindling size={22} />
             )}
-            <span>{world.title}</span>
+            <span>{cleanStoryTitle(world.title, session.story_id)}</span>
             {effectiveThemeAttr === 'night_train' && (
               <span className={styles.emergencyDot} aria-hidden="true" />
             )}
@@ -721,6 +743,7 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
           {world.mode === 'dnd5e' && world.dnd5e && (
             <DndStatusHud
               dnd={world.dnd5e}
+              locationName={world.location.name}
               busy={busy || Boolean(world.dnd5e.pending)}
               oilName={heldOilName(world.inventory)}
               hasThievesTools={world.inventory.some((item) => item.name.includes('盗贼工具'))}
@@ -777,6 +800,7 @@ function GameApp({ onOpenSoftAdjudicationDemo }: { onOpenSoftAdjudicationDemo: (
               selectedInspectTurn={selectedInspectTurn}
               inspectorOpen={activeInspectorOpen}
               onInspectTurn={handleInspectTurn}
+              onPrefillCommand={world.finished ? undefined : replaceDraftAction}
             />
           </div>
 
@@ -888,15 +912,6 @@ function App() {
     return new URLSearchParams(window.location.search).get('demo') === 'soft-adjudication';
   });
 
-  const openSoftAdjudicationDemo = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      url.searchParams.set('demo', 'soft-adjudication');
-      window.history.replaceState({}, '', url.toString());
-    }
-    setSoftDemoOpen(true);
-  }, []);
-
   const exitSoftAdjudicationDemo = useCallback(() => {
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -910,7 +925,7 @@ function App() {
     return <SoftAdjudicationDemo onExit={exitSoftAdjudicationDemo} />;
   }
 
-  return <GameApp onOpenSoftAdjudicationDemo={openSoftAdjudicationDemo} />;
+  return <GameApp />;
 }
 
 export default App;

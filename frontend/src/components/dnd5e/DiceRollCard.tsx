@@ -102,6 +102,22 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
           const masteryTitle = masteryMeta
             ? `武器精通·${masteryMeta.label}：${masteryMeta.shortDesc}`
             : roll.mastery_label || '武器精通';
+          const labelAndNote = `${roll.label || ''} ${roll.modifier_note || ''}`;
+          const isImmune = Boolean(roll.immunity) || /免疫/.test(labelAndNote);
+          const isResisted = !isImmune && (Boolean(roll.resistance) || /抗性|减半/.test(labelAndNote));
+          const isVulnerable = !isImmune && (Boolean(roll.vulnerability) || /易伤|翻倍/.test(labelAndNote));
+          const hasFinalDamageDiff =
+            typeof roll.final_damage === 'number' && roll.final_damage !== roll.total;
+          const keptDistinct =
+            !twoGroups &&
+            Array.isArray(roll.kept) &&
+            roll.kept.length > 0 &&
+            roll.kept.length < roll.rolls.length;
+          const rollsBreakdown = twoGroups
+            ? `[${roll.rolls.slice(0, groupSize).join('+')}] 与 [${roll.rolls.slice(groupSize).join('+')}] 取高`
+            : keptDistinct
+              ? `[${roll.rolls.join(', ')} → ${roll.kept.join('+')}]`
+              : `[${roll.rolls.join(', ')}]`;
 
           if (compactMode) {
             return (
@@ -109,7 +125,7 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 key={`${roll.formula}-${idx}`}
                 className={`${styles.compactCard} ${badge ? styles[`tone_${badge.tone}`] : ''}`}
                 data-testid="dnd-dice-roll-card"
-                title={`${roll.label ?? roll.formula} [${roll.rolls.join(', ')}]${formatMod(roll.modifier)} = ${roll.total}`}
+                title={`${roll.label ?? roll.formula} ${rollsBreakdown}${formatMod(roll.modifier)} = ${roll.total}${hasFinalDamageDiff ? ` → 实伤 ${roll.final_damage}` : ''}`}
               >
                 <span className={styles.compactLabel}>
                   {twoGroups ? '武器伤害骰' : roll.label || roll.formula}
@@ -129,7 +145,12 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                     {masteryMeta ? `精通·${masteryMeta.label}` : roll.mastery_label || '精通'}
                   </span>
                 )}
-                <strong className={styles.compactTotal}>{roll.total}</strong>
+                {isImmune && <span className={styles.immunePill}>免疫</span>}
+                {isResisted && <span className={styles.resistPill}>抗性减半</span>}
+                {isVulnerable && <span className={styles.vulnPill}>易伤翻倍</span>}
+                <strong className={styles.compactTotal}>
+                  {hasFinalDamageDiff ? `${roll.total}→${roll.final_damage}` : roll.total}
+                </strong>
                 {badge && (
                   <span className={`${styles.outcome} ${styles[`outcome_${badge.tone}`]}`}>
                     {badge.tone === 'crit' ? `★ ${badge.text}` : badge.tone === 'fumble' ? `✕ ${badge.text}` : badge.text}
@@ -522,19 +543,42 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                       掩护 +{roll.cover_bonus}
                     </span>
                   )}
+                  {isImmune && (
+                    <span className={styles.immunePill} data-testid="dnd-roll-immunity">
+                      伤害免疫
+                    </span>
+                  )}
+                  {isResisted && (
+                    <span className={styles.resistPill} data-testid="dnd-roll-resistance">
+                      抗性减半
+                    </span>
+                  )}
+                  {isVulnerable && (
+                    <span className={styles.vulnPill} data-testid="dnd-roll-vulnerability">
+                      易伤翻倍
+                    </span>
+                  )}
+                  {roll.modifier_note && !isImmune && !isResisted && !isVulnerable && (
+                    <span className={styles.notePill} data-testid="dnd-roll-modifier-note">
+                      {roll.modifier_note}
+                    </span>
+                  )}
                   {targetLabel && <span className={styles.target}>{targetLabel}</span>}
                 </div>
                 <div className={styles.diceRow}>
                   <span className={styles.rolls}>
-                    {twoGroups
-                      ? `[${roll.rolls.slice(0, groupSize).join('+')}] 与 [${roll.rolls.slice(groupSize).join('+')}] 取高`
-                      : `[${roll.rolls.join(', ')}]`}
+                    {rollsBreakdown}
                     {formatMod(roll.modifier)}
                   </span>
                   <span className={styles.eq}>=</span>
                   <strong className={`${styles.total} ${badge ? styles[`total_${badge.tone}`] : ''}`}>
                     {roll.total}
                   </strong>
+                  {hasFinalDamageDiff && (
+                    <span className={styles.finalDamage} data-testid="dnd-roll-final-damage">
+                      → 实伤 {roll.final_damage}
+                    </span>
+                  )}
                   {typeof roll.cutting_words_total === 'number' && (
                     <span className={styles.bardPill}>嘲弄后 {roll.cutting_words_total}</span>
                   )}

@@ -647,11 +647,11 @@
 }
 
 .dndInitParty {
-  border-left-color: #2d8f66;
+  border-left-color: #42b886;
 }
 
 .dndInitHostile {
-  border-left-color: #b83d3d;
+  border-left-color: #dc615a;
 }
 
 .dndInitActive {
@@ -709,7 +709,7 @@
 }
 
 .dndHpIcon {
-  color: #b83d3d;
+  color: #e46b64;
   flex: none;
 }
 
@@ -717,7 +717,7 @@
   flex: 1;
   height: 5px;
   border-radius: 999px;
-  background: var(--line-soft);
+  background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
 }
 
@@ -728,11 +728,11 @@
 }
 
 .dndHpParty {
-  background: #2d8f66;
+  background: #3fb885;
 }
 
 .dndHpHostile {
-  background: #c24141;
+  background: #dc5c56;
 }
 
 .dndInitHpText {

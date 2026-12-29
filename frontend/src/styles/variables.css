@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   --sans: "DM Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   --serif: "Noto Serif CJK SC", "Songti SC", "Songti TC", "STSong", "SimSun", "Source Han Serif SC", serif;
@@ -6,104 +7,117 @@
   --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   --ease-settle: cubic-bezier(0.2, 0, 0, 1);
 
-  /* Core warm-paper & forest-ink palette (《潮门末班邮》 & 《灰烬灯节前夜》 baseline) */
-  --ink: #28372f;
-  --ink-soft: #3c4c42;
-  --heading-ink: #172d28;
-  --forest: #172d28;
-  --forest-mid: #233f32;
-  --forest-btn: #345443;
-  --btn-ink: #f7f2df;
-  --muted: #626b60;
-  --paper: #f6f3e9;
-  --paper-bright: #fcf9ef;
-  --paper-bar: #f1eee2;
-  --cream: #edeadc;
-  --surface-hover: #efecde;
-  --surface-input: #fcf9ef;
-  --sidebar-bg: #eae8d8;
-  --line: #cfcebb;
-  --line-soft: #dcd9c8;
-  --line-strong: #bec2ab;
-  --rust: #924624;
-  --rust-ink: #924624;
-  --rust-soft: #f5e6dd;
-  --rust-border: #d6b394;
-  --gold: #e7ba71;
-  --gold-soft: #f6ebd4;
-  --sage: #385944;
-  --sage-soft: #e3ece2;
-  --sage-border: #bfd0bd;
-  --amber: #8a5e1a;
-  --amber-soft: #f5ecd8;
-  --amber-border: #dcc495;
-  --lamp-amber: #c98a3a;
-  --lamp-amber-ink: #8f5c1a;
-  --lamp-amber-soft: #f6ecda;
-  --lamp-amber-border: #d9b882;
-  --combat-accent: #924624;
-  --combat-accent-ink: #8a3a1e;
-  --combat-accent-soft: #f5e6dd;
-  --combat-accent-border: #d6b394;
-  --combat-tint: rgba(146, 70, 36, 0.045);
-  --danger: #953a27;
-  --danger-soft: #f8e4dc;
-  --danger-border: #c56a4e;
-  --danger-ink: #8b2d15;
+  /* ========================================================================
+     Unified "Dark Candlelight Theater" Baseline (暗夜烛火剧场风)
+     Deep obsidian-slate canvas + eye-friendly warm parchment ink (>12:1) +
+     warm candlelight gold accents — eliminates dark-bar-over-white-paper split.
+     ======================================================================== */
+  --ink: #e8e0d2;
+  --ink-soft: #cac0b0;
+  --heading-ink: #f7efde;
+  --forest: #e8b868;
+  --forest-mid: #e6b768;
+  --forest-btn: #cf9742;
+  --btn-ink: #17120b;
+  --muted: #9c9385;
+
+  --paper: #111318;
+  --paper-bright: #181c24;
+  --paper-bar: #14171f;
+  --cream: #1d222c;
+  --surface-hover: #252b37;
+  --surface-input: #0f1218;
+  --sidebar-bg: #13161e;
+
+  --line: rgba(226, 198, 146, 0.14);
+  --line-soft: rgba(226, 198, 146, 0.085);
+  --line-strong: rgba(226, 198, 146, 0.25);
+
+  --rust: #cf8742;
+  --rust-ink: #eab46b;
+  --rust-soft: rgba(207, 135, 66, 0.15);
+  --rust-border: rgba(226, 180, 98, 0.44);
+
+  --gold: #e4b663;
+  --gold-soft: rgba(228, 182, 99, 0.14);
+
+  --sage: #7bc7a3;
+  --sage-soft: rgba(123, 199, 163, 0.14);
+  --sage-border: rgba(123, 199, 163, 0.36);
+
+  --amber: #e2ae59;
+  --amber-soft: rgba(226, 174, 89, 0.15);
+  --amber-border: rgba(226, 174, 89, 0.38);
+  --lamp-amber: #e2ae59;
+  --lamp-amber-ink: #f0c87d;
+  --lamp-amber-soft: rgba(226, 174, 89, 0.15);
+  --lamp-amber-border: rgba(226, 174, 89, 0.38);
+
+  --combat-accent: #c95244;
+  --combat-accent-ink: #f2968b;
+  --combat-accent-soft: rgba(201, 82, 68, 0.16);
+  --combat-accent-border: rgba(218, 96, 82, 0.46);
+  --combat-tint: rgba(196, 68, 56, 0.055);
+
+  --danger: #e26d5c;
+  --danger-soft: rgba(208, 76, 60, 0.16);
+  --danger-border: rgba(226, 109, 92, 0.48);
+  --danger-ink: #f5a69a;
 
   /* Masthead & Hero semantic defaults */
-  --masthead-bg: #172d28;
-  --masthead-ink: #f2ecd8;
-  --masthead-nav-ink: #eae3cd;
-  --masthead-nav-hover-ink: #ffdc9a;
-  --masthead-nav-hover-bg: rgba(255, 255, 255, 0.07);
-  --masthead-border: #0e1e1a;
-  --masthead-accent: transparent;
-  --masthead-pill-bg: rgba(242, 236, 216, 0.1);
-  --masthead-pill-border: rgba(231, 186, 113, 0.28);
-  --masthead-pill-ink: #dfd3b5;
+  --masthead-bg: #0c0e13;
+  --masthead-ink: #f4ecda;
+  --masthead-nav-ink: #d9d0be;
+  --masthead-nav-hover-ink: #ffe09e;
+  --masthead-nav-hover-bg: rgba(228, 182, 99, 0.1);
+  --masthead-border: rgba(228, 182, 99, 0.18);
+  --masthead-accent: rgba(228, 182, 99, 0.45);
+  --masthead-pill-bg: rgba(228, 182, 99, 0.11);
+  --masthead-pill-border: rgba(228, 182, 99, 0.34);
+  --masthead-pill-ink: #ead9b6;
 
-  --hero-bg: #192c27;
+  --hero-bg: #14171f;
   --hero-fade: linear-gradient(
-    90deg,
-    #192c27 7%,
-    rgba(25, 44, 39, 0.97) 21%,
-    rgba(25, 44, 39, 0.78) 33%,
-    rgba(25, 44, 39, 0.2) 55%,
-    transparent 74%
+    112deg,
+    #11141c 12%,
+    rgba(20, 24, 34, 0.94) 50%,
+    rgba(28, 25, 22, 0.88) 100%
   );
-  --hero-accent-line: transparent;
-  --hero-genre: #e5c99b;
-  --hero-btn-bg: #e9be7c;
-  --hero-btn-hover: #f4cf98;
-  --hero-btn-ink: #222e26;
+  --hero-accent-line: rgba(228, 182, 99, 0.65);
+  --hero-genre: #e8be74;
+  --hero-btn-bg: #d9a24c;
+  --hero-btn-hover: #eab562;
+  --hero-btn-ink: #17120b;
 
-  --side-title-ink: #445642;
-  --side-title-rule: #849079;
-  --card-active-bg: #f4f1e2;
-  --drawer-bg: rgba(244, 241, 230, 0.98);
-  --drawer-head-bg: #e9e6d5;
-  --drawer-sub-bg: #f0ede0;
-  --drawer-tab-bg: #edeadd;
-  --drawer-card-bg: #faf8ee;
-  --modal-backdrop: rgba(14, 29, 24, 0.62);
-  --scrollbar-thumb: #c1c2af;
-  --selection-bg: #d9ba8e;
-  --selection-ink: #222f28;
-  --focus-ring: #a05b2f;
+  --side-title-ink: #e2b567;
+  --side-title-rule: rgba(226, 181, 103, 0.32);
+  --card-active-bg: #23201b;
+  --drawer-bg: rgba(18, 21, 29, 0.98);
+  --drawer-head-bg: #11141c;
+  --drawer-sub-bg: #161a24;
+  --drawer-tab-bg: #131721;
+  --drawer-card-bg: #1c212d;
+  --modal-backdrop: rgba(4, 6, 10, 0.78);
+  --scrollbar-thumb: rgba(226, 198, 146, 0.24);
+  --selection-bg: rgba(228, 182, 99, 0.32);
+  --selection-ink: #faf4e6;
+  --focus-ring: #e4b663;
 
-  /* Elevation */
-  --shadow-drawer: -12px 0 32px rgba(23, 45, 40, 0.11);
-  --shadow-card: 0 1px 2px rgba(23, 45, 40, 0.05);
+  /* Elevation & Theater Glow */
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.56);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32);
+  --stage-glow:
+    radial-gradient(ellipse 75% 42% at 50% 0%, rgba(214, 152, 66, 0.08), transparent 70%),
+    radial-gradient(ellipse 60% 35% at 85% 100%, rgba(164, 104, 42, 0.05), transparent 72%);
 
   /* Tactical Map Ambiance Defaults */
-  --map-surface-bg: radial-gradient(circle at center, rgba(24, 30, 44, 0.65), rgba(9, 12, 18, 0.92));
-  --map-border-glow: rgba(214, 178, 102, 0.28);
+  --map-surface-bg: radial-gradient(circle at center, rgba(24, 28, 40, 0.78), rgba(9, 11, 16, 0.96));
+  --map-border-glow: rgba(228, 182, 99, 0.32);
   --dnd-hero-bg:
-    radial-gradient(circle at 86% 14%, rgba(201, 138, 58, 0.16), transparent 44%),
-    radial-gradient(circle at 14% 90%, rgba(56, 85, 81, 0.26), transparent 48%),
-    linear-gradient(135deg, #252f34 0%, #1d252b 52%, #181f26 100%);
-  --dnd-hero-border: rgba(228, 182, 114, 0.22);
+    radial-gradient(circle at 86% 14%, rgba(218, 156, 66, 0.16), transparent 46%),
+    radial-gradient(circle at 12% 88%, rgba(124, 76, 36, 0.16), transparent 50%),
+    linear-gradient(145deg, #1b1a1c 0%, #14151b 54%, #101217 100%);
+  --dnd-hero-border: rgba(228, 182, 99, 0.28);
 
   color: var(--ink);
   background: var(--paper);
@@ -220,233 +234,162 @@
 }
 
 /* ==========================================================================
-   Ember Road theme (《灰炬驿路》):
-   Cold mountain-pass mist (#D9DCD8 family) × misty slate masthead (#435054) ×
-   cold iron-rust combat (#8A4B3A) × lamp amber (#C98A3A reserved strictly for lamp).
+   Ember Road theme (《灰炬驿路》): Dark misty slate candlelight variant
    ========================================================================== */
 [data-story-theme='ember_road'] {
-  --ink: #24282a;
-  --ink-soft: #3c4548;
-  --heading-ink: #1e2528;
-  --forest: #2c383b;
-  --forest-mid: #3a4c4b;
-  --forest-btn: #394d4b;
-  --btn-ink: #f3f5f4;
-  --muted: #5b676a;
-
-  --paper: #dfe3e0;
-  --paper-bright: #edf0ee;
-  --paper-bar: #d8dedb;
-  --cream: #d3dad7;
-  --surface-hover: #ccd5d2;
-  --surface-input: #eef1ef;
-  --sidebar-bg: #d7ddda;
-
-  --line: #bac5c2;
-  --line-soft: #c9d2cf;
-  --line-strong: #a4b2ae;
-
-  /* Cold iron-rust for danger, combat & key accents (amber is reserved for lamp) */
-  --rust: #8a4b3a;
-  --rust-ink: #7a3f2f;
-  --rust-soft: #eadfd9;
-  --rust-border: #c49b8e;
-
-  --gold: #c98a3a;
-  --gold-soft: #ece6d8;
-
-  --sage: #385551;
-  --sage-soft: #d5e2df;
-  --sage-border: #a7c0ba;
-
-  --amber: #8a4b3a;
-  --amber-soft: #eae0db;
-  --amber-border: #c59d91;
-
-  --lamp-amber: #c98a3a;
-  --lamp-amber-ink: #925f1d;
-  --lamp-amber-soft: #f2e8d4;
-  --lamp-amber-border: #d4b279;
-
-  --combat-accent: #8a4b3a;
-  --combat-accent-ink: #793d2d;
-  --combat-accent-soft: #ece0db;
-  --combat-accent-border: #c49a8e;
-  --combat-tint: rgba(138, 75, 58, 0.055);
-
-  --danger: #8a4b3a;
-  --danger-soft: #eedfda;
-  --danger-border: #be8d7f;
-  --danger-ink: #783929;
-
-  --masthead-bg: #455256;
-  --masthead-ink: #eef2f0;
-  --masthead-nav-ink: #dce4e2;
-  --masthead-nav-hover-ink: #f2cf94;
-  --masthead-nav-hover-bg: rgba(238, 242, 240, 0.1);
-  --masthead-border: #343f43;
-  --masthead-accent: rgba(201, 138, 58, 0.54);
-  --masthead-pill-bg: rgba(238, 242, 240, 0.1);
-  --masthead-pill-border: rgba(201, 138, 58, 0.36);
-  --masthead-pill-ink: #edf1ef;
-
-  --hero-bg: #3b474b;
-  --hero-fade: linear-gradient(
-    112deg,
-    #364246 14%,
-    rgba(56, 68, 72, 0.94) 48%,
-    rgba(68, 86, 84, 0.8) 80%,
-    rgba(201, 138, 58, 0.28) 100%
-  );
-  --hero-accent-line: rgba(201, 138, 58, 0.68);
-  --hero-genre: #e4b672;
-  --hero-btn-bg: #394d4b;
-  --hero-btn-hover: #475e5c;
-  --hero-btn-ink: #f4f6f5;
-
-  --side-title-ink: #38514e;
-  --side-title-rule: #7e9490;
-  --card-active-bg: #d4dcda;
-
-  --drawer-bg: rgba(226, 231, 229, 0.98);
-  --drawer-head-bg: #d1d9d6;
-  --drawer-sub-bg: #d9e0de;
-  --drawer-tab-bg: #d4dcd9;
-  --drawer-card-bg: #edf0ee;
-  --modal-backdrop: rgba(34, 42, 45, 0.58);
-  --scrollbar-thumb: #9faeaa;
-  --selection-bg: #c9d5d1;
-  --selection-ink: #1e2528;
-  --focus-ring: #385551;
-
-  --shadow-drawer: -12px 0 32px rgba(36, 44, 47, 0.12);
-  --shadow-card: 0 1px 2px rgba(36, 44, 47, 0.06);
+  color-scheme: dark;
+  --paper: #121617;
+  --paper-bright: #1a2022;
+  --paper-bar: #151a1c;
+  --cream: #1f2729;
+  --surface-hover: #283235;
+  --surface-input: #101415;
+  --sidebar-bg: #14191b;
+  --masthead-bg: #0d1113;
+  --masthead-accent: rgba(201, 138, 58, 0.58);
+  --stage-glow:
+    radial-gradient(ellipse 75% 42% at 50% 0%, rgba(201, 138, 58, 0.08), transparent 70%),
+    radial-gradient(ellipse 60% 35% at 85% 100%, rgba(76, 120, 116, 0.07), transparent 72%);
 
   color: var(--ink);
   background: var(--paper);
 }
 
 /* ==========================================================================
-   D&D 5e Module Atmospheric Skins (High-contrast eye-friendly light paper >= 7:1)
+   D&D 5e Dark Candlelight Theater — 5 Module Ambient Micro-Glow Skins
+   All 5 keep deep obsidian-slate surfaces & warm readable parchment ink (>11:1)
+   while lending each dungeon its signature subtle candle / lantern undertone.
    ========================================================================== */
 
-/* 1. Ruin Cellar (遗迹地窖): Warm Torchlit Stone */
+/* 1. Ruin Cellar (遗迹地窖): Warm Torchlit Obsidian Stone */
 [data-story-theme='dnd_ruin_cellar'] {
-  --ink: #272019;
-  --ink-soft: #43372b;
-  --heading-ink: #1e1610;
-  --forest: #35271a;
-  --forest-mid: #855024;
-  --forest-btn: #6f421d;
-  --btn-ink: #fcf6ea;
-  --muted: #6b5d4d;
+  color-scheme: dark;
 
-  --paper: #f6f1e4;
-  --paper-bright: #fcf8ee;
-  --paper-bar: #eee7d6;
-  --cream: #e8e0cd;
-  --surface-hover: #e5dcc6;
-  --surface-input: #fdfaf2;
-  --sidebar-bg: #ebe4d2;
+  --ink: #eae0cf;
+  --ink-soft: #cdc0ab;
+  --heading-ink: #f9efdc;
+  --muted: #a19482;
 
-  --line: #d4c8b0;
-  --line-soft: #e0d6c2;
-  --line-strong: #bfaE92;
+  --paper: #12100e;
+  --paper-bright: #1a1613;
+  --paper-bar: #151210;
+  --cream: #211c17;
+  --surface-hover: #2a231d;
+  --surface-input: #0e0c0a;
+  --sidebar-bg: #15120f;
 
-  --rust: #b56124;
-  --rust-ink: #8f4714;
-  --rust-soft: #f5e6d6;
-  --rust-border: #d4a678;
-  --gold: #df9f4b;
-  --gold-soft: #f7ebd4;
+  --line: rgba(228, 178, 108, 0.16);
+  --line-soft: rgba(228, 178, 108, 0.09);
+  --line-strong: rgba(228, 178, 108, 0.28);
 
-  --masthead-bg: #231c16;
+  --forest-btn: #d28e3c;
+  --forest-mid: #e3a14e;
+  --btn-ink: #1a1209;
+
+  --rust: #d28238;
+  --rust-ink: #f0b263;
+  --rust-soft: rgba(210, 130, 56, 0.16);
+  --rust-border: rgba(228, 162, 82, 0.46);
+  --gold: #e8b35e;
+  --gold-soft: rgba(232, 179, 94, 0.15);
+
+  --masthead-bg: #0c0a08;
   --masthead-ink: #f6eedc;
-  --masthead-nav-ink: #e8dcc4;
-  --masthead-nav-hover-ink: #ffd794;
-  --masthead-border: #140f0b;
-  --masthead-accent: rgba(201, 123, 44, 0.72);
+  --masthead-nav-ink: #e4d6be;
+  --masthead-nav-hover-ink: #ffdb97;
+  --masthead-border: rgba(224, 152, 66, 0.22);
+  --masthead-accent: rgba(217, 134, 48, 0.68);
 
-  --hero-bg: #231c16;
-  --hero-accent-line: rgba(201, 123, 44, 0.72);
-  --hero-genre: #ebba74;
-  --hero-btn-bg: #c97b2c;
-  --hero-btn-hover: #da8b3b;
-  --hero-btn-ink: #1d150e;
+  --hero-bg: #171310;
+  --hero-accent-line: rgba(217, 134, 48, 0.72);
+  --hero-genre: #f0bc72;
+  --hero-btn-bg: #d48b38;
+  --hero-btn-hover: #e59d4a;
+  --hero-btn-ink: #1b1209;
 
   --dnd-hero-bg:
-    radial-gradient(circle at 86% 14%, rgba(217, 134, 48, 0.24), transparent 46%),
-    radial-gradient(circle at 12% 88%, rgba(140, 76, 30, 0.22), transparent 48%),
-    linear-gradient(135deg, #2b2119 0%, #201812 54%, #17120d 100%);
-  --dnd-hero-border: rgba(224, 154, 72, 0.32);
+    radial-gradient(circle at 86% 12%, rgba(224, 142, 52, 0.22), transparent 46%),
+    radial-gradient(circle at 10% 90%, rgba(146, 78, 30, 0.18), transparent 50%),
+    linear-gradient(142deg, #211913 0%, #17120e 52%, #110d0a 100%);
+  --dnd-hero-border: rgba(228, 160, 78, 0.34);
 
-  --side-title-ink: #6a4523;
-  --side-title-rule: #b88b58;
-  --card-active-bg: #f3ead6;
+  --side-title-ink: #eab668;
+  --side-title-rule: rgba(234, 182, 104, 0.34);
+  --card-active-bg: #261e16;
 
-  --map-surface-bg: radial-gradient(circle at center, rgba(46, 34, 22, 0.78), rgba(15, 11, 8, 0.95));
-  --map-border-glow: rgba(217, 146, 62, 0.38);
+  --stage-glow:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(217, 134, 48, 0.11), transparent 70%),
+    radial-gradient(ellipse 55% 32% at 88% 96%, rgba(154, 84, 32, 0.08), transparent 72%);
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(44, 32, 20, 0.8), rgba(12, 9, 7, 0.96));
+  --map-border-glow: rgba(224, 152, 66, 0.4);
 
   color: var(--ink);
   background: var(--paper);
 }
 
-/* 2. Sunken Belfry (沉水钟楼): Midnight Brass & Sea Mist */
+/* 2. Sunken Belfry (沉水钟楼): Midnight Brass & River Mist */
 [data-story-theme='dnd_sunken_belfry'] {
-  --ink: #1b2830;
-  --ink-soft: #354752;
-  --heading-ink: #121f27;
-  --forest: #1c3544;
-  --forest-mid: #2f5b75;
-  --forest-btn: #25485d;
-  --btn-ink: #f3f8fa;
-  --muted: #566873;
+  color-scheme: dark;
 
-  --paper: #eff3f4;
-  --paper-bright: #f8fbfc;
-  --paper-bar: #e5ecee;
-  --cream: #dde6e9;
-  --surface-hover: #d7e2e6;
-  --surface-input: #fafcfd;
-  --sidebar-bg: #e1e9ec;
+  --ink: #e4e6e4;
+  --ink-soft: #c1cad0;
+  --heading-ink: #f3f1e8;
+  --muted: #8fa0ac;
 
-  --line: #c2cfd4;
-  --line-soft: #d3dde1;
-  --line-strong: #a7bac1;
+  --paper: #0e1419;
+  --paper-bright: #141d24;
+  --paper-bar: #11181f;
+  --cream: #1a252e;
+  --surface-hover: #22303c;
+  --surface-input: #0b1015;
+  --sidebar-bg: #10171d;
 
-  --rust: #966b28;
-  --rust-ink: #7d571d;
-  --rust-soft: #f2ead9;
-  --rust-border: #ccb07b;
-  --gold: #c89a4b;
-  --gold-soft: #f3ebda;
+  --line: rgba(196, 178, 134, 0.15);
+  --line-soft: rgba(162, 194, 212, 0.09);
+  --line-strong: rgba(206, 172, 108, 0.28);
 
-  --masthead-bg: #15222c;
-  --masthead-ink: #edf3f6;
-  --masthead-nav-ink: #d5e2e8;
-  --masthead-nav-hover-ink: #f0ca82;
-  --masthead-border: #0c151c;
-  --masthead-accent: rgba(200, 154, 75, 0.72);
+  --forest-btn: #cfa04e;
+  --forest-mid: #e0b260;
+  --btn-ink: #111920;
 
-  --hero-bg: #15222c;
-  --hero-accent-line: rgba(200, 154, 75, 0.72);
-  --hero-genre: #e2be79;
-  --hero-btn-bg: #c89a4b;
-  --hero-btn-hover: #d8ab5c;
-  --hero-btn-ink: #131d25;
+  --rust: #c69646;
+  --rust-ink: #e8be74;
+  --rust-soft: rgba(198, 150, 70, 0.15);
+  --rust-border: rgba(208, 166, 92, 0.45);
+  --gold: #dfb365;
+  --gold-soft: rgba(223, 179, 101, 0.14);
+
+  --masthead-bg: #090e13;
+  --masthead-ink: #eff3f5;
+  --masthead-nav-ink: #d0dfe8;
+  --masthead-nav-hover-ink: #f3cf86;
+  --masthead-border: rgba(200, 154, 75, 0.22);
+  --masthead-accent: rgba(200, 154, 75, 0.66);
+
+  --hero-bg: #121c24;
+  --hero-accent-line: rgba(200, 154, 75, 0.7);
+  --hero-genre: #e5c17d;
+  --hero-btn-bg: #cfa04e;
+  --hero-btn-hover: #e0b160;
+  --hero-btn-ink: #111920;
 
   --dnd-hero-bg:
-    radial-gradient(circle at 86% 14%, rgba(200, 154, 75, 0.22), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(44, 102, 126, 0.24), transparent 50%),
-    linear-gradient(135deg, #1b2c38 0%, #14212b 54%, #0e1820 100%);
-  --dnd-hero-border: rgba(200, 154, 75, 0.32);
+    radial-gradient(circle at 86% 12%, rgba(204, 158, 76, 0.2), transparent 46%),
+    radial-gradient(circle at 12% 88%, rgba(44, 114, 142, 0.22), transparent 52%),
+    linear-gradient(142deg, #16242f 0%, #101a22 54%, #0b1319 100%);
+  --dnd-hero-border: rgba(204, 158, 76, 0.34);
 
-  --side-title-ink: #2c4e61;
-  --side-title-rule: #7e98a6;
-  --card-active-bg: #e6eff2;
+  --side-title-ink: #e2b870;
+  --side-title-rule: rgba(204, 158, 76, 0.34);
+  --card-active-bg: #1c2832;
 
-  --map-surface-bg: radial-gradient(circle at center, rgba(22, 40, 54, 0.8), rgba(9, 16, 23, 0.96));
-  --map-border-glow: rgba(200, 154, 75, 0.36);
+  --stage-glow:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(198, 154, 76, 0.09), transparent 70%),
+    radial-gradient(ellipse 58% 34% at 15% 95%, rgba(46, 116, 142, 0.1), transparent 72%);
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(20, 36, 49, 0.84), rgba(8, 14, 20, 0.96));
+  --map-border-glow: rgba(204, 158, 76, 0.38);
 
   color: var(--ink);
   background: var(--paper);
@@ -454,182 +397,200 @@
 
 /* 3. Ember Forge (灰炉地库): Basalt & Molten Gold */
 [data-story-theme='dnd_ember_forge'] {
-  --ink: #291e1c;
-  --ink-soft: #483733;
-  --heading-ink: #1e1514;
-  --forest: #3c221c;
-  --forest-mid: #964126;
-  --forest-btn: #7c351e;
-  --btn-ink: #fcf5f0;
-  --muted: #6c5a54;
+  color-scheme: dark;
 
-  --paper: #f4efea;
-  --paper-bright: #fbf7f3;
-  --paper-bar: #eae3dc;
-  --cream: #e3dad2;
-  --surface-hover: #ded3ca;
-  --surface-input: #fcf9f6;
-  --sidebar-bg: #e6ded6;
+  --ink: #ece0d7;
+  --ink-soft: #d1bfb5;
+  --heading-ink: #fbf0e7;
+  --muted: #a69288;
 
-  --line: #d0c3b8;
-  --line-soft: #ded3ca;
-  --line-strong: #b8a799;
+  --paper: #141010;
+  --paper-bright: #1c1616;
+  --paper-bar: #171212;
+  --cream: #241c1b;
+  --surface-hover: #2e2322;
+  --surface-input: #100c0c;
+  --sidebar-bg: #161111;
 
-  --rust: #c24e22;
-  --rust-ink: #9c3a16;
-  --rust-soft: #f6e2d8;
-  --rust-border: #d99d82;
-  --gold: #e69b4a;
-  --gold-soft: #f6e8d4;
+  --line: rgba(232, 134, 82, 0.16);
+  --line-soft: rgba(232, 134, 82, 0.09);
+  --line-strong: rgba(232, 142, 86, 0.28);
 
-  --masthead-bg: #221918;
-  --masthead-ink: #f6ede6;
-  --masthead-nav-ink: #e6d6cc;
-  --masthead-nav-hover-ink: #ffba78;
-  --masthead-border: #140d0c;
-  --masthead-accent: rgba(212, 92, 42, 0.8);
+  --forest-btn: #d96d38;
+  --forest-mid: #ea7e47;
+  --btn-ink: #1c0e09;
 
-  --hero-bg: #221918;
-  --hero-accent-line: rgba(212, 92, 42, 0.78);
-  --hero-genre: #f0a868;
-  --hero-btn-bg: #d45c2a;
-  --hero-btn-hover: #e46c38;
+  --rust: #dc6c38;
+  --rust-ink: #f5a06d;
+  --rust-soft: rgba(220, 108, 56, 0.16);
+  --rust-border: rgba(236, 128, 72, 0.48);
+  --gold: #eea258;
+  --gold-soft: rgba(238, 162, 88, 0.15);
+
+  --masthead-bg: #0e0a0a;
+  --masthead-ink: #f7eee7;
+  --masthead-nav-ink: #e5d4ca;
+  --masthead-nav-hover-ink: #ffbe7e;
+  --masthead-border: rgba(224, 106, 52, 0.24);
+  --masthead-accent: rgba(224, 106, 52, 0.74);
+
+  --hero-bg: #1b1413;
+  --hero-accent-line: rgba(224, 106, 52, 0.76);
+  --hero-genre: #f3ac6c;
+  --hero-btn-bg: #d96a35;
+  --hero-btn-hover: #ea7c46;
   --hero-btn-ink: #fff7f2;
 
   --dnd-hero-bg:
-    radial-gradient(circle at 86% 14%, rgba(212, 92, 42, 0.26), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(186, 114, 42, 0.2), transparent 50%),
-    linear-gradient(135deg, #2d201d 0%, #211716 54%, #171010 100%);
-  --dnd-hero-border: rgba(226, 112, 62, 0.34);
+    radial-gradient(circle at 86% 12%, rgba(226, 104, 48, 0.24), transparent 46%),
+    radial-gradient(circle at 12% 88%, rgba(196, 122, 46, 0.18), transparent 50%),
+    linear-gradient(142deg, #251917 0%, #1a1211 54%, #120d0d 100%);
+  --dnd-hero-border: rgba(232, 120, 66, 0.36);
 
-  --side-title-ink: #7d3820;
-  --side-title-rule: #b87e64;
-  --card-active-bg: #f1e5dc;
+  --side-title-ink: #f0a868;
+  --side-title-rule: rgba(232, 128, 72, 0.36);
+  --card-active-bg: #291c19;
 
-  --map-surface-bg: radial-gradient(circle at center, rgba(48, 26, 20, 0.8), rgba(14, 10, 10, 0.96));
-  --map-border-glow: rgba(226, 106, 52, 0.4);
+  --stage-glow:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(222, 102, 48, 0.12), transparent 70%),
+    radial-gradient(ellipse 56% 32% at 88% 96%, rgba(186, 106, 38, 0.09), transparent 72%);
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(46, 24, 18, 0.84), rgba(12, 9, 9, 0.96));
+  --map-border-glow: rgba(232, 114, 58, 0.42);
 
   color: var(--ink);
   background: var(--paper);
 }
 
-/* 4. Ashen Crypt (黯骨圣陵): Pale Bone & Spectral Emerald */
+/* 4. Ashen Crypt (黯骨圣陵): Obsidian Crypt & Spectral Emerald Gold */
 [data-story-theme='dnd_ashen_crypt'] {
-  --ink: #1d2825;
-  --ink-soft: #374742;
-  --heading-ink: #131f1c;
-  --forest: #17332c;
-  --forest-mid: #2a715b;
-  --forest-btn: #215948;
-  --btn-ink: #f3faf7;
-  --muted: #586963;
+  color-scheme: dark;
 
-  --paper: #f1f3ef;
-  --paper-bright: #f8faf6;
-  --paper-bar: #e7ebe5;
-  --cream: #dfe5dd;
-  --surface-hover: #d8e0d6;
-  --surface-input: #fafcf9;
-  --sidebar-bg: #e3e8e1;
+  --ink: #e4e8e1;
+  --ink-soft: #c0cbc4;
+  --heading-ink: #f2f4ec;
+  --muted: #8ea199;
 
-  --line: #c4cfc3;
-  --line-soft: #d5ded4;
-  --line-strong: #a8b9a8;
+  --paper: #0e1413;
+  --paper-bright: #141d1b;
+  --paper-bar: #111817;
+  --cream: #1a2523;
+  --surface-hover: #22312e;
+  --surface-input: #0b100f;
+  --sidebar-bg: #101716;
 
-  --rust: #27755d;
-  --rust-ink: #1e5f4b;
-  --rust-soft: #dceee7;
-  --rust-border: #86baa8;
-  --gold: #c4a964;
-  --gold-soft: #f2ecd9;
+  --line: rgba(114, 198, 168, 0.16);
+  --line-soft: rgba(114, 198, 168, 0.09);
+  --line-strong: rgba(114, 198, 168, 0.28);
 
-  --masthead-bg: #142220;
-  --masthead-ink: #edf4f1;
-  --masthead-nav-ink: #d4e3dd;
-  --masthead-nav-hover-ink: #92e6c8;
-  --masthead-border: #0a1412;
-  --masthead-accent: rgba(47, 143, 114, 0.78);
+  --forest-btn: #3da383;
+  --forest-mid: #4eb897;
+  --btn-ink: #0a1713;
 
-  --hero-bg: #142220;
-  --hero-accent-line: rgba(47, 143, 114, 0.76);
-  --hero-genre: #8cdbb9;
-  --hero-btn-bg: #2f8f72;
-  --hero-btn-hover: #3ba384;
-  --hero-btn-ink: #f4fcf8;
+  --rust: #46a889;
+  --rust-ink: #8ce0c2;
+  --rust-soft: rgba(66, 168, 136, 0.16);
+  --rust-border: rgba(94, 196, 162, 0.46);
+  --gold: #d9be76;
+  --gold-soft: rgba(217, 190, 118, 0.15);
+
+  --masthead-bg: #090e0d;
+  --masthead-ink: #eef4f1;
+  --masthead-nav-ink: #d0e1da;
+  --masthead-nav-hover-ink: #9ae8cb;
+  --masthead-border: rgba(66, 174, 140, 0.24);
+  --masthead-accent: rgba(66, 174, 140, 0.7);
+
+  --hero-bg: #111c1a;
+  --hero-accent-line: rgba(66, 174, 140, 0.74);
+  --hero-genre: #93e0c1;
+  --hero-btn-bg: #3b9e7f;
+  --hero-btn-hover: #4bb292;
+  --hero-btn-ink: #0a1713;
 
   --dnd-hero-bg:
-    radial-gradient(circle at 86% 14%, rgba(47, 143, 114, 0.25), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(196, 169, 100, 0.16), transparent 50%),
-    linear-gradient(135deg, #1b2e2b 0%, #13211f 54%, #0d1716 100%);
-  --dnd-hero-border: rgba(72, 186, 148, 0.32);
+    radial-gradient(circle at 86% 12%, rgba(56, 168, 134, 0.23), transparent 46%),
+    radial-gradient(circle at 12% 88%, rgba(208, 180, 108, 0.15), transparent 50%),
+    linear-gradient(142deg, #162623 0%, #101b19 54%, #0b1312 100%);
+  --dnd-hero-border: rgba(84, 192, 156, 0.34);
 
-  --side-title-ink: #245c4b;
-  --side-title-rule: #789e90;
-  --card-active-bg: #e5efe9;
+  --side-title-ink: #93dfc0;
+  --side-title-rule: rgba(84, 192, 156, 0.34);
+  --card-active-bg: #1a2a26;
 
-  --map-surface-bg: radial-gradient(circle at center, rgba(20, 44, 38, 0.8), rgba(9, 16, 15, 0.96));
-  --map-border-glow: rgba(58, 174, 138, 0.36);
+  --stage-glow:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(56, 168, 134, 0.11), transparent 70%),
+    radial-gradient(ellipse 56% 32% at 88% 96%, rgba(208, 180, 108, 0.07), transparent 72%);
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(18, 40, 35, 0.84), rgba(8, 14, 13, 0.96));
+  --map-border-glow: rgba(70, 184, 148, 0.38);
 
   color: var(--ink);
   background: var(--paper);
 }
 
-/* 5. Frost Watch (寒鸦哨塔): Glacial Cold Silver */
+/* 5. Frost Watch (寒鸦哨塔): Glacial Midnight & Lantern Gold */
 [data-story-theme='dnd_frost_watch'] {
-  --ink: #1a2432;
-  --ink-soft: #354457;
-  --heading-ink: #101926;
-  --forest: #1c2e45;
-  --forest-mid: #376b96;
-  --forest-btn: #2b5478;
-  --btn-ink: #f4f9fd;
-  --muted: #56667a;
+  color-scheme: dark;
 
-  --paper: #f0f4f8;
-  --paper-bright: #f8fbfe;
-  --paper-bar: #e5ecf4;
-  --cream: #dce5f0;
-  --surface-hover: #d5e1ee;
-  --surface-input: #fafcff;
-  --sidebar-bg: #e0e8f1;
+  --ink: #e4e8ef;
+  --ink-soft: #c0cbe0;
+  --heading-ink: #f3f5fa;
+  --muted: #8fa0b8;
 
-  --line: #c0cedd;
-  --line-soft: #d1dce8;
-  --line-strong: #a4b8cd;
+  --paper: #0f141d;
+  --paper-bright: #161d2a;
+  --paper-bar: #121824;
+  --cream: #1c2434;
+  --surface-hover: #243045;
+  --surface-input: #0b1018;
+  --sidebar-bg: #111722;
 
-  --rust: #366c99;
-  --rust-ink: #29557a;
-  --rust-soft: #deebf7;
-  --rust-border: #8eb5d6;
-  --gold: #9bc4e4;
-  --gold-soft: #e6eff8;
+  --line: rgba(146, 186, 228, 0.16);
+  --line-soft: rgba(146, 186, 228, 0.09);
+  --line-strong: rgba(146, 186, 228, 0.28);
 
-  --masthead-bg: #162030;
+  --forest-btn: #5c9bd1;
+  --forest-mid: #70ade0;
+  --btn-ink: #0c141f;
+
+  --rust: #6aa6da;
+  --rust-ink: #a6d2f8;
+  --rust-soft: rgba(96, 158, 214, 0.16);
+  --rust-border: rgba(124, 182, 232, 0.46);
+  --gold: #e0be78;
+  --gold-soft: rgba(224, 190, 120, 0.14);
+
+  --masthead-bg: #0a0f17;
   --masthead-ink: #eef4fa;
-  --masthead-nav-ink: #d4e0ee;
-  --masthead-nav-hover-ink: #bae0ff;
-  --masthead-border: #0c131e;
-  --masthead-accent: rgba(94, 156, 208, 0.78);
+  --masthead-nav-ink: #d0deee;
+  --masthead-nav-hover-ink: #c2e3ff;
+  --masthead-border: rgba(108, 168, 222, 0.24);
+  --masthead-accent: rgba(108, 168, 222, 0.7);
 
-  --hero-bg: #162030;
-  --hero-accent-line: rgba(94, 156, 208, 0.76);
-  --hero-genre: #a5d0f2;
-  --hero-btn-bg: #4a88b8;
-  --hero-btn-hover: #5c99c8;
-  --hero-btn-ink: #f6fbff;
+  --hero-bg: #131b28;
+  --hero-accent-line: rgba(108, 168, 222, 0.74);
+  --hero-genre: #aad3f6;
+  --hero-btn-bg: #5a9ad0;
+  --hero-btn-hover: #6eace0;
+  --hero-btn-ink: #0b131e;
 
   --dnd-hero-bg:
-    radial-gradient(circle at 86% 14%, rgba(94, 156, 208, 0.26), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(164, 196, 224, 0.16), transparent 50%),
-    linear-gradient(135deg, #1d2b40 0%, #152030 54%, #101824 100%);
-  --dnd-hero-border: rgba(116, 174, 222, 0.34);
+    radial-gradient(circle at 86% 12%, rgba(102, 164, 220, 0.24), transparent 46%),
+    radial-gradient(circle at 12% 88%, rgba(218, 174, 96, 0.14), transparent 50%),
+    linear-gradient(142deg, #192438 0%, #121b2a 54%, #0c131e 100%);
+  --dnd-hero-border: rgba(120, 178, 228, 0.34);
 
-  --side-title-ink: #2c5174;
-  --side-title-rule: #7d9bb8;
-  --card-active-bg: #e4eef7;
+  --side-title-ink: #a9d2f4;
+  --side-title-rule: rgba(120, 178, 228, 0.34);
+  --card-active-bg: #1d293c;
 
-  --map-surface-bg: radial-gradient(circle at center, rgba(22, 36, 56, 0.82), rgba(9, 14, 22, 0.96));
-  --map-border-glow: rgba(112, 174, 224, 0.38);
+  --stage-glow:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(102, 164, 220, 0.11), transparent 70%),
+    radial-gradient(ellipse 56% 32% at 88% 96%, rgba(218, 174, 96, 0.07), transparent 72%);
+
+  --map-surface-bg: radial-gradient(circle at center, rgba(20, 34, 54, 0.84), rgba(8, 13, 21, 0.96));
+  --map-border-glow: rgba(116, 176, 228, 0.4);
 
   color: var(--ink);
   background: var(--paper);

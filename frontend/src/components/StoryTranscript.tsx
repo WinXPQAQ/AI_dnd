@@ -26,7 +26,9 @@ import type {
   WorldView,
 } from '../types';
 import { DiceRollCard } from './dnd5e/DiceRollCard';
+import { SoftRulingCard } from './dnd5e/SoftRulingCard';
 import { ChapterHeader } from './ChapterHeader';
+import { cleanStoryTitle } from '../utils/storyPresentation';
 import styles from './StoryTranscript.module.css';
 
 type TranscriptFilterMode = 'all' | 'combat' | 'story';
@@ -48,6 +50,42 @@ interface StoryTranscriptProps {
   selectedInspectTurn: number | null;
   inspectorOpen: boolean;
   onInspectTurn: (turn: number) => void;
+  onPrefillCommand?: (text: string) => void;
+}
+
+function resolveNpcFaction(
+  line: DialogueLine,
+  world: WorldView,
+): 'party' | 'hostile' | 'neutral' {
+  if (line.faction === 'party' || line.faction === 'hostile' || line.faction === 'neutral') {
+    return line.faction;
+  }
+  const npcId = line.npc_id || '';
+  const speaker = line.speaker || '';
+  if (
+    npcId.startsWith('companion_') ||
+    (world.dnd5e?.companion &&
+      (npcId === world.dnd5e.companion.id ||
+        npcId === world.dnd5e.companion.companion_id ||
+        (speaker && speaker === world.dnd5e.companion.name)))
+  ) {
+    return 'party';
+  }
+  if (
+    world.dnd5e?.initiative_order?.some(
+      (entry) =>
+        entry.faction === 'hostile' &&
+        ((npcId && entry.id === npcId) || (speaker && entry.name === speaker)),
+    ) ||
+    world.dnd5e?.tactical_map?.tokens?.some(
+      (tok) =>
+        tok.kind === 'hostile' &&
+        ((npcId && tok.id === npcId) || (speaker && tok.label === speaker)),
+    )
+  ) {
+    return 'hostile';
+  }
+  return 'neutral';
 }
 
 function badgeIcon(kind: TurnDiffBadge['kind']) {
@@ -101,8 +139,9 @@ function buildTranscriptMarkdown(
   playerName: string,
   messages: DialogueLine[],
 ): string {
+  const cleanTitle = cleanStoryTitle(world.title);
   const lines: string[] = [
-    `# ${world.title} · 冒险战报`,
+    `# ${cleanTitle} · 冒险战报`,
     '',
     `- **角色**：${playerName}${world.dnd5e?.actor.class_name ? `（${world.dnd5e.actor.class_name} Lv.${world.dnd5e.actor.level}）` : ''}`,
     `- **地点**：${world.location.name}`,
@@ -151,6 +190,11 @@ function buildTranscriptMarkdown(
         lines.push(`| ${r.label || '检定'} | \`${r.formula}\` | [${r.rolls.join(', ')}]${mod} | **${r.total}** | ${out} |`);
       }
     }
+    if (line.soft_ruling) {
+      lines.push(
+        `> **《${line.soft_ruling.spell_name}》裁决**：${line.soft_ruling.narrative_result}（${line.soft_ruling.cost_summary}）`,
+      );
+    }
     lines.push('');
   }
 
@@ -182,6 +226,7 @@ export function StoryTranscript({
   selectedInspectTurn,
   inspectorOpen,
   onInspectTurn,
+  onPrefillCommand,
 }: StoryTranscriptProps) {
   const [filterMode, setFilterMode] = useState<TranscriptFilterMode>('all');
   const [exported, setExported] = useState(false);
@@ -204,6 +249,9 @@ export function StoryTranscript({
         turnHasProse.add(runningTurn);
       }
       if (line.rolls && line.rolls.length > 0) {
+        combatTurnIndices.add(runningTurn);
+      }
+      if (line.soft_ruling) {
         combatTurnIndices.add(runningTurn);
       }
       lineMeta.push({ turnForPlayer: null, endOfTurn: null, turnIndex: runningTurn });
@@ -233,7 +281,9 @@ export function StoryTranscript({
       const md = buildTranscriptMarkdown(world, playerName, messages);
       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      const shortModule = (world.title.split('·')[0] || world.title).trim().replace(/[\\/:*?"<>|\s]+/g, '');
+      const shortModule = (cleanStoryTitle(world.title).split('·')[0] || cleanStoryTitle(world.title))
+        .trim()
+        .replace(/[\\/:*?"<>|\s]+/g, '');
       const safeName = playerName.trim().replace(/[\\/:*?"<>|\s]+/g, '') || '冒险者';
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -254,7 +304,7 @@ export function StoryTranscript({
     .filter(({ line, meta }) => {
       if (filterMode === 'all') return true;
       if (filterMode === 'combat') {
-        if (line.rolls && line.rolls.length > 0) return true;
+        if ((line.rolls && line.rolls.length > 0) || line.soft_ruling) return true;
         if (line.kind === 'player' && combatTurnIndices.has(meta.turnIndex)) return true;
         if (meta.endOfTurn !== null && combatTurnIndices.has(meta.endOfTurn)) return true;
         return false;
@@ -265,7 +315,7 @@ export function StoryTranscript({
 
   const deadlineChoice = !world.finished ? world.deadline_choice ?? null : null;
   const chapterKicker = `${playerName}的手记`;
-  const chapterTitle = reader?.chapter || world.title;
+  const chapterTitle = cleanStoryTitle(reader?.chapter || world.title);
 
   return (
     <>
@@ -388,13 +438,45 @@ export function StoryTranscript({
 
             if (line.kind === 'npc') {
               const isWhisper = Boolean(line.whisper);
+              const faction = resolveNpcFaction(line, world);
+              const factionBadge =
+                world.mode === 'dnd5e'
+                  ? faction === 'party'
+                    ? '同行战友'
+                    : faction === 'hostile'
+                      ? '敌方低语'
+                      : null
+                  : null;
               return (
                 <Fragment key={index}>
-                  <div className={`${styles.npc} ${isWhisper ? styles.npcWhisper : ''}`}>
-                    {line.speaker && <p className={styles.npcSpeaker}>{line.speaker}</p>}
+                  <div
+                    className={`${styles.npc} ${styles[`npc_${faction}`]} ${
+                      isWhisper ? styles.npcWhisper : ''
+                    }`}
+                    data-testid="dialogue-npc-line"
+                    data-faction={faction}
+                  >
+                    {line.speaker && (
+                      <div className={styles.npcHead}>
+                        <p className={styles.npcSpeaker}>{line.speaker}</p>
+                        {factionBadge && (
+                          <span className={`${styles.npcFactionPill} ${styles[`factionPill_${faction}`]}`}>
+                            {factionBadge}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <p className={isWhisper ? styles.whisperText : styles.passageText}>
                       {line.text}
                     </p>
+                    {line.soft_ruling && (
+                      <SoftRulingCard
+                        feedback={line.soft_ruling}
+                        onSelectFollowUp={
+                          onPrefillCommand ? (hint) => onPrefillCommand(hint.command) : undefined
+                        }
+                      />
+                    )}
                     {showRolls && line.rolls && <DiceRollCard rolls={line.rolls} />}
                   </div>
                   {filterMode !== 'story' && line.hint && (
@@ -431,7 +513,15 @@ export function StoryTranscript({
             return (
               <Fragment key={index}>
                 <div className={styles[line.kind]}>
-                  <p className={styles.passageText}>{displayPassageText}</p>
+                  {displayPassageText && <p className={styles.passageText}>{displayPassageText}</p>}
+                  {line.soft_ruling && (
+                    <SoftRulingCard
+                      feedback={line.soft_ruling}
+                      onSelectFollowUp={
+                        onPrefillCommand ? (hint) => onPrefillCommand(hint.command) : undefined
+                      }
+                    />
+                  )}
                   {showRolls && line.rolls && <DiceRollCard rolls={line.rolls} />}
                   {filterMode !== 'story' && line.unexecuted_clause && (
                     <div

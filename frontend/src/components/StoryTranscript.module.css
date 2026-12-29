@@ -98,24 +98,87 @@
   margin: 0 0 1.15em;
 }
 
-/* Voice 2: NPC speech — small spaced speaker name + 2px fine left rule */
+/* Voice 2: NPC speech — dark candlelight theater faction bubble */
 .npc {
-  border-left: 2px solid var(--rust-border);
-  padding: 2px 0 2px 15px;
+  border-left: 2.5px solid var(--rust-border);
+  padding: 10px 15px;
+  border-radius: 0 9px 9px 0;
+  background: rgba(255, 255, 255, 0.025);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.npc_party {
+  border-left-color: rgba(235, 188, 98, 0.85);
+  background: linear-gradient(135deg, rgba(64, 48, 22, 0.34), rgba(22, 24, 34, 0.56));
+  border-color: rgba(214, 178, 102, 0.24);
+  border-left-width: 3px;
+}
+
+.npc_hostile {
+  border-left-color: rgba(228, 94, 82, 0.86);
+  background: linear-gradient(135deg, rgba(68, 24, 28, 0.36), rgba(22, 20, 30, 0.58));
+  border-color: rgba(224, 104, 92, 0.26);
+  border-left-width: 3px;
+}
+
+.npc_neutral {
+  border-left-color: var(--rust-border);
+  background: rgba(255, 248, 232, 0.03);
+}
+
+.npcHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 5px;
 }
 
 .npcSpeaker {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.1em;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: var(--rust-ink);
+}
+
+.npc_party .npcSpeaker {
+  color: #f3d286;
+}
+
+.npc_hostile .npcSpeaker {
+  color: #f8a89d;
+}
+
+.npcFactionPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.factionPill_party {
+  background: rgba(214, 178, 102, 0.16);
+  border: 1px solid rgba(226, 190, 114, 0.38);
+  color: #f2d89b;
+}
+
+.factionPill_hostile {
+  background: rgba(214, 78, 68, 0.18);
+  border: 1px solid rgba(235, 112, 102, 0.42);
+  color: #fecaca;
 }
 
 /* Whisper voice (Story 3 ready): smallest type, narrow measure, no left rule */
 .npcWhisper {
-  border-left: 0;
-  padding-left: 10px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0 2px 10px;
   max-width: 28em;
 }
 

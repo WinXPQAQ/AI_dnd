@@ -21,6 +21,7 @@ import type {
   TurnTraceV1,
   WorldView,
 } from '../types';
+import type { SoftAdjudicationFeedback } from '../types/softAdjudication';
 
 export type SavedSession = SessionState & { entries: DialogueLine[] };
 export type StartOptions =
@@ -36,11 +37,19 @@ export interface TurnStreamEvent {
   status?: number;
   name?: string;
   npc_id?: string;
+  faction?: 'party' | 'hostile' | 'neutral' | string;
+  soft_ruling?: SoftAdjudicationFeedback | null;
   session_id?: string;
   player_name?: string;
   world_view?: WorldView;
   narration?: string;
-  npc_lines?: { npc_id?: string; name?: string; text: string; whisper?: boolean }[];
+  npc_lines?: {
+    npc_id?: string;
+    name?: string;
+    faction?: 'party' | 'hostile' | 'neutral' | string;
+    text: string;
+    whisper?: boolean;
+  }[];
   turn_entries?: DialogueLine[];
   entries?: DialogueLine[];
   changes?: TurnChange[];

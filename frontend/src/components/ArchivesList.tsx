@@ -1,5 +1,6 @@
 import { BookMarked, ChevronRight } from 'lucide-react';
 import type { ArchiveInfo } from '../types';
+import { cleanArchiveName } from '../utils/storyPresentation';
 import styles from './ArchivesList.module.css';
 
 interface ArchivesListProps {
@@ -48,7 +49,7 @@ export function ArchivesList({
             <button type="button" disabled={busy} onClick={() => open(item.id, item.story_id)}>
               <BookMarked size={17} aria-hidden="true" className={styles.icon} />
               <span className={styles.archiveName}>
-                {item.name}
+                {cleanArchiveName(item.name)}
                 {hasMultipleStories && storyTitle && (
                   <small className={styles.storyBadge}>{storyTitle}</small>
                 )}

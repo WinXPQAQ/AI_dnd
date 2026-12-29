@@ -1033,32 +1033,32 @@
   }
 }
 
-/* Narrow Mobile Vertical Stack (<= 600px, 390x844) */
+/* Narrow Mobile Overlay Drawer Stack (<= 600px, 390x844) */
 @media (max-width: 600px) {
   .wrap {
-    padding: 5px 7px;
+    padding: 8px;
   }
   .workbench {
     grid-template-columns: 1fr;
-    gap: 5px;
+    gap: 8px;
   }
   .canvasBox {
-    max-height: 138px;
+    max-height: 44dvh;
   }
   .svg {
-    max-height: 132px;
+    max-height: 42dvh;
   }
   .sideCol {
-    max-height: 108px;
-    padding: 5px 7px;
+    max-height: none;
+    padding: 8px 9px;
   }
   .previewHint {
     display: none;
   }
   .actionChip {
-    min-height: 32px;
-    padding: 4px 9px;
-    font-size: 0.73rem;
+    min-height: 36px;
+    padding: 5px 11px;
+    font-size: 0.76rem;
   }
 }
 

@@ -929,8 +929,8 @@ export function SoftAdjudicationDemo({ onExit }: SoftAdjudicationDemoProps) {
         <div className={styles.brand}>
           <FlaskConical size={20} className={styles.brandIcon} aria-hidden="true" />
           <div className={styles.brandText}>
-            <h1>M28 软裁决法术交互实验室</h1>
-            <span className={styles.subTag}>叙事法术前端交互预览 · 零后端调用 · 硬骨架 × 软裁决演示</span>
+            <h1>创意法术裁决预览</h1>
+            <span className={styles.subTag}>叙事法术前端交互预览 · 零后端调用</span>
           </div>
         </div>
         <div className={styles.topBarActions}>

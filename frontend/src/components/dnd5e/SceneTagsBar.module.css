@@ -229,8 +229,35 @@
 }
 
 @media (max-width: 600px) {
+  .wrap {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 5px;
+    padding-right: 12px;
+    mask-image: linear-gradient(to right, #000 92%, transparent 100%);
+  }
+  .row::-webkit-scrollbar {
+    display: none;
+  }
+  .tagList {
+    flex-wrap: nowrap;
+    flex: none;
+    gap: 5px;
+  }
+  .tagPill {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 3px 9px;
+    font-size: 0.72rem;
+  }
   .tagLabel {
-    max-width: 195px;
+    max-width: 170px;
   }
 }
 
