@@ -8,6 +8,24 @@ interface DiceRollCardProps {
   rolls: DndRollRecord[];
 }
 
+const LABEL_FINAL_DMG_RE = /\s*[·•]\s*([^·•]*?)→\s*实伤\s*(\d+)\s*$/;
+
+function parseRollLabel(roll: DndRollRecord): {
+  displayLabel: string;
+  parsedFinalDamage?: number;
+} {
+  const raw = (roll.label ?? '').trim();
+  if (!raw) return { displayLabel: '' };
+  const match = raw.match(LABEL_FINAL_DMG_RE);
+  if (!match) return { displayLabel: raw };
+  const cleaned = raw.slice(0, match.index).trim();
+  const parsed = Number.parseInt(match[2], 10);
+  return {
+    displayLabel: cleaned || raw,
+    parsedFinalDamage: Number.isFinite(parsed) ? parsed : undefined,
+  };
+}
+
 function formatMod(mod: number): string {
   if (mod === 0) return '';
   return mod > 0 ? `+${mod}` : `${mod}`;
@@ -102,12 +120,15 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
           const masteryTitle = masteryMeta
             ? `武器精通·${masteryMeta.label}：${masteryMeta.shortDesc}`
             : roll.mastery_label || '武器精通';
+          const { displayLabel, parsedFinalDamage } = parseRollLabel(roll);
+          const effectiveFinalDamage =
+            typeof roll.final_damage === 'number' ? roll.final_damage : parsedFinalDamage;
           const labelAndNote = `${roll.label || ''} ${roll.modifier_note || ''}`;
           const isImmune = Boolean(roll.immunity) || /免疫/.test(labelAndNote);
           const isResisted = !isImmune && (Boolean(roll.resistance) || /抗性|减半/.test(labelAndNote));
-          const isVulnerable = !isImmune && (Boolean(roll.vulnerability) || /易伤|翻倍/.test(labelAndNote));
+          const isVulnerable = !isImmune && (Boolean(roll.vulnerability) || /易伤|翻倍|加倍/.test(labelAndNote));
           const hasFinalDamageDiff =
-            typeof roll.final_damage === 'number' && roll.final_damage !== roll.total;
+            typeof effectiveFinalDamage === 'number' && effectiveFinalDamage !== roll.total;
           const keptDistinct =
             !twoGroups &&
             Array.isArray(roll.kept) &&
@@ -125,10 +146,10 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 key={`${roll.formula}-${idx}`}
                 className={`${styles.compactCard} ${badge ? styles[`tone_${badge.tone}`] : ''}`}
                 data-testid="dnd-dice-roll-card"
-                title={`${roll.label ?? roll.formula} ${rollsBreakdown}${formatMod(roll.modifier)} = ${roll.total}${hasFinalDamageDiff ? ` → 实伤 ${roll.final_damage}` : ''}`}
+                title={`${displayLabel || roll.formula} ${rollsBreakdown}${formatMod(roll.modifier)} = ${roll.total}${hasFinalDamageDiff ? ` → 实伤 ${effectiveFinalDamage}` : ''}`}
               >
                 <span className={styles.compactLabel}>
-                  {twoGroups ? '武器伤害骰' : roll.label || roll.formula}
+                  {twoGroups ? '武器伤害骰' : displayLabel || roll.formula}
                 </span>
                 {(roll.weapon_mastery || roll.mastery_label || roll.cleave || roll.nick) && (
                   <span
@@ -149,7 +170,7 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                 {isResisted && <span className={styles.resistPill}>抗性减半</span>}
                 {isVulnerable && <span className={styles.vulnPill}>易伤翻倍</span>}
                 <strong className={styles.compactTotal}>
-                  {hasFinalDamageDiff ? `${roll.total}→${roll.final_damage}` : roll.total}
+                  {hasFinalDamageDiff ? `${roll.total}→${effectiveFinalDamage}` : roll.total}
                 </strong>
                 {badge && (
                   <span className={`${styles.outcome} ${styles[`outcome_${badge.tone}`]}`}>
@@ -180,8 +201,8 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
               </span>
               <div className={styles.body}>
                 <div className={styles.topLine}>
-                  {roll.label && (
-                    <span className={styles.label}>{twoGroups ? '武器伤害骰' : roll.label}</span>
+                  {displayLabel && (
+                    <span className={styles.label}>{twoGroups ? '武器伤害骰' : displayLabel}</span>
                   )}
                   <span className={styles.formula}>{roll.formula}</span>
                   {modeTag && <span className={styles.modePill}>{modeTag}</span>}
@@ -576,7 +597,7 @@ export function DiceRollCard({ rolls }: DiceRollCardProps) {
                   </strong>
                   {hasFinalDamageDiff && (
                     <span className={styles.finalDamage} data-testid="dnd-roll-final-damage">
-                      → 实伤 {roll.final_damage}
+                      → 实伤 {effectiveFinalDamage}
                     </span>
                   )}
                   {typeof roll.cutting_words_total === 'number' && (

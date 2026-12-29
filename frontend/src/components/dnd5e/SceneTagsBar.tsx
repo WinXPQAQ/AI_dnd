@@ -23,7 +23,11 @@ const KIND_META: Record<SceneTagKind, { zh: string }> = {
   clue: { zh: '叙事线索' },
 };
 
-function kindIcon(kind: SceneTagKind) {
+function kindLabel(kind: string): string {
+  return (KIND_META as Record<string, { zh: string }>)[kind]?.zh ?? '场景态势';
+}
+
+function kindIcon(kind: string) {
   switch (kind) {
     case 'illusion_stimulus':
       return <Sparkles size={12} aria-hidden="true" />;
@@ -32,6 +36,7 @@ function kindIcon(kind: SceneTagKind) {
     case 'disguise':
       return <VenetianMask size={12} aria-hidden="true" />;
     case 'clue':
+    default:
       return <ScrollText size={12} aria-hidden="true" />;
   }
 }
@@ -118,7 +123,7 @@ export function SceneTagsBar({
                   <button
                     key={tag.id}
                     type="button"
-                    className={`${styles.tagPill} ${styles[`kind_${tag.kind}`]} ${
+                    className={`${styles.tagPill} ${styles[`kind_${tag.kind}`] ?? styles.kind_clue} ${
                       tag.exiting ? styles.tagExiting : ''
                     } ${isOpen ? styles.tagSelected : ''}`}
                     aria-expanded={isOpen}
@@ -128,7 +133,7 @@ export function SceneTagsBar({
                     onClick={() =>
                       setSelectedId((cur) => (cur === tag.id ? null : tag.id))
                     }
-                    title={`${KIND_META[tag.kind].zh} · ${sourceLabel}${
+                    title={`${kindLabel(tag.kind)} · ${sourceLabel}${
                       tag.concentration ? '（绑定专注）' : ''
                     }`}
                   >
@@ -167,7 +172,7 @@ export function SceneTagsBar({
             <span className={styles.detailTitle}>
               {kindIcon(selectedTag.kind)}
               <strong>
-                {KIND_META[selectedTag.kind].zh} · {formatTagSourceName(selectedTag.spell_name)}
+                {kindLabel(selectedTag.kind)} · {formatTagSourceName(selectedTag.spell_name)}
               </strong>
               {selectedTag.concentration && (
                 <span className={styles.detailConcTag}>★ 绑定专注</span>

@@ -235,11 +235,11 @@ interface SquareAoESpec {
 }
 
 const SQUARE_AOE_SPECS: SquareAoESpec[] = [
-  { match: /催眠图纹/, name: '催眠图纹', sideCells: 6, sizeLabel: '30ft 立方', tone: 'psychic' },
-  { match: /蛛网术/, name: '蛛网术', sideCells: 4, sizeLabel: '20ft 立方', tone: 'fog' },
-  { match: /纠缠术/, name: '纠缠术', sideCells: 4, sizeLabel: '20ft 方形', tone: 'nature' },
-  { match: /妖火/, name: '妖火', sideCells: 4, sizeLabel: '20ft 立方', tone: 'radiant' },
-  { match: /油腻术/, name: '油腻术', sideCells: 2, sizeLabel: '10ft 方形', tone: 'grease' },
+  { match: /催眠图纹/, name: '催眠图纹', sideCells: 6, sizeLabel: '30 英尺立方', tone: 'psychic' },
+  { match: /蛛网术/, name: '蛛网术', sideCells: 4, sizeLabel: '20 英尺立方', tone: 'fog' },
+  { match: /纠缠术/, name: '纠缠术', sideCells: 4, sizeLabel: '20 英尺方形', tone: 'nature' },
+  { match: /妖火/, name: '妖火', sideCells: 4, sizeLabel: '20 英尺立方', tone: 'radiant' },
+  { match: /油腻术/, name: '油腻术', sideCells: 2, sizeLabel: '10 英尺方形', tone: 'grease' },
 ];
 
 interface SphereAoESpec {
@@ -251,12 +251,12 @@ interface SphereAoESpec {
 }
 
 const SPHERE_AOE_SPECS: SphereAoESpec[] = [
-  { match: /火球术/, name: '火球术', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'fire' },
-  { match: /沉默术/, name: '沉默术', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'silence' },
-  { match: /荆棘丛生/, name: '荆棘丛生', radiusCells: 4, sizeLabel: '20ft 球形', tone: 'nature' },
-  { match: /粉碎音波/, name: '粉碎音波', radiusCells: 2, sizeLabel: '10ft 球形', tone: 'frost' },
-  { match: /大地之助/, name: '大地之助', radiusCells: 2, sizeLabel: '10ft 球形', tone: 'nature' },
-  { match: /月华之光/, name: '月华之光', radiusCells: 1, sizeLabel: '5ft 光柱', tone: 'frost' },
+  { match: /火球术/, name: '火球术', radiusCells: 4, sizeLabel: '20 英尺球形', tone: 'fire' },
+  { match: /沉默术/, name: '沉默术', radiusCells: 4, sizeLabel: '20 英尺球形', tone: 'silence' },
+  { match: /荆棘丛生/, name: '荆棘丛生', radiusCells: 4, sizeLabel: '20 英尺球形', tone: 'nature' },
+  { match: /粉碎音波/, name: '粉碎音波', radiusCells: 2, sizeLabel: '10 英尺球形', tone: 'frost' },
+  { match: /大地之助/, name: '大地之助', radiusCells: 2, sizeLabel: '10 英尺球形', tone: 'nature' },
+  { match: /月华之光/, name: '月华之光', radiusCells: 1, sizeLabel: '5 英尺光柱', tone: 'frost' },
 ];
 
 /**
@@ -299,7 +299,7 @@ export function computeZeroLeakPreview(
       tone: 'lightning',
       cells: lineCells,
       line: { from: pcPos, to: lineCells[lineCells.length - 1] },
-      summary: `闪电束 100×5ft 直线 · 覆盖可见 ${lineCells.length} 格`,
+      summary: `闪电束 · 100 英尺直线（波及 ${lineCells.length} 处区域）`,
     };
   }
 
@@ -314,7 +314,7 @@ export function computeZeroLeakPreview(
       tone: 'fog',
       cells,
       targetCell: selectedPos,
-      summary: `云雾术 ${radiusFt}ft 球形 · 覆盖可见 ${cells.length} 格`,
+      summary: `云雾术 · ${radiusFt} 英尺球形（波及 ${cells.length} 处区域）`,
     };
   }
 
@@ -332,7 +332,7 @@ export function computeZeroLeakPreview(
       tone: spec.tone,
       cells,
       targetCell: selectedPos,
-      summary: `${spec.name} ${spec.sizeLabel} · 覆盖可见 ${cells.length} 格`,
+      summary: `${spec.name} · ${spec.sizeLabel}（波及 ${cells.length} 处区域）`,
     };
   }
 
@@ -345,7 +345,7 @@ export function computeZeroLeakPreview(
       tone: spec.tone,
       cells,
       targetCell: selectedPos,
-      summary: `${spec.name} ${spec.sizeLabel} · 覆盖可见 ${cells.length} 格`,
+      summary: `${spec.name} · ${spec.sizeLabel}（波及 ${cells.length} 处区域）`,
     };
   }
 
@@ -374,7 +374,7 @@ export function computeZeroLeakPreview(
       tone: 'fire',
       cells,
       line: { from: pcPos, to: selectedPos, dashed: true },
-      summary: `燃烧之手 15ft 锥形 · 覆盖可见 ${cells.length} 格`,
+      summary: `燃烧之手 · 15 英尺锥形（波及 ${cells.length} 处区域）`,
     };
   }
 
@@ -410,7 +410,7 @@ export function computeZeroLeakPreview(
       tone: 'frost',
       cells,
       line: { from: pcPos, to: selectedPos, dashed: true },
-      summary: `雷鸣波 15ft 立方 · 覆盖可见 ${cells.length} 格`,
+      summary: `雷鸣波 · 15 英尺立方（波及 ${cells.length} 处区域）`,
     };
   }
 
@@ -425,7 +425,7 @@ export function computeZeroLeakPreview(
       cells,
       line: { from: pcPos, to: selectedPos, dashed: true },
       targetCell: selectedPos,
-      summary: `${isTeleport ? '迷踪步传送' : '移动引导'} · 目标 (${selectedPos[0]},${selectedPos[1]}) · ${distFt}ft`,
+      summary: `${isTeleport ? '迷踪步传送' : '移动路线'} · 距离 ${distFt} 英尺`,
     };
   }
 
@@ -449,14 +449,14 @@ export function computeZeroLeakPreview(
       cells,
       line: { from: pcPos, to: selectedPos, dashed: true },
       targetCell: selectedPos,
-      summary: `${chip.label} · 目标 (${selectedPos[0]},${selectedPos[1]}) · ${distFt}ft`,
+      summary: `${chip.label} · 距离 ${distFt} 英尺`,
     };
   }
 
   // 9. Melee reach / cleave / shove / grapple preview (straight-line LoE, no corner wrap)
   if (/攻击|挥砍|推倒|推退|擒抱|迅击|副手|连击|徒手|橡棍|狼咬|噬咬/.test(text)) {
     const hasReach10 =
-      /10ft|长柄刀/.test(text) ||
+      /10\s*(?:ft|英尺)|长柄刀/.test(text) ||
       Boolean(
         dnd?.actor.weapons?.some((w) => (w.reach_ft ?? 5) >= 10 && text.includes(w.name)),
       );
@@ -477,7 +477,7 @@ export function computeZeroLeakPreview(
       cells,
       line: { from: pcPos, to: selectedPos, dashed: false },
       targetCell: selectedPos,
-      summary: `近战触及 ${reachFt}ft · 可见范围 ${cells.length} 格`,
+      summary: `近战触及 ${reachFt} 英尺（覆盖 ${cells.length} 处区域）`,
     };
   }
 

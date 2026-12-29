@@ -196,6 +196,8 @@ export interface TurnChange {
   op: 'add' | 'remove' | 'update' | string;
   label: string;
   id?: string;
+  target_id?: string;
+  target_name?: string;
 }
 
 export interface TurnDiffBadge {

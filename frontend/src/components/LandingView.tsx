@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookMarked,
   BookOpen,
+  ChevronUp,
   Compass,
   FlameKindling,
   FolderOpen,
@@ -98,6 +99,7 @@ export function LandingView({
 }: LandingViewProps) {
   const [roleFilter, setRoleFilter] = useState<RoleFilterKey>('all');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [companionModalOpen, setCompanionModalOpen] = useState(false);
 
   const isNightTrain = storyTheme === 'night_train';
   const effectiveThemeAttr =
@@ -485,9 +487,29 @@ export function LandingView({
               <span className={styles.launchSep} aria-hidden="true">
                 ·
               </span>
-              <span className={styles.launchCompanion}>
-                {activeCompanion ? `战友 ${activeCompanion.name}` : '单人独行'}
-              </span>
+              {companions.length > 0 ? (
+                <button
+                  type="button"
+                  className={`${styles.launchCompanionBtn} ${
+                    !activeCompanion ? styles.launchCompanionBtnPrompt : ''
+                  }`}
+                  onClick={() => setCompanionModalOpen(true)}
+                  disabled={loading || busy}
+                  aria-haspopup="dialog"
+                  aria-expanded={companionModalOpen}
+                  data-testid="landing-launch-companion-btn"
+                >
+                  <Users size={13} aria-hidden="true" />
+                  <span>
+                    {activeCompanion
+                      ? `战友 ${activeCompanion.name}`
+                      : '单人独行 · 选战友'}
+                  </span>
+                  <ChevronUp size={13} aria-hidden="true" />
+                </button>
+              ) : (
+                <span className={styles.launchCompanion}>单人独行</span>
+              )}
             </div>
             <div className={styles.launchActions}>
               {activeSessionSummary && onReturnToGame && (
@@ -594,6 +616,71 @@ export function LandingView({
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {companionModalOpen && companions.length > 0 && (
+        <Modal
+          title="选择同行战友"
+          subtitle="旅途中会随时开口呼应并与你并肩作战"
+          close={() => setCompanionModalOpen(false)}
+        >
+          <div
+            className={styles.companionModalList}
+            role="radiogroup"
+            aria-label="快速选择同行战友"
+            data-testid="landing-companion-modal"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!activeCompanion}
+              className={`${styles.companionModalOption} ${
+                !activeCompanion ? styles.companionModalOptionActive : ''
+              }`}
+              onClick={() => {
+                onSelectCompanion?.(null);
+                setCompanionModalOpen(false);
+              }}
+              data-testid="landing-companion-modal-none"
+            >
+              <span className={styles.presetHead}>
+                <strong>单人独行</strong>
+                <span className={styles.companionBadge}>独闯险境</span>
+              </span>
+              <span className={styles.companionModalDesc}>
+                独自踏入幽暗深处，所有抉择皆由你一人承担。
+              </span>
+            </button>
+            {companions.map((comp) => {
+              const chosen = activeCompanion?.id === comp.id;
+              const copy = getCompanionPresentation(comp);
+              return (
+                <button
+                  key={comp.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={chosen}
+                  className={`${styles.companionModalOption} ${
+                    chosen ? styles.companionModalOptionActive : ''
+                  }`}
+                  onClick={() => {
+                    onSelectCompanion?.(comp.id);
+                    setCompanionModalOpen(false);
+                  }}
+                  data-testid={`landing-companion-modal-${comp.id}`}
+                >
+                  <span className={styles.presetHead}>
+                    <strong>{comp.name}</strong>
+                    <span className={styles.companionBadge}>
+                      {comp.role_label || comp.class_name}
+                    </span>
+                  </span>
+                  <span className={styles.companionModalDesc}>{copy.oneLiner}</span>
+                </button>
+              );
+            })}
           </div>
         </Modal>
       )}

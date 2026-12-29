@@ -27,7 +27,7 @@ export function SceneStatusBar({
 
   return (
     <section
-      className={styles.bar}
+      className={`${styles.bar} ${isDnd5e ? styles.barCompactHiddenInDnd : ''}`}
       aria-label="当前角色与现场状态"
       data-testid="scene-status-bar"
     >

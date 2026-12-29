@@ -234,12 +234,12 @@ export function ActionComposer({
                 value={draft}
                 placeholder={
                   isOpenTrpg
-                    ? '写下你想说、想做、想去的车厢或想找的人…（Enter 发送）'
+                    ? '写下你想说、想做、想去的车厢或想找的人…'
                     : inCombat
                       ? '交战中：点选上方迎战，或自由写下你的应对…'
                       : deadlineChoice
                         ? '时钟已冻结：点选最终抉择，或写下你的回应…'
-                        : '写下你想说、想做或想试的行动…（Enter 发送）'
+                        : '写下你想说、想做或想试的任何事…'
                 }
                 onChange={(e) => onDraftChange(e.target.value)}
                 readOnly={busy}

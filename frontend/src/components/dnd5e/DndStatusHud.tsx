@@ -11,6 +11,7 @@ import {
   Heart,
   Info,
   Map as MapIcon,
+  MapPin,
   Moon,
   Music,
   PawPrint,
@@ -242,8 +243,16 @@ export function DndStatusHud({
   const isSheetVisible = sheetOpen && hasSheetDetails;
   const drawerOpen = isMapVisible || isSheetVisible;
   const hasInlineObjectiveOrCompanion = !dockedInSidebar && Boolean(objective || dnd.companion);
-  const hasSecondaryDetails = Boolean(hasInlineObjectiveOrCompanion || hasEffectsContent);
   const showSecondaryDetails = !drawerOpen || drawerDetailsExpanded;
+  const activeSceneTagCount = Array.isArray(dnd.scene_tags)
+    ? dnd.scene_tags.filter((t) => !t.exiting).length
+    : 0;
+  const compactSummaryLabel =
+    activeSceneTagCount > 0
+      ? `态势${activeSceneTagCount}`
+      : isTurnBased && initiative_order.length > 0
+        ? `先攻${initiative_order.length}`
+        : null;
 
   const toggleMap = () => {
     setMapOpen((open) => {
@@ -290,6 +299,7 @@ export function DndStatusHud({
       aria-label="D&D 5e 角色与战术状态"
       data-testid="dnd-status-hud"
       data-drawer-open={drawerOpen ? 'true' : undefined}
+      data-mobile-details-open={mobileDetailsOpen ? 'true' : undefined}
     >
       <div className={styles.stickyHeader} data-testid="dnd-hud-sticky-header">
         <div className={styles.topRow}>
@@ -298,17 +308,33 @@ export function DndStatusHud({
             <span className={styles.classMeta}>
               {actor.class_name ? `${actor.class_name} Lv.${actor.level}` : `Lv.${actor.level}`}
             </span>
+            {locationName && (
+              <span
+                className={styles.compactLocation}
+                title={`当前地点：${locationName}`}
+                data-testid="dnd-compact-location"
+              >
+                <MapPin size={11} aria-hidden="true" className={styles.compactLocationIcon} />
+                <span className={styles.compactLocationText}>{locationName}</span>
+              </span>
+            )}
             <span className={styles.modeTag} data-mode={dnd.mode}>
               {isTurnBased ? (
                 <>
                   <Swords size={11} aria-hidden="true" className={styles.modeTagIcon} />
-                  <span className={styles.modeTagText}>
+                  <span className={styles.modeTagTextFull}>
                     {encounter_label ? `${encounter_label}` : '回合制'}
                     {dnd.round ? ` · R${dnd.round}` : ''}
                   </span>
+                  <span className={styles.modeTagTextShort}>
+                    {dnd.round ? `第${dnd.round}轮` : '交战'}
+                  </span>
                 </>
               ) : (
-                <span className={styles.modeTagText}>探索模式</span>
+                <>
+                  <span className={styles.modeTagTextFull}>探索模式</span>
+                  <span className={styles.modeTagTextShort}>探索</span>
+                </>
               )}
             </span>
             {!isTurnBased && encounter_status === 'paused' && (
@@ -417,8 +443,6 @@ export function DndStatusHud({
             )}
           </div>
 
-          {((isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn) ||
-          hasSecondaryDetails ? (
             <div className={styles.topEndActions}>
               {(isTurnBased || dnd.can_roll_death_save) && !dnd.pending && onEndTurn && (
                 <button
@@ -432,29 +456,37 @@ export function DndStatusHud({
                   {dnd.can_roll_death_save ? '死亡豁免' : '结束回合'}
                 </button>
               )}
-              {hasSecondaryDetails && (
-                <button
-                  type="button"
-                  className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
-                    mobileDetailsOpen ? styles.toggleActive : ''
-                  } ${companionDown && !mobileDetailsOpen ? styles.detailsToggleAlert : ''}`}
-                  onClick={toggleMobileDetails}
-                  aria-expanded={mobileDetailsOpen}
-                  data-testid="dnd-hud-details-toggle-mobile"
-                  title="展开或收起当前目标、战友与状态明细"
-                >
-                  {companionDown && !mobileDetailsOpen && (
-                    <span className={styles.mobileAlertDot} aria-hidden="true" />
-                  )}
-                  <span>{mobileDetailsOpen ? '收起' : '状态'}</span>
-                  {mobileDetailsOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                </button>
-              )}
+              <button
+                type="button"
+                className={`${styles.detailsToggleBtn} ${styles.detailsToggleMobile} ${
+                  mobileDetailsOpen ? styles.toggleActive : ''
+                } ${companionDown && !mobileDetailsOpen ? styles.detailsToggleAlert : ''}`}
+                onClick={toggleMobileDetails}
+                aria-expanded={mobileDetailsOpen}
+                data-testid="dnd-hud-details-toggle-mobile"
+                title="展开或收起行动、法术位、态势、战友与先攻明细"
+              >
+                {companionDown && !mobileDetailsOpen && (
+                  <span className={styles.mobileAlertDot} aria-hidden="true" />
+                )}
+                <span>{mobileDetailsOpen ? '收起' : '状态'}</span>
+                {!mobileDetailsOpen && compactSummaryLabel && (
+                  <span
+                    className={styles.mobileSummaryBadge}
+                    data-testid="dnd-hud-compact-summary"
+                  >
+                    {compactSummaryLabel}
+                  </span>
+                )}
+                {mobileDetailsOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
             </div>
-          ) : null}
         </div>
 
-        <div className={styles.resourceRow}>
+        <div
+          className={`${styles.resourceRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
+          data-testid="dnd-resource-row"
+        >
           <div className={styles.economyGroup} aria-label="行动经济">
             <span
               className={`${styles.pip} ${economy.action ? styles.pipAction : styles.pipSpent}`}
@@ -982,7 +1014,9 @@ export function DndStatusHud({
       </div>
 
       {Array.isArray(dnd.scene_tags) && dnd.scene_tags.length > 0 && (
-        <SceneTagsBar tags={dnd.scene_tags} />
+        <div className={!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : undefined}>
+          <SceneTagsBar tags={dnd.scene_tags} />
+        </div>
       )}
 
       {!dockedInSidebar && showSecondaryDetails && objective && (
@@ -1104,6 +1138,7 @@ export function DndStatusHud({
           <div className={styles.mapDrawerContent}>
             <TacticalMiniMap
               map={tactical_map}
+              locationName={locationName}
               dnd={dnd}
               busy={busy}
               oilName={oilName}
@@ -1361,7 +1396,7 @@ export function DndStatusHud({
                     <>
                       <p className={styles.spellbookHint}>
                         <Sparkles size={11} aria-hidden="true" />
-                        点击法术芯片即可一键预填中文施法指令（★ 为专注法术，反应法术将在触发窗自动弹出）
+                        点击法术即可填入施法行动（★ 为专注法术，反应法术会在触发时机自动弹出）
                       </p>
                       {groupedSpells.map((group) => (
                         <div key={group.level} className={styles.spellGroup}>
@@ -1553,7 +1588,11 @@ export function DndStatusHud({
       })()}
 
       {isTurnBased && initiative_order.length > 0 && (
-        <div className={styles.initRow} aria-label="先攻序列" data-testid="dnd-initiative-bar">
+        <div
+          className={`${styles.initRow} ${!mobileDetailsOpen ? styles.mobileSecondaryCollapsed : ''}`}
+          aria-label="先攻序列"
+          data-testid="dnd-initiative-bar"
+        >
           {initiative_order.map((entry) => {
             const dist = bandLabel(entry.distance_band, entry.distance_ft);
             const focus =

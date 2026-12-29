@@ -21,6 +21,7 @@ import styles from './TacticalMiniMap.module.css';
 
 interface TacticalMiniMapProps {
   map: DndTacticalMap;
+  locationName?: string;
   dnd?: Dnd5eView;
   busy?: boolean;
   oilName?: string;
@@ -212,28 +213,28 @@ function buildTileActions(
     if (pc) {
       if (dnd.can_recover_stable) {
         return {
-          title: `${pc.label} (${x},${y}) · 昏迷已稳定`,
+          title: `${pc.label} · 昏迷已稳定`,
           chips: [{ label: '等待苏醒', command: '等待苏醒' }],
         };
       }
       if (dnd.can_advance_rescue) {
         return {
-          title: `${pc.label} (${x},${y}) · 昏迷待救援`,
+          title: `${pc.label} · 昏迷待救援`,
           chips: [{ label: '推进救援', command: '推进救援' }],
         };
       }
       return {
-        title: `${pc.label} (${x},${y}) · 昏迷`,
+        title: `${pc.label} · 昏迷`,
         chips: [],
         note: '当前处于昏迷状态，无法采取常规行动',
       };
     }
     return {
       title: hostile
-        ? `${hostile.label} (${x},${y}) · ${distFt}ft`
+        ? `${hostile.label} · 距 ${distFt} 英尺`
         : ally
-          ? `${ally.label} (${x},${y}) · ${distFt}ft`
-          : `坐标 (${x},${y}) · 距 ${distFt}ft`,
+          ? `${ally.label} · 距 ${distFt} 英尺`
+          : `选定位置 · 距 ${distFt} 英尺`,
       chips: dnd.can_advance_rescue ? [{ label: '推进救援', command: '推进救援' }] : [],
       note: dnd.can_advance_rescue ? undefined : '你当前处于昏迷状态，无法采取行动',
     };
@@ -336,7 +337,7 @@ function buildTileActions(
         : '';
     const isMarked = dnd?.hunters_mark_target?.id === hostile.id;
     const isHexed = dnd?.hex_target?.id === hostile.id;
-    const title = `${hostile.label} (${x},${y}) · ${distFt}ft${hpNote}${hostile.hypnotized ? ' · 催眠失能' : ''}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.vexed ? ' · 扰乱(优)' : ''}${hostile.sapped ? ' · 削弱(劣)' : ''}${hostile.weapon_slowed ? ' · 减速-10ft' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
+    const title = `${hostile.label} · 距 ${distFt} 英尺${hpNote}${hostile.hypnotized ? ' · 催眠失能' : ''}${hostile.concentration ? ` · 专注:${hostile.concentration.spell_name}` : ''}${isMarked ? ' · 猎人印记' : ''}${isHexed ? ' · 脆弱诅咒' : ''}${hostile.vexed ? ' · 扰乱(优)' : ''}${hostile.sapped ? ' · 削弱(劣)' : ''}${hostile.weapon_slowed ? ' · 减速 10 英尺' : ''}${hostile.faerie_fire ? ' · 妖火显形' : ''}${hostile.starry_wisp_lit ? ' · 星辰微光' : ''}${hostile.ray_of_frost_slowed ? ' · 冻缓' : ''}${hostile.vicious_mockery_disadvantage ? ' · 恶言劣势' : ''}${hostile.helped ? ' · 已协助(优)' : ''}${hostile.prone ? ' · 倒地' : ''}${hostile.grappled ? ' · 受擒' : ''}${hostile.restrained ? ' · 束缚' : ''}`;
 
     if (cellInfo?.lands_aid_ok && dnd?.can_lands_aid) {
       const pcInSphere = (pcPos[0] - x) ** 2 + (pcPos[1] - y) ** 2 <= 4;
@@ -519,7 +520,7 @@ function buildTileActions(
         const glaive = weapons.find((w) => w.id === 'glaive' && !w.magical && isAvailableWeapon(w));
         if (glaive && distFt <= (glaive.reach_ft ?? 10) && melee?.id !== 'glaive') {
           chips.push({
-            label: distFt > 5 ? `${glaive.name}攻击(${glaive.reach_ft ?? 10}ft)` : `${glaive.name}攻击`,
+            label: distFt > 5 ? `${glaive.name}攻击(${glaive.reach_ft ?? 10}英尺)` : `${glaive.name}攻击`,
             command: `用${glaive.name}攻击${hostile.label}`,
           });
         }
@@ -545,7 +546,7 @@ function buildTileActions(
             chips.push({ label: '推倒', command: `推倒${hostile.label}` });
           }
           if (hasLegalShovePushCell(map, pcPos, hostile.pos, livingTokens)) {
-            chips.push({ label: '推退5ft', command: `把${hostile.label}推退` });
+            chips.push({ label: '推退 5 英尺', command: `把${hostile.label}推退` });
           }
           if (!grapplingTargetId && !hostile.grappled) {
             chips.push({ label: '擒抱', command: `擒抱${hostile.label}` });
@@ -602,7 +603,7 @@ function buildTileActions(
         chips.push({ label: '疾风连击', command: `对${hostile.label}发动疾风连击` });
         if (dnd.actor.class_name === '武僧') {
           chips.push({ label: '连击·击倒', command: `疾风连击${hostile.label}并击倒` });
-          chips.push({ label: '连击·推击15ft', command: `疾风连击${hostile.label}并推击` });
+          chips.push({ label: '连击·推击 15 英尺', command: `疾风连击${hostile.label}并推击` });
           chips.push({ label: '连击·扰乱', command: `疾风连击${hostile.label}并扰乱` });
         }
       }
@@ -648,7 +649,7 @@ function buildTileActions(
         ? ' · 濒死(已稳定)'
         : ' · 濒死未稳定'
       : '';
-    const title = `战友 ${ally.label} (${x},${y}) · ${distFt}ft${hpNote}${downNote}${ally.bardic_inspiration ? ` · 激励d${ally.bardic_inspiration.die}` : ''}${ally.shield_of_faith ? ' · 虔诚护盾' : ''}${ally.longstrider ? ' · 大步奔行' : ''}${ally.prone ? ' · 倒地' : ''}`;
+    const title = `战友 ${ally.label} · 距 ${distFt} 英尺${hpNote}${downNote}${ally.bardic_inspiration ? ` · 激励d${ally.bardic_inspiration.die}` : ''}${ally.shield_of_faith ? ' · 虔诚护盾' : ''}${ally.longstrider ? ' · 大步奔行' : ''}${ally.prone ? ' · 倒地' : ''}`;
 
     if (ally.can_stabilize) {
       chips.push({ label: '稳定战友', command: '稳定战友' });
@@ -773,7 +774,7 @@ function buildTileActions(
         title,
         chips: [],
         note: allyDown
-          ? `战友「${ally.label}」正处于濒死昏迷状态，靠近至 5ft 可稳定或施放治疗援护。`
+          ? `战友「${ally.label}」正处于濒死昏迷状态，靠近至 5 英尺可稳定或施放治疗援护。`
           : `战友「${ally.label}」正位于此格（可穿行但不可停留同格）。`,
       };
     }
@@ -988,12 +989,12 @@ function buildTileActions(
         if (inCombat && canMainAct) {
           chips.push({ label: '闪避', command: '闪避' });
         } else if (inCombat && dnd?.economy.attack_action_remaining) {
-          return { title: `${pc.label} (${x},${y}) · 当前位置`, chips, note: '还可攻击一次。选择敌人继续攻击，或先移动。' };
+          return { title: `${pc.label} · 当前位置`, chips, note: '还可攻击一次。选择敌人继续攻击，或先移动。' };
         } else {
           chips.push({ label: '环顾四周', command: '环顾四周' });
         }
       }
-      return { title: `${pc.label} (${x},${y}) · 当前位置`, chips: chips.slice(0, 6 + spellCount) };
+      return { title: `${pc.label} · 当前位置`, chips: chips.slice(0, 6 + spellCount) };
     }
     // Moving onto an item must keep both pickup and self actions available.
   }
@@ -1010,7 +1011,7 @@ function buildTileActions(
   if (objectsAtCell.length > 0) {
     const objNames = objectsAtCell.map((item) => item.label).join('、');
     const label = pc ? `${pc.label} · ${objNames}` : objNames;
-    const title = `${label} (${x},${y}) · ${distFt}ft`;
+    const title = `${label} · 距 ${distFt} 英尺`;
     const canUseMageHand = canAnyMagicAct && cantrips.some((s) => s.includes('法师之手')) &&
       (!isSilenced || dnd?.summons?.some((s) => s.kind === 'mage_hand'));
     const relicId = dnd?.objective?.relic_id;
@@ -1042,7 +1043,7 @@ function buildTileActions(
         }
         const canApproachBrazier = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate;
         if (distFt > 5 && canApproachBrazier && !addedMove) {
-          chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+          chips.push({ label: '移动到此格', command: `移动到(${x},${y})` });
           addedMove = true;
         }
       } else if (isMechanism) {
@@ -1050,7 +1051,7 @@ function buildTileActions(
         if (item.id === 'gate_lever' || item.id === 'seal_lever') {
           if (unlocked) continue;
           if (distFt > 5 && canMoveHere && !addedMove) {
-            chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+            chips.push({ label: '移动到此格', command: `移动到(${x},${y})` });
             addedMove = true;
           }
         }
@@ -1071,8 +1072,8 @@ function buildTileActions(
       } else {
         const canApproachObj = cellInfo?.reachable !== undefined ? cellInfo.reachable : !grate || isRelic;
         if (canApproachObj && !addedMove) {
-          const move = isRelic ? `走到${item.label}旁` : `移动到(${x},${y})`;
-          chips.push({ label: move, command: move });
+          const moveCommand = isRelic ? `走到${item.label}旁` : `移动到(${x},${y})`;
+          chips.push({ label: isRelic ? `走到${item.label}旁` : '移动到此格', command: moveCommand });
           addedMove = true;
         }
         const canHandLift =
@@ -1093,12 +1094,12 @@ function buildTileActions(
           title: `${title}${sawBrazier.lit ? ' · 已点燃' : ' · 已熄灭'}`,
           chips: [],
           note: sawBrazier.lit
-            ? '火盆正在燃烧（明亮 10ft / 微光 15ft），靠近至 5ft 可熄灭'
-            : '火盆已熄灭，靠近至 5ft 可用火绒盒点燃，或以火焰箭/燃烧之手引燃',
+            ? '火盆正在燃烧（明亮 10 英尺 / 微光 15 英尺），靠近至 5 英尺可熄灭'
+            : '火盆已熄灭，靠近至 5 英尺可用火绒盒点燃，或以火焰箭/燃烧之手引燃',
         };
       }
       if (watchLever) {
-        const note = unlocked ? '祭坛霜铁门已解锁' : '靠近至 5ft，使用主动作拨动拉杆';
+        const note = unlocked ? '祭坛霜铁门已解锁' : '靠近至 5 英尺，使用主动作拨动拉杆';
         return { title, chips: [], note };
       }
       if (sawMechanism) {
@@ -1113,12 +1114,14 @@ function buildTileActions(
 
   // Empty visible square (or discovered trap square)
   const title = trap
-    ? `${trap.label}${trap.armed === false ? '（已解除）' : '（已武装）'} (${x},${y}) · ${distFt}ft`
-    : `坐标 (${x},${y}) · 距 ${distFt}ft`;
+    ? `${trap.label}${trap.armed === false ? '（已解除）' : '（已武装）'} · 距 ${distFt} 英尺`
+    : distFt === 0
+      ? '当前位置'
+      : `选定空地 · 距 ${distFt} 英尺`;
   if (trap?.trap_disarm_ok) {
     chips.push({ label: '解除陷阱', command: `用盗贼工具解除${trap.label}` });
   }
-  if (canMoveHere) chips.push({ label: `移动到(${x},${y})`, command: `移动到(${x},${y})` });
+  if (canMoveHere) chips.push({ label: '移动到此格', command: `移动到(${x},${y})` });
   addWebActions();
   if (canGreaseAtCell && slot1 !== null) {
     chips.push({ label: `施放${p1}油腻术`, command: `在(${x},${y})施放${p1}油腻术` });
@@ -1154,6 +1157,7 @@ function buildTileActions(
 
 export function TacticalMiniMap({
   map,
+  locationName,
   dnd,
   busy = false,
   oilName,
@@ -1284,8 +1288,7 @@ export function TacticalMiniMap({
         <div className={styles.mapCol}>
           <div className={styles.mapToolbar} data-testid="dnd-map-toolbar">
             <span className={styles.coordNote}>
-              {pcToken ? `(${pcToken.pos[0]},${pcToken.pos[1]}) · ` : ''}
-              可见 {map.cells.length} 格 · 1格={map.cell_ft}ft
+              {locationName ? `${locationName} · ` : ''}每格 {map.cell_ft} 英尺
             </span>
             <button
               type="button"
@@ -1317,7 +1320,7 @@ export function TacticalMiniMap({
                 height={Math.round(height * scaleFactor)}
                 viewBox={`0 0 ${width} ${height}`}
                 role="img"
-                aria-label={`可见格 ${map.cells.length} 格，每格 ${map.cell_ft} 英尺`}
+                aria-label={`${locationName ? `${locationName}战术图，` : '战术图，'}每格 ${map.cell_ft} 英尺`}
               >
           {/* Floor tiles */}
           {map.cells.map((cell) => {
@@ -1328,8 +1331,8 @@ export function TacticalMiniMap({
               activeSelected && activeSelected[0] === x && activeSelected[1] === y,
             );
             const distLabel = pcToken
-              ? ` · ${chebyshevFt(pcToken.pos, [x, y], map.cell_ft || 5)}ft`
-              : '';
+              ? `距 ${chebyshevFt(pcToken.pos, [x, y], map.cell_ft || 5)} 英尺`
+              : '战术区域';
             return (
               <g
                 key={`c-${x}-${y}`}
@@ -1354,7 +1357,7 @@ export function TacticalMiniMap({
                             : styles.cellVisible
                   }
                 >
-                  <title>{`(${x},${y})${distLabel}${cell.light === 'bright' ? ' · 明亮光照' : cell.light === 'dim' ? ' · 微光（视觉察觉劣势）' : cell.light === 'dark' ? ' · 黑暗（重度遮蔽）' : ''}${cell.terrain === 'ice' ? ' · 冰面（困难地形）' : cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}${cell.cover_bonus ? ` · 掩护 +${cell.cover_bonus}` : ''}${cell.hazard === 'ember' ? ' · 炽热炉渣（1d4 火焰）' : ''}`}</title>
+                  <title>{`${distLabel}${cell.light === 'bright' ? ' · 明亮光照' : cell.light === 'dim' ? ' · 微光（视觉察觉劣势）' : cell.light === 'dark' ? ' · 黑暗（重度遮蔽）' : ''}${cell.terrain === 'ice' ? ' · 冰面（困难地形）' : cell.difficult ? ' · 困难地形' : ''}${cell.obscured ? ' · 重度遮蔽（浓雾）' : ''}${cell.cover_bonus ? ` · 掩护 +${cell.cover_bonus}` : ''}${cell.hazard === 'ember' ? ' · 炽热炉渣（1d4 火焰）' : ''}`}</title>
                 </rect>
                 {cell.difficult && (
                   <rect
@@ -1448,13 +1451,13 @@ export function TacticalMiniMap({
                         : area.kind === 'entangle'
                           ? '纠缠术（困难地形·力量豁免束缚·不可燃）'
                           : area.kind === 'moonbeam'
-                            ? '月华之光（5ft 光柱·体质豁免 2d10 光耀）'
+                            ? '月华之光（5 英尺光柱·体质豁免 2d10 光耀）'
                             : area.kind === 'spirit_guardians'
-                              ? `灵体守卫（15ft 散发·敌方移速减半·感知豁免 ${dnd?.spirit_guardians?.dice ?? '3d8'}）`
+                              ? `灵体守卫（15 英尺散发·敌方移速减半·感知豁免 ${dnd?.spirit_guardians?.dice ?? '3d8'}）`
                               : area.kind === 'silence'
-                                ? '沉默术（20ft 球形静默·耳聋·免雷鸣·禁V成分法术）'
+                                ? '沉默术（20 英尺球形静默·耳聋·免雷鸣·禁言语成分法术）'
                                 : area.kind === 'spike_growth'
-                                  ? '荆棘丛生（20ft 困难地形·每行进 5ft 受 2d4 穿刺伤）'
+                                  ? '荆棘丛生（20 英尺困难地形·每行进 5 英尺受 2d4 穿刺伤）'
                                   : area.kind === 'oil'
                                     ? '地面灯油'
                                     : '油腻术（困难地形·不可燃）';
@@ -1592,7 +1595,7 @@ export function TacticalMiniMap({
               const isBrazierTok =
                 tok.kind === 'object' && (tok.object_kind === 'brazier' || /火盆|炭盆/.test(tok.label));
               const tooltip = [
-                `${tok.label} (${x},${y})`,
+                tok.label,
                 typeof tok.hp === 'number' && typeof tok.max_hp === 'number' ? `HP ${tok.hp}/${tok.max_hp}` : '',
                 tok.dead ? '已阵亡' : '',
                 tok.hypnotized ? '催眠失能' : '',
@@ -1600,10 +1603,10 @@ export function TacticalMiniMap({
                 (tok.aid_bonus ?? 0) > 0 ? `援助 +${tok.aid_bonus} 上限` : '',
                 tok.vexed ? '扰乱（下击优势）' : '',
                 tok.sapped ? '削弱（下击劣势）' : '',
-                tok.weapon_slowed ? '武器减速（-10ft）' : '',
+                tok.weapon_slowed ? '武器减速（-10 英尺）' : '',
                 tok.concentration ? `专注：${tok.concentration.spell_name}` : '',
                 tok.bardic_inspiration ? `持有诗人激励 d${tok.bardic_inspiration.die}` : '',
-                isBrazierTok ? (tok.lit ? '已点燃（明亮10ft/微光15ft）' : '已熄灭') : '',
+                isBrazierTok ? (tok.lit ? '已点燃（明亮 10 英尺 / 微光 15 英尺）' : '已熄灭') : '',
                 tok.prone ? '倒地' : '',
                 tok.grappled ? '受擒' : '',
                 tok.restrained ? '束缚' : '',
@@ -1611,7 +1614,7 @@ export function TacticalMiniMap({
                 dnd?.hex_target?.id === tok.id ? '脆弱诅咒' : '',
                 tok.faerie_fire ? '妖火显形（攻击优势）' : '',
                 tok.starry_wisp_lit ? '星辰微光（微光·抑隐形）' : '',
-                tok.ray_of_frost_slowed ? '冷冻减速（-10ft）' : '',
+                tok.ray_of_frost_slowed ? '冷冻减速（-10 英尺）' : '',
                 tok.vicious_mockery_disadvantage ? '恶言相加（下击劣势）' : '',
                 tok.kind === 'trap' ? (tok.armed === false ? '已解除' : '已武装') : '',
               ]
@@ -1792,7 +1795,7 @@ export function TacticalMiniMap({
                   )}
                   {isSlowed && (
                     <circle cx={cx - 8.5} cy={cy + 5.2} r={3.1} className={styles.badgeSlow}>
-                      <title>减速（移速 -10ft）</title>
+                      <title>减速（移速 -10 英尺）</title>
                     </circle>
                   )}
                   {hasAidBonus && (
@@ -1858,7 +1861,7 @@ export function TacticalMiniMap({
                         setPreviewChip((cur) => (cur?.command === chip.command ? null : cur))
                       }
                       onClick={() => onPrefillCommand(chip.command)}
-                      title={`填入输入框：${chip.command}`}
+                      title={`点击填入：${chip.label}`}
                     >
                       {chip.label}
                     </button>
@@ -1872,15 +1875,15 @@ export function TacticalMiniMap({
                 )
               )}
               <p className={styles.previewHint}>
-                悬停或聚焦芯片可实时预览可见范围（严守视野零泄露）
+                选中法术或行动时，图上会高亮显示波及区域
               </p>
             </div>
           ) : (
             <div className={styles.idlePanel}>
               <p className={styles.idleHint}>
                 {interactive
-                  ? '点击左侧任意可见格或下方目标，查看移动、攻击与施法芯片，悬停可实时预览可见 AoE / 触及范围。'
-                  : '当前展示主角视野内可见格网与实体分布。'}
+                  ? '点选格子或下方角色即可移动、攻击或施法，选中范围法术时会高亮波及区域。'
+                  : '当前展示视野内的地形与角色位置。'}
               </p>
               {interactive && quickActors.length > 0 && (
                 <div className={styles.quickTargetList}>
@@ -1903,7 +1906,7 @@ export function TacticalMiniMap({
                             {tok.hp}/{tok.max_hp}
                           </span>
                         )}
-                        {dist !== null && <span className={styles.quickTargetMeta}>{dist}ft</span>}
+                        {dist !== null && <span className={styles.quickTargetMeta}>{dist} 英尺</span>}
                       </button>
                     );
                   })}

@@ -101,10 +101,50 @@
   flex: none;
 }
 
-.modeTagText {
+.modeTagTextFull {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modeTagTextShort {
+  display: none;
+  white-space: nowrap;
+}
+
+.compactLocation {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 150px;
+  color: #d6cbb7;
+  font-size: 0.72rem;
+  font-weight: 550;
+}
+
+.compactLocationIcon {
+  color: var(--rust-ink, #e09c64);
+  flex: none;
+}
+
+.compactLocationText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobileSummaryBadge {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(214, 178, 102, 0.2);
+  border: 1px solid rgba(214, 178, 102, 0.42);
+  color: #f8dfa3;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.45;
   white-space: nowrap;
 }
 
@@ -1487,6 +1527,15 @@
 
 /* Compact collapse tier: <= 900px (covers Z Fold7 680x820 AND Mobile 390x844) */
 @media (max-width: 900px) {
+  .hud[data-mobile-details-open='true'] {
+    max-height: min(62vh, 480px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .compactLocation {
+    display: inline-flex;
+  }
   .detailsToggleDesktop {
     display: none;
   }
@@ -1503,60 +1552,74 @@
   }
 }
 
-/* Z Fold7 / Compact Tablet single-line header polish: 601px - 900px */
+/* Z Fold7 / Compact Tablet clean 2-row header: 601px - 900px */
 @media (max-width: 900px) and (min-width: 601px) {
   .hud {
-    padding: 5px 10px;
+    padding: 5px 11px;
     gap: 4px;
-    font-size: 0.73rem;
+    font-size: 0.74rem;
   }
   .topRow {
-    gap: 4px 4px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
   }
   .identity {
-    gap: 4px;
+    grid-row: 1;
+    grid-column: 1;
+    gap: 5px;
     flex-wrap: nowrap;
     min-width: 0;
-    flex: 0 1 auto;
-  }
-  .name {
-    font-size: 0.8rem;
-  }
-  .classMeta {
-    font-size: 0.69rem;
-  }
-  .vitals {
-    gap: 3px;
-    flex-wrap: nowrap;
+    overflow: hidden;
   }
   .topEndActions {
-    gap: 3px;
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    gap: 5px;
     flex-wrap: nowrap;
   }
+  .vitals {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-left: 0;
+    gap: 5px;
+    justify-content: flex-start;
+  }
+  .name {
+    font-size: 0.84rem;
+  }
+  .classMeta {
+    font-size: 0.72rem;
+  }
+  .compactLocation {
+    max-width: 170px;
+  }
   .modeTag {
-    max-width: 98px;
-    padding: 2px 6px;
-    font-size: 0.67rem;
+    max-width: 148px;
+    padding: 2px 7px;
+    font-size: 0.7rem;
     gap: 3px;
   }
   .hpTrack {
-    display: none;
+    width: 44px;
   }
   .hpText {
-    font-size: 0.71rem;
+    font-size: 0.74rem;
   }
   .statBadge {
-    padding: 2px 5px;
-    font-size: 0.68rem;
-    gap: 2px;
+    padding: 2px 6px;
+    font-size: 0.71rem;
+    gap: 3px;
   }
   .sheetToggle,
   .endTurnBtn,
   .detailsToggleBtn {
     min-height: 32px;
-    padding: 3px 6px;
-    font-size: 0.69rem;
-    gap: 3px;
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    gap: 4px;
   }
   .initRow {
     padding-top: 1px;
@@ -1586,14 +1649,30 @@
   .identity {
     grid-row: 1;
     grid-column: 1;
-    gap: 5px;
+    gap: 4px;
     min-width: 0;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .classMeta {
+    display: none;
+  }
+  .compactLocation {
+    max-width: 112px;
+    font-size: 0.7rem;
+  }
+  .modeTagTextFull {
+    display: none;
+  }
+  .modeTagTextShort {
+    display: inline;
   }
   .topEndActions {
     grid-row: 1;
     grid-column: 2;
     justify-self: end;
     gap: 4px;
+    flex-wrap: nowrap;
   }
   .rulesetTag {
     display: none;
@@ -1607,13 +1686,11 @@
   .mobileSecondaryCollapsed {
     display: none !important;
   }
-  .identity {
-    flex-wrap: nowrap;
-    overflow: hidden;
-  }
   .modeTag {
-    max-width: 152px;
-    flex: 0 1 auto;
+    max-width: 76px;
+    padding: 2px 5px;
+    font-size: 0.68rem;
+    flex: none;
   }
   .mapDrawerShell {
     position: fixed;

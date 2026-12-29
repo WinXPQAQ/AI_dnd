@@ -180,6 +180,10 @@
     padding: 4px 12px;
     gap: 3px;
   }
+
+  .barCompactHiddenInDnd {
+    display: none;
+  }
 }
 
 @media (max-width: 600px) {
