@@ -60,12 +60,15 @@ def get_role_llm_config(prefix: str, shared: LLMConfig) -> LLMConfig:
     endpoint = os.getenv(f"{prefix}_BASE_URL") or shared.base_url
     same_endpoint = endpoint.rstrip("/") == shared.base_url.rstrip("/")
     provider = os.getenv(f"{prefix}_PROVIDER")
+    if prefix == "DM" and provider in {"openai_compat", "cli_bridge", "company_proxy"}:
+        # Transport strategy and wire dialect are independent.
+        provider = os.getenv("DM_HTTP_PROVIDER")
     if not provider and same_endpoint:
         provider = shared.provider
     return LLMConfig(
         base_url=endpoint,
         api_key=os.getenv(f"{prefix}_API_KEY") or (shared.api_key if same_endpoint else None),
         model_default=os.getenv(f"{prefix}_MODEL_NAME") or (shared.model_default if same_endpoint else ""),
-        timeout=shared.timeout,
+        timeout=float(os.getenv(f"{prefix}_TIMEOUT") or shared.timeout),
         provider=llm_provider(endpoint, provider),
     )

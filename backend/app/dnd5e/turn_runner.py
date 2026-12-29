@@ -16,6 +16,9 @@ from . import (
     minor_illusion,
     projection,
 )
+from turn_budget import BudgetExhausted
+
+from . import narrative_dm, narrator
 from .adjudicator import lighting_enabled, strict_player_scope
 from .compendium import CLASSES, DEFAULT_RULES
 from .grid import TacticalGrid, distance_ft, position
@@ -50,6 +53,7 @@ from .intent_parser import (
     mentions_druid,
     monk_clause,
     named_targets,
+    narrative_intent,
     object_rows,
     parse_intent,
     potion_clause,
@@ -1543,7 +1547,7 @@ def describe_surroundings(state, text, rules=DEFAULT_RULES):
     # the transcript entry, with the same zero-cost semantics as a simple look.
     if tail or not is_look(clause) or state.get("companion_id") and companion_clause(clause):
         return None
-    return _surroundings(state, rules)
+    return narrator.clean(_surroundings(state, rules))
 
 
 def _surroundings(state, rules):
@@ -1555,7 +1559,15 @@ def _surroundings(state, rules):
     zones = state.get("zones") or {}
     zone = zones.get(zone_id) or {}
     zone_name = zone.get("name", zone_id)
-    parts = [f"你现在位于{zone_name}（{origin[0]},{origin[1]}）。"]
+    def nearby(pos):
+        dx, dy = pos[0] - origin[0], pos[1] - origin[1]
+        if not dx and not dy:
+            return "脚边"
+        direction = ("西" if dx < 0 else "东" if dx else "") + ("北" if dy < 0 else "南" if dy else "")
+        return direction + "侧" + ("近处" if max(abs(dx), abs(dy)) <= 1 else
+                                "数步外" if max(abs(dx), abs(dy)) <= 5 else "远处")
+
+    parts = [f"你在{zone_name}停下脚步。"]
     lighting = lighting_enabled(state)
     scene = projection.project_tactical_map(state, actor, turn.grid, rules) if lighting else None
     # Authored room descriptions and route hints can name fixtures behind
@@ -1568,7 +1580,7 @@ def _surroundings(state, rules):
         # The authored ambience can mention a fire or a voice that is no longer there.
         light = next((c.get("light") for c in scene["cells"] if c["pos"] == origin), None)
         if label := {"bright": "明亮", "dim": "微光", "dark": "黑暗"}.get(light):
-            parts.append(f"脚下光照为{label}。")
+            parts.append({"明亮": "光线照亮了脚下。", "微光": "微光勉强勾出周围的轮廓。", "黑暗": "脚下漆黑一片。"}[label])
     elif ambience := zone.get("ambience") or _IMMUTABLE_AMBIENCE.get(zone_id):
         parts.append(ambience)
 
@@ -1579,10 +1591,9 @@ def _surroundings(state, rules):
             continue
         if kernel.actor_visible(state, turn.grid, actor, aid) and not (
                 lighting and (row.get("hidden") or "hidden" in turn.conditions(aid))):
-            dist = distance_ft(origin, row["pos"])
-            creatures.append(f"{row.get('name', aid)}（{row['pos'][0]},{row['pos'][1]}，{dist}英尺）")
+            creatures.append(f"{row.get('name', '一道身影')}在{nearby(row['pos'])}")
     if creatures:
-        parts.append("眼前可见生物：" + "、".join(creatures) + "。")
+        parts.append("，".join(creatures) + "。")
 
     # Visible doors & objects (never hidden, never spent)
     visible_objs = dict(_visible_objects(turn, actor))
@@ -1595,17 +1606,20 @@ def _surroundings(state, rules):
             locked = override.get("locked", obj.get("locked", False))
             closed = override.get("closed", obj.get("closed", False))
             st = "锁着" if locked else "关着" if closed else "开着"
-            doors.append(f"{obj.get('name', oid)}（{st}）")
+            doors.append(f"{obj.get('name', '门')}{st}")
         else:
             pos = obj.get("pos")
-            coord = f"（{pos[0]},{pos[1]}）" if pos else ""
+            coord = nearby(pos) + "的" if pos else ""
             if lighting and obj.get("kind") == "brazier":
-                coord += "已点燃" if obj.get("lit") else "已熄灭"
-            items.append(f"{obj.get('name', oid)}{coord}")
+                coord += "燃着的" if obj.get("lit") else "熄灭的"
+            name = obj.get("name", "物件")
+            if obj.get("equipment_id") or re.search(r"魔法|守护戒指|[+]1", name):
+                name = "一件物品"
+            items.append(coord + name)
     if doors:
-        parts.append("可见门扉：" + "、".join(doors) + "。")
+        parts.append("、".join(doors) + "。")
     if items:
-        parts.append("可见物件：" + "、".join(items) + "。")
+        parts.append("你还看见" + "、".join(items) + "。")
     if lighting or state.get("traps") or state["grid"].get("cover") or state["grid"].get("hazards"):
         scene = scene or projection.project_tactical_map(state, actor, turn.grid, rules)
         features = {}
@@ -1614,18 +1628,18 @@ def _surroundings(state, rules):
                 continue
             x, y = cell["pos"]
             if cell.get("cover_bonus") in (2, 5):
-                features.setdefault(f"掩护 +{cell['cover_bonus']}", []).append(f"（{x},{y}）")
+                features.setdefault("可供藏身的掩体", []).append(nearby((x, y)))
             if cell.get("hazard") == "ember":
-                features.setdefault("炽热炉渣", []).append(f"（{x},{y}）")
+                features.setdefault("炽热炉渣", []).append(nearby((x, y)))
             if cell.get("terrain") == "ice":
-                features.setdefault("冰面", []).append(f"（{x},{y}）")
+                features.setdefault("冰面", []).append(nearby((x, y)))
         for label, points in features.items():
-            parts.append(label + "、".join(points) + "。")
+            parts.append("、".join(dict.fromkeys(points)) + "有" + label + "。")
         for token in scene["tokens"]:
             if token["kind"] == "trap":
                 x, y = token["pos"]
                 status = "仍可触发" if token["armed"] else "已失效"
-                parts.append(f"{token['label']}（{x},{y}）{status}。")
+                parts.append(f"{nearby((x, y))}的{token['label']}{status}。")
 
     if obscured:
         return "".join(parts)
@@ -1644,11 +1658,11 @@ def _surroundings(state, rules):
                     reachable.append(zrow.get("name", zid))
                     break
     if reachable:
-        parts.append("当前可直接步行的相邻区域：" + "、".join(reachable) + "。")
+        parts.append("沿路可以走到" + "、".join(reachable) + "。")
     elif lighting:
-        parts.append("视野内暂未确认通往其他区域的步行路线。")
+        parts.append("一眼望去，还看不清通往别处的路。")
     else:
-        parts.append("当前暂无其他可直接步行的区域，需先开启通道或使用法术。")
+        parts.append("前路不通，得想个办法开路。")
     if goal := _objective(state, rules):
         parts.append(goal)
     return "".join(parts)
@@ -1803,13 +1817,11 @@ def _strict_object(pairs):
 
 
 def _select(registry, text, candidates):
-    client, model = registry.get_agent_runtime("dm_agent")
+    models = registry if isinstance(registry, narrator.TurnModels) else narrator.TurnModels(registry)
     payload = {"player_text": text, "choices": [{"tool": c.kind, "args": c.args} for c in candidates]}
     messages = [{"role": "system", "content": _PROMPT},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-    raw = client.call(messages, model=model, response_format={"type": "json_object"})
-    if not isinstance(raw, str) or len(raw) > 4096:
-        raise ValueError("invalid response")
+    raw, model = models.ask("select", messages)
     return json.loads(raw, object_pairs_hook=_strict_object), model
 
 
@@ -1824,6 +1836,9 @@ def run_turn(state, text, request_id, *, registry, rng, rules=DEFAULT_RULES, sta
         return Resolution("rejected", state, reason="invalid_request_id", trace=early)
     if not isinstance(text, str) or not 0 < len(text.strip()) <= 512:
         return Resolution("rejected", state, reason="no_choice", trace=early)
+    if (hasattr(kernel, "finalize_narrative_spell") and hasattr(projection, "build_public_turn_facts")
+            and (route := narrative_intent(text, state))):
+        return narrative_dm.resolve(state, route, request_id, version, registry, rules, rng)
     intent = parse_intent(text, state, rules)
     result = _resolve_intent(state, intent, request_id, registry, rng, rules, version)
     if intent.unexecuted_clause:
@@ -2229,14 +2244,14 @@ def _resolve_bound(state, intent, request_id, registry, rng, rules, version):
         return Resolution("rejected", state, reason="stance_unchanged")
     model = ""
     start = monotonic()
-    if options[0].kind == "respond" or text in CONTROLS:
+    if len(options) == 1 or options[0].kind == "respond" or text in CONTROLS:
         selected = {"tool": options[0].kind, "args": options[0].args}
     else:
         try:
             selected, model = _select(registry, text, options)
         except (ValueError, RecursionError):
             return Resolution("rejected", state, reason="invalid_proposal")
-        except (RuntimeError, TimeoutError, ConnectionError):
+        except (RuntimeError, TimeoutError, ConnectionError, BudgetExhausted):
             return Resolution("rejected", state, reason="dm_unavailable")
     result = adjudicator.adjudicate(
         state, selected, rules, rng, resolve=kernel.resolve,
@@ -2248,6 +2263,8 @@ def _resolve_bound(state, intent, request_id, registry, rng, rules, version):
 
 
 _FEEDBACK = {
+    "silent_speech": "你张开嘴，声音却被周围的寂静吞没了。换个手势试试。",
+    "unavailable_target": "你的目光没能锁定对方。等看清了，再把话递过去。",
     "mastery_unavailable": "当前职业没有可更换的武器精通。",
     "nick_unavailable": "迅击需要已精通的匕首。",
     "invalid_light_weapon": "请指定另一件可用的轻型武器。",
@@ -2533,6 +2550,8 @@ def _story_facts(result):
             earlier = previous = None
         if not (m27 and kind == "hidden_ended" and strike_index is None):
             previous_strike = strike_index
+        if kind in {"mode_changed", "turn_started"} or (kind == "initiative" and "先攻为" in summary):
+            continue
         if kind == "adventure_completed":
             # The ending card owns its long text. Keep the actual pickup event.
             finished = True
@@ -2811,7 +2830,10 @@ def _feedback(result, *, structured=False):
             return "还有一项选择待确认，请先做决定。"
         return "眼前的动作还没结算，请选择反应。"
     if result.status == "rejected":
-        return _FEEDBACK.get(result.reason, "这一步还无法执行，请指定一个可见目标和要做的动作。")
+        if result.reason in getattr(projection, "PUBLIC_REFUSALS", {}) or (
+                result.reason == "visible_hostile_nearby" and hasattr(projection, "public_refusal")):
+            return projection.public_refusal(result.reason)
+        return _FEEDBACK.get(result.reason, "你暂时找不到下手的机会。不妨先环顾四周，再换个角度试试。")
     return "眼前没有新的可见变化。"
 
 
@@ -2838,12 +2860,16 @@ def _with_tail(message, tail):
 
 
 def narrate(result, rules=DEFAULT_RULES, *, structured=False, registry=None):
-    """Structured clients render the objective, ending and unexecuted text separately.
-
-    Keep rendering deterministic even when the host supplies a model registry.
-    """
+    """Keep mandatory facts in order, including enemy reactions after a soft ruling."""
+    result = replace(result, events=narrator.public_events(result))
     message = (_surroundings(result.state, rules) if result.reason == "read_only_look"
                else _feedback(result, structured=structured))
+    if card := result.trace.get("soft_ruling"):
+        tail = "" if message == "眼前没有新的可见变化。" else " " + message
+        message = card["narrative_result"] + tail
+    else:
+        message = narrator.render(result, rules, registry, message)
+    message = narrator.clean(message)
     if structured:
         return message
     milestones = {"encounter_started", "encounter_ended", "adventure_completed",

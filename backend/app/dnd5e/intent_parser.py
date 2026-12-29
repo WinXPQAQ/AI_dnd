@@ -3224,3 +3224,41 @@ def illusion_args(intent, origin, dest):
             return
         args["size_ft"] = max(map(_number, sizes), default=5)
     return args
+
+
+_NARRATIVE_SPELLS = {"次级幻象": "minor_illusion", "奇术": "thaumaturgy",
+                     "魅惑人类": "charm_person", "暗示术": "suggestion"}
+_SPEECH = re.compile(
+    r"喊话|大喊|喊道|高喊|喝道|吼道|叫喊|威吓|恐吓|威胁|劝降|劝说|游说|谈判|交涉|讲和|招降|套话|"
+    r"停战|投降|放下武器|缴械不杀|饶你|虚张声势|诈降|装死|佯装|假装|冒充|"
+    r"(?:向|朝|对|跟|冲|问).{0,18}(?:说|喊|吼|打听|询问|喝问|搭话|解释|示好|招手)|"
+    r"^(?:我)?(?:说|喊|问|喝问|质问|询问|呼喊|低语|嘲笑|挑衅|劝|骗人|骗他|「|“)|"
+    r"(?:抛|扔|掷|丢|踢).{0,8}(?:石子|石块|碎石|硬币)|引开|引诱|分散.{0,6}注意|制造.{0,6}动静|"
+    r"(?:利用|借助|借着|借用|模仿|学着|用).{1,20}(?:掩护|吸引|吓唬|惊吓|诱骗|引走|误导|绊住|遮挡|敲响|撞击)"
+)
+
+
+def narrative_intent(text, state):
+    """Recognize whole utterances before a compound can execute its first clause."""
+    compact = re.sub(r"\s+", "", _normalize(text))
+    if not compact or compact.startswith("dnd5e_") or state.get("pending"):
+        return None
+    spells = [value for word, value in _NARRATIVE_SPELLS.items() if word in compact]
+    if not spells and not _SPEECH.search(compact):
+        return None
+    if re.search(r"^(?:解除|驱散|结束专注|取消|调查|识破|反制|预备)", compact):
+        return None
+    if len(spells) > 1 or re.search(
+        r"(?:然后|接着|随后|再|并且|并|[;。])(?:我)?(?:用.{0,6})?(?:攻击|射击|砍|长休|短休|移动|施放|施展|释放|喊话|劝降|威吓)"
+        r"|^(?:我)?(?:先)?(?:长休|短休|攻击|射击|砍|移动|拾取|结束回合).*(?:再|然后|接着|[;,。])", compact
+    ):
+        return "compound_action", {}
+    args = {"player_intent": text.strip()}
+    if spells:
+        args["spell_id"] = spells[0]
+        points = _POINT.findall(compact)
+        if len(points) > 1:
+            return "compound_action", {}
+        if points:
+            args["pos"] = list(map(int, points[0]))
+    return ("cast_narrative_spell" if spells else "social_attempt"), args

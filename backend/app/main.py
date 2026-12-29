@@ -299,6 +299,16 @@ def session_state():
 @app.get("/api/stories")
 def story_list():
     default, stories = _story_catalog()
+    if os.getenv("AIDND_ALL_STORIES", "").lower() not in {"1", "true", "yes"}:
+        flagship = {f"{name}_dnd5e" for name in (
+            "ruin_cellar", "ashen_crypt", "ember_forge", "frost_watch", "sunken_belfry"
+        )}
+        featured = {key: story for key, story in stories.items()
+                    if key in flagship and story.engine == "dnd5e"}
+        # Standalone legacy story libraries have no flagship module.
+        if featured:
+            stories = featured
+            default = featured.get(default.id) or featured.get("ruin_cellar_dnd5e") or next(iter(featured.values()))
     return jsonify(current_story_id=default.id, stories=[story.public_info() for story in stories.values()])
 
 

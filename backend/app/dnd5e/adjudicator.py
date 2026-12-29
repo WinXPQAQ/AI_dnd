@@ -1021,7 +1021,8 @@ def _narration_events(result: Resolution):
     druid = result.state.get("actors", {}).get(player, {}).get("class_id") == "druid"
 
     def disclosed(event):
-        if event.public is not True:
+        event_id = event.payload.get("event_id")
+        if event.public is not True or type(event_id) is not int or event_id < 0:
             return False
         # The reaction prompt already announced the attempt. Once settled,
         # either the interruption or the actual cast describes what happened.
@@ -1600,6 +1601,19 @@ def narration_rows(result: Resolution, *, group_attacks=False):
         facts = _m26_death_facts(facts)
     for event, summary in facts:
         kind = event.kind
+        if kind == "moved":
+            start, end = event.payload.get("from_pos"), event.payload.get("to_pos")
+            if start and end:
+                dx, dy = end[0] - start[0], end[1] - start[1]
+                direction = ("西" if dx < 0 else "东" if dx else "") + ("北" if dy < 0 else "南" if dy else "")
+                steps = max(abs(dx), abs(dy))
+                motion = "挪开一步" if steps == 1 else "快步移动" if steps < 5 else "疾行了一段"
+                movement = f"向{direction}{motion}" if direction else "稳住脚步"
+            else:
+                movement = "出现在视野里"
+            prefix, sep, _ = summary.partition("移到 ")
+            if sep:
+                summary = prefix + movement + "。"
         if kind in ("cutting_words_attack", "cutting_words_damage") and event.payload.get("victim_id") == "ally":
             # Do not let a partial guard join a different attack on the bard
             # via the legacy two-party narration keys.

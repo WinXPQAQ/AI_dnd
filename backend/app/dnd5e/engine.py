@@ -14,9 +14,9 @@ from typing import Any, Iterator
 
 from game_engine import TurnConflict
 from llm_client import LLMClient
-from model_runtime import AgentLLMRegistry
+from model_runtime import dnd_registry
 
-from . import compendium, kernel
+from . import companion_voice, compendium, kernel, narrator
 from .dice import SeededRng
 from .types import Command, Resolution
 
@@ -505,8 +505,11 @@ def _sanitize_public_pending(pending: dict[str, Any] | None) -> dict[str, Any] |
 
 def _sanitize_public_trace(trace: dict[str, Any]) -> None:
     """Sanitize a copied trace. Roll cursors also count private saves."""
-    trace["events"] = [event for event in trace.get("events", ()) if event.get("public", True)]
+    trace["events"] = [event for event in trace.get("events", ()) if event.get("public") is True
+                       and type(event.get("payload", {}).get("event_id")) is int and event["payload"]["event_id"] >= 0]
     for event in trace["events"]:
+        for field in ("target_ac", "hp_after"):
+            event["payload"].pop(field, None)
         for roll in event.get("rolls", ()):
             roll.pop("cursor_start", None)
             roll.pop("cursor_end", None)
@@ -592,7 +595,7 @@ class Dnd5eEngine:
         self.world_meta = self.seed_data.get("world_meta") or {}
         self.dnd_seed = self.seed_data.get("dnd5e") or self.seed_data
         self.rules = kernel.DEFAULT_RULES
-        self.registry = AgentLLMRegistry(client=llm) if llm is not None else AgentLLMRegistry()
+        self.registry = dnd_registry(llm)
 
         self.turn_counter = 0
         self.state: dict[str, Any] = {}
@@ -861,7 +864,7 @@ class Dnd5eEngine:
         if not opening:
             zone_id = (self.state.get("actors", {}).get("pc") or {}).get("zone", "")
             opening = (self.state.get("zones", {}).get(zone_id) or {}).get("scene", "冒险开始。")
-        self.entries = [_entry("dm", "DM", opening)]
+        self.entries = [_entry("dm", "DM", narrator.clean(opening))]
         self._save()
 
     def _save(self) -> None:
@@ -1072,6 +1075,8 @@ class Dnd5eEngine:
 
     def _rolls_from_events(self, events) -> list[dict[str, Any]]:
         if _projection is not None and hasattr(_projection, "project_rolls"):
+            events = tuple(e for e in events if e.public is True and type(e.payload.get("event_id")) is int
+                           and e.payload["event_id"] >= 0)
             return _projection.project_rolls(events, player_id="pc")
         out = []
         for ev in events:
@@ -1105,7 +1110,9 @@ class Dnd5eEngine:
                 raise TurnConflict("当前存档已经推进到新回合，请刷新后重试。")
 
             rng = self._server_rng()
-            reg = runtime or self.registry
+            previous = self.state
+            registry = runtime.registry(self.registry) if hasattr(runtime, "registry") else runtime or self.registry
+            reg = narrator.TurnModels(registry, self.entries)
             req_id = request_id or secrets.token_hex(12)
             state_version = int(self.state.get("state_version", self.turn_counter))
             display_text = (player_text or action_id or "").strip()
@@ -1183,10 +1190,6 @@ class Dnd5eEngine:
             else:
                 resolution = Resolution("rejected", self.state, (), None, "D&D 5e 语义编排模块尚未接入。")
 
-            if resolution.status != "rejected":
-                self.state = resolution.state
-                self.turn_counter += 1
-
             if look_text is not None:
                 dm_text = look_text
             elif _turn_runner is not None and hasattr(_turn_runner, "narrate"):
@@ -1211,6 +1214,27 @@ class Dnd5eEngine:
                 _entry("player", pc_name, display_text, request_id=req_id),
                 _entry("dm", "DM", dm_text, rolls=rolls, unexecuted_clause=unexecuted_clause),
             ]
+            if card := resolution.trace.get("soft_ruling"):
+                turn_entries[-1]["soft_ruling"] = card
+            elif resolution.status == "committed":
+                old = previous["actors"]["pc"].get("concentration")
+                effect = previous["effects"].get(old, {})
+                if effect.get("kind") == "narrative_suggestion" and old not in resolution.state["effects"]:
+                    turn_entries[-1]["soft_ruling"] = {
+                        "spell_name": "暗示术", "spell_level": 2, "ruling": "concentration_broken",
+                        "player_intent": narrator.clean(display_text), "cost_summary": "未额外消耗法术位",
+                        "narrative_result": "维系暗示的细线断了，那句话不再牵引对方的心思。",
+                        "state_cleanup_note": "专注结束，暗示随之消散。",
+                    }
+            voice = companion_voice.speak(previous, resolution, self.rules, reg, self.entries)
+            if voice:
+                turn_entries.append({**voice, "timestamp": time.time()})
+            if registry is not self.registry and hasattr(runtime, "registry"):
+                registry.close()
+            narrator.LOG.info("dnd turn models=%s", reg.summary())
+            if resolution.status != "rejected":
+                self.state = resolution.state
+                self.turn_counter += 1
             self.entries.extend(turn_entries)
             trace = {
                 "turn": self.turn_counter,
@@ -1248,4 +1272,7 @@ class Dnd5eEngine:
     def stream_turn(self, player_text: str | None = None, **kwargs: Any) -> Iterator[dict[str, Any]]:
         result = self.process_turn(player_text, **kwargs)
         yield {"type": "narration", "text": result["narration"]}
+        for entry in result["turn_entries"]:
+            if entry["kind"] == "npc":
+                yield {"type": "npc", **entry}
         yield {"type": "complete", **result}
