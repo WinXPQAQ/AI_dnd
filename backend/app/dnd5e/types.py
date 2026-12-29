@@ -110,7 +110,7 @@ class PendingWindow:
     """Serializable interrupt window (e.g. opportunity attack, Shield reaction)."""
 
     pending_id: str
-    kind: str  # reaction | decision
+    kind: str  # reaction | decision | awaiting_ruling
     responder_id: str
     prompt: str
     options: tuple[PendingOption, ...] = ()

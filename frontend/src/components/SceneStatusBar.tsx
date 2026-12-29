@@ -1,4 +1,4 @@
-import { Clock, MapPin, User, Users } from 'lucide-react';
+import { Clock, Compass, MapPin, Swords, User, Users } from 'lucide-react';
 import type { WorldView } from '../types';
 import { getRemainingMinutes } from '../utils/timePressure';
 import styles from './SceneStatusBar.module.css';
@@ -27,7 +27,7 @@ export function SceneStatusBar({
 
   return (
     <section
-      className={styles.bar}
+      className={`${styles.bar} ${isDnd5e ? styles.barCompactHiddenInDnd : ''}`}
       aria-label="当前角色与现场状态"
       data-testid="scene-status-bar"
     >
@@ -50,21 +50,47 @@ export function SceneStatusBar({
           </span>
         </div>
 
-        <div
-          className={`${styles.timeBadge} ${
-            isDeadlineStage || isTimeCritical ? styles.timeUrgent : ''
-          }`}
-          data-testid="status-time"
-          title={`当前时间：${world.time}`}
-        >
-          <Clock size={12} aria-hidden="true" />
-          <span>{world.time}</span>
-          {isDeadlineStage ? (
-            <span className={styles.timeMeta}>最后对质</span>
-          ) : (
-            isTimeCritical && <span className={styles.timeMeta}>余 {remainingMinutes} 分</span>
-          )}
-        </div>
+        {isDnd5e ? (
+          <div
+            className={`${styles.timeBadge} ${
+              world.dnd5e?.mode === 'turn_based' ? styles.timeUrgent : ''
+            }`}
+            data-testid="dnd-tempo-badge"
+            title={
+              world.dnd5e?.mode === 'turn_based'
+                ? `当前回合制遭遇 · 第 ${world.dnd5e.round || 1} 轮`
+                : '当前为自由探索与整备节奏'
+            }
+          >
+            {world.dnd5e?.mode === 'turn_based' ? (
+              <>
+                <Swords size={12} aria-hidden="true" />
+                <span>第 {world.dnd5e.round || 1} 轮 · 交战中</span>
+              </>
+            ) : (
+              <>
+                <Compass size={12} aria-hidden="true" />
+                <span>探索整备</span>
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`${styles.timeBadge} ${
+              isDeadlineStage || isTimeCritical ? styles.timeUrgent : ''
+            }`}
+            data-testid="status-time"
+            title={`当前时间：${world.time}`}
+          >
+            <Clock size={12} aria-hidden="true" />
+            <span>{world.time}</span>
+            {isDeadlineStage ? (
+              <span className={styles.timeMeta}>最后对质</span>
+            ) : (
+              isTimeCritical && <span className={styles.timeMeta}>余 {remainingMinutes} 分</span>
+            )}
+          </div>
+        )}
       </div>
 
       {!isDnd5e && (

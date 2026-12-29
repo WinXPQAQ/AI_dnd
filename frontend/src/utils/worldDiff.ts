@@ -204,10 +204,30 @@ export function computeDndEncounterDiffBadges(
   return badges;
 }
 
+function collectReportedFallen(changes?: TurnChange[] | null): {
+  ids: Set<string>;
+  names: Set<string>;
+} {
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  if (!Array.isArray(changes)) return { ids, names };
+  for (const item of changes) {
+    const label = (item.label ?? '').trim();
+    if (!/(阵亡|倒下)/.test(label)) continue;
+    if (item.target_id) ids.add(item.target_id);
+    if (item.id) ids.add(item.id);
+    if (item.target_name) names.add(item.target_name.trim());
+    const extracted = label.replace(/(?:已)?(?:阵亡|倒下).*$/, '').trim();
+    if (extracted) names.add(extracted);
+  }
+  return { ids, names };
+}
+
 export function computeWorldDiff(
   turn: number,
   prev: WorldView | null | undefined,
   next: WorldView,
+  serverChanges?: TurnChange[] | null,
 ): TurnDiffSummary | null {
   if (!prev) return null;
   const badges: TurnDiffBadge[] = [];
@@ -264,18 +284,93 @@ export function computeWorldDiff(
     const nextNpcs = new Set(next.npcs.map((n) => n.id));
     // A visible actor can cross a zone boundary without crossing the edge of sight.
     const lighting = next.dnd5e?.lighting_enabled;
+    const isDnd5e = next.mode === 'dnd5e' && Boolean(next.dnd5e);
+    const reportedFallen = collectReportedFallen(serverChanges);
     const entered = next.npcs.filter((n) => !prevNpcs.has(n.id) && !(
       lighting && prev.dnd5e?.tactical_map?.tokens.some((t) => t.id === n.id)
     ));
-    const left = prev.npcs.filter((n) => !nextNpcs.has(n.id) && !(
+    const rawLeft = prev.npcs.filter((n) => !nextNpcs.has(n.id) && !(
       lighting && next.dnd5e?.tactical_map?.tokens.some((t) => t.id === n.id)
     ));
+
+    const prevTokens = prev.dnd5e?.tactical_map?.tokens ?? [];
+    const nextTokens = next.dnd5e?.tactical_map?.tokens ?? [];
+    const prevInit = prev.dnd5e?.initiative_order ?? [];
+    const nextInit = next.dnd5e?.initiative_order ?? [];
+
+    const diedNames: string[] = [];
+    const downedNames: string[] = [];
+    const genuinelyLeft: typeof rawLeft = [];
+
+    for (const npc of rawLeft) {
+      if (reportedFallen.ids.has(npc.id) || reportedFallen.names.has(npc.name)) {
+        continue;
+      }
+      if (isDnd5e) {
+        const nextTok = nextTokens.find((t) => t.id === npc.id);
+        const prevTok = prevTokens.find((t) => t.id === npc.id);
+        const nextEntry = nextInit.find((e) => e.id === npc.id);
+        const prevEntry = prevInit.find((e) => e.id === npc.id);
+        const isCompanion = next.dnd5e?.companion?.id === npc.id;
+        const companionDead = Boolean(isCompanion && next.dnd5e?.companion?.dead);
+        const companionDown = Boolean(
+          isCompanion &&
+            !companionDead &&
+            typeof next.dnd5e?.companion?.hp === 'number' &&
+            next.dnd5e.companion.hp <= 0,
+        );
+
+        if (nextTok?.dead || companionDead) {
+          diedNames.push(npc.name);
+          continue;
+        }
+        if (
+          nextTok?.unconscious ||
+          companionDown ||
+          (typeof nextTok?.hp === 'number' && nextTok.hp <= 0) ||
+          (typeof nextEntry?.hp === 'number' && nextEntry.hp <= 0)
+        ) {
+          downedNames.push(npc.name);
+          continue;
+        }
+
+        const wasHostile =
+          prevTok?.kind === 'hostile' ||
+          prevEntry?.faction === 'hostile' ||
+          /敌|哥布林|邪教|骷髅|食尸鬼|狼|匪|强盗|卫兵|守卫|弓手|弩手|斥候|兽人|幽影|尸/.test(
+            `${npc.name} ${npc.role ?? ''}`,
+          );
+        if (wasHostile && next.dnd5e?.encounter_outcome !== 'retreated') {
+          if (!lighting) {
+            diedNames.push(npc.name);
+            continue;
+          }
+          // Under dynamic lighting, a vanished hostile may be slain or obscured; only mark fallen if cleared or corpse present.
+          const clearedThisTurn =
+            next.dnd5e?.encounter_outcome === 'cleared' ||
+            (next.dnd5e?.completed_encounters_count ?? 0) >
+              (prev.dnd5e?.completed_encounters_count ?? 0);
+          if (clearedThisTurn) {
+            diedNames.push(npc.name);
+            continue;
+          }
+        }
+      }
+      genuinelyLeft.push(npc);
+    }
+
     if (entered.length) {
       const names = entered.map((n) => n.name).join('、');
       badges.push({ kind: 'npc', text: lighting ? `现在能看见${names}` : `${names}到场` });
     }
-    if (left.length) {
-      const names = left.map((n) => n.name).join('、');
+    if (diedNames.length) {
+      badges.push({ kind: 'combat', text: `${diedNames.join('、')}阵亡` });
+    }
+    if (downedNames.length) {
+      badges.push({ kind: 'combat', text: `${downedNames.join('、')}倒下` });
+    }
+    if (genuinelyLeft.length) {
+      const names = genuinelyLeft.map((n) => n.name).join('、');
       badges.push({ kind: 'npc', text: lighting ? `已看不见${names}` : `${names}离开` });
     }
   }
@@ -293,20 +388,25 @@ export function computeTurnDiff(
   serverChanges?: TurnChange[] | null,
 ): TurnDiffSummary | null {
   const fromServer = computeDiffFromChanges(turn, serverChanges);
-  if (!fromServer) return computeWorldDiff(turn, prev, next);
+  if (!fromServer) return computeWorldDiff(turn, prev, next, serverChanges);
 
-  const combatBadges = [
-    ...computeCombatDiffBadges(prev, next),
-    ...computeDndEncounterDiffBadges(prev, next),
-  ];
-  if (combatBadges.length === 0) return fromServer;
+  const legacyCombatBadges = computeCombatDiffBadges(prev, next);
+  const dndEncounterBadges = computeDndEncounterDiffBadges(prev, next);
+  if (legacyCombatBadges.length === 0 && dndEncounterBadges.length === 0) return fromServer;
 
   const serverKinds = new Set(fromServer.badges.map((badge) => badge.kind));
   const seenTexts = new Set(fromServer.badges.map((badge) => badge.text));
   const merged = [...fromServer.badges];
 
-  for (const badge of combatBadges) {
+  for (const badge of legacyCombatBadges) {
     if (serverKinds.has(badge.kind) || seenTexts.has(badge.text)) {
+      continue;
+    }
+    merged.push(badge);
+    seenTexts.add(badge.text);
+  }
+  for (const badge of dndEncounterBadges) {
+    if (seenTexts.has(badge.text)) {
       continue;
     }
     merged.push(badge);

@@ -11,6 +11,8 @@ import {
   ScrollText,
   SlidersHorizontal,
   TrainFront,
+  Volume2,
+  VolumeX,
   Wrench,
 } from 'lucide-react';
 import { useDebugToken } from './hooks/useDebugToken';
@@ -24,8 +26,17 @@ import type {
   TurnActionInput,
 } from './types';
 import { buildMastheadModelBadge } from './utils/modelDisplay';
+import { cleanStoryTitle, filterFlagshipStories } from './utils/storyPresentation';
 import { resolveStoryTheme } from './utils/storyTheme';
 import { buildSuggestedActions, heldOilName } from './utils/suggestedActions';
+import {
+  isTabletopAudioEnabled,
+  playCrit,
+  playDiceRoll,
+  playFumble,
+  playPendingAlert,
+  setTabletopAudioEnabled,
+} from './utils/tabletopAudio';
 import { getEmberFogHeightPercent } from './utils/timePressure';
 import { ActionComposer } from './components/ActionComposer';
 import { ArchivesList } from './components/ArchivesList';
@@ -36,6 +47,7 @@ import { ModelConfigModal } from './components/ModelConfigModal';
 import { NotebookSidebar } from './components/NotebookSidebar';
 import { DndStatusHud } from './components/dnd5e/DndStatusHud';
 import { PendingReactionBanner } from './components/dnd5e/PendingReactionBanner';
+import { SoftAdjudicationDemo } from './components/dnd5e/SoftAdjudicationDemo';
 import { SceneStatusBar } from './components/SceneStatusBar';
 import { StoryTranscript } from './components/StoryTranscript';
 import styles from './App.module.css';
@@ -54,7 +66,7 @@ function archiveName(place: string) {
   );
 }
 
-function App() {
+function GameApp() {
   const {
     session,
     messages,
@@ -90,6 +102,18 @@ function App() {
   const [selectedCompanionId, setSelectedCompanionId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [nearBottom, setNearBottom] = useState(true);
+  const [audioEnabled, setAudioEnabled] = useState(() => isTabletopAudioEnabled());
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth,
+  );
+  const prevMsgCountRef = useRef<number | null>(null);
+  const prevPendingIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const endingRef = useRef<HTMLParagraphElement>(null);
@@ -117,10 +141,19 @@ function App() {
 
   const world = session?.world_view;
   const reader = session?.reader;
-  const place = reader?.place || '冒险';
-  const activeLandingStory = stories.find((s) => s.id === selectedStoryId) ?? stories[0];
+  const visibleStories = useMemo(() => filterFlagshipStories(stories), [stories]);
+  const effectiveSelectedStoryId = useMemo(() => {
+    if (visibleStories.some((s) => s.id === selectedStoryId)) return selectedStoryId;
+    return visibleStories[0]?.id || selectedStoryId;
+  }, [visibleStories, selectedStoryId]);
+  const activeLandingStory =
+    visibleStories.find((s) => s.id === effectiveSelectedStoryId) ?? visibleStories[0];
+  const place = cleanStoryTitle(reader?.place || activeLandingStory?.title || '冒险', activeLandingStory?.id);
   const storyTitleById = useMemo(
-    () => Object.fromEntries(stories.map((story) => [story.id, story.title])),
+    () =>
+      Object.fromEntries(
+        stories.map((story) => [story.id, cleanStoryTitle(story.title, story.id)]),
+      ),
     [stories],
   );
   const inGameView = Boolean(world && session?.session_id && !showMainMenu);
@@ -150,6 +183,8 @@ function App() {
 
   const activeInspectorOpen = devMode && inspectorOpen;
   const activeModal = !devMode && modal === 'models' ? null : modal;
+  const desktopSidebarVisible =
+    viewportWidth >= 1080 && (!activeInspectorOpen || viewportWidth >= 1620);
 
   const suggestions = useMemo(() => buildSuggestedActions(world), [world]);
 
@@ -195,14 +230,54 @@ function App() {
   );
 
   useEffect(() => {
-    if (reader) document.title = `${reader.title} · 交互式中文叙事工作台`;
-  }, [reader]);
+    if (world?.title) {
+      document.title = `${cleanStoryTitle(world.title, session?.story_id)} · 暗夜冒险剧场`;
+    } else if (activeLandingStory) {
+      document.title = `${cleanStoryTitle(activeLandingStory.title, activeLandingStory.id)} · 暗夜冒险剧场`;
+    } else if (reader) {
+      document.title = `${cleanStoryTitle(reader.title)} · 暗夜冒险剧场`;
+    }
+  }, [world?.title, session?.story_id, activeLandingStory, reader]);
 
   useEffect(() => {
     if (follow.current && scrollRef.current) {
       scrollRef.current.scrollTop = latestTop(scrollRef.current);
     }
   }, [messages, session?.session_id, turnDiffs, latestTop]);
+
+  const toggleAudio = useCallback(() => {
+    setAudioEnabled((prev) => setTabletopAudioEnabled(!prev));
+  }, []);
+
+  // Subtle procedural tabletop SFX for newly arriving dice rolls and reaction windows
+  useEffect(() => {
+    if (prevMsgCountRef.current === null) {
+      prevMsgCountRef.current = messages.length;
+      return;
+    }
+    if (messages.length > prevMsgCountRef.current) {
+      const added = messages.slice(prevMsgCountRef.current);
+      const rolls = added.flatMap((line) => line.rolls ?? []);
+      if (rolls.length > 0) {
+        if (rolls.some((r) => r.outcome === 'crit')) {
+          playCrit();
+        } else if (rolls.some((r) => r.outcome === 'fumble')) {
+          playFumble();
+        } else {
+          playDiceRoll();
+        }
+      }
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages]);
+
+  const activePendingId = world?.dnd5e?.pending?.pending_id ?? null;
+  useEffect(() => {
+    if (activePendingId && activePendingId !== prevPendingIdRef.current) {
+      playPendingAlert();
+    }
+    prevPendingIdRef.current = activePendingId;
+  }, [activePendingId]);
 
   const openArchives = () => {
     setModal('archive');
@@ -269,8 +344,10 @@ function App() {
     classIdOverride?: string,
     companionIdOverride?: string | null,
   ) => {
-    const targetStoryId = storyIdOverride || selectedStoryId || undefined;
-    const activeStory = stories.find((s) => s.id === targetStoryId);
+    const targetStoryId = storyIdOverride || effectiveSelectedStoryId || undefined;
+    const activeStory =
+      visibleStories.find((s) => s.id === targetStoryId) ??
+      stories.find((s) => s.id === targetStoryId);
     const presets = activeStory?.character_presets ?? [];
     const companions = activeStory?.companion_presets ?? [];
     const targetClassId =
@@ -287,10 +364,11 @@ function App() {
     const chosenCompanion = targetCompanionId
       ? companions.find((c) => c.id === targetCompanionId)
       : undefined;
+    const cleanBaseTitle = cleanStoryTitle(activeStory?.title || place, activeStory?.id);
     const defaultLabel =
       chosenPreset && (chosenPreset.id !== 'wizard' || chosenCompanion)
-        ? `${activeStory?.title || place} · ${chosenPreset.class_name}${chosenPreset.name}${chosenCompanion ? `+${chosenCompanion.name}` : ''}`
-        : activeStory?.title || place;
+        ? `${cleanBaseTitle} · ${chosenPreset.class_name}${chosenPreset.name}${chosenCompanion ? `+${chosenCompanion.name}` : ''}`
+        : cleanBaseTitle;
     const ok = await startSession(
       dialogueId
         ? {
@@ -356,24 +434,26 @@ function App() {
             </button>
           )}
         </div>
-        {stories.length > 1 && (
+        {visibleStories.length > 1 && (
           <div className={styles.storySelectRow}>
-            <span>选择剧本</span>
+            <span>选择篇章</span>
             <select
-              aria-label="选择剧本"
-              value={selectedStoryId || stories[0]?.id || ''}
+              aria-label="选择篇章"
+              value={effectiveSelectedStoryId || visibleStories[0]?.id || ''}
               onChange={(e) => setSelectedStoryId(e.target.value)}
             >
-              {stories.map((story) => (
+              {visibleStories.map((story) => (
                 <option key={story.id} value={story.id}>
-                  {story.title}
+                  {cleanStoryTitle(story.title, story.id)}
                 </option>
               ))}
             </select>
           </div>
         )}
         {(() => {
-          const modalStory = stories.find((s) => s.id === (selectedStoryId || stories[0]?.id));
+          const modalStory = visibleStories.find(
+            (s) => s.id === (effectiveSelectedStoryId || visibleStories[0]?.id),
+          );
           const presets = modalStory?.character_presets ?? [];
           if (presets.length <= 1) return null;
           const activeId = presets.some((p) => p.id === selectedClassId) ? selectedClassId : presets[0].id;
@@ -448,26 +528,28 @@ function App() {
           />
         </div>
       </div>
-      <div className={styles.devToggleRow}>
-        <div className={styles.devToggleInfo}>
-          <span className={styles.devToggleTitle}>
-            <Wrench size={13} />
-            开发者工具
-          </span>
-          <span className={styles.devToggleHint}>
-            模型路由与导演透视（快捷键 Ctrl+Shift+D）
-          </span>
+      {devMode && (
+        <div className={styles.devToggleRow}>
+          <div className={styles.devToggleInfo}>
+            <span className={styles.devToggleTitle}>
+              <Wrench size={13} />
+              开发者工具
+            </span>
+            <span className={styles.devToggleHint}>
+              模型路由与导演透视（快捷键 Ctrl+Shift+D）
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={devMode}
+            className={`${styles.devToggleBtn} ${devMode ? styles.devToggleBtnOn : ''}`}
+            onClick={toggleDevMode}
+          >
+            {devMode ? '已开启' : '已关闭'}
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={devMode}
-          className={`${styles.devToggleBtn} ${devMode ? styles.devToggleBtnOn : ''}`}
-          onClick={toggleDevMode}
-        >
-          {devMode ? '已开启' : '已关闭'}
-        </button>
-      </div>
+      )}
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -501,7 +583,7 @@ function App() {
     const activeSessionSummary =
       world && session?.session_id
         ? {
-            title: world.title,
+            title: cleanStoryTitle(world.title, session.story_id),
             location: world.location.name,
             time: world.time,
           }
@@ -512,8 +594,8 @@ function App() {
           reader={reader}
           storyTheme={storyTheme}
           devMode={devMode}
-          stories={stories}
-          selectedStoryId={selectedStoryId}
+          stories={visibleStories}
+          selectedStoryId={effectiveSelectedStoryId}
           onSelectStory={setSelectedStoryId}
           loading={loading}
           busy={busy}
@@ -570,7 +652,7 @@ function App() {
             ) : (
               <FlameKindling size={22} />
             )}
-            <span>{world.title}</span>
+            <span>{cleanStoryTitle(world.title, session.story_id)}</span>
             {effectiveThemeAttr === 'night_train' && (
               <span className={styles.emergencyDot} aria-hidden="true" />
             )}
@@ -641,6 +723,17 @@ function App() {
               </button>
             </>
           )}
+          <button
+            type="button"
+            className={`${styles.audioBtn} ${audioEnabled ? styles.audioBtnOn : ''}`}
+            onClick={toggleAudio}
+            aria-pressed={audioEnabled}
+            data-testid="audio-toggle-btn"
+            title={audioEnabled ? '桌游声效已开启（点击静音）' : '桌游声效已静音（点击开启合成音效）'}
+          >
+            {audioEnabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
+            <span className={styles.audioLabel}>{audioEnabled ? '音效开' : '静音'}</span>
+          </button>
           <button type="button" onClick={openArchives} disabled={busy}>
             <FolderOpen size={16} />
             存档
@@ -661,7 +754,9 @@ function App() {
           {world.mode === 'dnd5e' && world.dnd5e && (
             <DndStatusHud
               dnd={world.dnd5e}
+              locationName={world.location.name}
               busy={busy || Boolean(world.dnd5e.pending)}
+              dockedInSidebar={desktopSidebarVisible}
               oilName={heldOilName(world.inventory)}
               hasThievesTools={world.inventory.some((item) => item.name.includes('盗贼工具'))}
               hasHealingPotion={world.inventory.some(
@@ -717,6 +812,7 @@ function App() {
               selectedInspectTurn={selectedInspectTurn}
               inspectorOpen={activeInspectorOpen}
               onInspectTurn={handleInspectTurn}
+              onPrefillCommand={world.finished ? undefined : replaceDraftAction}
             />
           </div>
 
@@ -772,6 +868,8 @@ function App() {
             world={world}
             busy={busy}
             storyTheme={effectiveThemeAttr}
+            showDockedHudCards={desktopSidebarVisible}
+            onReplaceCommand={world.finished ? undefined : replaceDraftAction}
             onPrefillAction={prefillAction}
             onExecuteAction={(input) => {
               void executeAction(input);
@@ -809,6 +907,8 @@ function App() {
             world={world}
             busy={busy}
             storyTheme={effectiveThemeAttr}
+            showDockedHudCards={false}
+            onReplaceCommand={world.finished ? undefined : replaceDraftAction}
             onPrefillAction={prefillAction}
             onExecuteAction={(input) => {
               void executeAction(input);
@@ -820,6 +920,28 @@ function App() {
       {modelsDialog}
     </div>
   );
+}
+
+function App() {
+  const [softDemoOpen, setSoftDemoOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('demo') === 'soft-adjudication';
+  });
+
+  const exitSoftAdjudicationDemo = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('demo');
+      window.history.replaceState({}, '', url.toString());
+    }
+    setSoftDemoOpen(false);
+  }, []);
+
+  if (softDemoOpen) {
+    return <SoftAdjudicationDemo onExit={exitSoftAdjudicationDemo} />;
+  }
+
+  return <GameApp />;
 }
 
 export default App;

@@ -1,15 +1,18 @@
 import type { Dnd5eView, DndRollRecord } from './types/dnd5e';
+import type { SoftAdjudicationFeedback } from './types/softAdjudication';
 
 export interface DialogueLine {
   kind: 'dm' | 'player' | 'npc' | 'system' | 'note' | 'hint';
   text: string;
   speaker?: string;
   npc_id?: string;
+  faction?: 'party' | 'hostile' | 'neutral' | string;
   whisper?: boolean;
   hint?: string;
   timestamp?: number;
   request_id?: string;
   rolls?: DndRollRecord[];
+  soft_ruling?: SoftAdjudicationFeedback | null;
   unexecuted_clause?: string;
 }
 
@@ -193,6 +196,8 @@ export interface TurnChange {
   op: 'add' | 'remove' | 'update' | string;
   label: string;
   id?: string;
+  target_id?: string;
+  target_name?: string;
 }
 
 export interface TurnDiffBadge {

@@ -12,7 +12,75 @@
 .transcript {
   max-width: 740px;
   margin: auto;
-  padding: clamp(24px, 3.8vw, 52px) clamp(20px, 4.8vw, 68px) 32px;
+  padding: clamp(20px, 3.2vw, 44px) clamp(20px, 4.8vw, 68px) 32px;
+}
+
+.transcriptToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.filterGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.filterBtn,
+.exportBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-bright);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.filterBtn:hover,
+.exportBtn:hover {
+  border-color: var(--rust-border);
+  color: var(--heading-ink);
+  background: var(--surface-hover);
+}
+
+.filterBtnActive,
+.filterBtnActive:hover {
+  border-color: var(--forest-btn);
+  background: var(--forest-btn);
+  color: var(--btn-ink);
+}
+
+.exportBtnDone {
+  border-color: var(--sage-border);
+  background: var(--sage-soft);
+  color: var(--sage);
+}
+
+.filterEmptyNote {
+  margin: 12px 0 18px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px dashed var(--line-strong);
+  background: var(--cream);
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.6;
 }
 
 .passageText {
@@ -20,6 +88,14 @@
   overflow-wrap: anywhere;
   font: 400 clamp(16.5px, 1.2vw, 18px)/1.92 var(--serif);
   color: var(--ink);
+}
+
+.preRulingText {
+  margin-bottom: 10px;
+}
+
+.postRulingText {
+  margin-top: 10px;
 }
 
 .dm,
@@ -30,24 +106,87 @@
   margin: 0 0 1.15em;
 }
 
-/* Voice 2: NPC speech — small spaced speaker name + 2px fine left rule */
+/* Voice 2: NPC speech — dark candlelight theater faction bubble */
 .npc {
-  border-left: 2px solid var(--rust-border);
-  padding: 2px 0 2px 15px;
+  border-left: 2.5px solid var(--rust-border);
+  padding: 10px 15px;
+  border-radius: 0 9px 9px 0;
+  background: rgba(255, 255, 255, 0.025);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.npc_party {
+  border-left-color: rgba(235, 188, 98, 0.85);
+  background: linear-gradient(135deg, rgba(64, 48, 22, 0.34), rgba(22, 24, 34, 0.56));
+  border-color: rgba(214, 178, 102, 0.24);
+  border-left-width: 3px;
+}
+
+.npc_hostile {
+  border-left-color: rgba(228, 94, 82, 0.86);
+  background: linear-gradient(135deg, rgba(68, 24, 28, 0.36), rgba(22, 20, 30, 0.58));
+  border-color: rgba(224, 104, 92, 0.26);
+  border-left-width: 3px;
+}
+
+.npc_neutral {
+  border-left-color: var(--rust-border);
+  background: rgba(255, 248, 232, 0.03);
+}
+
+.npcHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 5px;
 }
 
 .npcSpeaker {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.1em;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   color: var(--rust-ink);
+}
+
+.npc_party .npcSpeaker {
+  color: #f3d286;
+}
+
+.npc_hostile .npcSpeaker {
+  color: #f8a89d;
+}
+
+.npcFactionPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.factionPill_party {
+  background: rgba(214, 178, 102, 0.16);
+  border: 1px solid rgba(226, 190, 114, 0.38);
+  color: #f2d89b;
+}
+
+.factionPill_hostile {
+  background: rgba(214, 78, 68, 0.18);
+  border: 1px solid rgba(235, 112, 102, 0.42);
+  color: #fecaca;
 }
 
 /* Whisper voice (Story 3 ready): smallest type, narrow measure, no left rule */
 .npcWhisper {
-  border-left: 0;
-  padding-left: 10px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0 2px 10px;
   max-width: 28em;
 }
 
@@ -299,23 +438,27 @@
 
 .latest {
   position: absolute;
-  bottom: 148px;
-  right: 24px;
-  z-index: 4;
-  padding: 7px 12px;
-  display: flex;
-  gap: 6px;
+  bottom: 12px;
+  right: 16px;
+  z-index: 6;
+  min-height: 32px;
+  padding: 5px 12px;
+  display: inline-flex;
+  gap: 5px;
   align-items: center;
-  background: var(--paper-bright);
+  background: color-mix(in srgb, var(--paper-bright) 88%, transparent);
+  backdrop-filter: blur(8px);
   color: var(--heading-ink);
   border: 1px solid var(--line-strong);
-  border-radius: 30px;
+  border-radius: 999px;
   font-size: 12px;
-  box-shadow: var(--shadow-card);
+  font-weight: 600;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.14);
 }
 
 .latest:hover {
-  background: var(--surface-hover);
+  background: var(--paper-bright);
+  border-color: var(--rust-border);
 }
 
 /* Ending section (§9.7) */
@@ -412,16 +555,23 @@
   color: var(--side-title-ink);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 600px) {
+  .scroll {
+    padding-top: 8px;
+    scroll-padding-top: 12px;
+  }
   .transcript {
-    padding: 24px 18px 18px;
+    padding: 16px 14px 28px;
   }
   .passageText {
-    line-height: 1.86;
+    line-height: 1.84;
   }
   .latest {
-    bottom: 136px;
-    right: 14px;
+    bottom: 10px;
+    right: 12px;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 11.5px;
   }
 }
 

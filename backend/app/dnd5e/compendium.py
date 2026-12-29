@@ -82,6 +82,8 @@ SPELLS = {
                        concentration=True, duration_sec=3600, components="VS"),
     "minor_illusion": Spell("Minor Illusion", "次级幻象", 0, "action", 30, duration_sec=60, components="SM"),
     "misty_step": Spell("Misty Step", "迷踪步", 2, "bonus", 30, True, components="V"),
+    "thaumaturgy": Spell("Thaumaturgy", "奇术", 0, "action", 30, duration_sec=60, components="V"),
+    "charm_person": Spell("Charm Person", "魅惑人类", 1, "action", 30, duration_sec=3600, components="VS"),
     "suggestion": Spell("Suggestion", "暗示术", 2, "action", 30, concentration=True, duration_sec=28800, components="VM"),
     "vicious_mockery": Spell("Vicious Mockery", "恶言相加", 0, "action", 60, True, components="V"),
 }

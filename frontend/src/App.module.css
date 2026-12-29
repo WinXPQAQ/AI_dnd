@@ -3,7 +3,8 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
+  background-color: var(--paper);
+  background-image: var(--stage-glow);
   position: relative;
   overflow: hidden;
 }
@@ -45,8 +46,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  min-height: 60px;
-  padding: 0 clamp(16px, 3.6vw, 54px);
+  min-height: 52px;
+  padding: 0 clamp(16px, 3.2vw, 48px);
   background: var(--masthead-bg);
   color: var(--masthead-ink);
   flex: none;
@@ -261,11 +262,17 @@
   display: inline-flex;
 }
 
+.audioBtnOn {
+  color: var(--gold) !important;
+  border-color: rgba(231, 186, 113, 0.42) !important;
+  background: rgba(231, 186, 113, 0.12) !important;
+}
+
 .readerLayout {
   min-height: 0;
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 28%);
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 25%);
   max-width: 1520px;
   width: 100%;
   margin: 0 auto;
@@ -304,6 +311,23 @@
   flex-direction: column;
 }
 
+.readingViewport::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  pointer-events: none;
+  z-index: 5;
+  background: linear-gradient(
+    to bottom,
+    var(--paper, #111318) 0%,
+    color-mix(in srgb, var(--paper, #111318) 65%, transparent) 45%,
+    transparent 100%
+  );
+}
+
 .emberFogVeil {
   position: absolute;
   left: 0;
@@ -313,9 +337,9 @@
   z-index: 4;
   background: linear-gradient(
     to top,
-    rgba(196, 206, 204, 0.72) 0%,
-    rgba(208, 216, 214, 0.36) 48%,
-    rgba(223, 227, 224, 0) 100%
+    color-mix(in srgb, var(--paper, #111318) 84%, transparent) 0%,
+    color-mix(in srgb, var(--paper, #111318) 38%, transparent) 46%,
+    transparent 100%
   );
   transition: height 600ms var(--ease-settle, cubic-bezier(0.2, 0, 0, 1));
 }
@@ -323,7 +347,7 @@
 .sidebar {
   min-height: 0;
   overflow: auto;
-  padding: clamp(20px, 3vw, 44px) clamp(18px, 2.8vw, 38px);
+  padding: clamp(16px, 2.2vw, 28px) clamp(16px, 2.2vw, 28px);
   background: var(--sidebar-bg);
   border-inline-start: 1px solid var(--line);
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -384,6 +408,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 32px;
   padding: 4px 10px;
   border-radius: 3px;
   border: 1px solid var(--line-strong);
@@ -510,12 +535,13 @@
 
 .devToggleBtn {
   flex: none;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 4px 12px;
   border-radius: 99px;
   border: 1px solid var(--line-strong);
   background: var(--cream);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -557,43 +583,25 @@
   }
 }
 
-@media (max-width: 1040px) {
+/* Foldable / Tablet breakpoint: 601px - 1079px (Z Fold7 680x820 dedicated tier) */
+@media (max-width: 1079px) {
   .masthead {
-    padding: 0 18px;
+    min-height: 46px;
+    padding: 0 14px;
     gap: 10px;
   }
   .mastheadBrand {
     gap: 10px;
   }
+  .masthead h1 {
+    font-size: 18px;
+    letter-spacing: 0.04em;
+  }
   .modelPill {
-    max-width: 210px;
+    max-width: 190px;
     padding: 2px 7px;
     font-size: 10.5px;
     gap: 4px;
-  }
-  .readerLayout {
-    grid-template-columns: minmax(0, 1fr) minmax(276px, 32%);
-  }
-  .sidebar {
-    padding: 20px 16px;
-  }
-}
-
-@media (max-width: 980px) {
-  .layoutWithInspector {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .inspectorSlot {
-    position: fixed;
-    inset: 60px 0 0 auto;
-    width: min(520px, 100vw);
-    z-index: 30;
-  }
-}
-
-@media (max-width: 760px) {
-  .modelPill {
-    display: none;
   }
   .readerLayout {
     display: flex;
@@ -607,21 +615,47 @@
   .nav .notesBtn {
     display: inline-flex;
   }
+  .layoutWithInspector {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inspectorSlot {
+    position: fixed;
+    inset: 50px 0 0 auto;
+    width: min(520px, 100vw);
+    z-index: 30;
+  }
+}
+
+/* Narrow Mobile breakpoint: <= 600px (390x844 single-hand tier) */
+@media (max-width: 600px) {
+  .readingViewport::before {
+    height: 18px;
+    background: linear-gradient(
+      to bottom,
+      var(--paper, #111318) 0%,
+      var(--paper, #111318) 38%,
+      color-mix(in srgb, var(--paper, #111318) 68%, transparent) 66%,
+      transparent 100%
+    );
+  }
+  .modelPill {
+    display: none;
+  }
   .nav {
     gap: 2px;
   }
   .masthead {
-    min-height: 52px;
-    padding: 0 10px 0 14px;
-    gap: 8px;
+    min-height: 44px;
+    padding: 0 8px 0 12px;
+    gap: 6px;
   }
   .mastheadBrand {
-    gap: 7px;
+    gap: 6px;
     overflow: hidden;
   }
   .masthead h1 {
     gap: 6px;
-    font-size: 16px;
+    font-size: 15.5px;
     letter-spacing: 0.02em;
     flex: 0 1 auto;
     min-width: 0;
@@ -632,17 +666,21 @@
     text-overflow: ellipsis;
   }
   .masthead h1 svg {
-    width: 18px;
+    width: 17px;
     flex: none;
   }
   .nav button {
-    padding: 0 6px;
+    min-height: 34px;
+    padding: 0 7px;
     gap: 4px;
     font-size: 12px;
     white-space: nowrap;
   }
+  .audioLabel {
+    display: none;
+  }
   .inspectorSlot {
-    inset: 52px 0 0 0;
+    inset: 44px 0 0 0;
     width: 100vw;
   }
 }

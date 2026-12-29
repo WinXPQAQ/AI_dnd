@@ -138,6 +138,8 @@ class RuntimeConfig:
         if not self.configured:
             return base_registry
         routes = {_ROLES[name][1]: route for name, route in self.roles.items()}
+        if "npc_speak" in base_registry.routes and self.roles["npc"] == get_role_llm_config("NPC_SPEAK", base_registry.shared):
+            routes["npc_speak"] = base_registry.routes["npc_speak"]
         return AgentLLMRegistry(base_registry.client, routes=routes)
 
     def public_dict(self):
@@ -314,3 +316,21 @@ def probe_model():
         return jsonify(ok=False, error=str(exc))
     finally:
         store.finish_probe()
+
+
+def dnd_registry(client=None):
+    """The D&D voice defaults are independent of the open theatre's shared model."""
+    shared = get_llm_config()
+    dm = get_role_llm_config("DM", shared)
+    npc = get_role_llm_config("NPC_SPEAK", shared)
+    if os.getenv("NPC_SPEAK_BASE_URL") and not os.getenv("NPC_SPEAK_MODEL_NAME"):
+        npc = replace(npc, model_default="gemma3:27b")
+    if not os.getenv("NPC_SPEAK_BASE_URL"):
+        npc = LLMConfig(os.getenv("AIDND_OLLAMA_BASE_URL") or "http://127.0.0.1:11434/v1",
+                        os.getenv("NPC_SPEAK_API_KEY") or os.getenv("AIDND_OLLAMA_API_KEY"),
+                        os.getenv("NPC_SPEAK_MODEL_NAME") or "gemma3:27b",
+                        npc.timeout, "ollama", allow_keyless=True)
+    return AgentLLMRegistry(client, routes={
+        "dm_agent": dm,
+        "npc_speak": replace(npc, timeout=float(os.getenv("NPC_SPEAK_TIMEOUT") or min(6, npc.timeout))),
+    })

@@ -1,3 +1,5 @@
+import type { SoftSceneTag } from './softAdjudication';
+
 export interface DndRollRecord {
   label?: string;
   formula: string;
@@ -79,6 +81,13 @@ export interface DndRollRecord {
   cleave?: boolean;
   nick?: boolean;
   light_offhand?: boolean;
+  damage_type?: string;
+  resistance?: boolean;
+  vulnerability?: boolean;
+  immunity?: boolean;
+  raw_total?: number;
+  final_damage?: number;
+  modifier_note?: string;
   outcome?: 'success' | 'failure' | 'crit' | 'fumble' | 'hit' | 'miss' | string;
 }
 
@@ -615,5 +624,6 @@ export interface Dnd5eView {
   conditions: { id: string; name: string }[];
   summons: DndSummonBadge[];
   initiative_order: DndInitiativeEntry[];
+  scene_tags?: SoftSceneTag[];
   pending?: DndPendingWindow | null;
 }
