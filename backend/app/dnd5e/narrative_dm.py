@@ -123,7 +123,7 @@ def resolve(state, route, request_id, version, models, rules, rng):
             "ruling": ruling, "player_intent": narrator.clean(frame["player_intent"]),
             "narrative_result": prose, "cost_summary": "主动作" + (f" · {slot} 环法术位" if slot else "")}
     if outcome := frame.get("save_outcome"):
-        card["save_summary"] = {"immune": "未受影响", "succeeded": "豁免成功", "failed": "豁免失败"}[outcome]
+        card["save_summary"] = "豁免失败" if outcome == "failed" else "未受影响"
     if tag:
         old = {t["id"] for t in state.get("scene_tags", [])}
         bound = next((t for t in narrator.public_facts(final, rules).get("scene_tags", []) if t["id"] not in old), None)
