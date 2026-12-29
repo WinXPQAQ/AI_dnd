@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from . import encounter as encounters
 from .compendium import (
     DEFAULT_RULES, LEVEL_FOUR_FEATS, LEVEL_FOUR_SPELL_CAPS, M22_MAGIC_ITEMS, MONK_WEAPONS, PRIMARY_ABILITIES,
@@ -9,7 +11,7 @@ from .compendium import (
 )
 from .grid import TacticalGrid, compass_direction, distance_ft, line_direction, position
 from .kernel import (
-    ABILITIES, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _NO_ACTION, _optional_rules, ability_modifier,
+    ABILITIES, NARRATIVE_TAG_KINDS, SPIRITUAL_WEAPON_MOVE_FT, IllegalCommand, _HandServices, _NO_ACTION, _optional_rules, ability_modifier,
     actor_visible, armor_class, bard_area, bardic_die, bardic_inspiration, blindsight_reaches, can_roll_death_save,
     conditions_for, crawl_cost, effect_key, effective_speed, entangle_escape_refusal,
     exhaustion_level, fog_cloud_anchor_ok, innate_sorcery_remaining,
@@ -88,7 +90,7 @@ def _distance(origin, target):
 
 def project_pending(state, player_id):
     pending = state.get("pending")
-    if pending is None or pending["responder_id"] != player_id:
+    if pending is None or pending["kind"] == "awaiting_ruling" or pending["responder_id"] != player_id:
         return None
     return {
         "pending_id": pending["pending_id"], "kind": pending["kind"], "responder_id": player_id,
@@ -955,7 +957,7 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     known_spells = [
         rules.spells[spell_id]
         for spell_id in actor.get("spells", ())
-        if spell_id in rules.spells and (rules.spells[spell_id].executable or spell_id in ("mage_hand", "minor_illusion"))
+        if spell_id in rules.spells and (rules.spells[spell_id].executable or spell_id == "mage_hand" or spell_id in NARRATIVE_TAG_KINDS)
     ]
     sheet["cantrips"] = [spell.zh for spell in known_spells if spell.level == 0]
     sheet["prepared"] = [spell.zh for spell in known_spells if spell.level > 0]
@@ -1068,9 +1070,10 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
     concentration = None
     effect = state["effects"].get(actor.get("concentration"))
     if effect is not None:
-        spell = rules.spells.get(effect["kind"])
+        spell_id = effect.get("spell_id", effect["kind"])
+        spell = rules.spells.get(spell_id)
         concentration = {
-            "spell_id": effect["kind"], "spell_name": spell.zh if spell else effect["kind"],
+            "spell_id": spell_id, "spell_name": spell.zh if spell else spell_id,
             "remaining_sec": max(0, effect["expires_at_sec"] - clock) if "expires_at_sec" in effect else None,
         }
     resources = actor["resources"]
@@ -1345,13 +1348,20 @@ def project_view(state, player_id=None, rules=DEFAULT_RULES):
             for rank in sorted(set(max_slots) | set(actor["slots"]), key=int)
         },
         "concentration": concentration, "conditions": conditions, "summons": summons,
+        **({"scene_tags": project_scene_tags(state, player_id, grid)} if "scene_tags" in state else {}),
         "initiative_order": initiative, "pending": project_pending(state, player_id),
     }
 
 
 def project_rolls(events, player_id=None):
     """Return only public die faces and finalized outcomes. Omit all RNG cursors."""
+    events = tuple(events)
     records = []
+    component_rolls = {(event.actor_id, event.target_id, roll)
+                       for event in events if event.public and event.kind == "damage" for roll in event.rolls}
+    special_labels = ("sneak_attack", "colossus_slayer", "frenzy", "hunters_mark_damage", "hex_damage", "divine_smite")
+    component_kinds = {(event.actor_id, event.target_id, roll): event.kind
+                       for event in events if event.public and event.kind in special_labels for roll in event.rolls}
     for event in events:
         if not event.public or not event.rolls or event.kind == "attack_roll":
             continue
@@ -1374,12 +1384,23 @@ def project_rolls(events, player_id=None):
         elif event.payload.get("deflect_redirect"):
             label = "反制偏转"
         for index, roll in enumerate(event.rolls):
+            key = (event.actor_id, event.target_id, roll)
+            if event.kind in special_labels and key in component_rolls:
+                continue
+            component = component_kinds.get(key)
             record = {
-                "label": label if index == 0 else "附加骰",
+                "label": _ROLL_LABELS.get(component, label if index == 0 else "附加骰"),
                 "formula": roll.formula, "rolls": list(roll.rolls), "kept": list(roll.kept),
                 "modifier": roll.modifier, "total": roll.total, "mode": roll.mode,
             }
+            if component:
+                flag = {"hunters_mark_damage": "hunters_mark", "hex_damage": "hex"}.get(component, component)
+                record[flag] = True
             if index == 0:
+                if adjustments := event.payload.get("damage_adjustments"):
+                    record["label"] += f" · {'、'.join(adjustments)}→实伤 {event.payload['amount']}"
+                elif len(event.rolls) > 1 and "damage_type" in event.payload and "amount" in event.payload:
+                    record["label"] += f" · 合计 {event.payload['amount']}"
                 if (mastery := event.payload.get("mastery")) in MASTERY_NAMES:
                     record.update(weapon_mastery=mastery, mastery_label=MASTERY_NAMES[mastery])
                 for flag in ("reckless", "thrown", "danger_sense", "sacred_weapon",
@@ -1456,3 +1477,134 @@ def project_rolls(events, player_id=None):
                     record["target_ac"] = event.payload["target_ac"]
             records.append(record)
     return records
+
+
+_LOCATION_DIRECTIONS = {
+    "n": "北侧", "ne": "东北侧", "e": "东侧", "se": "东南侧",
+    "s": "南侧", "sw": "西南侧", "w": "西侧", "nw": "西北侧",
+}
+_COORDINATES = re.compile(r"[（(\[]\s*-?\d+\s*[,，]\s*-?\d+\s*[）)\]]")
+
+# WS1 refusal codes are kept internal even when geometry could be disclosed.
+_REFUSAL_GROUPS = (
+    ("对方没有按这个办法作出回应。", ("nonhumanoid_target", "turn_undead_unavailable")),
+    ("眼下还做不到，得先稳住局面。", (
+        "unsafe_rest", "level_up_requires_exploration", "recovery_unavailable", "milestone_not_reached", "observed_hide",
+    )),
+    ("这个方向暂时行不通。", ("shove_blocked", "shove_terrain", "invalid_weapon_destination", "no_weapon_space")),
+    ("眼下无法让这个效果继续。", ("mark_transfer_unavailable", "hex_transfer_unavailable", "revivify_expired")),
+    ("这一步暂时无法做到。", (
+        "wand_pickup", "wand_unavailable", "invalid_wand_volley", "mace_target", "level5_door_not_known",
+    )),
+    ("从这里做不到。", ("total_cover", "no_clear_path", "out_of_range")),
+)
+PUBLIC_REFUSALS = {code: text for text, codes in _REFUSAL_GROUPS for code in codes}
+
+
+def public_refusal(reason):
+    if reason == "visible_hostile_nearby":
+        return "附近仍有看得见的敌人，战斗还没结束。"
+    return PUBLIC_REFUSALS.get(reason, "这个办法眼下行不通。")
+
+
+def _public_actor(state, grid, player, actor):
+    row = state["actors"].get(actor)
+    return row is not None and (actor == player or (
+        not row.get("hidden") and actor_visible(state, grid, player, actor)
+        and "invisible" not in conditions_for(state, actor) and row.get("pos") is not None
+        and visible_cell(state, grid, player, row["pos"])
+    ))
+
+
+def project_scene_tags(state, player, grid):
+    hidden_names = {row["name"] for key, row in state["actors"].items()
+                    if row.get("name") and not _public_actor(state, grid, player, key)}
+    hidden_names.update(obj["name"] for obj in state["objects"].values()
+                        if obj.get("name") and obj.get("holder") != player
+                        and (obj.get("hidden") or obj.get("magical") or obj.get("wand")
+                             or obj.get("requires_attunement")))
+    tags = []
+    for tag in state.get("scene_tags", ())[-5:]:
+        effect = state["effects"].get(tag["effect_id"])
+        label = tag["label"]
+        if (not effect or effect["owner"] != player or _COORDINATES.search(label)
+                or any(name in label for name in hidden_names)
+                or any(not _public_actor(state, grid, player, target) for target in effect["targets"])):
+            continue
+        remaining = effect["expires_at_sec"] - state["clock_sec"]
+        if remaining > 0:
+            tags.append({**tag, "remaining_label": f"约 {((remaining + 59) // 60)} 分钟"})
+    return tags
+
+
+def _relative_location(origin, target):
+    feet = distance_ft(origin, target)
+    band = "近战贴身" if feet <= 5 else "数步外" if feet <= 30 else "远端"
+    side = _LOCATION_DIRECTIONS.get(compass_direction(origin, target), "身边")
+    return f"{side}，{band}"
+
+
+def build_public_turn_facts(state, resolution, rules):
+    """Return only observable facts for narration and NPC dialogue."""
+    player = state.get("player_id", "pc")
+    grid = tactical_grid(state)
+    origin = state["actors"][player].get("pos")
+    actors = {
+        actor: {"id": actor, "name": row.get("name", "旅人"),
+                "faction": row.get("team", "neutral"),
+                "location": _relative_location(origin, row["pos"]) if origin and row.get("pos") else "",
+                **({"hp": row["hp"], "max_hp": row["max_hp"]} if actor == player else {})}
+        for actor, row in state["actors"].items() if _public_actor(state, grid, player, actor)
+    }
+    events = []
+    for event in resolution.events:
+        data = event.payload
+        event_id = data.get("event_id")
+        if event.public is not True or type(event_id) is not int or event_id < 0:
+            continue
+        # An event can predate a move, a light going out, or entry into fog.
+        if any(person in state["actors"] and person not in actors for person in (event.actor_id, event.target_id)):
+            continue
+        fact = {"event_id": event_id, "kind": event.kind}
+        for key, actor in (("actor", event.actor_id), ("target", event.target_id)):
+            if actor in actors:
+                fact[f"{key}_id"] = actor
+                fact[f"{key}_name"] = actors[actor]["name"]
+            elif actor in state["objects"]:
+                obj = state["objects"][actor]
+                if obj.get("hidden") or obj.get("pos") is None or not visible_cell(state, grid, player, obj["pos"]):
+                    continue
+                fact[f"{key}_name"] = "眼前的物件"
+        for key in ("amount", "critical", "absorbed", "slot_spent", "success"):
+            if type(data.get(key)) in (int, bool):
+                fact[key] = data[key]
+        if "amount" in fact and isinstance(data.get("damage_type"), str):
+            fact["damage_type"] = data["damage_type"]
+        if event.kind == "narrative_ruling":
+            fact["ruling"] = data["ruling"]
+        if (not data.get("wand_of_magic_missiles") or event.actor_id == player) and (
+            spell := rules.spells.get(data.get("spell_id"))
+        ):
+            fact["spell_name"] = spell.zh
+        if event.kind in ("narrative_spell_cast", "social_attempt"):
+            # Immunity and a successful save have the same observable outcome.
+            fact["save_outcome"] = "resisted" if data.get("save_outcome") in ("immune", "succeeded") else data.get("save_outcome")
+        if event.kind in ("object_taken", "item_picked_up") and event.actor_id == player:
+            obj = state["objects"].get(event.target_id, {})
+            if obj.get("holder") == player and obj.get("name") and not obj.get("hidden"):
+                fact["target_name"] = obj["name"]
+        if event.kind in ("move", "moved") and origin is not None and data.get("to_pos") is not None:
+            dest = data["to_pos"]
+            if visible_cell(state, grid, player, dest):
+                reference = data.get("from_pos") if event.actor_id == player else origin
+                fact["location"] = _relative_location(reference or origin, dest)
+        events.append(fact)
+    zone = state["zones"].get(state["actors"][player].get("zone"), {})
+    return {
+        "mode": state["mode"],
+        "location_name": zone.get("name", ""),
+        "visible_actors": list(actors.values()),
+        "events": events,
+        "scene_tags": project_scene_tags(state, player, grid),
+        **({"refusal": public_refusal(resolution.reason)} if resolution.reason else {}),
+    }

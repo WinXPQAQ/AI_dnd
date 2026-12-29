@@ -634,7 +634,9 @@ def companion_command(turn, actor):
 
 
 def _can_target(turn, actor, target):
-    return ("charmed" not in turn.conditions(actor) or target not in turn.actors[actor].get("charmed_by", ()))
+    from .kernel import charmed_by
+
+    return "charmed" not in turn.conditions(actor) or not charmed_by(turn.state, actor, target)
 
 
 def _flee(turn, actor, caster):

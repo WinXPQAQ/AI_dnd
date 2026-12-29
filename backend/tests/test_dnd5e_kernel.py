@@ -4,8 +4,9 @@ import json
 from dnd5e.compendium import DEFAULT_RULES
 from dnd5e.dice import SeededRng
 from dnd5e.grid import TacticalGrid, distance_ft
-from dnd5e.kernel import new_state, resolve
-from dnd5e.types import Command, DrawResult
+from dnd5e.kernel import finalize_narrative_spell, new_state, resolve
+from dnd5e.projection import build_public_turn_facts, project_rolls, project_view
+from dnd5e.types import AuthoritativeEvent, Command, DrawResult, Resolution
 
 
 class Rolls:
@@ -123,3 +124,73 @@ def test_area_damage_reuses_one_roll_and_applies_resistance_and_immunity():
     assert damage[0].rolls == damage[1].rolls
     seed = SeededRng(b"fixture-only")
     assert seed.draw(7, 20) == SeededRng(b"fixture-only").draw(7, 20)
+
+
+def test_host_ruling_survives_reload_and_cannot_leave_stale_concentration():
+    start = new_state({
+        "pc": sheet("法师", "party", [0, 0], slots={"2": 2}, spells=["suggestion"]),
+        "foe": sheet("守卫", "hostile", [1, 0]),
+    }, {"cells": [[0, 0], [1, 0]]})
+    start["auto_monsters"] = True
+    for die, accepted in ((1, True), (20, False), (None, False)):
+        state = json.loads(json.dumps(start))
+        if die is None:
+            state["actors"]["foe"]["condition_immunities"] = ["charmed"]
+        rng = Rolls(die) if die is not None else Rolls()
+        first = submit(state, "cast_narrative_spell", "pc", rng, spell_id="suggestion",
+                       target="foe", player_intent="你先到一旁歇息。")
+        assert first.pending.kind == "awaiting_ruling"
+        loaded = json.loads(json.dumps(first.state))
+        assert project_view(loaded)["pending"] is None
+        payload = {"ruling": "accept", "bound_tag": {"kind": "social_stance", "label": "守卫听进了你的提议"}}
+        fake = Command("respond", "pc", {"pending_id": first.pending.pending_id, "option_id": "accept"})
+        assert resolve(loaded, fake, DEFAULT_RULES, rng).state == loaded
+        assert not finalize_narrative_spell(loaded, "wrong", payload, DEFAULT_RULES, rng).ok
+        final = finalize_narrative_spell(loaded, first.pending.pending_id, payload, DEFAULT_RULES, rng)
+        assert final.ok, final.reason
+        assert final.state["actors"]["pc"]["slots"]["2"] == 1
+        assert bool(project_view(final.state).get("scene_tags")) is accepted
+        assert bool(final.state["actors"]["pc"].get("concentration")) is accepted
+        assert not finalize_narrative_spell(final.state, first.pending.pending_id, payload, DEFAULT_RULES, rng).ok
+        if accepted:
+            stopped = submit(final.state, "end_concentration", "pc", rng)
+            assert stopped.state["scene_tags"] == []
+
+
+def test_attack_card_explains_fixed_damage_and_resistance():
+    start = new_state({
+        "pc": sheet("战士", "party", [0, 0], abilities={"str": 16}, weapons=["longsword"]),
+        "foe": sheet("守卫", "hostile", [1, 0], resistances=["slashing"]),
+    }, {"cells": [[0, 0], [1, 0]]})
+    rng = Rolls(3, 18, 15, 5)
+    state = submit(start, "enter_turn_based", "pc", rng).state
+    hit = submit(state, "attack", "pc", rng, weapon_id="longsword", target="foe")
+    damage, = (event for event in hit.events if event.kind == "damage")
+    card = project_rolls(hit.events)[-1]
+    assert card["kept"] == [5] and card["modifier"] == 3 and card["total"] == 8
+    assert "抗性减半→实伤 4" in card["label"] and damage.payload["amount"] == 4
+    combat = hit.state
+    combat["auto_monsters"] = True
+    exit_attempt = resolve(combat, Command("exit_turn_based", "pc"), DEFAULT_RULES, rng)
+    assert exit_attempt.reason == "visible_hostile_nearby" and exit_attempt.state == combat
+
+
+def test_public_facts_require_both_event_checks_and_ignore_private_fields():
+    state = new_state({
+        "pc": sheet("旅人", "party", [0, 0]),
+        "foe": sheet("岗哨", "hostile", [1, 0]),
+    }, {"cells": [[0, 0], [1, 0]]})
+    events = (
+        AuthoritativeEvent("private_positive", public=False, payload={"event_id": 1}),
+        AuthoritativeEvent("public_negative", public=True, payload={"event_id": -1}),
+        AuthoritativeEvent("missing_id", public=True),
+        AuthoritativeEvent("damage", "pc", "foe", True, "密门后有首领 (2,4)", {
+            "event_id": 2, "target_ac": 99, "hp_after": 13, "amount": 9, "pos": [2, 4],
+        }),
+    )
+    result = Resolution("committed", state, events)
+    facts = build_public_turn_facts(state, result, DEFAULT_RULES)
+    assert [event["event_id"] for event in facts["events"]] == [2]
+    assert facts["events"][0]["amount"] == 9
+    blob = json.dumps(facts, ensure_ascii=False)
+    assert all(secret not in blob for secret in ("target_ac", "hp_after", "密门", "(2,4)"))
